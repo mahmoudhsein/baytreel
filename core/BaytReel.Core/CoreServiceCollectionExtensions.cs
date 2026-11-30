@@ -1,17 +1,142 @@
+using System.Threading.RateLimiting;
+using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Admin;
+using BaytReel.Core.Features.Agencies;
+using BaytReel.Core.Features.Auth;
+using BaytReel.Core.Features.Members;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace BaytReel.Core;
 
 /// <summary>Registers the shared platform. Both hosts call this, then add the enabled product modules.</summary>
 public static class CoreServiceCollectionExtensions
 {
+    /// <summary>Services both hosts need: database with tenancy, clock, audit log.</summary>
     public static IServiceCollection AddBaytReelCore(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<PhoneOptions>().BindConfiguration(PhoneOptions.SectionName);
+        services.AddCoreDatabase();
+        services.AddScoped<AuditLog>();
         return services;
     }
+
+    /// <summary>What the API host adds on top: sign-in, tokens, rate limits, admin access.</summary>
+    public static IServiceCollection AddBaytReelCoreApi(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        services.AddOptions<OtpOptions>().BindConfiguration(OtpOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<AdminOptions>().BindConfiguration(AdminOptions.SectionName);
+        services.AddScoped<OtpService>();
+        services.AddSingleton<TokenService>();
+        services.AddSingleton<AdminAccess>();
+
+        var sender = configuration[$"{OtpOptions.SectionName}:{nameof(OtpOptions.Sender)}"] ?? OtpSenders.WhatsApp;
+        if (sender == OtpSenders.Log)
+        {
+            if (environment.IsProduction())
+            {
+                throw new InvalidOperationException("Otp:Sender 'Log' is for development only. Use 'WhatsApp' in production.");
+            }
+
+            services.AddSingleton<IOtpSender, LogOtpSender>();
+        }
+        else if (sender == OtpSenders.WhatsApp)
+        {
+            services.AddOptions<WhatsAppOptions>().BindConfiguration(WhatsAppOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+            services.AddHttpClient<IOtpSender, WhatsAppOtpSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unknown Otp:Sender '{sender}'. Use '{OtpSenders.Log}' or '{OtpSenders.WhatsApp}'.");
+        }
+
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<IOptions<JwtOptions>>((bearer, jwt) =>
+            {
+                bearer.MapInboundClaims = false;
+                bearer.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidIssuer = jwt.Value.Issuer,
+                    ValidAudience = jwt.Value.Audience,
+                    IssuerSigningKey = jwt.Value.GetSecurityKey(),
+                    ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+                    NameClaimType = JwtRegisteredClaimNames.Sub,
+                    ClockSkew = TimeSpan.FromMinutes(1),
+                };
+            });
+        services.AddAuthorization();
+
+        services.AddOptions<RateLimitOptions>().BindConfiguration(RateLimitOptions.SectionName);
+        services.AddRateLimiter(limiter =>
+        {
+            limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+            // Sign-in: per IP, strict.
+            limiter.AddPolicy(AuthEndpoints.OtpRateLimitPolicy, http =>
+            {
+                var otp = http.RequestServices.GetRequiredService<IOptions<OtpOptions>>().Value;
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = otp.IpPermitLimit, Window = otp.IpWindow });
+            });
+
+            // Everything else: per signed-in user, or per IP when anonymous.
+            limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
+            {
+                var limits = http.RequestServices.GetRequiredService<IOptions<RateLimitOptions>>().Value;
+                var key = http.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value is { } sub
+                    ? "user:" + sub
+                    : "ip:" + (http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+                return RateLimitPartition.GetFixedWindowLimiter(key,
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = limits.PermitLimit, Window = limits.Window });
+            });
+
+            limiter.OnRejected = async (context, cancellationToken) =>
+            {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
+                    context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+                }
+
+                await Problems.WithCode(StatusCodes.Status429TooManyRequests, ErrorCodes.RateLimited, "Too many requests. Try again later.")
+                    .ExecuteAsync(context.HttpContext);
+            };
+        });
+
+        return services;
+    }
+
+    public static IEndpointRouteBuilder MapCoreEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapAuthEndpoints();
+        app.MapAgencyEndpoints();
+        app.MapMemberEndpoints();
+        app.MapAdminEndpoints();
+        return app;
+    }
+}
+
+public sealed class RateLimitOptions
+{
+    public const string SectionName = "RateLimits";
+
+    /// <summary>Requests per user (or per IP when anonymous) per <see cref="Window"/>.</summary>
+    public int PermitLimit { get; set; } = 300;
+
+    public TimeSpan Window { get; set; } = TimeSpan.FromMinutes(1);
 }
