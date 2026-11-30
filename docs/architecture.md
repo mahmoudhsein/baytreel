@@ -1,0 +1,574 @@
+# BaytReel for agencies: architecture
+
+Status: draft for review, Nov 30, 2026. No application code exists yet; this document is the plan the
+code will follow. Decisions marked **Open** need an answer (from mahmoud or the pilot agency) before
+the phase that depends on them.
+
+## 1. What we are building
+
+Three AI products for real-estate agencies in Lebanon, sold under the BaytReel brand and built on one
+shared platform:
+
+| Product | What it does for the agency | How it is sold |
+| --- | --- | --- |
+| **BaytReel Fix** | Finds and proposes fixes for problems in the listings the agency already publishes: wrong Sale/Rent tags, bad prices, messy titles, duplicates, stale listings. Staff approve, edit or reject every fix and export the approved ones. | One-time service, priced by listing count |
+| **BaytReel Studio** | Creates new listings from agents' emails or notes (Arabic, English, French), social posts and reels, and paperwork drafts. | Subscription (Phase 3) |
+| **BaytReel Assistant** | Answers leads on the agency's own WhatsApp number (and a web chat widget), understands Lebanese dialect and Arabizi, suggests matching listings and hands the lead to the right agent. | Subscription (Phase 3) |
+
+First pilot: **Confidence Real Estate** (about 8,595 live listings on confidencerealestate.com).
+
+The demos in the project files show the intended output of each part and are the reference for
+screens and prompts: `listing-audit` (Fix findings), `photo-check` (photo checks and duplicate
+photos), `listing-writer-demo` (Studio listing writer), `social-studio` (posts, weekly plan),
+`document-drafter` (paperwork).
+
+### Principles
+
+1. **Nothing changes silently.** AI and rules propose; a person approves. This holds for Fix, for
+   Studio drafts and for anything sent to a lead that commits the agency (prices, availability,
+   appointments).
+2. **Multi-tenant from day one.** Every row that belongs to an agency carries `agency_id`, and every
+   query is filtered by it.
+3. **Portable.** Everything runs in Docker with only PostgreSQL and S3-compatible storage as
+   dependencies, so a dedicated private deployment for one agency is the same images with different
+   settings.
+4. **Generic core, real-estate first.** The core speaks of *catalog items* ("listings") with a typed
+   attribute bag defined per vertical. Only real estate is built now; nothing in the core should
+   assume bedrooms or square metres.
+5. **Same stack and habits as the existing BaytReel app** (`mahmoudhsein/homereel`), so code and
+   lessons carry over.
+6. **Official channels only.** WhatsApp through the Meta Cloud API, never unofficial libraries.
+   Agency websites are read only with the agency's written permission.
+
+## 2. Stack
+
+Taken from `homereel`, with the additions this product needs.
+
+| Layer | Choice | Notes |
+| --- | --- | --- |
+| API | ASP.NET Core minimal APIs, .NET 10 | Grouped by feature, as in homereel |
+| Background work | .NET Worker host (same solution) | Runs the job queue, scraper and AI batch work |
+| Database | PostgreSQL 17 + **pgvector** + `pg_trgm` + `unaccent` | EF Core (Npgsql), snake_case naming |
+| Queue | PostgreSQL table with `FOR UPDATE SKIP LOCKED` | No extra broker to run or pay for |
+| Object storage | S3 API: Cloudflare R2 in production, SeaweedFS locally (as homereel) | MinIO or any S3 store for private deployments |
+| AI (text, vision) | Claude via the official `Anthropic` .NET SDK | Structured outputs, Message Batches for bulk Fix runs, prompt caching |
+| Embeddings | Behind `IEmbeddingProvider`; **Open:** provider | See §7.3 |
+| Speech | Azure AI Speech fast transcription (as homereel voice fill) | Voice notes in Studio and WhatsApp |
+| Web | Vue 3 + Vite + TypeScript, vue-i18n, vue-router, Pinia | One app for all products; Arabic, English, French; RTL |
+| Browser video | Mediabunny / WebCodecs (as homereel) | Reels are rendered in the browser, not on the server |
+| Email in | Postmark Inbound (recommended) or SendGrid Inbound Parse, via webhook | Behind `IInboundMailProvider` |
+| WhatsApp | Meta WhatsApp Cloud API + Embedded Signup | Per-agency number for Assistant; BaytReel's own number for OTP |
+| Hosting | Azure Container Apps (api + worker), Azure Database for PostgreSQL Flexible Server, Azure Container Registry | **Open:** Container Apps vs App Service for Containers, see §11 |
+| Observability | OpenTelemetry → Azure Monitor / Application Insights | No personal data in logs |
+| Tests | xUnit + Testcontainers (Postgres with pgvector, SeaweedFS); Vitest | As homereel |
+
+## 3. Repository layout
+
+One monorepo. The top-level folders are the products, as decided; the web app lives in `web/` with
+the same split inside it, so one build serves every product.
+
+```
+baytreel/
+├── core/
+│   ├── BaytReel.Core/            # shared domain + infrastructure (library)
+│   ├── BaytReel.Api/             # HTTP host: composes core + enabled product modules
+│   ├── BaytReel.Worker/          # background host: job queue, scheduler, scraper
+│   └── BaytReel.Core.Tests/
+├── fix/
+│   ├── BaytReel.Fix/             # Fix module (library): checks orchestration, runs, review, export
+│   └── BaytReel.Fix.Tests/
+├── studio/
+│   ├── BaytReel.Studio/          # inbound email, listing drafts, social, documents
+│   └── BaytReel.Studio.Tests/
+├── assistant/
+│   ├── BaytReel.Assistant/       # messaging channels, conversations, matching, handoff
+│   └── BaytReel.Assistant.Tests/
+├── web/
+│   └── src/
+│       ├── core/                 # shell, sign-in, agency settings, listings browser, i18n
+│       ├── fix/
+│       ├── studio/
+│       └── assistant/            # includes the embeddable chat widget (separate Vite entry)
+├── deploy/
+│   ├── docker/                   # Dockerfiles for api (with web build) and worker
+│   ├── compose/                  # docker-compose for local dev and private deployments
+│   └── azure/                    # setup scripts (as homereel infra/)
+├── docs/
+└── BaytReel.slnx
+```
+
+**Dependency rule:** product modules depend on `BaytReel.Core`; they never reference each other.
+When one product needs another's data (Studio showing Fix findings for a draft, Assistant searching
+listings), it goes through a Core service or a Core event. Each product module exposes one
+`Add<Product>(services, config)` and one `Map<Product>Endpoints(app)` / `Register<Product>Jobs(...)`,
+which the API and Worker hosts call. A private deployment can leave a product out entirely.
+
+### Process model
+
+Two container images built from the same solution:
+
+- **api**: HTTP endpoints, webhooks (WhatsApp, inbound email), the web build in `wwwroot` (as
+  homereel). Webhooks only verify, store and enqueue; they never call the AI inline.
+- **worker**: runs jobs from the queue and the scheduler (nightly sync, cleanup, AI batches). Scales
+  separately and can be restarted without dropping HTTP traffic.
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    W[Agency staff<br/>web app]
+    L[Lead on WhatsApp]
+    C[Lead on web chat widget]
+    M[Agent emails]
+  end
+  subgraph BaytReel
+    API[api container]
+    WK[worker container]
+    PG[(PostgreSQL<br/>+ pgvector)]
+    S3[(S3 storage<br/>R2 / SeaweedFS)]
+  end
+  Meta[Meta WhatsApp<br/>Cloud API]
+  PM[Postmark Inbound]
+  CL[Claude API]
+  EMB[Embedding provider]
+  SITE[Agency public website]
+
+  W --> API
+  C --> API
+  L --> Meta --> API
+  M --> PM --> API
+  API --> PG
+  API --> S3
+  WK --> PG
+  WK --> S3
+  WK --> CL
+  WK --> EMB
+  WK --> Meta
+  WK --> SITE
+```
+
+## 4. Core
+
+### 4.1 Tenancy
+
+- **Agency** is the tenant. Every tenant-owned table has `agency_id uuid not null`, indexed first in
+  composite indexes.
+- An `ITenantContext` is set per request (from the signed-in user's selected agency) and per job
+  (from the job row). EF Core global query filters apply `agency_id = current` on every tenant
+  entity; a test sweeps all entity types to make sure none is missing the filter.
+- Inserts get `agency_id` from the context in `SaveChanges`, never from the request body.
+- Another agency's resource answers **404**, not 403 (homereel rule).
+- Postgres row-level security is a later hardening step (Phase 3) once the query-filter approach is
+  proven; the schema already supports it.
+- Storage keys are prefixed `agencies/{agencyId}/...`.
+- Platform admins (BaytReel staff) can switch into any agency for support; every such action is
+  written to the audit log.
+
+### 4.2 Accounts and sign-in
+
+- Sign-in with a WhatsApp OTP (authentication template, copy-code button), ported from homereel:
+  codes hashed, rate-limited per phone and IP, phones stored in E.164 with default region LB, `Log`
+  sender in Development.
+- **User** (a phone number, name, language) ↔ **Membership** (user, agency, role) ↔ **Agency**. One
+  person can belong to several agencies and picks one after sign-in.
+- Roles: `owner` (billing, products, members), `manager` (review, approve, settings), `agent`
+  (own drafts, own leads, Studio), `viewer`. Product-specific permissions map onto these roles; no
+  custom role editor in v1.
+- **Agent** profile per membership: display name, WhatsApp number for handoffs, REF prefix(es) and
+  areas they cover (used by Assistant routing, §7.4).
+- Staff invitations are `wa.me` links with a ready message (homereel pattern), sent by hand; no
+  automated outbound messages beyond the OTP and Assistant templates.
+
+### 4.3 Products and limits
+
+- `agency_products (agency_id, product, enabled, plan, limits jsonb, starts_at, ends_at)`.
+- Endpoints of a product are behind `.RequireProduct(Product.Fix)`; disabled products answer 404 and
+  are hidden in the web app.
+- Limits (listings per Fix run, emails per month, conversations per month, AI budget) are read from
+  `limits` with defaults per plan. Billing itself is Phase 3; usage is metered from Phase 0 so
+  pricing can be based on real numbers.
+
+### 4.4 Listings (catalog items)
+
+The shared model every product reads and writes.
+
+| Table | Purpose |
+| --- | --- |
+| `listings` | One row per catalog item: `agency_id`, `vertical` (`real_estate`), `source` (`scraper`, `studio`, `import`), `external_ref` (agency's REF, e.g. `CD143282`), `source_url`, `status` (`active`, `removed`, `draft`), `deal_type` (`sale`, `rent`), `category`, `title`, `description`, `price_amount`, `price_currency` (USD), `price_period`, `location` (area/district/governorate text + optional `area_id`), `attributes jsonb`, `content_hash`, `first_seen_at`, `last_seen_at`, `source_updated_at`, `embedding vector` |
+| `listing_versions` | Every change seen by the scraper or made by an approved edit: full snapshot + diff, so Fix can show "before" and verify that an approved fix went live |
+| `listing_photos` | URL/storage key, order, size, perceptual hashes (pHash/dHash), quality scores |
+| `listing_translations` | Title/description per language (`ar`, `en`, `fr`), with origin (`source`, `ai`, `edited`) |
+| `listing_tags` | Controlled-vocabulary tags (§4.9) with `source` and `confidence` |
+| `areas` | Lebanese locations: governorate › district › area, with Arabic/English/French names and spelling variants (Arabizi, French transliterations). Seeded and curated; used by checks, search and Assistant |
+
+**Vertical schema.** `attributes` is validated against a per-vertical definition registered in code
+(`IVerticalDefinition`): field names, types, units, allowed values, which fields a title is built
+from, and which rules apply. Real estate defines `property_type`, `bedrooms`, `bathrooms`,
+`size_sqm`, `land_sqm`, `floor`, `condition`, `furnished`, `payment_terms`, etc. Hot filter fields
+(bedrooms, size) get expression indexes on the jsonb. A future vertical (cars, for example) adds a
+definition, not a migration of the core.
+
+Personal data (owner name and phone) is never stored from scraped pages and never sent to the AI
+(homereel rule).
+
+### 4.5 Listing sources and the nightly sync
+
+Each agency has one or more `listing_sources`:
+
+- `website` (Phase 1, needed for Fix): a site adapter that knows how to enumerate and parse the
+  agency's public listing pages. Adapters are code (`ISiteAdapter`), one per website platform; the
+  first is Confidence's site. Prefer the site's sitemap or JSON endpoints over HTML when available.
+- `feed` (later): XML/CSV/JSON export from the agency's CRM, if it has one. Preferred over scraping
+  whenever an agency can provide it.
+- `manual`: listings created in Studio.
+
+Sync job (nightly per source, plus on demand):
+
+1. Enumerate listing URLs, fetch politely (per-host concurrency 1 to 2, delay, honest User-Agent,
+   honour robots.txt, back off on errors), with the agency's written permission on file.
+2. Parse to the vertical schema; store raw HTML in object storage for 30 days for debugging.
+3. Upsert by `(agency_id, source_id, external_ref)`; `content_hash` decides whether a new version is
+   written. Listings missing from the site for 2 consecutive runs become `removed`.
+4. For new or changed listings, enqueue: photo fingerprinting, feature tagging, embedding, and the
+   shared checks (§4.8). Unchanged listings cost nothing.
+5. Record a `sync_runs` row (counts, errors, duration) shown on the agency's settings page.
+
+The first full sync of ~8,600 listings with photos is a backfill job, rate-limited so it spreads over
+a night or two.
+
+### 4.6 Job queue
+
+A `jobs` table in Postgres, used by every module:
+
+- Columns: `id`, `agency_id` (nullable for platform jobs), `type`, `payload jsonb`, `status`
+  (`queued`, `running`, `done`, `failed`, `dead`), `priority`, `run_after`, `attempts`,
+  `max_attempts`, `locked_by`, `locked_until`, `idempotency_key` (unique), `last_error`, timestamps.
+- Workers claim with `SELECT … FOR UPDATE SKIP LOCKED` ordered by priority and `run_after`, holding a
+  lease (`locked_until`) that they renew; expired leases are reclaimed.
+- Retries with exponential backoff and jitter; after `max_attempts` the job is `dead` and shows on
+  the admin page.
+- **Fairness:** a per-agency concurrency cap so one agency's 8,000-listing Fix run cannot starve
+  another agency's WhatsApp replies. Interactive work (lead replies, Studio drafts) runs at higher
+  priority than bulk work.
+- Scheduled work (nightly sync, cleanups) is a `schedules` table read by the worker, which enqueues
+  jobs with an idempotency key per period so restarts never double-run.
+- Handlers are `IJobHandler<TPayload>` registered by each module. Tests run handlers directly.
+- `LISTEN/NOTIFY` wakes idle workers so interactive jobs start within a second.
+
+### 4.7 AI service
+
+All model calls go through Core's `IAiService`; no module talks to the SDK directly.
+
+- **Named tasks** (`fix.check_listing`, `studio.write_listing`, `assistant.understand`,
+  `assistant.reply`, `core.tag_features`, ...), each with: prompt version, model, effort, output
+  schema (structured outputs, as homereel voice fill), max tokens. Model choice per task is
+  configuration, so we can move tasks between Claude tiers by cost and quality (for example the
+  smallest current model for tagging and intent, a mid-tier model for writing and checks).
+- **Cost caps per agency.** Before a call, the service estimates cost and checks the agency's monthly
+  budget (`agency_products.limits.ai_budget_usd`); a soft cap warns managers, a hard cap stops bulk
+  work and keeps only interactive work (Assistant replies) running until a lower emergency limit.
+  After the call, actual token usage and cost are written to `ai_usage` (agency, task, model, input,
+  output, cached tokens, cost, job id). Prices per model live in config.
+- **Bulk work uses the Message Batches API** (Fix runs, backfill tagging): about half the price,
+  results within hours, which suits a one-time service.
+- **Prompt caching** for long, stable system prompts (Lebanese real-estate glossary, area list,
+  vertical schema).
+- **Validation after the model:** every structured answer is checked by code (the vertical schema,
+  rules), and values that would be rejected are dropped, as homereel's `ListingSuggestions.Clean`.
+- **Privacy:** no owner contact data, no lead phone numbers in prompts; leads are referred to by a
+  conversation-local id. Prompts and answers are kept 30 days for debugging, then only the usage row
+  remains. Private deployments can disable retention entirely.
+- Tests replace `IAiService` with a fake that returns canned structured answers.
+- Prompt changes are versioned in code, and each task has a small evaluation set (real, anonymised
+  examples from the pilot) run on demand before switching prompt or model.
+
+### 4.8 Shared listing checks
+
+Used by Fix (existing listings), Studio (new drafts before approval) and the nightly sync. A check
+produces **findings**:
+
+`finding (listing_id, check_code, severity [serious|missing|polish], field, current_value,
+suggested_value, explanation (ar/en/fr), evidence, confidence, source [rule|ai], check_version)`
+
+Two kinds of checks, run in this order:
+
+1. **Rules** (deterministic, free, instant), each a class implementing `IListingRule` for a
+   vertical. Real-estate rules for Phase 1:
+   - *Deal type vs price*: a "sale" priced like a monthly rent, or a "rent" priced like a sale, using
+     thresholds per category and the agency's own price distribution (e.g. sale < $15,000 or rent
+     > $15,000/month is suspicious; exact thresholds tuned on Confidence data).
+   - *Price is per m²*: sale price in the hundreds or low thousands while size is known and
+     price ÷ size is far below the area's median price per m² but price itself sits in the usual
+     per-m² range.
+   - *Price is an instalment or down payment*: price far below the area/category median and the
+     description mentions instalments, down payment, monthly payments (English, Arabic, French,
+     Arabizi keyword lists).
+   - *Price outlier*: price per m² outside a robust range (median ± k·MAD) for area × category ×
+     deal type, computed nightly from the agency's listings.
+   - *Missing key fields* for the category (size, bedrooms for apartments, price).
+   - *Title format*: slash-separated keyword lists, all caps, repeated words, REF inside the title,
+     mixed scripts; the suggested title is built from facts by the vertical's title template (as in
+     the listing-writer demo).
+   - *Stale*: not updated for N days (default 180) while still active, or the description mentions
+     a past date or "available from" in the past.
+   - *Exact duplicate*: same normalised REF twice.
+2. **AI review** (`fix.check_listing`): reads title, fields and description together and reports
+   disagreements (description says 3 bedrooms, field says 2), missing details stated in the text,
+   wrong category, typos and quality, in the shape of the listing-audit demo. It receives the rule
+   findings so it does not repeat them.
+
+**Near-duplicates** are a separate step (they compare listings, not one listing):
+
+- Candidates from pgvector similarity on the listing embedding (top-k within the same agency) plus
+  photo perceptual-hash matches (from photo-check: same photo used in two listings).
+- Then a structured comparison: same area, same category and deal type, size within 5%, bedrooms
+  equal, price within 10%, floor equal if known. A score combines these; pairs above a threshold
+  become a duplicate group (union-find), shown to the reviewer to choose which listing to keep.
+- Candidates that are genuinely different units in the same building (same photos of the lobby,
+  different floors) are why this is never automatic.
+
+Each check has a version; changing a rule creates new findings on the next run, never rewrites old
+ones.
+
+### 4.9 Feature auto-tagging
+
+`core.tag_features` extracts a controlled vocabulary from the description, fields and (optionally)
+photos: `sea_view`, `mountain_view`, `generator`, `solar`, `24h_electricity`, `terrace`, `garden`,
+`furnished`, `semi_furnished`, `under_construction`, `parking`, `elevator`, `pool`, `new_building`,
+and so on. The vocabulary lives in the vertical definition with labels in three languages and
+dialect synonyms ("موتور", "اشتراك", "taqa shamsiye"). Tags carry `source` (`rule`, `ai`, `staff`) and
+`confidence`; staff edits win. Tags feed search filters (Assistant), listing writing (Studio) and the
+"missing feature in fields" check (Fix).
+
+### 4.10 Object storage, files and audit
+
+- `IObjectStorage` (S3 API, pre-signed PUT/GET as homereel; the API never streams large files).
+  Keys: `agencies/{agencyId}/{module}/{...}`.
+- `files` table for every stored object (owner module, content type, size, checksum, retention).
+- `audit_log` for every approval, edit, rejection, export, setting change and admin impersonation:
+  who, when, what, before/after.
+
+## 5. BaytReel Fix
+
+A one-time cleanup engagement over the agency's existing listings. Never writes to the agency's
+website or CRM; the output is an export the agency applies, which the next nightly sync verifies.
+
+### Flow
+
+1. **Quote.** After the first sync, the platform admin sees the live listing count and a price from
+   the price table (per-listing bands). Agreed price and scope are stored on the `fix_engagement`.
+2. **Run.** A `fix_run` takes a snapshot of the agency's active listings, runs rules on all of them,
+   AI review through the Batch API, near-duplicate detection, and stores findings. Progress shows in
+   the web app. A run over ~8,600 listings is designed to finish overnight.
+3. **Proposed fixes.** Findings with a concrete suggestion become `fix_proposals` (field, old value,
+   new value). Findings without one (for example "description and fields disagree, check which is
+   right") become review items with a free-text or field edit.
+4. **Review screen** (team-shared):
+   - Queue filtered by severity, check type, area, agent (by REF prefix), status.
+   - Per listing: original (as published, with link) beside the proposed version, findings listed
+     with explanations, as in the listing-audit demo.
+   - Per proposal: **approve**, **edit then approve**, **reject** (with optional reason). Bulk
+     approve is allowed only within one check type on a filtered list, and only for rule-based fixes.
+   - Duplicate groups: choose the listing to keep and mark the others "remove" or "not a duplicate".
+   - Assignment to a reviewer, comments, and a full history per proposal (audit log).
+   - Live updates for everyone reviewing (simple polling first; SignalR later if needed).
+5. **Export.** Approved fixes as XLSX/CSV: one row per listing with REF, link, field, old value, new
+   value, reason; a separate sheet for listings to remove and duplicate groups. Optionally a
+   per-agent export (by REF prefix) so each agent fixes their own listings.
+6. **Verification.** After export, each nightly sync compares the live listing with the approved
+   value and marks proposals `applied` when they match; a progress view shows how much of the
+   cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
+
+### Data
+
+`fix_engagements`, `fix_runs`, `fix_findings` (link to core findings), `fix_proposals` (status:
+`proposed`, `approved`, `edited`, `rejected`, `exported`, `applied`), `fix_duplicate_groups`,
+`fix_exports`, `fix_comments`.
+
+## 6. BaytReel Studio
+
+### 6.1 New listings from agent emails and notes
+
+1. **Inbox per agency.** Each agency gets an address like `confidence@in.baytreel.com` (or a
+   forwarding address on its own domain). Postmark Inbound posts each email as JSON to
+   `/webhooks/email/postmark`; the webhook verifies the request (basic-auth secret + IP allow-list),
+   stores the raw message and attachments in object storage, writes an `inbound_messages` row and
+   enqueues `studio.process_email`. Only senders who are members of the agency (by email on their
+   agent profile) are accepted; others are held for a manager.
+2. **Read.** Text body, PDF and Word attachments (text extraction), photos (kept as listing photos,
+   fingerprinted), voice notes (Azure Speech). Claude reads images and scanned PDFs directly.
+3. **Draft.** `studio.write_listing` produces the listing in the vertical schema: fields, title from
+   the title template, description in Arabic, English and French, tags. Validation drops impossible
+   values; missing facts stay empty and are flagged, never invented.
+4. **Check.** Shared checks (§4.8) and a duplicate search against the agency's existing listings
+   ("this looks like CD143282, already online").
+5. **Approve.** A manager sees the email beside the draft, edits, approves or rejects. Approved
+   listings are exported (copy-ready text per language, CSV row in the agency's CRM format) or, if the
+   agency's CRM has an API, pushed later (**Open**, depends on Confidence's system).
+
+The same pipeline starts from a **note**: pasted text, a voice note recorded in the web app (homereel
+voice fill), or photos uploaded with a few words.
+
+### 6.2 Social studio
+
+- Posts for a listing (caption per language and platform, hashtags), themed posts (area guides,
+  market notes, seasonal), and a weekly plan picking listings to promote, as in the social-studio
+  demo. Facts the checks could not confirm are left out of the copy.
+- Cover suggestion: best photo behind the agency's branded frame (photo-check scores).
+- **Reels from photos, rendered in the browser** (Mediabunny/WebCodecs, ported from homereel): the
+  server produces a reel *plan* (photo order, text overlays, durations, music track choice from a
+  licensed library); the browser renders and downloads the MP4. No server-side video processing.
+- Publishing is manual in v1 (download and post); scheduling to Meta/Instagram APIs is a later
+  option.
+
+### 6.3 Document drafter
+
+Templates for reservation agreement, lease, purchase offer and sale mandate (as in the
+document-drafter demo), bilingual Arabic/English, filled from a listing plus form fields. Templates
+are versioned files per agency (the agency can supply its own wording). Output: print-ready HTML →
+PDF in the browser, and DOCX. Every document carries a "review before signing" notice, and blanks
+that are still empty are highlighted. AI is used only to adapt clauses on request, never to fill
+legal terms silently.
+
+## 7. BaytReel Assistant
+
+### 7.1 Messaging abstraction
+
+`IMessagingChannel` with implementations `WhatsAppCloudChannel` and `WebChatChannel` (later possibly
+Instagram/Messenger, same Meta platform). Core concepts are channel-neutral:
+
+`contacts` (a lead: channel identities, name if given, language, consent/opt-out), `conversations`
+(agency, contact, channel, state: `bot`, `waiting_agent`, `agent`, `closed`; assigned agent),
+`messages` (direction, type, text, media keys, template name, delivery status, AI task id).
+
+Inbound flow: webhook → verify signature (`X-Hub-Signature-256` for Meta) → store message →
+enqueue `assistant.handle_message` → reply via the channel. Replies are sent from the worker, so
+webhook responses are immediate and Meta never retries because of slow AI calls.
+
+### 7.2 Connecting the agency's WhatsApp number (setup section)
+
+- Meta **Embedded Signup** in the agency's settings: the agency owner logs in with Facebook, picks or
+  creates its WhatsApp Business Account and number; BaytReel receives the WABA id, phone number id and
+  a token, stored encrypted (ASP.NET Data Protection keys in Key Vault).
+- Checklist in the UI: business verification status, display name approval, number quality rating,
+  messaging limit tier, webhook subscribed, message templates approved (handoff notice, follow-up,
+  agent notification).
+- BaytReel needs to be a Meta Tech Provider (or use a solution partner) for Embedded Signup.
+  **Open:** confirm the path and timeline with Meta before Phase 2b starts; it can take weeks.
+- Rules: replies free-form only within 24 hours of the lead's last message; outside it only approved
+  templates. Opt-out words stop all automated messages.
+
+### 7.3 Understanding leads and matching listings
+
+1. **Understand** (`assistant.understand`): detect language and script (Arabic, Lebanese dialect,
+   Arabizi such as "badde chi 2 bedroom bel Achrafieh", English, French, mixed) and extract a search
+   intent: deal type, categories, areas (resolved against `areas` with spelling variants), budget,
+   bedrooms, size, must-have tags, timeline; or other intents (question about a specific REF,
+   request for a visit, wants a human, off-topic).
+2. **Search** (hybrid):
+   - Hard filters from the intent (deal type, area set incl. neighbouring areas, price range with
+     tolerance, bedrooms).
+   - Full-text: Postgres `tsvector` over title/description in all languages, plus `pg_trgm` on area
+     names and Arabizi transliterations.
+   - Semantic: pgvector cosine similarity between the lead's request and listing embeddings.
+   - Merge with reciprocal-rank fusion, then boost by tags matched and freshness.
+3. **Reply** (`assistant.reply`): a short answer in the lead's language and register (dialect for
+   dialect, Arabizi for Arabizi) with up to 3 listing cards (title, price, area, link to the agency's
+   page, photo). Facts in the reply come only from listing data; the model is told to say it will
+   check with an agent when unsure. Follow-up questions narrow the search.
+4. **Embeddings.** `IEmbeddingProvider` with a multilingual model that handles Arabic well. Options:
+   Voyage AI multilingual (hosted, Anthropic's recommended partner), Azure OpenAI embeddings (same
+   Azure account), or an open model such as BGE-M3 run in our own container (needed for a fully
+   private deployment). **Open:** choose after a small test on Confidence listings and real Arabizi
+   messages; the column dimension is fixed per provider, so switching means re-embedding (a job).
+
+### 7.4 Handoff to agents
+
+- Triggers: lead asks for a person, wants a visit or call, asks about price negotiation or
+  paperwork, sends something the bot cannot handle, or a configured number of turns without a match.
+- Routing, in order (configurable per agency): the agent who owns the listing being discussed
+  (**by REF prefix**, e.g. `CD` → agent X; **Open: confirm with Confidence** that prefixes map to
+  agents), the agent covering the lead's area, round-robin among on-duty agents.
+- The agent gets a WhatsApp template notification with a summary (what the lead wants, listings
+  shown) and a link to the conversation in the web app, where they reply through the agency number;
+  the bot stays silent while a human owns the conversation and resumes only when the agent hands it
+  back or after a configurable quiet period.
+- Office hours and out-of-hours message per agency.
+
+### 7.5 Web chat widget
+
+A small script the agency adds to its website (separate Vite entry, no framework weight on the host
+page), talking to `WebChatChannel` over HTTPS (polling or SSE first). Same conversation model,
+handoff and search; lead can switch to WhatsApp with a `wa.me` link.
+
+## 8. Web app
+
+- One Vue 3 app, `web/src/{core,fix,studio,assistant}`, lazy-loaded per product so an agency without
+  Studio never downloads it. Navigation shows only enabled products.
+- Languages: English, Arabic and French from Phase 0 for every string (vue-i18n); full RTL polish and
+  mobile layouts are Phase 3, but logical CSS properties are used from the start (homereel rule).
+- Desktop-first for review screens (Fix, Studio approvals), mobile-friendly for agents (notes,
+  handoffs).
+- API calls only through `src/api/`; errors as problem details with machine-readable codes mapped to
+  i18n keys (homereel pattern).
+
+## 9. Deployment
+
+- **Images:** `baytreel-api` (API + web build in `wwwroot`) and `baytreel-worker`, multi-stage
+  Dockerfiles, built and pushed by CI to Azure Container Registry, tagged with the commit SHA.
+- **Cloud (SaaS):** Azure Container Apps environment with the two apps; Azure Database for
+  PostgreSQL Flexible Server with `vector`, `pg_trgm` and `unaccent` allow-listed; Cloudflare R2
+  bucket(s); Key Vault for secrets; Application Insights. Migrations run as a one-off job before the
+  new revision takes traffic (not on app start, to avoid two replicas racing).
+- **Private deployment:** `deploy/compose/docker-compose.private.yml` with api, worker,
+  `pgvector/pgvector:pg17`, and MinIO or SeaweedFS; one `.env` file. Same images, settings select
+  providers (embedding model, mail provider). A single-tenant install is simply one agency row.
+- **Local development:** `docker compose up -d` for Postgres (pgvector image) and SeaweedFS, then
+  `dotnet run` for api and worker and `npm run dev` for the web, as homereel.
+- **CI (GitHub Actions):** build + test (.NET with Testcontainers, web lint/test/build), build
+  images, deploy `main` to staging automatically and production on a manual approval, health check
+  after deploy (homereel pattern).
+- **Environments:** local, staging (pilot data copy, test WhatsApp number), production.
+
+## 10. Phases
+
+| Phase | Scope | Done when |
+| --- | --- | --- |
+| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, WhatsApp OTP; products per agency; job queue + scheduler; AI service with cost caps and usage ledger; object storage; listing model + vertical schema (real estate); Confidence site adapter and nightly sync; feature tagging; embeddings; shared rule checks; admin page | All Confidence listings synced nightly with versions, tags and rule findings; one agency signed in with roles |
+| **1 Fix** | AI review (batches), near-duplicates, Fix engagements/runs, review screen, export, verification, summary report, quote calculator | Confidence completes a cleanup: findings reviewed, export delivered, applied fixes verified by the sync |
+| **2 Studio** | Inbound email + notes → drafts → checks → approve → export; social studio (posts, plan, browser reels); document drafter | Confidence agents create real listings from email and staff approve them |
+| **2b Assistant** | Embedded Signup + setup checklist, messaging abstraction, WhatsApp channel, understanding (dialect, Arabizi), hybrid search, replies, handoff and routing, agent inbox, web chat widget | Confidence's number answers real leads with an agent handoff rate and reply quality agreed with them |
+| **3 Polish** | Arabic RTL and mobile polish, limits enforcement, billing and invoices, Postgres RLS, usage dashboards, self-serve onboarding | A second agency can be onboarded without code changes |
+
+Phase 2b can overlap Phase 2 once Meta approval is in progress, since it depends mostly on Phase 0.
+
+## 11. Open questions
+
+1. **Hosting:** Azure Container Apps (recommended: two apps, separate scaling, jobs for migrations)
+   vs App Service for Containers (closer to homereel's current setup). Either runs the same images.
+2. **Embedding provider** (§7.3): Voyage AI vs Azure OpenAI vs self-hosted BGE-M3. Decide after a
+   test on real Arabic and Arabizi text.
+3. **Confidence's system:** do they have a CRM with an export or API? If yes, use it instead of (or
+   alongside) scraping, and Studio can push approved listings.
+4. **Written permission** from Confidence to read their public site nightly, and a contact for
+   questions about their listings.
+5. **REF prefixes:** do prefixes like `CD`, `FS`, `TO` identify agents or offices? This drives Fix
+   per-agent exports and Assistant routing.
+6. **Meta Tech Provider** status for Embedded Signup, or work through a solution partner.
+7. **Fix pricing bands** by listing count, and whether the price includes one re-run after the
+   agency applies fixes.
+8. **Relationship with HomeFinder** (the seeker assistant planned in homereel's spec): the agency
+   Assistant here runs on each agency's own number and only its listings. Should the two share code
+   (the understanding and search parts) later, and should agency listings ever feed HomeFinder? Not
+   needed for Phase 2b, but worth deciding before Assistant code starts.
+9. **Data retention** for lead conversations and inbound emails (proposal: 12 months, configurable per
+   agency, deletion on request).
+10. **Repo name vs code name:** this repo uses `BaytReel.*` namespaces (no separate code name).
+    Confirm.
+
+## 12. Reuse from homereel
+
+Port (copy and adapt, not a shared package, since the repos evolve separately): WhatsApp OTP sender,
+OTP service and token service; `PhoneNumberNormalizer`; problem-details helpers and validation codes;
+S3 storage with pre-signed URLs; Claude structured-output extractor pattern; Azure Speech
+transcriber with retry; Mediabunny loading and browser video pipeline; web `api/` client and error
+mapping; i18n setup; CI workflow and Azure setup scripts; Testcontainers fixtures.
