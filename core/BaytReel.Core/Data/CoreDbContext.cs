@@ -6,6 +6,7 @@ using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Sources;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -57,6 +58,7 @@ public sealed class CoreDbContext : DbContext
     public DbSet<ListingSource> ListingSources => Set<ListingSource>();
     public DbSet<SourceListing> SourceListings => Set<SourceListing>();
     public DbSet<ListingVersion> ListingVersions => Set<ListingVersion>();
+    public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -164,6 +164,76 @@ public sealed class ListingStore(CoreDbContext db, ITenantContext tenant, Vertic
         return new UpsertResult(listing.Id, outcome, problems);
     }
 
+    /// <summary>
+    /// Marks listings that complete syncs no longer find (architecture §4.5, removal): possibly removed
+    /// after <paramref name="possiblyRemovedAfter"/> runs, removed after <paramref name="removedAfter"/>,
+    /// counting only runs that missed it in every source. Writes a version for each change.
+    /// </summary>
+    /// <returns>How many listings became possibly removed and removed.</returns>
+    public async Task<(int PossiblyRemoved, int Removed)> MarkMissingAsync(
+        ListingSource source,
+        DateTimeOffset seenSince,
+        int possiblyRemovedAfter,
+        int removedAfter,
+        CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var missing = await db.Set<SourceListing>()
+            .Where(s => s.SourceId == source.Id && s.LastSeenAt < seenSince)
+            .ToListAsync(cancellationToken);
+        foreach (var row in missing)
+        {
+            row.MissedCompleteRuns++;
+            row.MissingSince ??= now;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        var listingIds = missing.Select(m => m.ListingId).Distinct().ToList();
+        var leastMissed = await db.Set<SourceListing>()
+            .Where(s => listingIds.Contains(s.ListingId))
+            .GroupBy(s => s.ListingId)
+            .Select(g => new { ListingId = g.Key, Missed = g.Min(s => s.MissedCompleteRuns) })
+            .ToDictionaryAsync(x => x.ListingId, x => x.Missed, cancellationToken);
+
+        var possiblyRemoved = 0;
+        var removed = 0;
+        foreach (var chunk in listingIds.Chunk(500))
+        {
+            var listings = await db.Set<Listing>().Include(l => l.Photos)
+                .Where(l => chunk.Contains(l.Id) && (l.Status == ListingStatus.Active || l.Status == ListingStatus.PossiblyRemoved))
+                .ToListAsync(cancellationToken);
+            foreach (var listing in listings)
+            {
+                var missed = leastMissed.GetValueOrDefault(listing.Id);
+                var next = missed >= removedAfter ? ListingStatus.Removed
+                    : missed >= possiblyRemovedAfter ? ListingStatus.PossiblyRemoved
+                    : listing.Status;
+                if (next == listing.Status)
+                {
+                    continue;
+                }
+
+                var before = Snapshot(listing);
+                listing.Status = next;
+                listing.UpdatedAt = now;
+                AddVersion(listing, before, ListingActor.Sync, source.Id, ["status"], now);
+                if (next == ListingStatus.Removed)
+                {
+                    removed++;
+                }
+                else
+                {
+                    possiblyRemoved++;
+                }
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return (possiblyRemoved, removed);
+    }
+
     /// <summary>Normalizes the content and drops what the vertical rejects.</summary>
     internal static (ListingContent Content, List<AttributeProblem> Problems) Clean(VerticalDefinition vertical, ListingContent input)
     {

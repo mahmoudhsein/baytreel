@@ -23,6 +23,12 @@ public class ListingSource : ITenantOwned
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// Where the agency's written permission to read its website is filed (document, date). A website
+    /// source without it never syncs (architecture §4.5).
+    /// </summary>
+    public string? PermissionNote { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -109,6 +115,7 @@ public class ListingSourceConfiguration : IEntityTypeConfiguration<ListingSource
         builder.Property(s => s.Name).HasMaxLength(120);
         builder.Property(s => s.Vertical).HasMaxLength(40);
         builder.Property(s => s.Config).AsJsonb();
+        builder.Property(s => s.PermissionNote).HasMaxLength(500);
         builder.HasIndex(s => new { s.AgencyId, s.Name }).IsUnique();
     }
 }
