@@ -1,0 +1,170 @@
+using System.Text.RegularExpressions;
+using BaytReel.Core.Audit;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Products;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Web;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Core.Features.Agencies;
+
+public sealed record AgencyResponse(Guid Id, string Name, string Slug, MemberRole Role, IReadOnlyList<Product> Products);
+
+public sealed record AgencyProfileDto(
+    string? DisplayNameEn,
+    string? DisplayNameAr,
+    string? DisplayNameFr,
+    string? PrimaryColor,
+    string? Website,
+    IReadOnlyList<string>? OfficePhones,
+    string? WhatsAppNumber,
+    string? AddressLine,
+    string? RefPattern)
+{
+    public static AgencyProfileDto From(AgencyProfile p) => new(
+        p.DisplayNameEn, p.DisplayNameAr, p.DisplayNameFr, p.PrimaryColor, p.Website,
+        p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.RefPattern);
+}
+
+/// <summary>The current agency (X-Agency-Id) and its profile.</summary>
+public static partial class AgencyEndpoints
+{
+    public static IEndpointRouteBuilder MapAgencyEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/agency").WithTags("Agency");
+        group.MapGet("", GetAgency).RequireAgency().WithName("GetAgency");
+        group.MapGet("/profile", GetProfile).RequireAgency().WithName("GetAgencyProfile");
+        group.MapPut("/profile", UpdateProfile).RequireAgency(MemberRole.Manager).WithName("UpdateAgencyProfile");
+        return app;
+    }
+
+    private static async Task<Results<Ok<AgencyResponse>, ProblemHttpResult>> GetAgency(
+        CoreDbContext db, ITenantContext tenant, TimeProvider time, CancellationToken cancellationToken)
+    {
+        // RLS shows the current agency's row only; the filter below is for clarity.
+        var agency = await db.Agencies.AsNoTracking().SingleOrDefaultAsync(a => a.Id == tenant.AgencyId, cancellationToken);
+        if (agency is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var now = time.GetUtcNow();
+        var products = (await db.AgencyProducts.AsNoTracking().ToListAsync(cancellationToken))
+            .Where(p => p.IsActiveAt(now))
+            .Select(p => p.Product)
+            .Order()
+            .ToList();
+        return TypedResults.Ok(new AgencyResponse(agency.Id, agency.Name, agency.Slug, tenant.Role!.Value, products));
+    }
+
+    private static async Task<Ok<AgencyProfileDto>> GetProfile(CoreDbContext db, CancellationToken cancellationToken)
+    {
+        var profile = await db.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken) ?? new AgencyProfile();
+        return TypedResults.Ok(AgencyProfileDto.From(profile));
+    }
+
+    private static async Task<Results<Ok<AgencyProfileDto>, ValidationProblem>> UpdateProfile(
+        AgencyProfileDto request,
+        CoreDbContext db,
+        AuditLog audit,
+        IOptions<PhoneOptions> phoneOptions,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var region = phoneOptions.Value.DefaultRegion;
+
+        string? Text(string field, string? value, int max)
+        {
+            var v = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (v?.Length > max) errors[field] = [ValidationCodes.TooLong];
+            return v;
+        }
+
+        var profile = await db.AgencyProfiles.SingleOrDefaultAsync(cancellationToken);
+        var before = profile is null ? null : AgencyProfileDto.From(profile);
+        if (profile is null)
+        {
+            profile = new AgencyProfile();
+            db.AgencyProfiles.Add(profile);
+        }
+
+        profile.DisplayNameEn = Text("displayNameEn", request.DisplayNameEn, 120);
+        profile.DisplayNameAr = Text("displayNameAr", request.DisplayNameAr, 120);
+        profile.DisplayNameFr = Text("displayNameFr", request.DisplayNameFr, 120);
+        profile.AddressLine = Text("addressLine", request.AddressLine, 200);
+
+        profile.PrimaryColor = Text("primaryColor", request.PrimaryColor, 7);
+        if (profile.PrimaryColor is not null && !HexColor().IsMatch(profile.PrimaryColor))
+        {
+            errors["primaryColor"] = [ValidationCodes.Unsupported];
+        }
+
+        profile.Website = Text("website", request.Website, 200);
+        if (profile.Website is not null
+            && !(Uri.TryCreate(profile.Website, UriKind.Absolute, out var site) && site.Scheme is "https" or "http"))
+        {
+            errors["website"] = [ValidationCodes.Unsupported];
+        }
+
+        var phones = new List<string>();
+        foreach (var phone in request.OfficePhones ?? [])
+        {
+            if (PhoneNumberNormalizer.TryNormalize(phone, region, out var e164)) phones.Add(e164);
+            else errors["officePhones"] = [ValidationCodes.InvalidPhone];
+        }
+
+        if (phones.Count > 5) errors["officePhones"] = [ValidationCodes.TooMany];
+        profile.OfficePhones = phones.Distinct().ToList();
+
+        profile.WhatsAppNumber = null;
+        if (!string.IsNullOrWhiteSpace(request.WhatsAppNumber))
+        {
+            if (PhoneNumberNormalizer.TryNormalize(request.WhatsAppNumber, region, out var wa)) profile.WhatsAppNumber = wa;
+            else errors["whatsAppNumber"] = [ValidationCodes.InvalidPhone];
+        }
+
+        profile.RefPattern = Text("refPattern", request.RefPattern, 200);
+        if (profile.RefPattern is not null && !RefPatterns.IsValid(profile.RefPattern))
+        {
+            errors["refPattern"] = [ValidationCodes.Unsupported];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        profile.UpdatedAt = time.GetUtcNow();
+        var after = AgencyProfileDto.From(profile);
+        audit.Record(db, "agency.profile_updated", "agency_profile", null, before, after);
+        await db.SaveChangesAsync(cancellationToken);
+        return TypedResults.Ok(after);
+    }
+
+    [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    private static partial Regex HexColor();
+}
+
+/// <summary>Checks an agency's REF pattern: a .NET regex that compiles and has at most an optional "agent" group.</summary>
+public static class RefPatterns
+{
+    public static bool IsValid(string pattern)
+    {
+        try
+        {
+            var regex = new Regex(pattern, RegexOptions.None, TimeSpan.FromMilliseconds(50));
+            return regex.GetGroupNames().All(g => g is "0" or "agent");
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+}

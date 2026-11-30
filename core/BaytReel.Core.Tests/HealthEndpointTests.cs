@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace BaytReel.Core.Tests;
@@ -7,7 +8,9 @@ namespace BaytReel.Core.Tests;
 public class HealthEndpointTests(WebApplicationFactory<Program> factory)
     : IClassFixture<WebApplicationFactory<Program>>
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    private readonly HttpClient _client = factory
+        .WithWebHostBuilder(b => b.UseSetting("Database:MigrateOnStartup", "false"))
+        .CreateClient();
 
     [Fact]
     public async Task Health_ReturnsOk_WithoutTouchingDatabase()

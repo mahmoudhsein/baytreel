@@ -1,0 +1,160 @@
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Admin;
+using BaytReel.Core.Features.Members;
+using BaytReel.Core.Tenancy;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Core.Features.Auth;
+
+public sealed record RequestOtpRequest(string? PhoneNumber, string? Language);
+
+public sealed record RequestOtpResponse(string PhoneNumber, int ResendAfterSeconds, int ExpiresInSeconds);
+
+public sealed record VerifyOtpRequest(string? PhoneNumber, string? Code);
+
+public sealed record VerifyOtpResponse(string AccessToken, DateTimeOffset ExpiresAt, MeResponse Me);
+
+public sealed record MeResponse(Guid Id, string PhoneNumber, string? Name, string Language, bool IsPlatformAdmin, IReadOnlyList<MyAgency> Agencies);
+
+public sealed record MyAgency(Guid Id, string Name, string Slug, MemberRole Role);
+
+public static class AuthErrorCodes
+{
+    public const string OtpTooSoon = "otp_too_soon";
+    public const string OtpTooMany = "otp_too_many";
+    public const string OtpDeliveryFailed = "otp_delivery_failed";
+    public const string OtpInvalid = "otp_invalid";
+    public const string OtpExpired = "otp_expired";
+    public const string OtpAttemptsExceeded = "otp_attempts_exceeded";
+}
+
+/// <summary>
+/// Sign-in with a WhatsApp code. Signing in never creates agency access: a user sees only the
+/// agencies they were added to. Sign-in is platform work (it spans agencies), so it uses the
+/// platform role.
+/// </summary>
+public static class AuthEndpoints
+{
+    public const string OtpRateLimitPolicy = "otp";
+
+    public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
+    {
+        var auth = app.MapGroup("/api/auth").WithTags("Auth").RequireRateLimiting(OtpRateLimitPolicy);
+        auth.MapPost("/otp/request", RequestOtp).WithName("RequestOtp");
+        auth.MapPost("/otp/verify", VerifyOtp).WithName("VerifyOtp");
+
+        app.MapGet("/api/me", GetMe).WithTags("Auth").RequireAuthorization().WithName("GetMe");
+        return app;
+    }
+
+    private static async Task<Results<Accepted<RequestOtpResponse>, ValidationProblem, ProblemHttpResult>> RequestOtp(
+        RequestOtpRequest request,
+        OtpService otp,
+        IOptions<PhoneOptions> phoneOptions,
+        IOptions<OtpOptions> otpOptions,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, phoneOptions.Value.DefaultRegion, out var phoneNumber))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["phoneNumber"] = [string.IsNullOrWhiteSpace(request.PhoneNumber) ? ValidationCodes.Required : ValidationCodes.InvalidPhone],
+            });
+        }
+
+        OtpRequestResult result;
+        try
+        {
+            result = await otp.RequestAsync(phoneNumber, Languages.OrDefault(request.Language), cancellationToken);
+        }
+        catch (OtpDeliveryException)
+        {
+            return Problems.WithCode(StatusCodes.Status502BadGateway, AuthErrorCodes.OtpDeliveryFailed, "The code could not be sent. Try again.");
+        }
+
+        if (result.Outcome != OtpRequestOutcome.Sent)
+        {
+            http.Response.Headers.RetryAfter = ((int)Math.Ceiling(result.RetryAfter.TotalSeconds)).ToString();
+            return result.Outcome == OtpRequestOutcome.TooSoon
+                ? Problems.WithCode(StatusCodes.Status429TooManyRequests, AuthErrorCodes.OtpTooSoon, "Wait before requesting another code.")
+                : Problems.WithCode(StatusCodes.Status429TooManyRequests, AuthErrorCodes.OtpTooMany, "Too many codes requested. Try again later.");
+        }
+
+        return TypedResults.Accepted(
+            (string?)null,
+            new RequestOtpResponse(phoneNumber, (int)result.RetryAfter.TotalSeconds, (int)otpOptions.Value.CodeLifetime.TotalSeconds));
+    }
+
+    private static async Task<Results<Ok<VerifyOtpResponse>, ValidationProblem, ProblemHttpResult>> VerifyOtp(
+        VerifyOtpRequest request,
+        OtpService otp,
+        TokenService tokens,
+        IPlatformDb platformDb,
+        AdminAccess admin,
+        IOptions<PhoneOptions> phoneOptions,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, phoneOptions.Value.DefaultRegion, out var phoneNumber))
+        {
+            errors["phoneNumber"] = [ValidationCodes.InvalidPhone];
+        }
+
+        var code = request.Code?.Trim() ?? "";
+        if (code.Length != 6 || !code.All(char.IsAsciiDigit))
+        {
+            errors["code"] = [ValidationCodes.InvalidCode];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        switch (await otp.VerifyAsync(phoneNumber, code, cancellationToken))
+        {
+            case OtpVerifyOutcome.Expired:
+                return Problems.WithCode(StatusCodes.Status400BadRequest, AuthErrorCodes.OtpExpired, "The code has expired. Request a new one.");
+            case OtpVerifyOutcome.TooManyAttempts:
+                return Problems.WithCode(StatusCodes.Status400BadRequest, AuthErrorCodes.OtpAttemptsExceeded, "Too many wrong attempts. Request a new code.");
+            case OtpVerifyOutcome.Invalid:
+                return Problems.WithCode(StatusCodes.Status400BadRequest, AuthErrorCodes.OtpInvalid, "The code is not correct.");
+        }
+
+        await using var db = platformDb.Create();
+        var user = await UserDirectory.FindOrCreateAsync(db, phoneNumber, time, cancellationToken);
+        user.LastSignInAt = time.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+
+        var token = tokens.CreateFor(user.Id);
+        return TypedResults.Ok(new VerifyOtpResponse(token.Token, token.ExpiresAt, await LoadMeAsync(db, user, admin, cancellationToken)));
+    }
+
+    private static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> GetMe(
+        ITenantContext tenant, IPlatformDb platformDb, AdminAccess admin, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == tenant.UserId, cancellationToken);
+        return user is null ? Problems.NotFound() : TypedResults.Ok(await LoadMeAsync(db, user, admin, cancellationToken));
+    }
+
+    private static async Task<MeResponse> LoadMeAsync(CoreDbContext db, User user, AdminAccess admin, CancellationToken cancellationToken)
+    {
+        var agencies = await (
+                from m in db.Memberships
+                join a in db.Agencies on m.AgencyId equals a.Id
+                where m.UserId == user.Id && a.Status == Agencies.AgencyStatus.Active
+                orderby a.Name
+                select new MyAgency(a.Id, a.Name, a.Slug, m.Role))
+            .ToListAsync(cancellationToken);
+        return new MeResponse(user.Id, user.PhoneNumber, user.Name, user.Language, admin.IsAdmin(user.PhoneNumber), agencies);
+    }
+}

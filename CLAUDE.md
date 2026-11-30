@@ -68,9 +68,12 @@ cd web && npm run lint && npm test && npm run build
 ### Tenancy and security
 - Every tenant-owned table has `agency_id` and a Postgres RLS policy on `app.agency_id`; the app
   role has no `BYPASSRLS`. The tenant comes from `ITenantContext` (request or job), never from the
-  request body, and is set per transaction with `set_config(..., true)` so pooled connections never
-  leak it. EF Core query filters sit on top; never use `IgnoreQueryFilters` outside platform-admin
-  code paths, and never in a product module.
+  request body; `TenantCommandInterceptor` sets it on the connection while EF holds it and clears it
+  on close, so pooled connections never leak it. New tenant tables get their policies in the
+  migration with `Rls.TenantTable(...)`; `TenancyTests` fails for any table without RLS. Platform
+  code (sign-in, admin, scheduler) uses `IPlatformDb` (role `baytreel_platform`). EF Core query
+  filters sit on top; never use `IgnoreQueryFilters` outside platform-admin code paths, and never in
+  a product module.
 - Unique constraints include `agency_id`; foreign keys between tenant tables are composite
   `(agency_id, id)` where practical.
 - Another agency's resource answers 404, not 403.

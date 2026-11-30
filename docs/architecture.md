@@ -163,11 +163,15 @@ flowchart LR
 - **Postgres row-level security from Phase 0**, as the real boundary; the EF filters are the
   convenience layer on top. Every tenant table has a policy `agency_id =
   current_setting('app.agency_id')::uuid`. The app connects as a role that does not own the tables
-  and has no `BYPASSRLS`. The tenant is set with `set_config('app.agency_id', …, true)` (the
-  transaction-local form) at the start of each transaction by a `DbConnection`/transaction
-  interceptor, so a pooled connection never carries one request's tenant into the next; a query run
-  with no tenant set returns no rows rather than all rows. Platform work that spans agencies
-  (scheduler, admin pages, cross-agency reports) uses a separate, narrowly used role.
+  and has no `BYPASSRLS`. A connection interceptor sets `app.agency_id` (and `app.user_id`) with
+  `set_config` when EF opens a connection and clears it when EF closes it, which EF does around
+  every operation; Npgsql also resets session state (`DISCARD ALL`) before a pooled connection is
+  reused, so a pooled connection never carries one request's tenant into the next. (The
+  transaction-local form was tried first: EF doesn't wrap every query in a transaction, and an extra
+  statement in front of EF's batches breaks its row-count checks.) A query run with no tenant set
+  returns no rows rather than all rows. Platform work that spans agencies (sign-in, scheduler, admin
+  pages, cross-agency reports) uses a separate, narrowly used role (`baytreel_platform`), which has
+  its own policies rather than `BYPASSRLS`.
 - Jobs set their tenant explicitly from the job row before touching tenant data; a job with no
   tenant can only use the platform role.
 - Unique constraints and indexes on tenant data include `agency_id` (for example
