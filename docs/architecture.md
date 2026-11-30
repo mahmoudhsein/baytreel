@@ -15,7 +15,10 @@ shared platform:
 | **BaytReel Studio** | Creates new listings from agents' emails or notes (Arabic, English, French), social posts and reels, and paperwork drafts. | Subscription (Phase 3) |
 | **BaytReel Assistant** | Answers leads on the agency's own WhatsApp number (and a web chat widget), understands Lebanese dialect and Arabizi, suggests matching listings and hands the lead to the right agent. | Subscription (Phase 3) |
 
-First pilot: **Confidence Real Estate** (about 8,595 live listings on confidencerealestate.com).
+First pilot: **Confidence Real Estate** (about 8,595 live listings). The pilot sets the scale to
+design for, not the design: nothing in the code is specific to one agency. Anything that differs
+between agencies (listing source, REF format, price thresholds, routing, templates) is per-agency
+configuration.
 
 The demos in the project files show the intended output of each part and are the reference for
 screens and prompts: `listing-audit` (Fix findings), `photo-check` (photo checks and duplicate
@@ -52,13 +55,13 @@ Taken from `homereel`, with the additions this product needs.
 | Queue | PostgreSQL table with `FOR UPDATE SKIP LOCKED` | No extra broker to run or pay for |
 | Object storage | S3 API: Cloudflare R2 in production, SeaweedFS locally (as homereel) | MinIO or any S3 store for private deployments |
 | AI (text, vision) | Claude via the official `Anthropic` .NET SDK | Structured outputs, Message Batches for bulk Fix runs, prompt caching |
-| Embeddings | Behind `IEmbeddingProvider`; **Open:** provider | See §7.3 |
+| Embeddings | Azure OpenAI `text-embedding-3-small` by default, behind `IEmbeddingProvider` so it can be swapped | See §7.3 |
 | Speech | Azure AI Speech fast transcription (as homereel voice fill) | Voice notes in Studio and WhatsApp |
 | Web | Vue 3 + Vite + TypeScript, vue-i18n, vue-router, Pinia | One app for all products; Arabic, English, French; RTL |
 | Browser video | Mediabunny / WebCodecs (as homereel) | Reels are rendered in the browser, not on the server |
 | Email in | Postmark Inbound (recommended) or SendGrid Inbound Parse, via webhook | Behind `IInboundMailProvider` |
-| WhatsApp | Meta WhatsApp Cloud API + Embedded Signup | Per-agency number for Assistant; BaytReel's own number for OTP |
-| Hosting | Azure Container Apps (api + worker), Azure Database for PostgreSQL Flexible Server, Azure Container Registry | **Open:** Container Apps vs App Service for Containers, see §11 |
+| WhatsApp | Meta WhatsApp Cloud API | BaytReel's own number for sign-in OTP; per-agency numbers for Assistant come later (§7.2) |
+| Hosting | Azure Container Apps (api + worker), Azure Database for PostgreSQL Flexible Server, Azure Container Registry | Default; App Service for Containers runs the same images if preferred (§9) |
 | Observability | OpenTelemetry → Azure Monitor / Application Insights | No personal data in logs |
 | Tests | xUnit + Testcontainers (Postgres with pgvector, SeaweedFS); Vitest | As homereel |
 
@@ -173,8 +176,11 @@ flowchart LR
 - Roles: `owner` (billing, products, members), `manager` (review, approve, settings), `agent`
   (own drafts, own leads, Studio), `viewer`. Product-specific permissions map onto these roles; no
   custom role editor in v1.
-- **Agent** profile per membership: display name, WhatsApp number for handoffs, REF prefix(es) and
-  areas they cover (used by Assistant routing, §7.4).
+- **Agent** profile per membership: display name, WhatsApp number for handoffs, areas they cover,
+  and optionally the REF prefix(es) that identify their listings. Each agency sets a **REF pattern**
+  in its settings (for example "two letters then digits, letters = agent") or none; when set, Fix
+  can split exports per agent and Assistant can route by listing owner (§7.4). Agencies whose REFs
+  carry no meaning simply leave it empty.
 - Staff invitations are `wa.me` links with a ready message (homereel pattern), sent by hand; no
   automated outbound messages beyond the OTP and Assistant templates.
 
@@ -212,22 +218,34 @@ Personal data (owner name and phone) is never stored from scraped pages and neve
 
 ### 4.5 Listing sources and the nightly sync
 
-Each agency has one or more `listing_sources`:
+Each agency has one or more `listing_sources`, all behind one `IListingSource` interface that yields
+raw listings; everything after that (mapping, versions, checks) is shared. Which source an agency
+uses is configuration, so onboarding a new agency should not need code in the common case:
 
-- `website` (Phase 1, needed for Fix): a site adapter that knows how to enumerate and parse the
-  agency's public listing pages. Adapters are code (`ISiteAdapter`), one per website platform; the
-  first is Confidence's site. Prefer the site's sitemap or JSON endpoints over HTML when available.
-- `feed` (later): XML/CSV/JSON export from the agency's CRM, if it has one. Preferred over scraping
-  whenever an agency can provide it.
+- `file` (Phase 0): CSV or XLSX upload of the agency's listings (a CRM or spreadsheet export). A
+  column-mapping screen maps the agency's columns to the vertical schema once; the mapping is saved
+  and reused for the next upload. Works for any agency, with or without a website.
+- `feed` (Phase 0/1): a URL the worker fetches on a schedule, in XML, JSON or CSV (many CRMs and
+  portals publish one), with the same saved mapping.
+- `website` (Phase 1): reads the agency's public listing pages. A **generic adapter** configured per
+  agency (sitemap or listing-index URL, CSS/JSON selectors for each field, REF pattern) covers most
+  sites; a coded `ISiteAdapter` is written only for a website platform the generic one can't handle,
+  and then serves every agency on that platform. Prefer the site's sitemap or JSON endpoints over
+  HTML.
+- `api` (later): a CRM's API, when an agency's CRM has one; one connector per CRM product.
 - `manual`: listings created in Studio.
 
-Sync job (nightly per source, plus on demand):
+When an agency has a feed or API, it is preferred over reading the website.
 
-1. Enumerate listing URLs, fetch politely (per-host concurrency 1 to 2, delay, honest User-Agent,
-   honour robots.txt, back off on errors), with the agency's written permission on file.
-2. Parse to the vertical schema; store raw HTML in object storage for 30 days for debugging.
+Sync job (nightly per scheduled source, on each upload for `file`, plus on demand):
+
+1. Fetch: for `website`, enumerate listing URLs and fetch politely (per-host concurrency 1 to 2,
+   delay, honest User-Agent, honour robots.txt, back off on errors), with the agency's written
+   permission on file. For `feed` and `file`, read the rows.
+2. Map to the vertical schema; store the raw page, feed or file in object storage for 30 days for
+   debugging. Rows that fail mapping are listed on the source's page, not silently dropped.
 3. Upsert by `(agency_id, source_id, external_ref)`; `content_hash` decides whether a new version is
-   written. Listings missing from the site for 2 consecutive runs become `removed`.
+   written. Listings missing from a full source (website, feed, or a file marked as the complete list) for 2 consecutive runs become `removed`.
 4. For new or changed listings, enqueue: photo fingerprinting, feature tagging, embedding, and the
    shared checks (§4.8). Unchanged listings cost nothing.
 5. Record a `sync_runs` row (counts, errors, duration) shown on the agency's settings page.
@@ -295,7 +313,7 @@ Two kinds of checks, run in this order:
    vertical. Real-estate rules for Phase 1:
    - *Deal type vs price*: a "sale" priced like a monthly rent, or a "rent" priced like a sale, using
      thresholds per category and the agency's own price distribution (e.g. sale < $15,000 or rent
-     > $15,000/month is suspicious; exact thresholds tuned on Confidence data).
+     > $15,000/month is suspicious; defaults per category, adjustable per agency, and checked against the agency's own price distribution).
    - *Price is per m²*: sale price in the hundreds or low thousands while size is known and
      price ÷ size is far below the area's median price per m² but price itself sits in the usual
      per-m² range.
@@ -363,7 +381,7 @@ website or CRM; the output is an export the agency applies, which the next night
    new value). Findings without one (for example "description and fields disagree, check which is
    right") become review items with a free-text or field edit.
 4. **Review screen** (team-shared):
-   - Queue filtered by severity, check type, area, agent (by REF prefix), status.
+   - Queue filtered by severity, check type, area, agent (when the agency's REF pattern identifies agents), status.
    - Per listing: original (as published, with link) beside the proposed version, findings listed
      with explanations, as in the listing-audit demo.
    - Per proposal: **approve**, **edit then approve**, **reject** (with optional reason). Bulk
@@ -373,7 +391,7 @@ website or CRM; the output is an export the agency applies, which the next night
    - Live updates for everyone reviewing (simple polling first; SignalR later if needed).
 5. **Export.** Approved fixes as XLSX/CSV: one row per listing with REF, link, field, old value, new
    value, reason; a separate sheet for listings to remove and duplicate groups. Optionally a
-   per-agent export (by REF prefix) so each agent fixes their own listings.
+   per-agent export (when the REF pattern identifies agents) so each agent fixes their own listings.
 6. **Verification.** After export, each nightly sync compares the live listing with the approved
    value and marks proposals `applied` when they match; a progress view shows how much of the
    cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
@@ -388,7 +406,7 @@ website or CRM; the output is an export the agency applies, which the next night
 
 ### 6.1 New listings from agent emails and notes
 
-1. **Inbox per agency.** Each agency gets an address like `confidence@in.baytreel.com` (or a
+1. **Inbox per agency.** Each agency gets an address like `<agency-slug>@in.baytreel.com` (or a
    forwarding address on its own domain). Postmark Inbound posts each email as JSON to
    `/webhooks/email/postmark`; the webhook verifies the request (basic-auth secret + IP allow-list),
    stores the raw message and attachments in object storage, writes an `inbound_messages` row and
@@ -403,7 +421,7 @@ website or CRM; the output is an export the agency applies, which the next night
    ("this looks like CD143282, already online").
 5. **Approve.** A manager sees the email beside the draft, edits, approves or rejects. Approved
    listings are exported (copy-ready text per language, CSV row in the agency's CRM format) or, if the
-   agency's CRM has an API, pushed later (**Open**, depends on Confidence's system).
+   agency's CRM has an API, pushed later through the same CRM connector as the `api` source (§4.5).
 
 The same pipeline starts from a **note**: pasted text, a voice note recorded in the web app (homereel
 voice fill), or photos uploaded with a few words.
@@ -433,29 +451,45 @@ legal terms silently.
 
 ### 7.1 Messaging abstraction
 
-`IMessagingChannel` with implementations `WhatsAppCloudChannel` and `WebChatChannel` (later possibly
-Instagram/Messenger, same Meta platform). Core concepts are channel-neutral:
+`IMessagingChannel` with implementations `WebChatChannel` (first) and `WhatsAppCloudChannel`
+(later, §7.2); Instagram/Messenger could follow on the same Meta platform. Core concepts are
+channel-neutral:
 
 `contacts` (a lead: channel identities, name if given, language, consent/opt-out), `conversations`
 (agency, contact, channel, state: `bot`, `waiting_agent`, `agent`, `closed`; assigned agent),
 `messages` (direction, type, text, media keys, template name, delivery status, AI task id).
 
-Inbound flow: webhook → verify signature (`X-Hub-Signature-256` for Meta) → store message →
-enqueue `assistant.handle_message` → reply via the channel. Replies are sent from the worker, so
-webhook responses are immediate and Meta never retries because of slow AI calls.
+Inbound flow: message arrives (web chat POST, or Meta webhook verified with `X-Hub-Signature-256`)
+→ store message → enqueue `assistant.handle_message` → reply via the channel. Replies are produced
+in the worker, so requests return immediately (web chat receives the reply over SSE/polling) and Meta
+never retries because of slow AI calls.
 
-### 7.2 Connecting the agency's WhatsApp number (setup section)
+### 7.2 Channels and their order
 
-- Meta **Embedded Signup** in the agency's settings: the agency owner logs in with Facebook, picks or
-  creates its WhatsApp Business Account and number; BaytReel receives the WABA id, phone number id and
-  a token, stored encrypted (ASP.NET Data Protection keys in Key Vault).
-- Checklist in the UI: business verification status, display name approval, number quality rating,
-  messaging limit tier, webhook subscribed, message templates approved (handoff notice, follow-up,
-  agent notification).
-- BaytReel needs to be a Meta Tech Provider (or use a solution partner) for Embedded Signup.
-  **Open:** confirm the path and timeline with Meta before Phase 2b starts; it can take weeks.
-- Rules: replies free-form only within 24 hours of the lead's last message; outside it only approved
-  templates. Opt-out words stop all automated messages.
+The Assistant ships **web chat first** and adds WhatsApp as a second adapter later. Everything
+above the channel (understanding, search, replies, handoff, agent inbox) is built and proven on web
+chat, so adding WhatsApp is only an adapter plus a setup screen.
+
+**Why:** BaytReel is not a Meta Tech Provider yet, so it can't offer Embedded Signup (the
+"connect your number" button), and the number BaytReel uses for sign-in codes can't double as an
+agency's assistant number. Neither blocks web chat.
+
+**WhatsApp adapter (later)**, two ways to connect an agency number, both through the official Cloud
+API:
+
+- *Manual connection* (no Tech Provider needed): the agency creates its own Meta app and WhatsApp
+  Business Account with a fresh number (one not already used in the WhatsApp app or another API
+  setup), and pastes the phone number id, WABA id and a system-user token into BaytReel's setup screen.
+  Workable for a few agencies with our help; harder self-serve.
+- *Embedded Signup* (needs Tech Provider status or a Meta solution partner): the agency owner clicks
+  "Connect WhatsApp", logs in with Facebook and picks or creates the number. The path for many
+  agencies; apply once web chat has shown the Assistant works.
+
+Either way: tokens stored encrypted (ASP.NET Data Protection keys in Key Vault); a setup checklist
+shows business verification, display name approval, quality rating, messaging limit tier, webhook
+subscription and template approvals (handoff notice, follow-up, agent notification). Free-form
+replies only within 24 hours of the lead's last message, approved templates outside it; opt-out words
+stop all automated messages.
 
 ### 7.3 Understanding leads and matching listings
 
@@ -478,18 +512,23 @@ webhook responses are immediate and Meta never retries because of slow AI calls.
 4. **Embeddings.** `IEmbeddingProvider` with a multilingual model that handles Arabic well. Options:
    Voyage AI multilingual (hosted, Anthropic's recommended partner), Azure OpenAI embeddings (same
    Azure account), or an open model such as BGE-M3 run in our own container (needed for a fully
-   private deployment). **Open:** choose after a small test on Confidence listings and real Arabizi
-   messages; the column dimension is fixed per provider, so switching means re-embedding (a job).
+   private deployment). At our volumes (thousands of listings, short lead messages) any of them
+   costs a few dollars a month at most, so the choice is about Arabic/Arabizi quality and keeping
+   everything in one Azure account, not price. Default: Azure OpenAI `text-embedding-3-small`; re-test against the others on real Arabic and
+   Arabizi messages before Assistant ships; the column dimension is fixed per provider, so switching means re-embedding (a job).
 
 ### 7.4 Handoff to agents
 
 - Triggers: lead asks for a person, wants a visit or call, asks about price negotiation or
   paperwork, sends something the bot cannot handle, or a configured number of turns without a match.
-- Routing, in order (configurable per agency): the agent who owns the listing being discussed
-  (**by REF prefix**, e.g. `CD` → agent X; **Open: confirm with Confidence** that prefixes map to
-  agents), the agent covering the lead's area, round-robin among on-duty agents.
-- The agent gets a WhatsApp template notification with a summary (what the lead wants, listings
-  shown) and a link to the conversation in the web app, where they reply through the agency number;
+- Routing rules, each optional and ordered per agency: the agent who owns the listing being
+  discussed (only when the agency's REF pattern identifies agents, §4.2), the agent covering the
+  lead's area, round-robin among on-duty agents. An agency with no rules set sends every handoff to
+  a shared queue.
+- The agent is notified with a summary (what the lead wants, listings shown) and a link to the
+  conversation in the web app, where they reply in the same channel the lead used. Notification
+  channels: in-app and browser push, email, and a WhatsApp template once the agency's number is
+  connected;
   the bot stays silent while a human owns the conversation and resumes only when the agent hands it
   back or after a configurable quiet period.
 - Office hours and out-of-hours message per agency.
@@ -498,7 +537,9 @@ webhook responses are immediate and Meta never retries because of slow AI calls.
 
 A small script the agency adds to its website (separate Vite entry, no framework weight on the host
 page), talking to `WebChatChannel` over HTTPS (polling or SSE first). Same conversation model,
-handoff and search; lead can switch to WhatsApp with a `wa.me` link.
+handoff and search. This is the first channel (Phase 2b). The lead can leave a name and phone
+number for a callback, and can switch to the agency's existing WhatsApp with a `wa.me` link (a plain
+link to the agency's current number; no API needed).
 
 ## 8. Web app
 
@@ -527,43 +568,50 @@ handoff and search; lead can switch to WhatsApp with a `wa.me` link.
 - **CI (GitHub Actions):** build + test (.NET with Testcontainers, web lint/test/build), build
   images, deploy `main` to staging automatically and production on a manual approval, health check
   after deploy (homereel pattern).
-- **Environments:** local, staging (pilot data copy, test WhatsApp number), production.
+- **Environments:** local, staging (pilot data copy), production.
+- **Why Container Apps over App Service:** both run our Docker images on Azure. Container Apps is
+  built for several containers that scale separately (api and worker), has one-off *jobs* (for
+  migrations and backfills), and bills per use with scale-to-zero for staging. App Service is a
+  fixed-price plan per month, simpler and what homereel uses, but a background worker there is a
+  second app on the same plan without real job support. Moving between them later only changes the
+  deploy step, not the code.
 
 ## 10. Phases
 
 | Phase | Scope | Done when |
 | --- | --- | --- |
-| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, WhatsApp OTP; products per agency; job queue + scheduler; AI service with cost caps and usage ledger; object storage; listing model + vertical schema (real estate); Confidence site adapter and nightly sync; feature tagging; embeddings; shared rule checks; admin page | All Confidence listings synced nightly with versions, tags and rule findings; one agency signed in with roles |
-| **1 Fix** | AI review (batches), near-duplicates, Fix engagements/runs, review screen, export, verification, summary report, quote calculator | Confidence completes a cleanup: findings reviewed, export delivered, applied fixes verified by the sync |
-| **2 Studio** | Inbound email + notes → drafts → checks → approve → export; social studio (posts, plan, browser reels); document drafter | Confidence agents create real listings from email and staff approve them |
-| **2b Assistant** | Embedded Signup + setup checklist, messaging abstraction, WhatsApp channel, understanding (dialect, Arabizi), hybrid search, replies, handoff and routing, agent inbox, web chat widget | Confidence's number answers real leads with an agent handoff rate and reply quality agreed with them |
+| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, WhatsApp OTP; products per agency; job queue + scheduler; AI service with cost caps and usage ledger; object storage; listing model + vertical schema (real estate); listing sources: file upload with column mapping and scheduled feed; feature tagging; embeddings; shared rule checks; admin page | The pilot agency's listings imported (file or feed) with versions, tags and rule findings; one agency signed in with roles |
+| **1 Fix** | Configurable website source (generic adapter) and nightly sync; AI review (batches), near-duplicates, Fix engagements/runs, review screen, export, verification, summary report, quote calculator | The pilot agency completes a cleanup: findings reviewed, export delivered, applied fixes verified by the next sync |
+| **2 Studio** | Inbound email + notes → drafts → checks → approve → export; social studio (posts, plan, browser reels); document drafter | Agents create real listings from email and staff approve them |
+| **2b Assistant (web chat)** | Messaging abstraction, web chat widget, understanding (dialect, Arabizi), hybrid search, replies, handoff and routing rules, agent inbox and notifications | The widget on the pilot agency's site answers real leads with a handoff rate and reply quality agreed with them |
+| **2c Assistant (WhatsApp)** | WhatsApp Cloud API adapter, manual connection and setup checklist; Embedded Signup once BaytReel is a Meta Tech Provider | An agency's own number answers leads through the same pipeline |
 | **3 Polish** | Arabic RTL and mobile polish, limits enforcement, billing and invoices, Postgres RLS, usage dashboards, self-serve onboarding | A second agency can be onboarded without code changes |
 
-Phase 2b can overlap Phase 2 once Meta approval is in progress, since it depends mostly on Phase 0.
+Phase 2b can overlap Phase 2, since it depends mostly on Phase 0. Phase 2c starts when an agency is
+ready to dedicate a number to the Assistant.
 
 ## 11. Open questions
 
-1. **Hosting:** Azure Container Apps (recommended: two apps, separate scaling, jobs for migrations)
-   vs App Service for Containers (closer to homereel's current setup). Either runs the same images.
-2. **Embedding provider** (§7.3): Voyage AI vs Azure OpenAI vs self-hosted BGE-M3. Decide after a
-   test on real Arabic and Arabizi text.
-3. **Confidence's system:** do they have a CRM with an export or API? If yes, use it instead of (or
-   alongside) scraping, and Studio can push approved listings.
-4. **Written permission** from Confidence to read their public site nightly, and a contact for
-   questions about their listings.
-5. **REF prefixes:** do prefixes like `CD`, `FS`, `TO` identify agents or offices? This drives Fix
-   per-agent exports and Assistant routing.
-6. **Meta Tech Provider** status for Embedded Signup, or work through a solution partner.
-7. **Fix pricing bands** by listing count, and whether the price includes one re-run after the
+Settled on Nov 30: the design is generic, not tied to the pilot agency; listing sources include file
+upload and feeds as well as websites; REF-based routing is an optional per-agency rule; Assistant
+starts with web chat and adds WhatsApp later; HomeFinder is out of scope here. Defaults chosen until
+decided otherwise: Azure Container Apps for hosting, Azure OpenAI `text-embedding-3-small` for
+embeddings.
+
+1. **Hosting:** confirm Container Apps (default) or App Service for Containers (§9).
+2. **Embedding provider:** confirm the default after a test on real Arabic and Arabizi text (§7.3).
+3. **Pilot agency's listing source:** whether it can export a CSV/XLSX or has a feed; otherwise the
+   website source with written permission to read the site nightly.
+4. **Pilot agency's REF pattern:** whether REF letters identify agents (it looks likely) and the
+   mapping of letters to agents.
+5. **Meta Tech Provider:** when to apply, and whether the first WhatsApp agency connects manually
+   with a new number (§7.2).
+6. **Fix pricing bands** by listing count, and whether the price includes one re-run after the
    agency applies fixes.
-8. **Relationship with HomeFinder** (the seeker assistant planned in homereel's spec): the agency
-   Assistant here runs on each agency's own number and only its listings. Should the two share code
-   (the understanding and search parts) later, and should agency listings ever feed HomeFinder? Not
-   needed for Phase 2b, but worth deciding before Assistant code starts.
-9. **Data retention** for lead conversations and inbound emails (proposal: 12 months, configurable per
-   agency, deletion on request).
-10. **Repo name vs code name:** this repo uses `BaytReel.*` namespaces (no separate code name).
-    Confirm.
+7. **Data retention** for lead conversations and inbound emails (proposal: 12 months, configurable
+   per agency, deletion on request).
+8. **Repo name vs code name:** this repo uses `BaytReel.*` namespaces (no separate code name).
+   Confirm.
 
 ## 12. Reuse from homereel
 

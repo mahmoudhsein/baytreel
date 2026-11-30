@@ -38,6 +38,9 @@ SeaweedFS), `dotnet run --project core/BaytReel.Api`, `dotnet run --project core
   Approvals, edits, rejections, exports and admin actions go to the audit log.
 - Every user-facing string goes through i18n (English, Arabic, French); layouts must work in RTL; use
   logical CSS properties (`margin-inline-start`).
+- Nothing agency-specific in code. What differs between agencies (listing source and column
+  mapping, website selectors, REF pattern, price thresholds, routing rules, templates) is per-agency
+  configuration; the pilot agency is an example, not a special case.
 - Keep the core generic: the core speaks of listings (catalog items) with a vertical-defined
   `attributes` bag. Real-estate specifics (bedrooms, size, REF formats, Lebanese price rules) live in
   the real-estate vertical definition, not in core types.
@@ -93,6 +96,10 @@ SeaweedFS), `dotnet run --project core/BaytReel.Api`, `dotnet run --project core
 ### Scraping and WhatsApp
 - Read an agency's website only with its written permission on file: polite rate limits, honest
   User-Agent, robots.txt respected. Prefer a feed or CRM export when the agency has one.
+- Listing sources (file upload, feed, website, CRM API) all go through `IListingSource`; everything
+  after fetching is shared.
+- Assistant channels go through `IMessagingChannel`. Web chat comes first; WhatsApp is a later
+  adapter, so nothing above the channel may assume WhatsApp.
 - WhatsApp only through the official Meta Cloud API. No unofficial libraries or automation
   (whatsapp-web.js, Baileys, etc.). Free-form replies only inside the 24-hour window; templates outside
   it; opt-out stops all automated messages.
