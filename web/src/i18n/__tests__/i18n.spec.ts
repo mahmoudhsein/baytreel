@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { detectLocale, i18n, setLocale } from '../index'
 import en from '../locales/en.json'
 import ar from '../locales/ar.json'
-import fr from '../locales/fr.json'
 
 function keysOf(obj: object, prefix = ''): string[] {
   return Object.entries(obj).flatMap(([key, value]) =>
@@ -26,23 +25,22 @@ describe('i18n', () => {
     expect(document.documentElement.lang).toBe('ar')
   })
 
-  it('uses left-to-right layout for French', () => {
+  it('goes back to left-to-right layout for English', () => {
     setLocale('ar')
-    setLocale('fr')
+    setLocale('en')
 
     expect(document.documentElement.dir).toBe('ltr')
-    expect(document.documentElement.lang).toBe('fr')
+    expect(document.documentElement.lang).toBe('en')
   })
 
   it('remembers the chosen language', () => {
-    setLocale('fr')
+    setLocale('ar')
 
-    expect(detectLocale()).toBe('fr')
+    expect(detectLocale()).toBe('ar')
   })
 
   it('has the same message keys in every language', () => {
     const expected = keysOf(en).sort()
     expect(keysOf(ar).sort()).toEqual(expected)
-    expect(keysOf(fr).sort()).toEqual(expected)
   })
 })

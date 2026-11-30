@@ -10,7 +10,7 @@ namespace BaytReel.Core.Features.Auth;
 public interface IOtpSender
 {
     /// <param name="phoneNumber">E.164 number.</param>
-    /// <param name="language">"en", "ar" or "fr": the language of the message.</param>
+    /// <param name="language">"en" or "ar": the language of the message.</param>
     Task SendAsync(string phoneNumber, string code, string language, CancellationToken cancellationToken);
 }
 
@@ -53,7 +53,6 @@ public sealed class WhatsAppOptions
     {
         [Languages.English] = "en",
         [Languages.Arabic] = "ar",
-        [Languages.French] = "fr",
     };
 }
 

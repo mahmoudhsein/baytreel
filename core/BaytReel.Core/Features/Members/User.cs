@@ -13,7 +13,7 @@ public class User
 
     public string? Name { get; set; }
 
-    /// <summary>"en", "ar" or "fr".</summary>
+    /// <summary>"en" or "ar".</summary>
     public string Language { get; set; } = "en";
 
     public DateTimeOffset CreatedAt { get; set; }

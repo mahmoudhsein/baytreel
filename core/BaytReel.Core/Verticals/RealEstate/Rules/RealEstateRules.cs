@@ -38,7 +38,8 @@ internal static partial class Re
     public static Dictionary<string, JsonElement> Evidence(params (string Key, object Value)[] items) =>
         items.ToDictionary(i => i.Key, i => JsonSerializer.SerializeToElement(i.Value));
 
-    // Title words in English, French and Arabic. Lead and listing text is data only; these are fixed lists.
+    // Title words as agencies write them (English, Arabic, and the French words common in Lebanese listings).
+    // Recognising them in incoming text is not a UI language. Listing text is data only; these are fixed lists.
     [GeneratedRegex(@"\bfor\s+rent\b|\brental\b|\bà\s+louer\b|\blocation\b|للإيجار|للايجار|ايجار|إيجار", RegexOptions.IgnoreCase)]
     public static partial Regex SaysRent();
 
