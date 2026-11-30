@@ -97,16 +97,17 @@ public class ListingPhoto : ITenantOwned
 
 internal static class JsonColumn
 {
-    public static PropertyBuilder<Dictionary<string, JsonElement>> AsJsonb(this PropertyBuilder<Dictionary<string, JsonElement>> property) =>
+    /// <summary>Stores the value as jsonb through <see cref="JsonDefaults"/>, compared by its JSON.</summary>
+    public static PropertyBuilder<T> AsJsonb<T>(this PropertyBuilder<T> property) where T : class, new() =>
         property
             .HasColumnType("jsonb")
             .HasConversion(
                 v => JsonSerializer.Serialize(v, JsonDefaults.Options),
-                v => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(v, JsonDefaults.Options) ?? new(),
-                new ValueComparer<Dictionary<string, JsonElement>>(
+                v => JsonSerializer.Deserialize<T>(v, JsonDefaults.Options) ?? new T(),
+                new ValueComparer<T>(
                     (a, b) => JsonSerializer.Serialize(a, JsonDefaults.Options) == JsonSerializer.Serialize(b, JsonDefaults.Options),
                     v => JsonSerializer.Serialize(v, JsonDefaults.Options).GetHashCode(),
-                    v => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(v, JsonDefaults.Options), JsonDefaults.Options)!));
+                    v => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(v, JsonDefaults.Options), JsonDefaults.Options)!));
 }
 
 public class ListingConfiguration : IEntityTypeConfiguration<Listing>

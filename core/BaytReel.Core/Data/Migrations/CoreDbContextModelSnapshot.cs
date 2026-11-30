@@ -788,6 +788,11 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("name");
 
+                    b.Property<string>("PermissionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("permission_note");
+
                     b.Property<string>("Vertical")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -967,6 +972,99 @@ namespace BaytReel.Core.Data.Migrations
                     b.ToTable("agency_products", "core");
                 });
 
+            modelBuilder.Entity("BaytReel.Core.Sources.SyncRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<int>("Created")
+                        .HasColumnType("integer")
+                        .HasColumnName("created");
+
+                    b.Property<int>("FailedPages")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_pages");
+
+                    b.PrimitiveCollection<List<string>>("FailedUrls")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("failed_urls");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<int>("Found")
+                        .HasColumnType("integer")
+                        .HasColumnName("found");
+
+                    b.PrimitiveCollection<List<string>>("IncompleteReasons")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("incomplete_reasons");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<bool>("LayoutChanged")
+                        .HasColumnType("boolean")
+                        .HasColumnName("layout_changed");
+
+                    b.Property<int>("MappingProblems")
+                        .HasColumnType("integer")
+                        .HasColumnName("mapping_problems");
+
+                    b.Property<int>("MarkedPossiblyRemoved")
+                        .HasColumnType("integer")
+                        .HasColumnName("marked_possibly_removed");
+
+                    b.Property<int>("MarkedRemoved")
+                        .HasColumnType("integer")
+                        .HasColumnName("marked_removed");
+
+                    b.Property<string>("MissingFields")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("missing_fields");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("Unchanged")
+                        .HasColumnType("integer")
+                        .HasColumnName("unchanged");
+
+                    b.Property<int>("Updated")
+                        .HasColumnType("integer")
+                        .HasColumnName("updated");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sync_runs");
+
+                    b.HasIndex("AgencyId", "SourceId", "StartedAt")
+                        .HasDatabaseName("ix_sync_runs_agency_id_source_id_started_at");
+
+                    b.ToTable("sync_runs", "core");
+                });
+
             modelBuilder.Entity("BaytReel.Core.Features.Agencies.AgencyProfile", b =>
                 {
                     b.HasOne("BaytReel.Core.Features.Agencies.Agency", null)
@@ -1045,6 +1143,17 @@ namespace BaytReel.Core.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_agency_products_agencies_agency_id");
+                });
+
+            modelBuilder.Entity("BaytReel.Core.Sources.SyncRun", b =>
+                {
+                    b.HasOne("BaytReel.Core.Listings.ListingSource", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId", "SourceId")
+                        .HasPrincipalKey("AgencyId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sync_runs_listing_sources_agency_id_source_id");
                 });
 
             modelBuilder.Entity("BaytReel.Core.Listings.Listing", b =>

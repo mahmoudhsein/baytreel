@@ -299,6 +299,10 @@ Sync job (nightly per scheduled source, on each upload for `file`, plus on deman
    tagging and embeddings for products that use them (§4.9). Unchanged listings cost nothing.
 7. Record a `sync_runs` row.
 
+A website source records where the agency's written permission is filed (`permission_note`); without
+it the sync refuses to read the site. Removal counts a run as missing a listing only when every
+source of that listing missed it.
+
 **Source health.** Each source shows on the agency's settings page and the admin page: last
 complete sync, listings expected (previous complete run) vs found, failed pages with URLs, missing
 fields per field, mapping errors, duration, and a *layout change* flag when field-extraction rates

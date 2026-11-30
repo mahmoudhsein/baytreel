@@ -1,0 +1,317 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Sources;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
+using BaytReel.Core.Sources;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace BaytReel.Core.Tests;
+
+[Collection(ApiCollection.Name)]
+public sealed class SyncTests : IAsyncLifetime
+{
+    private const string Site = "https://agency.example";
+
+    private readonly BaytReelApiFactory _factory;
+    private readonly FakeWebsite _web = new();
+
+    public SyncTests(ApiFixture fixture)
+    {
+        _factory = fixture.CreateFactory(services =>
+        {
+            services.RemoveAll<ISafeFetcher>();
+            services.AddSingleton<ISafeFetcher>(_web);
+        });
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _factory.DisposeAsync();
+
+    private static Dictionary<string, JsonElement> Config(int delayMs = 0) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(new
+        {
+            baseUrl = Site,
+            allowedHosts = new[] { "agency.example", "cdn.example" },
+            delayMs,
+            indexUrls = new[] { "/listings?page={page}" },
+            listingUrlPattern = @"/property/(?<id>\d+)$",
+            fields = new Dictionary<string, object>
+            {
+                ["ref"] = new { selector = ".ref", pattern = @"#?\s*(\S+)" },
+                ["dealType"] = new { selector = ".deal" },
+                ["category"] = new { selector = ".category" },
+                ["title"] = new { selector = "h1" },
+                ["description"] = new { selector = ".description" },
+                ["price"] = new { selector = ".price" },
+                ["location"] = new { selector = ".location" },
+                ["photos"] = new { selector = ".gallery img", attribute = "src" },
+            },
+            attributes = new Dictionary<string, object>
+            {
+                ["bedrooms"] = new { selector = ".beds" },
+                ["size_sqm"] = new { selector = ".size", pattern = @"([\d,]+)" },
+            },
+            dealTypeMap = new Dictionary<string, string> { ["Rental"] = "rent", ["Sale"] = "sale" },
+        }, JsonDefaults.Options), JsonDefaults.Options)!;
+
+    private static string Detail(int id, bool withTitle = true, string price = "USD 250,000") => $"""
+        <html><body>
+          {(withTitle ? $"<h1>Apartment {id} for sale</h1>" : "")}
+          <span class="ref"># CD{id:000000}</span><span class="deal">{(id % 2 == 0 ? "Rental" : "Sale")}</span>
+          <span class="category">Apartment</span><span class="price">{price}</span>
+          <span class="location">Achrafieh, Beirut</span><span class="beds">3</span><span class="size">1,250 m²</span>
+          <div class="description">Bright flat. Call the owner on 03 123 456.</div>
+          <div class="gallery"><img src="https://cdn.example/{id}/1.jpg"><img src="/img/{id}/2.jpg"></div>
+        </body></html>
+        """;
+
+    /// <summary>Serves listings 1..count on 2 index pages, plus robots.txt.</summary>
+    private void Serve(IEnumerable<int> ids, Func<int, string>? detail = null)
+    {
+        _web.Clear();
+        _web.Page($"{Site}/robots.txt", "User-agent: *\nDisallow: /account/\n");
+        var list = ids.ToList();
+        var pages = list.Chunk(Math.Max(1, (list.Count + 1) / 2)).ToList();
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var links = string.Join("", pages[i].Select(id => $"<a href=\"/property/{id}\">{id}</a>"));
+            _web.Page($"{Site}/listings?page={i + 1}", $"<html><body>{links}<a href=\"/about\">About</a></body></html>");
+        }
+
+        _web.Page($"{Site}/listings?page={pages.Count + 1}", "<html><body>No more</body></html>");
+        foreach (var id in list)
+        {
+            _web.Page($"{Site}/property/{id}", (detail ?? (x => Detail(x)))(id));
+        }
+    }
+
+    private async Task<(TestAgency Agency, ListingSource Source)> SetUpAsync(string? permission = "Signed letter, 2026-11-20")
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+        var source = new ListingSource
+        {
+            Id = Guid.NewGuid(),
+            Kind = ListingSourceKind.Website,
+            Name = "Website",
+            Config = Config(),
+            PermissionNote = permission,
+            CreatedAt = _factory.Time.GetUtcNow(),
+        };
+        db.ListingSources.Add(source);
+        await db.SaveChangesAsync();
+        return (agency, source);
+    }
+
+    private async Task<SyncRun> SyncAsync(TestAgency agency, ListingSource source)
+    {
+        _factory.Time.Advance(TimeSpan.FromDays(1));
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+        return await scope.ServiceProvider.GetRequiredService<SyncRunner>().RunAsync(source, null, default);
+    }
+
+    private async Task<T> QueryAsync<T>(Guid agencyId, Func<CoreDbContext, Task<T>> query)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
+        return await query(scope.ServiceProvider.GetRequiredService<CoreDbContext>());
+    }
+
+    [Fact]
+    public async Task FirstSync_ReadsEveryListing_AndMapsTheFields()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 4));
+
+        var run = await SyncAsync(agency, source);
+
+        Assert.Equal(SyncRunStatus.Complete, run.Status);
+        Assert.Equal((4, 4, 0), (run.Found, run.Created, run.FailedPages));
+        Assert.All(run.MissingFields.Values, v => Assert.Equal(0, v));
+        var listing = await QueryAsync(agency.Id, db => db.Listings.Include(l => l.Photos).SingleAsync(l => l.Ref == "CD000002"));
+        Assert.Equal(("rent", 250_000L, "USD", PricePeriod.Monthly), (listing.DealType, listing.PriceAmount!.Value, listing.PriceCurrency, listing.PricePeriod));
+        Assert.Equal(3, listing.Attributes["bedrooms"].GetInt64());
+        Assert.Equal(1250, listing.Attributes["size_sqm"].GetInt64());
+        Assert.Equal(["https://cdn.example/2/1.jpg", "https://agency.example/img/2/2.jpg"], listing.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl));
+        Assert.DoesNotContain(_web.Requested, u => u.EndsWith("/about"));
+    }
+
+    [Fact]
+    public async Task ListingMissingFromCompleteRuns_IsPossiblyRemovedThenRemoved_AndComesBackWhenSeen()
+    {
+        var (agency, source) = await SetUpAsync();
+        var all = Enumerable.Range(1, 60).ToList();
+        Serve(all);
+        await SyncAsync(agency, source);
+
+        Serve(all.Where(i => i != 7));
+        var second = await SyncAsync(agency, source);
+        var third = await SyncAsync(agency, source);
+        Assert.Equal((SyncRunStatus.Complete, 0), (second.Status, second.MarkedPossiblyRemoved));
+        Assert.Equal((SyncRunStatus.Complete, 1), (third.Status, third.MarkedPossiblyRemoved));
+        Assert.Equal(ListingStatus.PossiblyRemoved, await QueryAsync(agency.Id, db => db.Listings.Where(l => l.Ref == "CD000007").Select(l => l.Status).SingleAsync()));
+
+        var fourth = await SyncAsync(agency, source);
+        Assert.Equal(1, fourth.MarkedRemoved);
+
+        Serve(all);
+        await SyncAsync(agency, source);
+        Assert.Equal(ListingStatus.Active, await QueryAsync(agency.Id, db => db.Listings.Where(l => l.Ref == "CD000007").Select(l => l.Status).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task FailedRun_NeverRemovesListings()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 10));
+        await SyncAsync(agency, source);
+
+        _web.Page($"{Site}/listings?page=1", "", HttpStatusCode.ServiceUnavailable);
+        for (var i = 0; i < 3; i++)
+        {
+            var run = await SyncAsync(agency, source);
+            Assert.Equal(SyncRunStatus.Incomplete, run.Status);
+            Assert.Contains("fatal:index_unavailable", run.IncompleteReasons);
+        }
+
+        Assert.Equal(10, await QueryAsync(agency.Id, db => db.Listings.CountAsync(l => l.Status == ListingStatus.Active)));
+    }
+
+    [Fact]
+    public async Task TooManyFailedPages_OrAShrunkSite_MakeTheRunIncomplete()
+    {
+        var (agency, source) = await SetUpAsync();
+        var all = Enumerable.Range(1, 200).ToList();
+        Serve(all);
+        await SyncAsync(agency, source);
+
+        // 5 of 200 detail pages fail (2.5%).
+        foreach (var id in all.Take(5))
+        {
+            _web.Page($"{Site}/property/{id}", "", HttpStatusCode.InternalServerError);
+        }
+
+        var failing = await SyncAsync(agency, source);
+        Assert.Equal(["failed_pages"], failing.IncompleteReasons);
+
+        // Only 120 of 200 listings found: outside ±10% / ±50.
+        Serve(all.Take(120));
+        var shrunk = await SyncAsync(agency, source);
+        Assert.Equal(["count_out_of_band"], shrunk.IncompleteReasons);
+        Assert.Equal(0, shrunk.MarkedPossiblyRemoved);
+        Assert.Equal(200, await QueryAsync(agency.Id, db => db.Listings.CountAsync(l => l.Status == ListingStatus.Active)));
+    }
+
+    [Fact]
+    public async Task TitlesDisappearing_FlagALayoutChange()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 20));
+        await SyncAsync(agency, source);
+
+        Serve(Enumerable.Range(1, 20), id => Detail(id, withTitle: false));
+        var run = await SyncAsync(agency, source);
+
+        Assert.True(run.LayoutChanged);
+        Assert.Equal(SyncRunStatus.Incomplete, run.Status);
+        Assert.Equal(20, run.MissingFields["title"]);
+    }
+
+    [Fact]
+    public async Task WebsiteWithoutPermissionOnFile_IsNotRead()
+    {
+        var (agency, source) = await SetUpAsync(permission: null);
+        Serve(Enumerable.Range(1, 3));
+
+        var run = await SyncAsync(agency, source);
+
+        Assert.Equal(["fatal:no_permission_on_file"], run.IncompleteReasons);
+        Assert.Empty(_web.Requested);
+    }
+
+    [Fact]
+    public async Task PagesRobotsDisallows_AreNotFetched()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 3));
+        _web.Page($"{Site}/robots.txt", "User-agent: *\nDisallow: /property/2\n");
+
+        var run = await SyncAsync(agency, source);
+
+        Assert.Equal(1, run.FailedPages);
+        Assert.DoesNotContain(_web.Requested, u => u.EndsWith("/property/2"));
+    }
+
+    [Fact]
+    public async Task Admin_CreatesASourceWithANightlySchedule_StaffSeeHealth_AndCanSyncNow()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var other = await _factory.CreateAgencyAsync();
+        var admin = await _factory.AdminClientAsync();
+
+        var bad = await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources",
+            new { name = "Website", config = new { baseUrl = "ftp://x", allowedHosts = Array.Empty<string>(), listingUrlPattern = "(" } }, JsonDefaults.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        var created = await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources",
+            new { name = "Website", kind = "website", config = Config(delayMs: 1500), permissionNote = "Signed letter", nightlyHourUtc = 0 }, JsonDefaults.Options);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var source = (await created.Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+
+        var health = await agency.Owner.GetFromJsonAsync<List<SourceHealthResponse>>("/api/sources", JsonDefaults.Options);
+        var only = Assert.Single(health!);
+        Assert.Equal((source.Id, false, true), (only.Id, only.Healthy, only.PermissionOnFile));
+        var schedule = await QueryAsync(agency.Id, db => db.Schedules.SingleAsync(s => s.AgencyId == agency.Id));
+        Assert.Equal((SyncRunner.JobType, TimeSpan.FromDays(1)), (schedule.JobType, schedule.Interval));
+
+        Assert.Equal(HttpStatusCode.Accepted, (await agency.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.GetAsync($"/api/sources/{source.Id}/runs")).StatusCode);
+        Assert.Empty((await other.Owner.GetFromJsonAsync<List<SourceHealthResponse>>("/api/sources", JsonDefaults.Options))!);
+        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("USD 250,000", 250_000L, "USD")]
+    [InlineData("$1,200", 1_200L, "USD")]
+    [InlineData("950000", 950_000L, "USD")]
+    [InlineData("1 500 000 EUR", 1_500_000L, "EUR")]
+    [InlineData("Price on request", null, null)]
+    public void Prices_AreParsed(string text, long? amount, string? currency) =>
+        Assert.Equal((amount, currency), WebsiteSource.ParsePrice(text, "USD"));
+
+    [Fact]
+    public void Robots_LongestMatchWins_AndOurGroupBeatsTheWildcard()
+    {
+        var rules = RobotsRules.Parse("""
+            User-agent: *
+            Disallow: /
+
+            User-agent: BaytReelBot
+            Disallow: /property/private
+            Allow: /property/
+            Disallow: /*?print=1$
+            """, "BaytReelBot");
+
+        Assert.True(rules.Allows("/property/50272"));
+        Assert.False(rules.Allows("/property/private/1"));
+        Assert.False(rules.Allows("/property/1?print=1"));
+        Assert.True(rules.Allows("/property/1?print=12"));
+        Assert.False(RobotsRules.Parse("User-agent: *\nDisallow: /\n", "BaytReelBot").Allows("/x"));
+    }
+}

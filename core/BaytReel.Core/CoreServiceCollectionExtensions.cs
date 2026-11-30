@@ -10,6 +10,8 @@ using BaytReel.Core.Features.Members;
 using BaytReel.Core.Features.Listings;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Features.Sources;
+using BaytReel.Core.Sources;
 using BaytReel.Core.Verticals;
 using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Core.Storage;
@@ -44,6 +46,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<VerticalDefinition, RealEstateVertical>();
         services.AddSingleton<VerticalRegistry>();
         services.AddScoped<ListingStore>();
+        services.AddCoreSync();
         return services;
     }
 
@@ -74,6 +77,15 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<AnthropicOptions>().BindConfiguration(AnthropicOptions.SectionName);
         services.TryAddSingleton<IAiProvider, AnthropicAiProvider>();
         services.AddScoped<IAiService, AiService>();
+    }
+
+    private static void AddCoreSync(this IServiceCollection services)
+    {
+        services.AddOptions<FetcherOptions>().BindConfiguration(FetcherOptions.SectionName);
+        services.AddOptions<SyncOptions>().BindConfiguration(SyncOptions.SectionName);
+        services.TryAddSingleton<ISafeFetcher, SafeFetcher>();
+        services.AddSingleton<IListingSource, WebsiteSource>();
+        services.AddJobHandler<SyncSource, SyncRunner>(SyncRunner.JobType, JobPriority.Bulk, maxAttempts: 3);
     }
 
     private static void AddCoreStorage(this IServiceCollection services)
@@ -179,6 +191,7 @@ public static class CoreServiceCollectionExtensions
         app.MapAdminEndpoints();
         app.MapAdminJobEndpoints();
         app.MapListingEndpoints();
+        app.MapSourceEndpoints();
         return app;
     }
 }

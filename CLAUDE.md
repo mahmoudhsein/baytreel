@@ -137,6 +137,9 @@ cd web && npm run lint && npm test && npm run build
   private ranges blocked, redirects re-checked).
 - A failed or incomplete sync never removes listings: only complete runs (completeness checks in
   the architecture doc, §4.5) count toward `possibly_removed` / `removed`.
+- Sources implement `IListingSource` (fetch and map only); `SyncRunner` does the rest. Every outbound
+  fetch goes through `ISafeFetcher`; tests replace it with `FakeWebsite`. Listings are written only
+  through `ListingStore`, which versions every change.
 - Assistant channels go through `IMessagingChannel`. Web chat comes first; WhatsApp is a later
   adapter, so nothing above the channel may assume WhatsApp.
 - WhatsApp only through the official Meta Cloud API. No unofficial libraries or automation

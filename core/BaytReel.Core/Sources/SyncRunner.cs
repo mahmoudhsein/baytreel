@@ -1,0 +1,231 @@
+using System.Security.Cryptography;
+using System.Text;
+using BaytReel.Core.Data;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
+using BaytReel.Core.Storage;
+using BaytReel.Core.Tenancy;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Core.Sources;
+
+public sealed class SyncOptions
+{
+    public const string SectionName = "Sync";
+
+    /// <summary>A run with a larger share of failed pages is incomplete.</summary>
+    public double MaxFailedShare { get; set; } = 0.02;
+
+    /// <summary>Listings found must be within this share of the previous complete run...</summary>
+    public double CountBand { get; set; } = 0.10;
+
+    /// <summary>...or within this many listings, whichever is larger.</summary>
+    public int CountBandMin { get; set; } = 50;
+
+    /// <summary>A key field missing on this many more percentage points of listings than last time flags a layout change.</summary>
+    public double MaxMissingFieldJump { get; set; } = 0.20;
+
+    public int PossiblyRemovedAfter { get; set; } = 2;
+
+    public int RemovedAfter { get; set; } = 3;
+
+    /// <summary>A source whose last complete run is older than this is unhealthy (Fix runs refuse to start).</summary>
+    public TimeSpan HealthyWithin { get; set; } = TimeSpan.FromDays(3);
+
+    public int KeepFailedUrls { get; set; } = 100;
+}
+
+/// <summary>Payload of the sync job for one source; runs with the source's agency as tenant.</summary>
+public sealed record SyncSource(Guid SourceId);
+
+/// <summary>
+/// The shared part of every sync (architecture §4.5): reads the source, stores raw pages, upserts
+/// listings, decides whether the run is complete, and only then counts missing listings toward
+/// removal. An incomplete run never removes anything.
+/// </summary>
+public sealed class SyncRunner(
+    CoreDbContext db,
+    ListingStore store,
+    IEnumerable<IListingSource> sources,
+    IObjectStorage storage,
+    ITenantContext tenant,
+    TimeProvider time,
+    IOptions<SyncOptions> options,
+    ILogger<SyncRunner> logger) : IJobHandler<SyncSource>
+{
+    public const string JobType = "core.sync_source";
+
+    /// <summary>Fields whose extraction rate signals a layout change.</summary>
+    internal static readonly string[] KeyFields = ["ref", "title", "price", "location", "photos"];
+
+    public async Task HandleAsync(SyncSource payload, JobContext context, CancellationToken cancellationToken)
+    {
+        var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == payload.SourceId, cancellationToken)
+            ?? throw new PermanentJobFailureException("The source no longer exists.");
+        await RunAsync(source, context.JobId, cancellationToken);
+    }
+
+    public async Task<SyncRun> RunAsync(ListingSource source, Guid? jobId, CancellationToken cancellationToken)
+    {
+        var settings = options.Value;
+        var agencyId = tenant.AgencyId ?? throw new InvalidOperationException("A sync runs for an agency.");
+        var run = new SyncRun { Id = Guid.CreateVersion7(), SourceId = source.Id, JobId = jobId, StartedAt = time.GetUtcNow() };
+        db.Add(run);
+        await db.SaveChangesAsync(cancellationToken);
+
+        var missing = KeyFields.ToDictionary(f => f, _ => 0);
+        string? fatal = null;
+        try
+        {
+            if (!source.Enabled)
+            {
+                fatal = "source_disabled";
+            }
+            else if (source.Kind == ListingSourceKind.Website && string.IsNullOrWhiteSpace(source.PermissionNote))
+            {
+                fatal = "no_permission_on_file";
+            }
+            else
+            {
+                var reader = sources.SingleOrDefault(s => s.Kind == source.Kind)
+                    ?? throw new SourceFatalException("no_reader", $"No reader for {source.Kind} sources.");
+                await foreach (var record in reader.ReadAsync(source, cancellationToken))
+                {
+                    switch (record)
+                    {
+                        case SourceFailure failure:
+                            run.FailedPages++;
+                            if (run.FailedUrls.Count < settings.KeepFailedUrls)
+                            {
+                                run.FailedUrls.Add($"{failure.Url} {failure.Code}");
+                            }
+
+                            break;
+                        case SourceItemRecord item:
+                            run.Found++;
+                            await StoreRawAsync(agencyId, run, item, cancellationToken);
+                            var result = await store.UpsertFromSourceAsync(source, item.Item, cancellationToken);
+                            run.MappingProblems += result.Problems.Count;
+                            switch (result.Outcome)
+                            {
+                                case UpsertOutcome.Created: run.Created++; break;
+                                case UpsertOutcome.Updated: run.Updated++; break;
+                                default: run.Unchanged++; break;
+                            }
+
+                            CountMissing(item.Item.Content, missing);
+                            if (run.Found % 200 == 0)
+                            {
+                                // Keep the context small on an 8,000-listing run.
+                                await db.SaveChangesAsync(cancellationToken);
+                                db.ChangeTracker.Clear();
+                                db.Attach(run);
+                            }
+
+                            break;
+                    }
+                }
+            }
+        }
+        catch (SourceFatalException ex)
+        {
+            fatal = ex.Code;
+            logger.LogWarning(ex, "Sync of source {SourceId} stopped: {Code}", source.Id, ex.Code);
+        }
+
+        run.MissingFields = missing;
+        var previous = await db.Set<SyncRun>().AsNoTracking()
+            .Where(r => r.SourceId == source.Id && r.Status == SyncRunStatus.Complete && r.Id != run.Id)
+            .OrderByDescending(r => r.StartedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        run.IncompleteReasons = Completeness(run, previous, fatal, settings);
+        run.LayoutChanged = run.IncompleteReasons.Contains("layout_changed");
+        run.Status = run.IncompleteReasons.Count == 0 ? SyncRunStatus.Complete : SyncRunStatus.Incomplete;
+
+        if (run.Status == SyncRunStatus.Complete)
+        {
+            (run.MarkedPossiblyRemoved, run.MarkedRemoved) = await store.MarkMissingAsync(
+                source, run.StartedAt, settings.PossiblyRemovedAfter, settings.RemovedAfter, cancellationToken);
+        }
+        else
+        {
+            // The platform admin sees it on the admin page; notifications come later.
+            logger.LogWarning("Sync of source {SourceId} incomplete: {Reasons}", source.Id, string.Join(", ", run.IncompleteReasons));
+        }
+
+        run.FinishedAt = time.GetUtcNow();
+        await db.SaveChangesAsync(CancellationToken.None);
+        return run;
+    }
+
+    /// <summary>The completeness rules of architecture §4.5, step 4. An empty list means complete.</summary>
+    internal static List<string> Completeness(SyncRun run, SyncRun? previous, string? fatal, SyncOptions settings)
+    {
+        var reasons = new List<string>();
+        if (fatal is not null)
+        {
+            reasons.Add("fatal:" + fatal);
+        }
+
+        var attempted = run.Found + run.FailedPages;
+        if (attempted == 0 && fatal is null)
+        {
+            reasons.Add("nothing_found");
+        }
+
+        if (attempted > 0 && (double)run.FailedPages / attempted > settings.MaxFailedShare)
+        {
+            reasons.Add("failed_pages");
+        }
+
+        if (previous is not null && run.Found > 0)
+        {
+            var band = Math.Max(settings.CountBandMin, previous.Found * settings.CountBand);
+            if (Math.Abs(run.Found - previous.Found) > band)
+            {
+                reasons.Add("count_out_of_band");
+            }
+
+            if (previous.Found > 0 && KeyFields.Any(f =>
+                    (double)run.MissingFields.GetValueOrDefault(f) / run.Found
+                    - (double)previous.MissingFields.GetValueOrDefault(f) / previous.Found > settings.MaxMissingFieldJump))
+            {
+                reasons.Add("layout_changed");
+            }
+        }
+
+        return reasons;
+    }
+
+    private static void CountMissing(ListingContent content, Dictionary<string, int> missing)
+    {
+        if (content.Ref is null) missing["ref"]++;
+        if (content.Title is null) missing["title"]++;
+        if (content.PriceAmount is null) missing["price"]++;
+        if (content.Location is null) missing["location"]++;
+        if (content.PhotoUrls.Count == 0) missing["photos"]++;
+    }
+
+    /// <summary>Raw pages are kept for debugging; the retention job deletes them after 30 days.</summary>
+    private async Task StoreRawAsync(Guid agencyId, SyncRun run, SourceItemRecord item, CancellationToken cancellationToken)
+    {
+        if (item.Raw is not { Length: > 0 } raw)
+        {
+            return;
+        }
+
+        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(item.Item.ExternalId)))[..32];
+        var key = StorageKeys.For(agencyId, "sync", run.Id.ToString("N"), name + ".html");
+        try
+        {
+            await storage.PutAsync(key, new MemoryStream(raw), "text/html", cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Debug copies only; a storage hiccup must not fail the sync.
+            logger.LogWarning(ex, "Storing a raw page of run {RunId} failed", run.Id);
+        }
+    }
+}

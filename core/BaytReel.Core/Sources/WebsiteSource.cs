@@ -1,0 +1,428 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
+using BaytReel.Core.Common;
+using BaytReel.Core.Listings;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Core.Sources;
+
+/// <summary>What a source yields: an item, or a page it couldn't read.</summary>
+public abstract record SourceRecord;
+
+/// <param name="Raw">The page as fetched, kept 30 days in object storage for debugging.</param>
+public sealed record SourceItemRecord(SourceItem Item, byte[]? Raw) : SourceRecord;
+
+public sealed record SourceFailure(string Url, string Code) : SourceRecord;
+
+/// <summary>The source can't be read at all this time (robots.txt unreachable, index gone). The run is incomplete.</summary>
+public sealed class SourceFatalException(string code, string message, Exception? inner = null) : Exception(message, inner)
+{
+    public string Code { get; } = code;
+}
+
+/// <summary>
+/// A kind of listing source (architecture §4.5). Implementations only fetch and map; everything
+/// after that (listing store, versions, completeness, checks) is shared in <see cref="SyncRunner"/>.
+/// </summary>
+public interface IListingSource
+{
+    ListingSourceKind Kind { get; }
+
+    /// <summary>Checks the source's configuration; returns problem codes (empty when valid).</summary>
+    IReadOnlyList<string> Validate(IReadOnlyDictionary<string, JsonElement> config);
+
+    IAsyncEnumerable<SourceRecord> ReadAsync(ListingSource source, CancellationToken cancellationToken);
+}
+
+/// <summary>How to read one field from a page: CSS selector, optional attribute, optional regex (group 1).</summary>
+public sealed record FieldSelector
+{
+    public required string Selector { get; init; }
+
+    public string? Attribute { get; init; }
+
+    public bool All { get; init; }
+
+    public string? Pattern { get; init; }
+}
+
+/// <summary>Per-agency configuration of the generic website adapter (stored in <c>listing_sources.config</c>).</summary>
+public sealed record WebsiteSourceConfig
+{
+    public required string BaseUrl { get; init; }
+
+    /// <summary>The agency's domains and its image CDN.</summary>
+    public required List<string> AllowedHosts { get; init; }
+
+    public int DelayMs { get; init; } = 1500;
+
+    /// <summary>Preferred discovery: a sitemap (or sitemap index) listing the listing pages.</summary>
+    public string? SitemapUrl { get; init; }
+
+    /// <summary>Otherwise index pages; "{page}" is replaced by 1, 2, ... until a page adds no new listing.</summary>
+    public List<string> IndexUrls { get; init; } = [];
+
+    public int MaxIndexPages { get; init; } = 1000;
+
+    public int MaxListings { get; init; } = 20_000;
+
+    /// <summary>Listing page URLs; the "id" group (or group 1) is the external id.</summary>
+    public required string ListingUrlPattern { get; init; }
+
+    /// <summary>Core fields: ref, dealType, category, title, description, price, location, photos.</summary>
+    public Dictionary<string, FieldSelector> Fields { get; init; } = [];
+
+    /// <summary>Vertical attributes by name (bedrooms, size_sqm, ...).</summary>
+    public Dictionary<string, FieldSelector> Attributes { get; init; } = [];
+
+    /// <summary>The site's words for deal types → the vertical's: {"Rental": "rent"}.</summary>
+    public Dictionary<string, string> DealTypeMap { get; init; } = [];
+
+    /// <summary>Used when a price shows no currency.</summary>
+    public string DefaultCurrency { get; init; } = "USD";
+
+    public static WebsiteSourceConfig From(IReadOnlyDictionary<string, JsonElement> config) =>
+        JsonSerializer.Deserialize<WebsiteSourceConfig>(JsonSerializer.Serialize(config, JsonDefaults.Options), JsonDefaults.Options)
+        ?? throw new JsonException("Empty website source configuration.");
+}
+
+/// <summary>
+/// The generic, config-driven website adapter: discovers listing pages from a sitemap or index
+/// pages, then reads each page with CSS selectors. Polite: one request at a time with a delay,
+/// robots.txt honoured, everything through <see cref="ISafeFetcher"/>.
+/// </summary>
+public sealed partial class WebsiteSource(ISafeFetcher fetcher, IOptions<FetcherOptions> fetcherOptions, TimeProvider time) : IListingSource
+{
+    private static readonly HtmlParser Parser = new();
+
+    public ListingSourceKind Kind => ListingSourceKind.Website;
+
+    public IReadOnlyList<string> Validate(IReadOnlyDictionary<string, JsonElement> config)
+    {
+        WebsiteSourceConfig parsed;
+        try
+        {
+            parsed = WebsiteSourceConfig.From(config);
+        }
+        catch (JsonException)
+        {
+            return ["invalid_config"];
+        }
+
+        var problems = new List<string>();
+        if (!Uri.TryCreate(parsed.BaseUrl, UriKind.Absolute, out var baseUrl) || baseUrl.Scheme is not ("https" or "http"))
+        {
+            problems.Add("invalid_base_url");
+        }
+        else if (!parsed.AllowedHosts.Contains(baseUrl.IdnHost, StringComparer.OrdinalIgnoreCase))
+        {
+            problems.Add("base_host_not_allowed");
+        }
+
+        if (parsed.SitemapUrl is null && parsed.IndexUrls.Count == 0)
+        {
+            problems.Add("no_discovery");
+        }
+
+        try
+        {
+            _ = new Regex(parsed.ListingUrlPattern, RegexOptions.None, TimeSpan.FromSeconds(1));
+        }
+        catch (ArgumentException)
+        {
+            problems.Add("invalid_listing_url_pattern");
+        }
+
+        if (parsed.DelayMs < 500)
+        {
+            problems.Add("delay_too_short");
+        }
+
+        return problems;
+    }
+
+    public async IAsyncEnumerable<SourceRecord> ReadAsync(ListingSource source, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var config = WebsiteSourceConfig.From(source.Config);
+        var baseUrl = new Uri(config.BaseUrl);
+        var pattern = new Regex(config.ListingUrlPattern, RegexOptions.None, TimeSpan.FromSeconds(1));
+        var robots = await LoadRobotsAsync(baseUrl, config, cancellationToken);
+
+        var urls = config.SitemapUrl is not null
+            ? await FromSitemapAsync(new Uri(baseUrl, config.SitemapUrl), config, robots, pattern, cancellationToken)
+            : await FromIndexAsync(baseUrl, config, robots, pattern, cancellationToken);
+
+        foreach (var (externalId, url) in urls.Take(config.MaxListings))
+        {
+            if (!robots.Allows(url.PathAndQuery))
+            {
+                yield return new SourceFailure(url.AbsoluteUri, "robots_disallowed");
+                continue;
+            }
+
+            await PauseAsync(config, cancellationToken);
+            FetchResult page;
+            SourceRecord record;
+            try
+            {
+                page = await fetcher.GetAsync(url, config.AllowedHosts, cancellationToken);
+                record = page.IsSuccess
+                    ? new SourceItemRecord(new SourceItem(externalId, url.AbsoluteUri, Hash(page.Body), Map(page.Text, url, config)), page.Body)
+                    : new SourceFailure(url.AbsoluteUri, $"http_{(int)page.Status}");
+            }
+            catch (FetchException ex)
+            {
+                record = new SourceFailure(url.AbsoluteUri, ex.Code);
+            }
+
+            yield return record;
+        }
+    }
+
+    private async Task<RobotsRules> LoadRobotsAsync(Uri baseUrl, WebsiteSourceConfig config, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await fetcher.GetAsync(new Uri(baseUrl, "/robots.txt"), config.AllowedHosts, cancellationToken);
+            if ((int)result.Status is 404 or 410)
+            {
+                return RobotsRules.AllowAll;
+            }
+
+            if (!result.IsSuccess)
+            {
+                throw new SourceFatalException("robots_unavailable", $"robots.txt answered {(int)result.Status}.");
+            }
+
+            var token = fetcherOptions.Value.UserAgent.Split('/')[0];
+            return RobotsRules.Parse(result.Text, token);
+        }
+        catch (FetchException ex)
+        {
+            throw new SourceFatalException("robots_unavailable", "robots.txt couldn't be read.", ex);
+        }
+    }
+
+    private async Task<List<(string Id, Uri Url)>> FromSitemapAsync(Uri sitemap, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<string, Uri>();
+        var queue = new Queue<Uri>([sitemap]);
+        var read = 0;
+        while (queue.TryDequeue(out var next) && read++ < 50)
+        {
+            await PauseAsync(config, cancellationToken);
+            var result = await FetchOrFatalAsync(next, config, cancellationToken);
+            XDocument xml;
+            try
+            {
+                xml = XDocument.Parse(result.Text);
+            }
+            catch (System.Xml.XmlException ex)
+            {
+                throw new SourceFatalException("sitemap_invalid", "The sitemap isn't valid XML.", ex);
+            }
+
+            foreach (var loc in xml.Descendants().Where(e => e.Name.LocalName == "loc").Select(e => e.Value.Trim()))
+            {
+                if (!Uri.TryCreate(loc, UriKind.Absolute, out var url))
+                {
+                    continue;
+                }
+
+                if (xml.Root?.Name.LocalName == "sitemapindex")
+                {
+                    queue.Enqueue(url);
+                }
+                else if (ExternalId(pattern, url) is { } id)
+                {
+                    found.TryAdd(id, url);
+                }
+            }
+        }
+
+        return found.Select(kv => (kv.Key, kv.Value)).ToList();
+    }
+
+    private async Task<List<(string Id, Uri Url)>> FromIndexAsync(Uri baseUrl, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<string, Uri>();
+        foreach (var template in config.IndexUrls)
+        {
+            var paged = template.Contains("{page}", StringComparison.Ordinal);
+            for (var page = 1; page <= (paged ? config.MaxIndexPages : 1); page++)
+            {
+                var url = new Uri(baseUrl, template.Replace("{page}", page.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+                if (!robots.Allows(url.PathAndQuery))
+                {
+                    throw new SourceFatalException("robots_disallowed", "robots.txt disallows the listing index.");
+                }
+
+                await PauseAsync(config, cancellationToken);
+                var result = await FetchOrFatalAsync(url, config, cancellationToken);
+                var before = found.Count;
+                using var document = Parser.ParseDocument(result.Text);
+                foreach (var href in document.QuerySelectorAll("a[href]").Select(a => a.GetAttribute("href")))
+                {
+                    if (Uri.TryCreate(url, href, out var link) && ExternalId(pattern, link) is { } id)
+                    {
+                        found.TryAdd(id, link);
+                    }
+                }
+
+                if (found.Count == before)
+                {
+                    break;
+                }
+            }
+        }
+
+        return found.Select(kv => (kv.Key, kv.Value)).ToList();
+    }
+
+    private async Task<FetchResult> FetchOrFatalAsync(Uri url, WebsiteSourceConfig config, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await fetcher.GetAsync(url, config.AllowedHosts, cancellationToken);
+            return result.IsSuccess
+                ? result
+                : throw new SourceFatalException("index_unavailable", $"{url.PathAndQuery} answered {(int)result.Status}.");
+        }
+        catch (FetchException ex)
+        {
+            throw new SourceFatalException("index_unavailable", $"{url.PathAndQuery} couldn't be read ({ex.Code}).", ex);
+        }
+    }
+
+    private static string? ExternalId(Regex pattern, Uri url)
+    {
+        var match = pattern.Match(url.AbsoluteUri);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var group = match.Groups["id"].Success ? match.Groups["id"] : match.Groups.Count > 1 ? match.Groups[1] : match.Groups[0];
+        return group.Value;
+    }
+
+    private Task PauseAsync(WebsiteSourceConfig config, CancellationToken cancellationToken) =>
+        config.DelayMs > 0 ? Task.Delay(TimeSpan.FromMilliseconds(config.DelayMs), time, cancellationToken) : Task.CompletedTask;
+
+    private static string Hash(byte[] body) => Convert.ToHexStringLower(SHA256.HashData(body));
+
+    /// <summary>Reads the configured fields. Contact details are never configured or stored.</summary>
+    internal static ListingContent Map(string html, Uri pageUrl, WebsiteSourceConfig config)
+    {
+        using var document = Parser.ParseDocument(html);
+        string? One(string field) => config.Fields.TryGetValue(field, out var selector) ? Read(document, selector).FirstOrDefault() : null;
+
+        var (amount, currency) = ParsePrice(One("price"), config.DefaultCurrency);
+        var dealType = One("dealType");
+        if (dealType is not null)
+        {
+            dealType = config.DealTypeMap.FirstOrDefault(kv => kv.Key.Equals(dealType, StringComparison.OrdinalIgnoreCase)).Value ?? dealType;
+        }
+
+        var attributes = new Dictionary<string, JsonElement>();
+        foreach (var (name, selector) in config.Attributes)
+        {
+            if (Read(document, selector).FirstOrDefault() is { } value)
+            {
+                attributes[name] = JsonSerializer.SerializeToElement(value);
+            }
+        }
+
+        var photos = config.Fields.TryGetValue("photos", out var photoSelector)
+            ? Read(document, photoSelector with { All = true })
+                .Select(src => Uri.TryCreate(pageUrl, src, out var u) ? u.AbsoluteUri : null)
+                .OfType<string>()
+                .ToList()
+            : [];
+
+        return new ListingContent
+        {
+            Ref = One("ref"),
+            DealType = dealType,
+            Category = One("category"),
+            Title = One("title"),
+            Description = One("description"),
+            PriceAmount = amount,
+            PriceCurrency = amount is null ? null : currency,
+            PricePeriod = amount is null ? null : dealType == "rent" ? PricePeriod.Monthly : PricePeriod.Total,
+            Location = One("location"),
+            Attributes = attributes,
+            PhotoUrls = photos,
+        };
+    }
+
+    private static List<string> Read(IDocument document, FieldSelector selector)
+    {
+        IEnumerable<IElement> elements;
+        try
+        {
+            elements = selector.All ? document.QuerySelectorAll(selector.Selector) : document.QuerySelector(selector.Selector) is { } one ? [one] : [];
+        }
+        catch (DomException)
+        {
+            return [];
+        }
+
+        var values = new List<string>();
+        foreach (var element in elements)
+        {
+            var value = selector.Attribute is null ? element.TextContent : element.GetAttribute(selector.Attribute);
+            value = value is null ? null : Whitespace().Replace(value, " ").Trim();
+            if (value is { Length: > 0 } && selector.Pattern is not null)
+            {
+                var match = Regex.Match(value, selector.Pattern, RegexOptions.None, TimeSpan.FromSeconds(1));
+                value = match.Success ? (match.Groups.Count > 1 ? match.Groups[1].Value : match.Value).Trim() : null;
+            }
+
+            if (!string.IsNullOrEmpty(value))
+            {
+                values.Add(value);
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>"USD 250,000", "$1,200", "250000" → amount and currency; "On request" → none.</summary>
+    internal static (long? Amount, string? Currency) ParsePrice(string? text, string defaultCurrency)
+    {
+        if (text is null)
+        {
+            return (null, null);
+        }
+
+        var match = PricePattern().Match(text);
+        if (!match.Success || !long.TryParse(match.Groups["amount"].Value.Replace(",", "", StringComparison.Ordinal).Replace(" ", "", StringComparison.Ordinal), out var amount))
+        {
+            return (null, null);
+        }
+
+        var symbol = (match.Groups["pre"].Success ? match.Groups["pre"].Value : match.Groups["post"].Value).ToUpperInvariant();
+        var currency = symbol switch
+        {
+            "" => defaultCurrency,
+            "$" => "USD",
+            "€" => "EUR",
+            "L.L." or "LL" => "LBP",
+            _ => symbol,
+        };
+        return (amount, currency);
+    }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+
+    [GeneratedRegex(@"(?<pre>[A-Za-z]{3}|\$|€)?\s*(?<amount>\d{1,3}(?:[, ]\d{3})+|\d+)(?:\.\d+)?\s*(?<post>[A-Za-z]{3}|L\.L\.|\$)?", RegexOptions.None, 1000)]
+    private static partial Regex PricePattern();
+}

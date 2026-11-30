@@ -1,0 +1,254 @@
+using System.Text.Json;
+using BaytReel.Core.Audit;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Admin;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
+using BaytReel.Core.Sources;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Verticals;
+using BaytReel.Core.Web;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Core.Features.Sources;
+
+public sealed record SyncRunResponse(
+    Guid Id,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinishedAt,
+    SyncRunStatus Status,
+    int Found,
+    int Created,
+    int Updated,
+    int Unchanged,
+    int FailedPages,
+    int MappingProblems,
+    Dictionary<string, int> MissingFields,
+    IReadOnlyList<string> IncompleteReasons,
+    bool LayoutChanged,
+    int MarkedPossiblyRemoved,
+    int MarkedRemoved)
+{
+    public static SyncRunResponse From(SyncRun r) => new(
+        r.Id, r.StartedAt, r.FinishedAt, r.Status, r.Found, r.Created, r.Updated, r.Unchanged, r.FailedPages,
+        r.MappingProblems, r.MissingFields, r.IncompleteReasons, r.LayoutChanged, r.MarkedPossiblyRemoved, r.MarkedRemoved);
+}
+
+/// <summary>Source health (architecture §4.5): healthy when the last complete run is recent enough.</summary>
+public sealed record SourceHealthResponse(
+    Guid Id,
+    string Name,
+    ListingSourceKind Kind,
+    bool Enabled,
+    bool PermissionOnFile,
+    bool Healthy,
+    int? ExpectedListings,
+    SyncRunResponse? LastRun,
+    DateTimeOffset? LastCompleteRunAt);
+
+public sealed record SyncRunDetail(SyncRunResponse Run, IReadOnlyList<string> FailedUrls);
+
+public sealed record CreateSourceRequest(
+    string? Name,
+    ListingSourceKind? Kind,
+    string? Vertical,
+    Dictionary<string, JsonElement>? Config,
+    string? PermissionNote,
+    int? NightlyHourUtc);
+
+public static class SourceErrorCodes
+{
+    public const string SyncAlreadyQueued = "sync_already_queued";
+}
+
+public static class SourceEndpoints
+{
+    public static IEndpointRouteBuilder MapSourceEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/sources").WithTags("Sources");
+        group.MapGet("", List).RequireAgency().WithName("ListSources");
+        group.MapGet("/{id:guid}/runs", Runs).RequireAgency(MemberRole.Manager).WithName("ListSyncRuns");
+        group.MapGet("/{id:guid}/runs/{runId:guid}", Run).RequireAgency(MemberRole.Manager).WithName("GetSyncRun");
+        group.MapPost("/{id:guid}/sync", SyncNow).RequireAgency(MemberRole.Manager).WithName("SyncSourceNow");
+
+        app.MapPost("/api/admin/agencies/{agencyId:guid}/sources", Create).WithTags("Admin").RequirePlatformAdmin().WithName("AdminCreateSource");
+        return app;
+    }
+
+    private static async Task<Ok<List<SourceHealthResponse>>> List(CoreDbContext db, TimeProvider time, IOptions<SyncOptions> options, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var sources = await db.ListingSources.AsNoTracking().OrderBy(s => s.Name).ToListAsync(cancellationToken);
+        var result = new List<SourceHealthResponse>();
+        foreach (var source in sources)
+        {
+            var runs = db.Set<SyncRun>().AsNoTracking().Where(r => r.SourceId == source.Id);
+            var last = await runs.OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync(cancellationToken);
+            var lastComplete = await runs.Where(r => r.Status == SyncRunStatus.Complete).OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync(cancellationToken);
+            result.Add(new SourceHealthResponse(
+                source.Id,
+                source.Name,
+                source.Kind,
+                source.Enabled,
+                !string.IsNullOrWhiteSpace(source.PermissionNote),
+                Healthy: lastComplete is not null && now - lastComplete.StartedAt <= options.Value.HealthyWithin,
+                lastComplete?.Found,
+                last is null ? null : SyncRunResponse.From(last),
+                lastComplete?.StartedAt));
+        }
+
+        return TypedResults.Ok(result);
+    }
+
+    private static async Task<Results<Ok<List<SyncRunResponse>>, ProblemHttpResult>> Runs(Guid id, CoreDbContext db, CancellationToken cancellationToken)
+    {
+        if (!await db.ListingSources.AnyAsync(s => s.Id == id, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        var runs = await db.Set<SyncRun>().AsNoTracking()
+            .Where(r => r.SourceId == id).OrderByDescending(r => r.StartedAt).Take(50).ToListAsync(cancellationToken);
+        return TypedResults.Ok(runs.Select(SyncRunResponse.From).ToList());
+    }
+
+    private static async Task<Results<Ok<SyncRunDetail>, ProblemHttpResult>> Run(Guid id, Guid runId, CoreDbContext db, CancellationToken cancellationToken)
+    {
+        var run = await db.Set<SyncRun>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId && r.SourceId == id, cancellationToken);
+        return run is null ? Problems.NotFound() : TypedResults.Ok(new SyncRunDetail(SyncRunResponse.From(run), run.FailedUrls));
+    }
+
+    private static async Task<Results<Accepted, ProblemHttpResult>> SyncNow(Guid id, CoreDbContext db, IJobQueue queue, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (source is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var pending = await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM core.jobs
+            WHERE type = {SyncRunner.JobType} AND status IN ('Queued', 'Running') AND payload->>'sourceId' = {id.ToString()}
+            """).SingleAsync(cancellationToken);
+        if (pending > 0)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.SyncAlreadyQueued, "A sync of this source is already queued or running.");
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        await queue.EnqueueAsync(new SyncSource(id), new EnqueueOptions { Priority = JobPriority.Normal }, cancellationToken);
+        audit.Record(db, "source.sync_requested", "listing_source", id.ToString());
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return TypedResults.Accepted((string?)null);
+    }
+
+    /// <summary>Platform admin sets up an agency's source and its nightly sync schedule.</summary>
+    private static async Task<Results<Created<SourceHealthResponse>, ValidationProblem, ProblemHttpResult>> Create(
+        Guid agencyId,
+        CreateSourceRequest request,
+        IPlatformDb platformDb,
+        IEnumerable<IListingSource> readers,
+        VerticalRegistry verticals,
+        AuditLog audit,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var name = request.Name?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            errors["name"] = [ValidationCodes.Required];
+        }
+        else if (name.Length > 120)
+        {
+            errors["name"] = [ValidationCodes.TooLong];
+        }
+
+        var vertical = request.Vertical ?? Verticals.RealEstate.RealEstateVertical.VerticalId;
+        if (!verticals.Exists(vertical))
+        {
+            errors["vertical"] = [ValidationCodes.Unsupported];
+        }
+
+        var kind = request.Kind ?? ListingSourceKind.Website;
+        var reader = readers.SingleOrDefault(r => r.Kind == kind);
+        if (reader is null)
+        {
+            errors["kind"] = [ValidationCodes.Unsupported];
+        }
+        else if (reader.Validate(request.Config ?? []) is { Count: > 0 } problems)
+        {
+            errors["config"] = [.. problems];
+        }
+
+        if (request.NightlyHourUtc is < 0 or > 23)
+        {
+            errors["nightlyHourUtc"] = [ValidationCodes.OutOfRange];
+        }
+
+        if (request.PermissionNote?.Length > 500)
+        {
+            errors["permissionNote"] = [ValidationCodes.TooLong];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        await using var db = platformDb.Create();
+        if (!await db.Agencies.AnyAsync(a => a.Id == agencyId, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        var now = time.GetUtcNow();
+        var source = new ListingSource
+        {
+            AgencyId = agencyId,
+            Id = Guid.CreateVersion7(now),
+            Kind = kind,
+            Name = name!,
+            Vertical = vertical,
+            Config = request.Config ?? [],
+            PermissionNote = string.IsNullOrWhiteSpace(request.PermissionNote) ? null : request.PermissionNote.Trim(),
+            CreatedAt = now,
+        };
+        db.ListingSources.Add(source);
+
+        var hour = request.NightlyHourUtc ?? 0; // 02:00 or 03:00 in Beirut
+        var firstRun = new DateTimeOffset(now.Year, now.Month, now.Day, hour, 0, 0, TimeSpan.Zero);
+        db.Schedules.Add(new Schedule
+        {
+            Id = Guid.CreateVersion7(now),
+            AgencyId = agencyId,
+            Name = $"sync:{source.Id:N}",
+            JobType = SyncRunner.JobType,
+            Payload = JsonSerializer.Serialize(new SyncSource(source.Id), JsonDefaults.Options),
+            Priority = (int)JobPriority.Bulk,
+            Interval = TimeSpan.FromDays(1),
+            NextRunAt = firstRun > now ? firstRun : firstRun.AddDays(1),
+        });
+        audit.Record(db, "admin.source_created", "listing_source", source.Id.ToString(),
+            after: new { source.Name, source.Kind, source.Vertical, PermissionOnFile = source.PermissionNote is not null },
+            agencyId: agencyId, byPlatformAdmin: true);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [ValidationCodes.NotAllowed] });
+        }
+
+        return TypedResults.Created($"/api/sources/{source.Id}", new SourceHealthResponse(
+            source.Id, source.Name, source.Kind, source.Enabled, source.PermissionNote is not null, false, null, null, null));
+    }
+}
