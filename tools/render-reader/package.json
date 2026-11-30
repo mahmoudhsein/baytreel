@@ -1,0 +1,9 @@
+{
+  "name": "baytreel-render-reader",
+  "private": true,
+  "type": "module",
+  "description": "Pilot-only reader for JavaScript-rendered agency sites",
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

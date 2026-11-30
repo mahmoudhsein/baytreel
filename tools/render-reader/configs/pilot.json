@@ -1,0 +1,42 @@
+{
+  "name": "Pilot agency",
+  "baseUrl": "https://confidencerealestate.com",
+  "allowedHosts": ["confidencerealestate.com", "www.confidencerealestate.com", "api.mearealestate.com", "confidence-cdn.s3.us-east-2.amazonaws.com"],
+  "userAgent": "BaytReelBot/0.1 (+https://baytreel.com/bot; pilot read with the agency's permission)",
+  "delayMs": 1500,
+  "index": {
+    "path": "/all-properties",
+    "card": "a[href^='/property/']",
+    "externalIdPattern": "/property/(\\d+)",
+    "cardFields": {
+      "category": { "selector": ".row-types .type", "nth": 0 },
+      "dealType": { "selector": ".row-types .type", "nth": 1 },
+      "price": { "selector": ".price" },
+      "title": { "selector": ".image img", "attribute": "alt" },
+      "location": { "selector": "#location-feature span" },
+      "ref": { "selector": "img[alt='Title'] + span" },
+      "badge": { "selector": ".type-of-featured" }
+    },
+    "nextButton": ".pagination .page-item:not(.disabled) .page-link:has(.visually-hidden:text-is('Next'))",
+    "lastButton": ".pagination .page-item:not(.disabled) .page-link:has(.visually-hidden:text-is('Last'))",
+    "previousButton": ".pagination .page-item:not(.disabled) .page-link:has(.visually-hidden:text-is('Previous'))",
+    "activePage": ".pagination .page-item.active .page-link"
+  },
+  "detail": {
+    "pathTemplate": "/property/{id}",
+    "ready": ".basic-info .price",
+    "fields": {
+      "title": { "selector": ".detailed-info .info-title", "ownText": true },
+      "price": { "selector": ".basic-info .price" },
+      "bedrooms": { "selector": "img[alt='bedrooms icon'] + span" },
+      "bathrooms": { "selector": "img[alt='bathroom icon'] + span" },
+      "size": { "selector": ".basic-info img[alt='area icon'] + span" },
+      "location": { "selector": "#location-feature" },
+      "description": { "selector": ".details-section.m-0 > .col-md-12:not(.info-title)", "multiline": true },
+      "amenities": { "selector": ".single-amenity", "all": true },
+      "photos": { "selector": ".slider .swiper-slide img", "attribute": "src", "all": true },
+      "breadcrumbCategory": { "selector": ".breadcrumb-section span:not(.border)", "last": true }
+    },
+    "labelValuePairs": { "row": ".single-specification", "label": "span:first-child", "value": "span:last-child" }
+  }
+}
