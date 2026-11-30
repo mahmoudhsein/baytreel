@@ -1,0 +1,34 @@
+import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Only for signed-in users. */
+    requiresAuth?: boolean
+    /** Only for platform admins; everyone else sees "not found", like the API's 404. */
+    requiresAdmin?: boolean
+    /** Only for signed-out visitors (sign-in screen). */
+    guestOnly?: boolean
+  }
+}
+
+export interface SessionState {
+  isAuthenticated: boolean
+  isPlatformAdmin: boolean
+}
+
+/** Where a navigation should go given the session: `true` to continue, or a redirect. */
+export function resolveNavigation(
+  to: Pick<RouteLocationNormalized, 'name' | 'meta' | 'fullPath'>,
+  session: SessionState,
+): true | RouteLocationRaw {
+  if ((to.meta.requiresAuth || to.meta.requiresAdmin) && !session.isAuthenticated) {
+    return { name: 'sign-in', query: { redirect: to.fullPath } }
+  }
+  if (to.meta.requiresAdmin && !session.isPlatformAdmin) {
+    return { name: 'not-found', params: { path: to.fullPath.slice(1).split('/') } }
+  }
+  if (to.meta.guestOnly && session.isAuthenticated) {
+    return { name: 'home' }
+  }
+  return true
+}

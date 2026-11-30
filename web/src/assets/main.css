@@ -171,3 +171,69 @@ body {
   color: var(--color-muted);
   cursor: default;
 }
+
+/* Tables (admin) */
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.table th,
+.table td {
+  padding: 0.5rem 0.625rem;
+  border-block-end: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table th {
+  color: var(--color-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--color-neutral-soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-ok {
+  background: var(--color-accent-soft);
+  color: var(--color-success);
+}
+
+.badge-bad {
+  background: var(--color-neutral-soft);
+  color: var(--color-danger);
+}
+
+.btn-small {
+  min-height: 2.25rem;
+  padding-inline: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.form-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  align-items: start;
+}
+
+textarea.input {
+  min-height: 10rem;
+  padding-block: 0.75rem;
+  font-family: ui-monospace, monospace;
+  font-size: 0.9rem;
+}

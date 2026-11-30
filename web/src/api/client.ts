@@ -46,7 +46,8 @@ export function configureAuth(options: {
   onUnauthorized = options.onUnauthorized
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+/** A request that throws ApiError unless the response is 2xx; for endpoints without a JSON body. */
+export async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   const token = getAccessToken()
@@ -96,8 +97,10 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   return (await (await request(path, jsonBody('POST', body))).json()) as T
 }
 
-export async function putJson<T>(path: string, body: unknown): Promise<T> {
-  return (await (await request(path, jsonBody('PUT', body))).json()) as T
+/** PUT; pass expectBody false for endpoints that answer 204. */
+export async function putJson<T>(path: string, body: unknown, expectBody = true): Promise<T> {
+  const response = await request(path, jsonBody('PUT', body))
+  return (expectBody ? await response.json() : undefined) as T
 }
 
 export async function patchJson<T>(path: string, body: unknown): Promise<T> {
