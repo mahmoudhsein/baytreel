@@ -5,6 +5,7 @@ using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +52,11 @@ public sealed class CoreDbContext : DbContext
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<AiCall> AiCalls => Set<AiCall>();
+    public DbSet<Listing> Listings => Set<Listing>();
+    public DbSet<ListingPhoto> ListingPhotos => Set<ListingPhoto>();
+    public DbSet<ListingSource> ListingSources => Set<ListingSource>();
+    public DbSet<SourceListing> SourceListings => Set<SourceListing>();
+    public DbSet<ListingVersion> ListingVersions => Set<ListingVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

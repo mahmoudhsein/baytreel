@@ -7,7 +7,11 @@ using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
+using BaytReel.Core.Features.Listings;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
+using BaytReel.Core.Verticals;
+using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Core.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -37,6 +41,9 @@ public static class CoreServiceCollectionExtensions
         services.AddCoreJobs();
         services.AddCoreAi();
         services.AddCoreStorage();
+        services.AddSingleton<VerticalDefinition, RealEstateVertical>();
+        services.AddSingleton<VerticalRegistry>();
+        services.AddScoped<ListingStore>();
         return services;
     }
 
@@ -171,6 +178,7 @@ public static class CoreServiceCollectionExtensions
         app.MapMemberEndpoints();
         app.MapAdminEndpoints();
         app.MapAdminJobEndpoints();
+        app.MapListingEndpoints();
         return app;
     }
 }
