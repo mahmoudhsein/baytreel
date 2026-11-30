@@ -1,0 +1,41 @@
+{
+  "app": {
+    "name": "BaytReel",
+    "tagline": "Outils d'IA pour les agences immobilières"
+  },
+  "language": {
+    "label": "Langue",
+    "en": "English",
+    "ar": "العربية",
+    "fr": "Français"
+  },
+  "home": {
+    "title": "BaytReel pour les agences",
+    "intro": "Fix, Studio et Assistant fonctionnent sur une seule plateforme. La connexion arrive dans la prochaine version.",
+    "apiStatus": "État du service",
+    "apiOk": "En marche",
+    "apiDown": "Injoignable"
+  },
+  "products": {
+    "fix": "BaytReel Fix",
+    "studio": "BaytReel Studio",
+    "assistant": "BaytReel Assistant"
+  },
+  "errors": {
+    "generic": "Une erreur s'est produite. Veuillez réessayer.",
+    "network_error": "Impossible de joindre BaytReel. Vérifiez votre connexion.",
+    "not_found": "Introuvable."
+  },
+  "validation": {
+    "required": "Obligatoire.",
+    "too_short": "Trop court.",
+    "too_long": "Trop long.",
+    "too_many": "Trop nombreux.",
+    "too_large": "Trop volumineux.",
+    "invalid_phone": "Saisissez un numéro de téléphone valide.",
+    "invalid_code": "Le code n'est pas valide.",
+    "unsupported": "Non pris en charge.",
+    "out_of_range": "Hors limites.",
+    "not_allowed": "Non autorisé ici."
+  }
+}

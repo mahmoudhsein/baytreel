@@ -1,0 +1,39 @@
+# Local development dependencies. Run: docker compose up -d
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: baytreel-postgres
+    restart: unless-stopped
+    environment:
+      # Owner role: runs migrations and owns the tables. The API and worker connect as
+      # baytreel_app (created by dev/postgres-init.sql), which row-level security applies to.
+      POSTGRES_DB: baytreel
+      POSTGRES_USER: baytreel
+      POSTGRES_PASSWORD: baytreel_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./dev/postgres-init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baytreel -d baytreel"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # S3-compatible object storage (stands in for Cloudflare R2 locally).
+  # Dev-only credentials are in dev/seaweedfs-s3.json.
+  storage:
+    image: chrislusf/seaweedfs:4.50
+    container_name: baytreel-storage
+    restart: unless-stopped
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=0
+    ports:
+      - "8333:8333"
+    volumes:
+      - storage-data:/data
+      - ./dev/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+
+volumes:
+  postgres-data:
+  storage-data:

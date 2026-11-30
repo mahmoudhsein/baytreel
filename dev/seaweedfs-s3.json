@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "baytreel-dev",
+      "credentials": [
+        {
+          "accessKey": "baytreel",
+          "secretKey": "baytreel_dev_secret"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

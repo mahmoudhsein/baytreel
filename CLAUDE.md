@@ -22,13 +22,24 @@ and conventions; when in doubt, do it the way homereel does.
 - `deploy/` – Dockerfiles, docker-compose files, Azure scripts
 - `docs/` – architecture and design notes
 
-(Nothing beyond `docs/` exists yet; the layout above is the target from the architecture doc.)
+(`core/` and `web/` exist; the product folders arrive with their phases.)
 
 ## Commands
 
-To be filled in during Phase 0, following homereel: `docker compose up -d` (Postgres with pgvector,
-SeaweedFS), `dotnet run --project core/BaytReel.Api`, `dotnet run --project core/BaytReel.Worker`,
-`dotnet test`, `cd web && npm install && npm run dev`, `cd web && npm run lint && npm test && npm run build`.
+Run from the repo root.
+
+```bash
+docker compose up -d                          # PostgreSQL 17 + pgvector, SeaweedFS
+dotnet run --project core/BaytReel.Api        # API on http://localhost:5080
+dotnet run --project core/BaytReel.Worker     # worker
+dotnet test                                   # .NET tests (Docker must be running for Testcontainers)
+cd web && npm install && npm run dev          # web on http://localhost:5173
+cd web && npm run lint && npm test && npm run build
+```
+
+`dotnet ef` comes from the local tool manifest (`dotnet tool restore`). Shared build settings
+(net10.0, nullable, warnings as errors) are in `Directory.Build.props`. Enums go on the wire through
+`JsonDefaults` (snake_case lowercase strings).
 
 ## Conventions
 

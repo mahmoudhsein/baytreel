@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/core/">
+    <Project Path="core/BaytReel.Core/BaytReel.Core.csproj" />
+    <Project Path="core/BaytReel.Api/BaytReel.Api.csproj" />
+    <Project Path="core/BaytReel.Worker/BaytReel.Worker.csproj" />
+    <Project Path="core/BaytReel.Core.Tests/BaytReel.Core.Tests.csproj" />
+  </Folder>
+</Solution>

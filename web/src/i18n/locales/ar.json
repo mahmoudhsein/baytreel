@@ -1,0 +1,41 @@
+{
+  "app": {
+    "name": "BaytReel",
+    "tagline": "أدوات ذكاء اصطناعي لوكالات العقارات"
+  },
+  "language": {
+    "label": "اللغة",
+    "en": "English",
+    "ar": "العربية",
+    "fr": "Français"
+  },
+  "home": {
+    "title": "BaytReel للوكالات",
+    "intro": "‏Fix وStudio وAssistant تعمل على منصة واحدة. تسجيل الدخول يصل في الإصدار القادم.",
+    "apiStatus": "حالة الخدمة",
+    "apiOk": "تعمل",
+    "apiDown": "غير متاحة"
+  },
+  "products": {
+    "fix": "BaytReel Fix",
+    "studio": "BaytReel Studio",
+    "assistant": "BaytReel Assistant"
+  },
+  "errors": {
+    "generic": "حدث خطأ. حاول مرة أخرى.",
+    "network_error": "تعذّر الوصول إلى BaytReel. تحقّق من الاتصال.",
+    "not_found": "غير موجود."
+  },
+  "validation": {
+    "required": "مطلوب.",
+    "too_short": "قصير جدًا.",
+    "too_long": "طويل جدًا.",
+    "too_many": "العدد كبير جدًا.",
+    "too_large": "الحجم كبير جدًا.",
+    "invalid_phone": "أدخل رقم هاتف صحيحًا.",
+    "invalid_code": "الرمز غير صحيح.",
+    "unsupported": "غير مدعوم.",
+    "out_of_range": "خارج النطاق المسموح.",
+    "not_allowed": "غير مسموح هنا."
+  }
+}

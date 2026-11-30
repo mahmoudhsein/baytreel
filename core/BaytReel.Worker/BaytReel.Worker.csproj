@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <UserSecretsId>9cfaa104-8331-4a83-898e-bf0a3caffce6</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BaytReel.Core\BaytReel.Core.csproj" />
+  </ItemGroup>
+
+</Project>
