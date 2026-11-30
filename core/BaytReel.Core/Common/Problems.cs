@@ -24,4 +24,8 @@ public static class Problems
 public static class ErrorCodes
 {
     public const string NotFound = "not_found";
+    public const string Forbidden = "forbidden";
+    /// <summary>The endpoint acts for an agency and the request didn't name one (X-Agency-Id).</summary>
+    public const string AgencyRequired = "agency_required";
+    public const string RateLimited = "rate_limited";
 }

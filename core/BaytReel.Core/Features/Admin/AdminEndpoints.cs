@@ -1,0 +1,155 @@
+using System.Text.RegularExpressions;
+using BaytReel.Core.Audit;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Agencies;
+using BaytReel.Core.Features.Members;
+using BaytReel.Core.Products;
+using BaytReel.Core.Tenancy;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Core.Features.Admin;
+
+public sealed record AdminAgencyResponse(Guid Id, string Name, string Slug, AgencyStatus Status, int Members, IReadOnlyList<Product> Products, DateTimeOffset CreatedAt);
+
+public sealed record CreateAgencyRequest(string? Name, string? Slug, string? OwnerPhoneNumber, string? OwnerName, IReadOnlyList<Product>? Products);
+
+public sealed record SetProductRequest(bool Enabled, string? Plan, Dictionary<string, decimal>? Limits, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt);
+
+public static class AdminErrorCodes
+{
+    public const string SlugTaken = "slug_taken";
+}
+
+/// <summary>Platform admin: set up agencies and their products. Every change is in the agency's audit log.</summary>
+public static partial class AdminEndpoints
+{
+    public static IEndpointRouteBuilder MapAdminEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/admin").WithTags("Admin").RequirePlatformAdmin();
+        group.MapGet("/agencies", ListAgencies).WithName("AdminListAgencies");
+        group.MapPost("/agencies", CreateAgency).WithName("AdminCreateAgency");
+        group.MapPut("/agencies/{id:guid}/products/{product}", SetProduct).WithName("AdminSetProduct");
+        return app;
+    }
+
+    private static async Task<Ok<List<AdminAgencyResponse>>> ListAgencies(IPlatformDb platformDb, TimeProvider time, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var now = time.GetUtcNow();
+        var agencies = await db.Agencies.AsNoTracking().OrderBy(a => a.Name).ToListAsync(cancellationToken);
+        var members = await db.Memberships.GroupBy(m => m.AgencyId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
+        var products = (await db.AgencyProducts.AsNoTracking().ToListAsync(cancellationToken))
+            .Where(p => p.IsActiveAt(now)).ToLookup(p => p.AgencyId, p => p.Product);
+        return TypedResults.Ok(agencies
+            .Select(a => new AdminAgencyResponse(a.Id, a.Name, a.Slug, a.Status, members.GetValueOrDefault(a.Id), products[a.Id].Order().ToList(), a.CreatedAt))
+            .ToList());
+    }
+
+    private static async Task<Results<Created<AdminAgencyResponse>, ValidationProblem, ProblemHttpResult>> CreateAgency(
+        CreateAgencyRequest request,
+        IPlatformDb platformDb,
+        AuditLog audit,
+        IOptions<PhoneOptions> phoneOptions,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var name = request.Name?.Trim() ?? "";
+        if (name.Length == 0) errors["name"] = [ValidationCodes.Required];
+        else if (name.Length > 120) errors["name"] = [ValidationCodes.TooLong];
+
+        var slug = request.Slug?.Trim().ToLowerInvariant() ?? "";
+        if (slug.Length is < 3 or > 40 || !SlugPattern().IsMatch(slug)) errors["slug"] = [ValidationCodes.Unsupported];
+
+        if (!PhoneNumberNormalizer.TryNormalize(request.OwnerPhoneNumber, phoneOptions.Value.DefaultRegion, out var ownerPhone))
+        {
+            errors["ownerPhoneNumber"] = [ValidationCodes.InvalidPhone];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        await using var db = platformDb.Create();
+        if (await db.Agencies.AnyAsync(a => a.Slug == slug, cancellationToken))
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, AdminErrorCodes.SlugTaken, "This slug is taken.");
+        }
+
+        var now = time.GetUtcNow();
+        var owner = await UserDirectory.FindOrCreateAsync(db, ownerPhone, time, cancellationToken);
+        var agency = new Agency { Id = Guid.CreateVersion7(now), Name = name, Slug = slug, CreatedAt = now };
+        db.Agencies.Add(agency);
+        db.AgencyProfiles.Add(new AgencyProfile { AgencyId = agency.Id, DisplayNameEn = name, UpdatedAt = now });
+        db.Memberships.Add(new Membership
+        {
+            AgencyId = agency.Id,
+            Id = Guid.CreateVersion7(now),
+            UserId = owner.Id,
+            Role = MemberRole.Owner,
+            DisplayName = request.OwnerName?.Trim() is { Length: > 0 and <= 120 } ownerName ? ownerName : null,
+            CreatedAt = now,
+        });
+        var products = (request.Products ?? []).Distinct().Order().ToList();
+        foreach (var product in products)
+        {
+            db.AgencyProducts.Add(new AgencyProduct { AgencyId = agency.Id, Product = product, Enabled = true, StartsAt = now });
+        }
+
+        audit.Record(db, "admin.agency_created", "agency", agency.Id.ToString(),
+            after: new { agency.Name, agency.Slug, OwnerUserId = owner.Id, Products = products }, agencyId: agency.Id, byPlatformAdmin: true);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return TypedResults.Created($"/api/admin/agencies/{agency.Id}",
+            new AdminAgencyResponse(agency.Id, agency.Name, agency.Slug, agency.Status, 1, products, agency.CreatedAt));
+    }
+
+    private static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> SetProduct(
+        Guid id, string product, SetProductRequest request, IPlatformDb platformDb, AuditLog audit, CancellationToken cancellationToken)
+    {
+        // Lowercase on the wire, like every enum.
+        if (!Enum.TryParse<Product>(product, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed) || product.Any(char.IsDigit))
+        {
+            return Problems.NotFound();
+        }
+
+        if (request.StartsAt is { } s && request.EndsAt is { } e && e <= s)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["endsAt"] = [ValidationCodes.OutOfRange] });
+        }
+
+        await using var db = platformDb.Create();
+        if (!await db.Agencies.AnyAsync(a => a.Id == id, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        var row = await db.AgencyProducts.SingleOrDefaultAsync(p => p.AgencyId == id && p.Product == parsed, cancellationToken);
+        var before = row is null ? null : new { row.Enabled, row.Plan, row.Limits, row.StartsAt, row.EndsAt };
+        if (row is null)
+        {
+            row = new AgencyProduct { AgencyId = id, Product = parsed };
+            db.AgencyProducts.Add(row);
+        }
+
+        row.Enabled = request.Enabled;
+        row.Plan = string.IsNullOrWhiteSpace(request.Plan) ? row.Plan : request.Plan.Trim();
+        row.Limits = request.Limits ?? row.Limits;
+        row.StartsAt = request.StartsAt;
+        row.EndsAt = request.EndsAt;
+        audit.Record(db, "admin.product_set", "agency_product", parsed.ToString(), before,
+            new { row.Enabled, row.Plan, row.Limits, row.StartsAt, row.EndsAt }, agencyId: id, byPlatformAdmin: true);
+        await db.SaveChangesAsync(cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
+    private static partial Regex SlugPattern();
+}

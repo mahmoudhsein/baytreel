@@ -8,3 +8,8 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
 -- security always applies to it.
 CREATE ROLE baytreel_app LOGIN PASSWORD 'baytreel_app_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 GRANT CONNECT ON DATABASE baytreel TO baytreel_app;
+
+-- Cross-agency work (sign-in, platform admin, scheduler). Its own RLS policies let it see every
+-- agency; it is used only by platform code paths, never by product modules.
+CREATE ROLE baytreel_platform LOGIN PASSWORD 'baytreel_platform_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+GRANT CONNECT ON DATABASE baytreel TO baytreel_platform;

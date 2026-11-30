@@ -18,7 +18,7 @@ public sealed class WebAppHostingTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_webRoot, "assets"));
         File.WriteAllText(Path.Combine(_webRoot, "index.html"), IndexHtml);
         File.WriteAllText(Path.Combine(_webRoot, "assets", "index-abc123.js"), "console.log('" + new string('x', 2000) + "')");
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("webroot", _webRoot));
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("webroot", _webRoot).UseSetting("Database:MigrateOnStartup", "false"));
     }
 
     public void Dispose()
