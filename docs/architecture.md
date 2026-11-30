@@ -220,22 +220,29 @@ Personal data (owner name and phone) is never stored from scraped pages and neve
 
 Each agency has one or more `listing_sources`, all behind one `IListingSource` interface that yields
 raw listings; everything after that (mapping, versions, checks) is shared. Which source an agency
-uses is configuration, so onboarding a new agency should not need code in the common case:
+uses is configuration, so onboarding a new agency should not need code in the common case.
 
-- `file` (Phase 0): CSV or XLSX upload of the agency's listings (a CRM or spreadsheet export). A
+**The default is the agency's own website**, because it needs nothing from the agency: no export, no
+IT contact, no CRM access, only written permission to read the public pages. That is what Fix runs on,
+and what makes a Fix quote possible before the agency has done any work. The other sources are
+options for agencies that prefer or need them:
+
+- `website` (default, Phase 0): reads the agency's public listing pages. A **generic adapter**
+  configured per agency (sitemap or listing-index URL, CSS/JSON selectors for each field, REF
+  pattern) covers most sites; a coded `ISiteAdapter` is written only for a website platform the
+  generic one can't handle, and then serves every agency on that platform. Prefer the site's sitemap
+  or JSON endpoints over HTML.
+- `file` (option, Phase 1): CSV or XLSX upload of the agency's listings (a CRM or spreadsheet
+  export), for an agency without a readable website or one that prefers to send its data. A
   column-mapping screen maps the agency's columns to the vertical schema once; the mapping is saved
-  and reused for the next upload. Works for any agency, with or without a website.
-- `feed` (Phase 0/1): a URL the worker fetches on a schedule, in XML, JSON or CSV (many CRMs and
-  portals publish one), with the same saved mapping.
-- `website` (Phase 1): reads the agency's public listing pages. A **generic adapter** configured per
-  agency (sitemap or listing-index URL, CSS/JSON selectors for each field, REF pattern) covers most
-  sites; a coded `ISiteAdapter` is written only for a website platform the generic one can't handle,
-  and then serves every agency on that platform. Prefer the site's sitemap or JSON endpoints over
-  HTML.
-- `api` (later): a CRM's API, when an agency's CRM has one; one connector per CRM product.
-- `manual`: listings created in Studio.
+  and reused for the next upload.
+- `api` (option, later): connection to the agency's CRM API or a feed URL (XML, JSON or CSV) fetched
+  on a schedule; one connector per CRM product. Gives fields the website doesn't show (internal
+  notes, owner-side status) and lets Studio push approved listings back.
+- `manual`: listings created in Studio (new listings arrive through the agency's email inbox or
+  notes, §6.1, not through a listing source).
 
-When an agency has a feed or API, it is preferred over reading the website.
+An agency can combine sources; listings are matched by REF across them.
 
 Sync job (nightly per scheduled source, on each upload for `file`, plus on demand):
 
@@ -580,8 +587,8 @@ link to the agency's current number; no API needed).
 
 | Phase | Scope | Done when |
 | --- | --- | --- |
-| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, WhatsApp OTP; products per agency; job queue + scheduler; AI service with cost caps and usage ledger; object storage; listing model + vertical schema (real estate); listing sources: file upload with column mapping and scheduled feed; feature tagging; embeddings; shared rule checks; admin page | The pilot agency's listings imported (file or feed) with versions, tags and rule findings; one agency signed in with roles |
-| **1 Fix** | Configurable website source (generic adapter) and nightly sync; AI review (batches), near-duplicates, Fix engagements/runs, review screen, export, verification, summary report, quote calculator | The pilot agency completes a cleanup: findings reviewed, export delivered, applied fixes verified by the next sync |
+| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, WhatsApp OTP; products per agency; job queue + scheduler; AI service with cost caps and usage ledger; object storage; listing model + vertical schema (real estate); website listing source (generic adapter, configured per agency) and nightly sync; feature tagging; embeddings; shared rule checks; admin page | The pilot agency's listings synced nightly from its website with versions, tags and rule findings; one agency signed in with roles |
+| **1 Fix** | CSV/XLSX upload as an optional source; AI review (batches), near-duplicates, Fix engagements/runs, review screen, export, verification, summary report, quote calculator | The pilot agency completes a cleanup: findings reviewed, export delivered, applied fixes verified by the next sync |
 | **2 Studio** | Inbound email + notes → drafts → checks → approve → export; social studio (posts, plan, browser reels); document drafter | Agents create real listings from email and staff approve them |
 | **2b Assistant (web chat)** | Messaging abstraction, web chat widget, understanding (dialect, Arabizi), hybrid search, replies, handoff and routing rules, agent inbox and notifications | The widget on the pilot agency's site answers real leads with a handoff rate and reply quality agreed with them |
 | **2c Assistant (WhatsApp)** | WhatsApp Cloud API adapter, manual connection and setup checklist; Embedded Signup once BaytReel is a Meta Tech Provider | An agency's own number answers leads through the same pipeline |
@@ -592,16 +599,16 @@ ready to dedicate a number to the Assistant.
 
 ## 11. Open questions
 
-Settled on Nov 30: the design is generic, not tied to the pilot agency; listing sources include file
-upload and feeds as well as websites; REF-based routing is an optional per-agency rule; Assistant
+Settled on Nov 30: the design is generic, not tied to the pilot agency; the agency's website is the
+default listing source, with CSV/XLSX upload and CRM API or feed connection as options; REF-based routing is an optional per-agency rule; Assistant
 starts with web chat and adds WhatsApp later; HomeFinder is out of scope here. Defaults chosen until
 decided otherwise: Azure Container Apps for hosting, Azure OpenAI `text-embedding-3-small` for
 embeddings.
 
 1. **Hosting:** confirm Container Apps (default) or App Service for Containers (§9).
 2. **Embedding provider:** confirm the default after a test on real Arabic and Arabizi text (§7.3).
-3. **Pilot agency's listing source:** whether it can export a CSV/XLSX or has a feed; otherwise the
-   website source with written permission to read the site nightly.
+3. **Pilot agency's permission:** written permission to read its public site nightly (the default
+   source), and a contact for questions about its listings.
 4. **Pilot agency's REF pattern:** whether REF letters identify agents (it looks likely) and the
    mapping of letters to agents.
 5. **Meta Tech Provider:** when to apply, and whether the first WhatsApp agency connects manually

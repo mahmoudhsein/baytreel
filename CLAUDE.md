@@ -94,10 +94,10 @@ SeaweedFS), `dotnet run --project core/BaytReel.Api`, `dotnet run --project core
 - Tests use the fake `IAiService`; never call a real model in tests.
 
 ### Scraping and WhatsApp
+- The agency's website is the default listing source; CSV/XLSX upload and CRM API/feed are options.
+  All go through `IListingSource`; everything after fetching is shared.
 - Read an agency's website only with its written permission on file: polite rate limits, honest
-  User-Agent, robots.txt respected. Prefer a feed or CRM export when the agency has one.
-- Listing sources (file upload, feed, website, CRM API) all go through `IListingSource`; everything
-  after fetching is shared.
+  User-Agent, robots.txt respected.
 - Assistant channels go through `IMessagingChannel`. Web chat comes first; WhatsApp is a later
   adapter, so nothing above the channel may assume WhatsApp.
 - WhatsApp only through the official Meta Cloud API. No unofficial libraries or automation
