@@ -762,6 +762,10 @@ embeddings.
 8. **Retention defaults** in §9: confirm, especially 12 months for lead conversations.
 9. **Repo name vs code name:** this repo uses `BaytReel.*` namespaces (no separate code name).
    Confirm.
+10. **How to read the pilot agency's listings.** The 0a check ([extraction-check.md](extraction-check.md))
+    found the pilot site is a JavaScript app whose data comes from its vendor's API, so the generic
+    page adapter can't read it. Recommended: feed or API access through the vendor (one adapter for
+    that platform), with a CSV/XLSX export as the fallback.
 
 ## 13. Reuse from homereel
 

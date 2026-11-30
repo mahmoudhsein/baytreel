@@ -1,0 +1,41 @@
+{
+  "app": {
+    "name": "BaytReel",
+    "tagline": "AI tools for real-estate agencies"
+  },
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "ar": "العربية",
+    "fr": "Français"
+  },
+  "home": {
+    "title": "BaytReel for agencies",
+    "intro": "Fix, Studio and Assistant run on one platform. Sign-in arrives in the next release.",
+    "apiStatus": "Service status",
+    "apiOk": "Running",
+    "apiDown": "Not reachable"
+  },
+  "products": {
+    "fix": "BaytReel Fix",
+    "studio": "BaytReel Studio",
+    "assistant": "BaytReel Assistant"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "network_error": "Can't reach BaytReel. Check your connection.",
+    "not_found": "Not found."
+  },
+  "validation": {
+    "required": "Required.",
+    "too_short": "Too short.",
+    "too_long": "Too long.",
+    "too_many": "Too many.",
+    "too_large": "Too large.",
+    "invalid_phone": "Enter a valid phone number.",
+    "invalid_code": "The code is not valid.",
+    "unsupported": "Not supported.",
+    "out_of_range": "Out of range.",
+    "not_allowed": "Not allowed here."
+  }
+}
