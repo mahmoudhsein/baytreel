@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Audit;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
@@ -59,6 +60,7 @@ public sealed class CoreDbContext : DbContext
     public DbSet<SourceListing> SourceListings => Set<SourceListing>();
     public DbSet<ListingVersion> ListingVersions => Set<ListingVersion>();
     public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
+    public DbSet<Finding> Findings => Set<Finding>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

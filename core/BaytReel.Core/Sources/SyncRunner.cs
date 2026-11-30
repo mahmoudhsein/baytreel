@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
@@ -50,6 +51,7 @@ public sealed class SyncRunner(
     ListingStore store,
     IEnumerable<IListingSource> sources,
     IObjectStorage storage,
+    IJobQueue jobs,
     ITenantContext tenant,
     TimeProvider time,
     IOptions<SyncOptions> options,
@@ -157,6 +159,12 @@ public sealed class SyncRunner(
 
         run.FinishedAt = time.GetUtcNow();
         await db.SaveChangesAsync(CancellationToken.None);
+        if (run.Found > 0)
+        {
+            // Checks look at the whole agency (duplicates, price groups), so they run after every sync that read listings.
+            await jobs.EnqueueAsync(new CheckListings(run.Id), new EnqueueOptions { IdempotencyKey = $"check_listings:{run.Id:N}" }, CancellationToken.None);
+        }
+
         return run;
     }
 
