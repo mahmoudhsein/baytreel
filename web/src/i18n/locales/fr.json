@@ -11,7 +11,7 @@
   },
   "home": {
     "title": "BaytReel pour les agences",
-    "intro": "Fix, Studio et Assistant fonctionnent sur une seule plateforme. La connexion arrive dans la prochaine version.",
+    "intro": "Fix, Studio et Assistant tournent sur une seule plateforme. Connectez-vous avec votre numéro WhatsApp.",
     "apiStatus": "État du service",
     "apiOk": "En marche",
     "apiDown": "Injoignable"
@@ -24,7 +24,18 @@
   "errors": {
     "generic": "Une erreur s'est produite. Veuillez réessayer.",
     "network_error": "Impossible de joindre BaytReel. Vérifiez votre connexion.",
-    "not_found": "Introuvable."
+    "not_found": "Introuvable.",
+    "otp_too_soon": "Un code vient d'être envoyé. Patientez un instant avant d'en demander un autre.",
+    "otp_too_many": "Trop de codes demandés. Réessayez plus tard.",
+    "otp_delivery_failed": "Impossible d'envoyer le code sur WhatsApp. Vérifiez le numéro.",
+    "otp_invalid": "Ce code n'est pas correct.",
+    "otp_expired": "Ce code a expiré. Demandez-en un nouveau.",
+    "otp_attempts_exceeded": "Trop de codes erronés. Demandez-en un nouveau.",
+    "rate_limited": "Trop de requêtes. Patientez un instant.",
+    "forbidden": "Vous n'avez pas accès à ceci.",
+    "slug_taken": "Ce nom de lien est déjà pris.",
+    "job_not_retryable": "Seules les tâches en échec ou mortes peuvent être relancées.",
+    "sync_already_queued": "Une synchro de cette source est déjà en file ou en cours."
   },
   "validation": {
     "required": "Obligatoire.",
@@ -37,5 +48,118 @@
     "unsupported": "Non pris en charge.",
     "out_of_range": "Hors limites.",
     "not_allowed": "Non autorisé ici."
+  },
+  "nav": {
+    "admin": "Admin",
+    "signIn": "Se connecter",
+    "signOut": "Se déconnecter"
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "body": "Cette page n'existe pas ou vous ne pouvez pas l'ouvrir.",
+    "home": "Retour à l'accueil"
+  },
+  "signIn": {
+    "title": "Se connecter à BaytReel",
+    "phone": "Numéro WhatsApp",
+    "phonePlaceholder": "03 123 456 ou +961 3 123 456",
+    "phoneHint": "Nous envoyons un code à 6 chiffres à ce numéro sur WhatsApp.",
+    "sendCode": "Envoyer le code",
+    "codeSentTo": "Code envoyé sur WhatsApp au",
+    "code": "Code à 6 chiffres",
+    "verify": "Se connecter",
+    "resend": "Envoyer un nouveau code",
+    "resendIn": "Nouveau code dans {seconds} s",
+    "codeResent": "Un nouveau code arrive.",
+    "changeNumber": "Changer de numéro"
+  },
+  "admin": {
+    "title": "Admin",
+    "loading": "Chargement…",
+    "tabs": {
+      "agencies": "Agences",
+      "sources": "Sources",
+      "jobs": "Tâches",
+      "aiUsage": "Usage de l'IA"
+    },
+    "agencies": {
+      "empty": "Aucune agence pour l'instant.",
+      "name": "Nom",
+      "slug": "Nom du lien",
+      "slugHint": "Lettres minuscules, chiffres et tirets, de 3 à 40 caractères.",
+      "members": "Membres",
+      "listings": "Annonces actives",
+      "findings": "Constats ouverts",
+      "suspended": "Suspendue",
+      "create": "Nouvelle agence",
+      "ownerPhone": "Numéro WhatsApp du propriétaire",
+      "ownerName": "Nom du propriétaire",
+      "products": "Produits",
+      "createButton": "Créer l'agence",
+      "created": "Agence créée. Le propriétaire peut se connecter avec son numéro."
+    },
+    "sources": {
+      "empty": "Aucune source pour l'instant.",
+      "source": "Source",
+      "health": "État",
+      "lastRun": "Dernière synchro",
+      "found": "Trouvées / attendues",
+      "failedPages": "Pages en échec",
+      "noPermission": "Aucune autorisation enregistrée",
+      "disabled": "Désactivée",
+      "healthy": "Saine",
+      "unhealthy": "En défaut",
+      "lastComplete": "Dernière complète",
+      "never": "Jamais synchronisée",
+      "layoutChanged": "Mise en page modifiée",
+      "syncNow": "Synchroniser",
+      "syncQueued": "Synchro de {name} mise en file.",
+      "status": {
+        "running": "En cours",
+        "complete": "Complète",
+        "incomplete": "Incomplète"
+      },
+      "create": "Nouvelle source site web",
+      "agency": "Agence",
+      "name": "Nom",
+      "nightlyHour": "Heure de la synchro nocturne (UTC)",
+      "nightlyHourHint": "0 correspond à 2 h à Beyrouth en hiver, 3 h en été.",
+      "permissionNote": "Autorisation écrite",
+      "permissionHint": "Où est classée l'autorisation écrite de l'agence de lire son site. Sans elle, la synchro refuse de démarrer.",
+      "configLabel": "Réglages du lecteur (JSON)",
+      "configHint": "URL de base, hôtes autorisés, sitemap ou pages d'index, motif des URL d'annonces et sélecteurs de champs, comme dans le document d'architecture §4.5.",
+      "createButton": "Ajouter la source",
+      "created": "Source ajoutée avec une synchro nocturne.",
+      "config": {
+        "invalid_config": "Les réglages ne sont pas un JSON valide.",
+        "invalid_base_url": "L'URL de base doit être une adresse http ou https.",
+        "base_host_not_allowed": "L'hôte de l'URL de base doit figurer parmi les hôtes autorisés.",
+        "no_discovery": "Indiquez une URL de sitemap ou au moins une page d'index.",
+        "invalid_listing_url_pattern": "Le motif des URL d'annonces n'est pas une expression régulière valide.",
+        "delay_too_short": "Attendez au moins 500 ms entre les pages."
+      }
+    },
+    "jobs": {
+      "status": "Afficher",
+      "dead": "Mortes (essais épuisés)",
+      "failed": "En échec (non relancées automatiquement)",
+      "deadHint": "Ces tâches ont échoué à chaque essai. Corrigez la cause, puis relancez.",
+      "failedHint": "Le gestionnaire a indiqué qu'un nouvel essai n'aiderait pas. Relancez seulement après avoir corrigé la cause.",
+      "empty": "Aucune tâche ici.",
+      "type": "Type",
+      "attempts": "Essais",
+      "lastError": "Dernière erreur",
+      "created": "Créée",
+      "retry": "Relancer"
+    },
+    "aiUsage": {
+      "hint": "Appels à l'IA et coût par agence ce mois-ci (UTC).",
+      "empty": "Aucun appel ce mois-ci.",
+      "agency": "Agence",
+      "calls": "Appels",
+      "failed": "En échec",
+      "refused": "Refusés (budget)",
+      "cost": "Coût"
+    }
   }
 }

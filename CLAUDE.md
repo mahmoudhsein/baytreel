@@ -101,6 +101,14 @@ cd web && npm run lint && npm test && npm run build
 - Enums are lowercase strings on the wire.
 - Large files never pass through the API: pre-signed S3 URLs.
 
+### Web
+- API calls go through `src/api/` (components never call `fetch`); show errors with `errorMessageKey` /
+  `fieldErrorKeys`, which map API codes to `errors.*` / `validation.*` keys.
+- The session lives in the `auth` store (`src/core/stores/auth.ts`); routes declare `requiresAuth`,
+  `requiresAdmin` or `guestOnly` and `src/router/guard.ts` decides. Non-admins see "not found" on
+  `/admin`, as the API answers 404.
+- Phone numbers and codes are shown left-to-right (`dir="ltr"` / `<bdi>`) even in Arabic.
+
 ### Background work
 - Anything slow (AI, scraping, email parsing, exports, sending WhatsApp messages) is a job on the
   Postgres queue, handled by an `IJobHandler<T>` in the worker. Handlers must be idempotent (a job can

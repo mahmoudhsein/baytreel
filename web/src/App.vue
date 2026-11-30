@@ -1,15 +1,44 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router'
+import { RouterLink, RouterView, useRouter } from 'vue-router'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
+import { useAuthStore } from '@/core/stores/auth'
+
+const auth = useAuthStore()
+const router = useRouter()
+
+async function signOut() {
+  auth.signOut()
+  await router.replace({ name: 'home' })
+}
 </script>
 
 <template>
   <div class="layout">
     <header class="topbar">
       <RouterLink :to="{ name: 'home' }" class="brand">{{ $t('app.name') }}</RouterLink>
-      <LanguageSwitch />
+      <nav class="nav">
+        <RouterLink v-if="auth.isPlatformAdmin" :to="{ name: 'admin' }" data-test="admin-link">
+          {{ $t('nav.admin') }}
+        </RouterLink>
+        <button
+          v-if="auth.isAuthenticated"
+          type="button"
+          class="btn-link"
+          data-test="sign-out"
+          @click="signOut"
+        >
+          {{ $t('nav.signOut') }}
+        </button>
+        <RouterLink v-else :to="{ name: 'sign-in' }" data-test="sign-in-link">{{
+          $t('nav.signIn')
+        }}</RouterLink>
+        <LanguageSwitch />
+      </nav>
     </header>
     <main>
+      <p v-if="auth.meUnavailable" class="error-text" role="alert">
+        {{ $t('errors.network_error') }}
+      </p>
       <RouterView />
     </main>
   </div>
@@ -34,6 +63,19 @@ import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
   font-weight: 700;
   font-size: 1.2rem;
   color: var(--color-text);
+  text-decoration: none;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.nav a {
+  color: var(--color-accent);
+  font-weight: 600;
   text-decoration: none;
 }
 </style>

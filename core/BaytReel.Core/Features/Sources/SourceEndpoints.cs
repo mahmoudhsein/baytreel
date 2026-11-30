@@ -88,23 +88,37 @@ public static class SourceEndpoints
         var result = new List<SourceHealthResponse>();
         foreach (var source in sources)
         {
-            var runs = db.Set<SyncRun>().AsNoTracking().Where(r => r.SourceId == source.Id);
-            var last = await runs.OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync(cancellationToken);
-            var lastComplete = await runs.Where(r => r.Status == SyncRunStatus.Complete).OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync(cancellationToken);
-            result.Add(new SourceHealthResponse(
-                source.Id,
-                source.Name,
-                source.Kind,
-                source.Enabled,
-                !string.IsNullOrWhiteSpace(source.PermissionNote),
-                Healthy: lastComplete is not null && now - lastComplete.StartedAt <= options.Value.HealthyWithin,
-                lastComplete?.Found,
-                last is null ? null : SyncRunResponse.From(last),
-                lastComplete?.StartedAt));
+            result.Add(await HealthAsync(db, source, now, options.Value, cancellationToken));
         }
 
         return TypedResults.Ok(result);
     }
+
+    /// <summary>Last run, last complete run and health of one source (architecture §4.5, "Source health").</summary>
+    internal static async Task<SourceHealthResponse> HealthAsync(
+        CoreDbContext db, ListingSource source, DateTimeOffset now, SyncOptions options, CancellationToken cancellationToken)
+    {
+        var runs = db.Set<SyncRun>().AsNoTracking().Where(r => r.SourceId == source.Id);
+        var last = await runs.OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync(cancellationToken);
+        var lastComplete = await runs.Where(r => r.Status == SyncRunStatus.Complete).OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync(cancellationToken);
+        return new SourceHealthResponse(
+            source.Id,
+            source.Name,
+            source.Kind,
+            source.Enabled,
+            !string.IsNullOrWhiteSpace(source.PermissionNote),
+            Healthy: lastComplete is not null && now - lastComplete.StartedAt <= options.HealthyWithin,
+            lastComplete?.Found,
+            last is null ? null : SyncRunResponse.From(last),
+            lastComplete?.StartedAt);
+    }
+
+    /// <summary>Queued or running syncs of a source (the payload is jsonb, so plain SQL).</summary>
+    internal static Task<int> PendingSyncsAsync(CoreDbContext db, Guid sourceId, CancellationToken cancellationToken) =>
+        db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM core.jobs
+            WHERE type = {SyncRunner.JobType} AND status IN ('Queued', 'Running') AND payload->>'sourceId' = {sourceId.ToString()}
+            """).SingleAsync(cancellationToken);
 
     private static async Task<Results<Ok<List<SyncRunResponse>>, ProblemHttpResult>> Runs(Guid id, CoreDbContext db, CancellationToken cancellationToken)
     {
@@ -132,11 +146,7 @@ public static class SourceEndpoints
             return Problems.NotFound();
         }
 
-        var pending = await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM core.jobs
-            WHERE type = {SyncRunner.JobType} AND status IN ('Queued', 'Running') AND payload->>'sourceId' = {id.ToString()}
-            """).SingleAsync(cancellationToken);
-        if (pending > 0)
+        if (await PendingSyncsAsync(db, id, cancellationToken) > 0)
         {
             return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.SyncAlreadyQueued, "A sync of this source is already queued or running.");
         }

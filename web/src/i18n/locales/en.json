@@ -11,7 +11,7 @@
   },
   "home": {
     "title": "BaytReel for agencies",
-    "intro": "Fix, Studio and Assistant run on one platform. Sign-in arrives in the next release.",
+    "intro": "Fix, Studio and Assistant run on one platform. Sign in with your WhatsApp number.",
     "apiStatus": "Service status",
     "apiOk": "Running",
     "apiDown": "Not reachable"
@@ -24,7 +24,18 @@
   "errors": {
     "generic": "Something went wrong. Please try again.",
     "network_error": "Can't reach BaytReel. Check your connection.",
-    "not_found": "Not found."
+    "not_found": "Not found.",
+    "otp_too_soon": "A code was just sent. Wait a moment before asking for another.",
+    "otp_too_many": "Too many codes asked for. Try again later.",
+    "otp_delivery_failed": "We couldn't send the code on WhatsApp. Check the number.",
+    "otp_invalid": "That code is not right.",
+    "otp_expired": "That code has expired. Ask for a new one.",
+    "otp_attempts_exceeded": "Too many wrong codes. Ask for a new one.",
+    "rate_limited": "Too many requests. Wait a moment.",
+    "forbidden": "You don't have access to this.",
+    "slug_taken": "That link name is taken.",
+    "job_not_retryable": "Only failed or dead jobs can be retried.",
+    "sync_already_queued": "A sync of this source is already queued or running."
   },
   "validation": {
     "required": "Required.",
@@ -37,5 +48,118 @@
     "unsupported": "Not supported.",
     "out_of_range": "Out of range.",
     "not_allowed": "Not allowed here."
+  },
+  "nav": {
+    "admin": "Admin",
+    "signIn": "Sign in",
+    "signOut": "Sign out"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "This page doesn't exist or you can't open it.",
+    "home": "Back to the start"
+  },
+  "signIn": {
+    "title": "Sign in to BaytReel",
+    "phone": "WhatsApp number",
+    "phonePlaceholder": "03 123 456 or +961 3 123 456",
+    "phoneHint": "We send a 6-digit code to this number on WhatsApp.",
+    "sendCode": "Send code",
+    "codeSentTo": "Code sent on WhatsApp to",
+    "code": "6-digit code",
+    "verify": "Sign in",
+    "resend": "Send a new code",
+    "resendIn": "New code in {seconds} s",
+    "codeResent": "A new code is on its way.",
+    "changeNumber": "Change number"
+  },
+  "admin": {
+    "title": "Admin",
+    "loading": "Loading…",
+    "tabs": {
+      "agencies": "Agencies",
+      "sources": "Sources",
+      "jobs": "Jobs",
+      "aiUsage": "AI usage"
+    },
+    "agencies": {
+      "empty": "No agencies yet.",
+      "name": "Name",
+      "slug": "Link name",
+      "slugHint": "Lowercase letters, numbers and dashes, 3 to 40 characters.",
+      "members": "Members",
+      "listings": "Active listings",
+      "findings": "Open findings",
+      "suspended": "Suspended",
+      "create": "New agency",
+      "ownerPhone": "Owner's WhatsApp number",
+      "ownerName": "Owner's name",
+      "products": "Products",
+      "createButton": "Create agency",
+      "created": "Agency created. The owner can sign in with their number."
+    },
+    "sources": {
+      "empty": "No sources yet.",
+      "source": "Source",
+      "health": "Health",
+      "lastRun": "Last sync",
+      "found": "Found / expected",
+      "failedPages": "Failed pages",
+      "noPermission": "No permission on file",
+      "disabled": "Disabled",
+      "healthy": "Healthy",
+      "unhealthy": "Unhealthy",
+      "lastComplete": "Last complete",
+      "never": "Never synced",
+      "layoutChanged": "Layout changed",
+      "syncNow": "Sync now",
+      "syncQueued": "Sync of {name} queued.",
+      "status": {
+        "running": "Running",
+        "complete": "Complete",
+        "incomplete": "Incomplete"
+      },
+      "create": "New website source",
+      "agency": "Agency",
+      "name": "Name",
+      "nightlyHour": "Nightly sync hour (UTC)",
+      "nightlyHourHint": "0 is 2 AM in Beirut in winter, 3 AM in summer.",
+      "permissionNote": "Written permission",
+      "permissionHint": "Where the agency's written permission to read its website is filed. Without it the sync refuses to run.",
+      "configLabel": "Reader settings (JSON)",
+      "configHint": "Base URL, allowed hosts, sitemap or index pages, listing URL pattern and field selectors, as in the architecture document §4.5.",
+      "createButton": "Add source",
+      "created": "Source added with a nightly sync.",
+      "config": {
+        "invalid_config": "The settings are not valid JSON.",
+        "invalid_base_url": "The base URL must be an http or https address.",
+        "base_host_not_allowed": "The base URL's host must be in the allowed hosts.",
+        "no_discovery": "Give a sitemap URL or at least one index page.",
+        "invalid_listing_url_pattern": "The listing URL pattern is not a valid regular expression.",
+        "delay_too_short": "Wait at least 500 ms between pages."
+      }
+    },
+    "jobs": {
+      "status": "Show",
+      "dead": "Dead (attempts ran out)",
+      "failed": "Failed (can't be retried automatically)",
+      "deadHint": "These jobs failed every attempt. Fix the cause, then retry.",
+      "failedHint": "The handler said retrying wouldn't help. Retry only after fixing the cause.",
+      "empty": "No jobs here.",
+      "type": "Type",
+      "attempts": "Attempts",
+      "lastError": "Last error",
+      "created": "Created",
+      "retry": "Retry"
+    },
+    "aiUsage": {
+      "hint": "AI calls and cost per agency this month (UTC).",
+      "empty": "No AI calls this month.",
+      "agency": "Agency",
+      "calls": "Calls",
+      "failed": "Failed",
+      "refused": "Refused (budget)",
+      "cost": "Cost"
+    }
   }
 }

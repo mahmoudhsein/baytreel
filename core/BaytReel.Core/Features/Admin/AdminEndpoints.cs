@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
 using BaytReel.Core.Audit;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Members;
+using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
 using Microsoft.AspNetCore.Builder;
@@ -15,7 +17,12 @@ using Microsoft.Extensions.Options;
 
 namespace BaytReel.Core.Features.Admin;
 
-public sealed record AdminAgencyResponse(Guid Id, string Name, string Slug, AgencyStatus Status, int Members, IReadOnlyList<Product> Products, DateTimeOffset CreatedAt);
+public sealed record AdminAgencyResponse(Guid Id, string Name, string Slug, AgencyStatus Status, int Members, IReadOnlyList<Product> Products, DateTimeOffset CreatedAt)
+{
+    public int ActiveListings { get; init; }
+
+    public int OpenFindings { get; init; }
+}
 
 public sealed record CreateAgencyRequest(string? Name, string? Slug, string? OwnerPhoneNumber, string? OwnerName, IReadOnlyList<Product>? Products);
 
@@ -47,8 +54,16 @@ public static partial class AdminEndpoints
         var members = await db.Memberships.GroupBy(m => m.AgencyId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
         var products = (await db.AgencyProducts.AsNoTracking().ToListAsync(cancellationToken))
             .Where(p => p.IsActiveAt(now)).ToLookup(p => p.AgencyId, p => p.Product);
+        var listings = await db.Listings.Where(l => l.Status == ListingStatus.Active)
+            .GroupBy(l => l.AgencyId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
+        var findings = await db.Findings.Where(f => f.Status == FindingStatus.Open)
+            .GroupBy(f => f.AgencyId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
         return TypedResults.Ok(agencies
-            .Select(a => new AdminAgencyResponse(a.Id, a.Name, a.Slug, a.Status, members.GetValueOrDefault(a.Id), products[a.Id].Order().ToList(), a.CreatedAt))
+            .Select(a => new AdminAgencyResponse(a.Id, a.Name, a.Slug, a.Status, members.GetValueOrDefault(a.Id), products[a.Id].Order().ToList(), a.CreatedAt)
+            {
+                ActiveListings = listings.GetValueOrDefault(a.Id),
+                OpenFindings = findings.GetValueOrDefault(a.Id),
+            })
             .ToList());
     }
 

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Features.Sources;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Jobs;
@@ -287,6 +288,27 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Empty((await other.Owner.GetFromJsonAsync<List<SourceHealthResponse>>("/api/sources", JsonDefaults.Options))!);
         var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_SeesEverySourceWithItsAgency_AndCanSyncNow_OthersGet404()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 3));
+        await SyncAsync(agency, source);
+        var admin = await _factory.AdminClientAsync();
+
+        var sources = await admin.GetFromJsonAsync<List<AdminSourceResponse>>("/api/admin/sources", JsonDefaults.Options);
+        var mine = Assert.Single(sources!, s => s.Source.Id == source.Id);
+        Assert.Equal((agency.Id, true, 3), (mine.AgencyId, mine.Source.Healthy, mine.Source.ExpectedListings));
+        var agencies = await admin.GetFromJsonAsync<List<AdminAgencyResponse>>("/api/admin/agencies", JsonDefaults.Options);
+        Assert.Equal(3, agencies!.Single(a => a.Id == agency.Id).ActiveListings);
+
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsync($"/api/admin/sources/{source.Id}/sync", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/admin/sources/{source.Id}/sync", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/admin/sources/{Guid.NewGuid()}/sync", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync("/api/admin/sources")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.PostAsync($"/api/admin/sources/{source.Id}/sync", null)).StatusCode);
     }
 
     [Theory]

@@ -1,0 +1,43 @@
+import { getJson, postJson } from './client'
+
+export type MemberRole = 'owner' | 'manager' | 'agent' | 'viewer'
+
+export interface MyAgency {
+  id: string
+  name: string
+  slug: string
+  role: MemberRole
+}
+
+export interface Me {
+  id: string
+  phoneNumber: string
+  name: string | null
+  language: string
+  isPlatformAdmin: boolean
+  agencies: MyAgency[]
+}
+
+export interface RequestOtpResponse {
+  phoneNumber: string
+  resendAfterSeconds: number
+  expiresInSeconds: number
+}
+
+export interface VerifyOtpResponse {
+  accessToken: string
+  expiresAt: string
+  me: Me
+}
+
+export function requestOtp(phoneNumber: string, language: string): Promise<RequestOtpResponse> {
+  return postJson('/api/auth/otp/request', { phoneNumber, language })
+}
+
+export function verifyOtp(phoneNumber: string, code: string): Promise<VerifyOtpResponse> {
+  return postJson('/api/auth/otp/verify', { phoneNumber, code })
+}
+
+export function getMe(): Promise<Me> {
+  return getJson('/api/me')
+}

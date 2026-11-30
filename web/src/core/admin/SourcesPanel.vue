@@ -1,0 +1,267 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import {
+  createSource,
+  listAgencies,
+  listSources,
+  syncSource,
+  type AdminAgency,
+  type AdminSource,
+} from '@/api/admin'
+import { ApiError } from '@/api/client'
+import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { formatDateTime, formatNumber } from './format'
+
+const { t, te, locale } = useI18n()
+const sources = ref<AdminSource[]>([])
+const agencies = ref<AdminAgency[]>([])
+const loading = ref(true)
+const errorKey = ref<string | null>(null)
+const syncNotice = ref<string | null>(null)
+
+const form = reactive({
+  agencyId: '',
+  name: 'Website',
+  permissionNote: '',
+  nightlyHourUtc: 0,
+  config: '',
+})
+const formErrors = ref<Record<string, string>>({})
+const configErrors = ref<string[]>([])
+const saving = ref(false)
+const createdNotice = ref(false)
+
+async function load() {
+  loading.value = true
+  errorKey.value = null
+  try {
+    ;[sources.value, agencies.value] = await Promise.all([listSources(), listAgencies()])
+    if (!form.agencyId && agencies.value[0]) form.agencyId = agencies.value[0].id
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+
+async function sync(row: AdminSource) {
+  errorKey.value = null
+  syncNotice.value = null
+  try {
+    await syncSource(row.source.id)
+    syncNotice.value = row.source.name
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  }
+}
+
+const configKey = (code: string) =>
+  te(`admin.sources.config.${code}`) ? `admin.sources.config.${code}` : 'validation.unsupported'
+
+const parsedConfig = computed<Record<string, unknown> | null>(() => {
+  try {
+    const value: unknown = JSON.parse(form.config)
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+})
+
+async function submit() {
+  formErrors.value = {}
+  configErrors.value = []
+  errorKey.value = null
+  createdNotice.value = false
+  if (!parsedConfig.value) {
+    configErrors.value = ['invalid_config']
+    return
+  }
+  saving.value = true
+  try {
+    await createSource(form.agencyId, {
+      name: form.name,
+      kind: 'website',
+      config: parsedConfig.value,
+      permissionNote: form.permissionNote,
+      nightlyHourUtc: Number(form.nightlyHourUtc),
+    })
+    createdNotice.value = true
+    form.config = ''
+    await load()
+  } catch (error) {
+    formErrors.value = fieldErrorKeys(error)
+    if (error instanceof ApiError) configErrors.value = error.fieldErrors.config ?? []
+    if (Object.keys(formErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="stack">
+    <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
+    <p v-if="syncNotice" class="notice">
+      {{ t('admin.sources.syncQueued', { name: syncNotice }) }}
+    </p>
+    <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
+    <p v-else-if="sources.length === 0" class="muted">{{ t('admin.sources.empty') }}</p>
+    <div v-else class="table-wrap card">
+      <table class="table" data-test="sources">
+        <thead>
+          <tr>
+            <th>{{ t('admin.sources.source') }}</th>
+            <th>{{ t('admin.sources.health') }}</th>
+            <th>{{ t('admin.sources.lastRun') }}</th>
+            <th>{{ t('admin.sources.found') }}</th>
+            <th>{{ t('admin.sources.failedPages') }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in sources" :key="row.source.id">
+            <td>
+              <strong>{{ row.source.name }}</strong>
+              <div class="muted">{{ row.agencyName }}</div>
+              <span v-if="!row.source.permissionOnFile" class="badge badge-bad">{{
+                t('admin.sources.noPermission')
+              }}</span>
+              <span v-if="!row.source.enabled" class="badge">{{
+                t('admin.sources.disabled')
+              }}</span>
+            </td>
+            <td>
+              <span :class="['badge', row.source.healthy ? 'badge-ok' : 'badge-bad']">
+                {{ row.source.healthy ? t('admin.sources.healthy') : t('admin.sources.unhealthy') }}
+              </span>
+              <div class="muted">
+                {{ t('admin.sources.lastComplete') }}:
+                {{ formatDateTime(row.source.lastCompleteRunAt, locale) }}
+              </div>
+            </td>
+            <td>
+              <template v-if="row.source.lastRun">
+                <span class="badge">{{
+                  t(`admin.sources.status.${row.source.lastRun.status}`)
+                }}</span>
+                <div class="muted">{{ formatDateTime(row.source.lastRun.startedAt, locale) }}</div>
+                <span v-if="row.source.lastRun.layoutChanged" class="badge badge-bad">{{
+                  t('admin.sources.layoutChanged')
+                }}</span>
+                <div v-if="row.source.lastRun.incompleteReasons.length" class="muted" dir="ltr">
+                  {{ row.source.lastRun.incompleteReasons.join(', ') }}
+                </div>
+              </template>
+              <span v-else class="muted">{{ t('admin.sources.never') }}</span>
+            </td>
+            <td>
+              <template v-if="row.source.lastRun">
+                {{ formatNumber(row.source.lastRun.found, locale) }}
+                <span v-if="row.source.expectedListings !== null" class="muted">
+                  / {{ formatNumber(row.source.expectedListings, locale) }}
+                </span>
+              </template>
+            </td>
+            <td>
+              {{ row.source.lastRun ? formatNumber(row.source.lastRun.failedPages, locale) : '' }}
+            </td>
+            <td>
+              <button
+                type="button"
+                class="btn btn-small"
+                :data-test="`sync-${row.source.id}`"
+                @click="sync(row)"
+              >
+                {{ t('admin.sources.syncNow') }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <form
+      v-if="agencies.length"
+      class="card stack"
+      novalidate
+      data-test="create-source"
+      @submit.prevent="submit"
+    >
+      <h2>{{ t('admin.sources.create') }}</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="source-agency">{{ t('admin.sources.agency') }}</label>
+          <select id="source-agency" v-model="form.agencyId" class="input">
+            <option v-for="agency in agencies" :key="agency.id" :value="agency.id">
+              {{ agency.name }}
+            </option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="source-name">{{ t('admin.sources.name') }}</label>
+          <input
+            id="source-name"
+            v-model="form.name"
+            class="input"
+            :aria-invalid="!!formErrors.name"
+          />
+          <p v-if="formErrors.name" class="error-text">{{ t(formErrors.name) }}</p>
+        </div>
+        <div class="field">
+          <label for="source-hour">{{ t('admin.sources.nightlyHour') }}</label>
+          <input
+            id="source-hour"
+            v-model.number="form.nightlyHourUtc"
+            class="input"
+            type="number"
+            min="0"
+            max="23"
+          />
+          <p class="hint">{{ t('admin.sources.nightlyHourHint') }}</p>
+        </div>
+      </div>
+      <div class="field">
+        <label for="source-permission">{{ t('admin.sources.permissionNote') }}</label>
+        <input
+          id="source-permission"
+          v-model="form.permissionNote"
+          class="input"
+          :aria-invalid="!!formErrors.permissionNote"
+        />
+        <p class="hint">{{ t('admin.sources.permissionHint') }}</p>
+      </div>
+      <div class="field">
+        <label for="source-config">{{ t('admin.sources.configLabel') }}</label>
+        <textarea
+          id="source-config"
+          v-model="form.config"
+          class="input"
+          dir="ltr"
+          spellcheck="false"
+        />
+        <p class="hint">{{ t('admin.sources.configHint') }}</p>
+        <p v-for="code in configErrors" :key="code" class="error-text" data-test="config-error">
+          {{ t(configKey(code)) }}
+        </p>
+      </div>
+      <div>
+        <button class="btn btn-primary" type="submit" :disabled="saving">
+          {{ t('admin.sources.createButton') }}
+        </button>
+      </div>
+      <p v-if="createdNotice" class="notice">{{ t('admin.sources.created') }}</p>
+    </form>
+  </div>
+</template>
+
+<style scoped>
+h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+</style>

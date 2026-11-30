@@ -309,6 +309,12 @@ fields per field, mapping errors, duration, and a *layout change* flag when fiel
 drop sharply. A source whose last complete run is older than 3 days is marked unhealthy, and Fix
 runs refuse to start on an unhealthy source.
 
+*Admin page (built in Phase 0):* `/admin` in the web app, for platform admins only (others get
+"not found"). Tabs: agencies (create one with its owner, turn products on or off, active listings
+and open findings), sources (health of every agency's sources from `GET /api/admin/sources`,
+"sync now" for the first sync, add a website source with its reader settings as JSON), failed and
+dead jobs (retry), and this month's AI usage per agency. Support impersonation is a separate item.
+
 **Fetching safely.** The website fetcher is an outbound boundary, so it is locked down against
 SSRF: only `http(s)` on ports 80/443, only hosts on the source's allow-list (the agency's domains and
 its image CDN), DNS resolved and checked against private, loopback, link-local and metadata ranges
