@@ -1,3 +1,4 @@
+using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Admin;
@@ -50,6 +51,7 @@ public static class AuthEndpoints
         auth.MapPost("/otp/verify", VerifyOtp).WithName("VerifyOtp");
 
         app.MapGet("/api/me", GetMe).WithTags("Auth").RequireAuthorization().WithName("GetMe");
+        app.MapSessionEndpoints();
         return app;
     }
 
@@ -98,8 +100,10 @@ public static class AuthEndpoints
         TokenService tokens,
         IPlatformDb platformDb,
         AdminAccess admin,
+        AuditLog audit,
         IOptions<PhoneOptions> phoneOptions,
         TimeProvider time,
+        HttpContext http,
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
@@ -131,10 +135,29 @@ public static class AuthEndpoints
 
         await using var db = platformDb.Create();
         var user = await UserDirectory.FindOrCreateAsync(db, phoneNumber, time, cancellationToken);
-        user.LastSignInAt = time.GetUtcNow();
+        var now = time.GetUtcNow();
+        user.LastSignInAt = now;
+
+        var session = new UserSession
+        {
+            Id = Guid.CreateVersion7(now),
+            UserId = user.Id,
+            Device = DeviceLabel.From(http.Request.Headers.UserAgent.ToString()),
+            CreatedAt = now,
+            LastSeenAt = now,
+            ExpiresAt = now + tokens.Lifetime,
+        };
+        var known = await db.UserSessions.Where(s => s.UserId == user.Id).Select(s => s.Device).Distinct().ToListAsync(cancellationToken);
+        if (known.Count > 0 && !known.Contains(session.Device))
+        {
+            // Not an agency action: recorded without an agency, readable by platform admins.
+            audit.Record(db, "auth.new_device_sign_in", "user", user.Id.ToString(), after: new { session.Device }, agencyId: Guid.Empty);
+        }
+
+        db.UserSessions.Add(session);
         await db.SaveChangesAsync(cancellationToken);
 
-        var token = tokens.CreateFor(user.Id);
+        var token = tokens.CreateFor(user.Id, session.Id, session.ExpiresAt);
         return TypedResults.Ok(new VerifyOtpResponse(token.Token, token.ExpiresAt, await LoadMeAsync(db, user, admin, cancellationToken)));
     }
 

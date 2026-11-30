@@ -50,6 +50,7 @@ public sealed class CoreDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Schedule> Schedules => Set<Schedule>();
@@ -111,7 +112,8 @@ public sealed class CoreDbContext : DbContext
 
             if (_platform)
             {
-                if (entry.Entity.AgencyId == Guid.Empty)
+                // Platform-wide audit entries (sign-ins, admin actions on users) belong to no agency.
+                if (entry.Entity.AgencyId == Guid.Empty && entry.Entity is not AuditEntry)
                 {
                     throw new InvalidOperationException($"{entry.Metadata.ClrType.Name} saved by platform code needs an explicit AgencyId.");
                 }

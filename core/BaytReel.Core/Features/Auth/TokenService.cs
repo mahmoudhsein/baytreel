@@ -27,22 +27,32 @@ public sealed class JwtOptions
 
 public sealed record AccessToken(string Token, DateTimeOffset ExpiresAt);
 
+public static class SessionClaims
+{
+    /// <summary>The <see cref="UserSession"/> id; a token whose session is revoked or gone is refused.</summary>
+    public const string SessionId = "sid";
+}
+
 /// <summary>Tokens name the user only; the agency is chosen per request (X-Agency-Id) and checked against memberships.</summary>
 public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider time)
 {
     private readonly JwtOptions _options = options.Value;
     private readonly JsonWebTokenHandler _handler = new();
 
-    public AccessToken CreateFor(Guid userId)
+    public TimeSpan Lifetime => _options.Lifetime;
+
+    public AccessToken CreateFor(Guid userId, Guid sessionId, DateTimeOffset expiresAt)
     {
         var now = time.GetUtcNow();
-        var expiresAt = now + _options.Lifetime;
 
         var token = _handler.CreateToken(new SecurityTokenDescriptor
         {
             Issuer = _options.Issuer,
             Audience = _options.Audience,
-            Subject = new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, userId.ToString())]),
+            Subject = new ClaimsIdentity([
+                new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
+                new Claim(SessionClaims.SessionId, sessionId.ToString()),
+            ]),
             IssuedAt = now.UtcDateTime,
             NotBefore = now.UtcDateTime,
             Expires = expiresAt.UtcDateTime,
