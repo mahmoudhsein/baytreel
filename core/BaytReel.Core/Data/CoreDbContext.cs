@@ -1,8 +1,10 @@
 using System.Linq.Expressions;
+using BaytReel.Core.Ai;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
+using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +48,9 @@ public sealed class CoreDbContext : DbContext
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
+    public DbSet<Job> Jobs => Set<Job>();
+    public DbSet<Schedule> Schedules => Set<Schedule>();
+    public DbSet<AiCall> AiCalls => Set<AiCall>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

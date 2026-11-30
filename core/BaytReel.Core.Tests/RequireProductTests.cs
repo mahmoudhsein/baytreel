@@ -21,6 +21,10 @@ public sealed class RequireProductTests(ApiFixture fixture)
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Configuration["ConnectionStrings:Default"] = fixture.AppConnectionString;
+        builder.Configuration["Storage:ServiceUrl"] = fixture.StorageUrl;
+        builder.Configuration["Storage:Bucket"] = ApiFixture.StorageBucket;
+        builder.Configuration["Storage:AccessKey"] = ApiFixture.StorageAccessKey;
+        builder.Configuration["Storage:SecretKey"] = ApiFixture.StorageSecretKey;
         builder.Services.AddBaytReelCore(builder.Configuration);
         var app = builder.Build();
         app.Use(async (http, next) =>

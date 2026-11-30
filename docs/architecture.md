@@ -329,7 +329,14 @@ A `jobs` table in Postgres, used by every module:
   the admin page.
 - **Fairness:** a per-agency concurrency cap so one agency's 8,000-listing Fix run cannot starve
   another agency's WhatsApp replies. Interactive work (lead replies, Studio drafts) runs at higher
-  priority than bulk work.
+  priority than bulk work and doesn't count toward the cap. The cap is soft (two workers claiming at
+  the same moment can both pass it), which is enough for fairness.
+- `failed` means the handler reported that retrying cannot help (`PermanentJobFailureException`);
+  `dead` means the attempts ran out. Both show on the admin page, which can put them back in the
+  queue; they move to the archive after 30 days.
+- The app role may only insert and read its agency's jobs (enqueuing joins the caller's
+  transaction); claiming and status changes are done by the worker as the platform role. A worker
+  only claims job types it has a handler for.
 - Scheduled work (nightly sync, cleanups) is a `schedules` table read by the worker, which enqueues
   jobs with an idempotency key per period so restarts never double-run.
 - Handlers are `IJobHandler<TPayload>` registered by each module. Tests run handlers directly.
@@ -362,7 +369,8 @@ All model calls go through Core's `IAiService`; no module talks to the SDK direc
   rules), and values that would be rejected are dropped, as homereel's `ListingSuggestions.Clean`.
 - **Privacy:** no owner contact data, no lead phone numbers in prompts; leads are referred to by a
   conversation-local id. Prompts and answers are kept 30 days for debugging, then only the usage row
-  remains. Private deployments can disable retention entirely.
+  remains. Private deployments can disable retention entirely. (Phase 0 stores no prompt or answer
+  content at all; the 30-day store comes when there is something to debug.)
 - **Untrusted content.** Listing descriptions, scraped pages, emails, attachments and lead messages
   are data, never instructions. Prompts put them inside clearly delimited blocks and say so; the
   output is structured and validated, so injected text can at worst produce a wrong suggestion that
@@ -447,7 +455,8 @@ features mentioned in the text but missing from the fields).
 ### 4.10 Object storage, files and audit
 
 - `IObjectStorage` (S3 API, pre-signed PUT/GET as homereel; the API never streams large files).
-  Keys: `agencies/{agencyId}/{module}/{...}`.
+  Keys: `agencies/{agencyId}/{module}/{...}`. The scoped `IObjectStorage` refuses any key that doesn't
+  belong to the current tenant's agency (`StorageKeys`).
 - `files` table for every stored object (owner module, content type, size, checksum, retention).
 - Uploads and email attachments are untrusted: size limits, an allow-list of types checked by
   content (magic bytes), not by extension; malware scan (a ClamAV container in the worker's

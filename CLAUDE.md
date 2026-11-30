@@ -107,6 +107,9 @@ cd web && npm run lint && npm test && npm run build
   run twice) and set an idempotency key when enqueuing scheduled or webhook-triggered work.
 - Interactive jobs (lead replies, Studio drafts) get higher priority than bulk jobs (Fix runs, backfills).
 - Workers poll; `LISTEN/NOTIFY` only wakes them sooner.
+- Register job types with `services.AddJobHandler<TPayload, THandler>("module.name")` in the module's
+  `Add<Product>()`; enqueue with `IJobQueue` (current tenant) or `IPlatformJobQueue` (platform code).
+  Recurring work is a row in `core.schedules`. Tests run jobs with `JobRunner.RunOnceAsync`.
 
 ### AI
 - All model calls go through `IAiService` with a named task (prompt version, model, output schema).
@@ -121,7 +124,10 @@ cd web && npm run lint && npm test && npm run build
 - Findings carry a kind: `confirmed` (rule proves it), `likely` (AI or statistics suspect it),
   `verify` (a person must check; no suggested value). Only `confirmed` findings can be bulk-approved,
   and nothing is ever marked sold or removed by a check.
-- Tests use the fake `IAiService`; never call a real model in tests.
+- A task is an `AiTask<T>` (name, prompt version, instructions, schema, urgency); untrusted content
+  goes in `AiRequest.Data`, never in the instructions. Model per task and prices per model are
+  configuration (`Ai:*`); a model without a price is refused.
+- Tests replace the model provider with `FakeAiProvider` (`factory.Ai`); never call a real model in tests.
 
 ### Scraping and WhatsApp
 - The agency's website is the default listing source; CSV/XLSX upload and CRM API/feed are options.

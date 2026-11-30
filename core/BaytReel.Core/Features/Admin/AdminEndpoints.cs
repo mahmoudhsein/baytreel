@@ -24,6 +24,7 @@ public sealed record SetProductRequest(bool Enabled, string? Plan, Dictionary<st
 public static class AdminErrorCodes
 {
     public const string SlugTaken = "slug_taken";
+    public const string JobNotRetryable = "job_not_retryable";
 }
 
 /// <summary>Platform admin: set up agencies and their products. Every change is in the agency's audit log.</summary>
