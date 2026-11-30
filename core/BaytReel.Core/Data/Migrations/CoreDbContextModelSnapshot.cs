@@ -204,6 +204,111 @@ namespace BaytReel.Core.Data.Migrations
                     b.ToTable("audit_log", "core");
                 });
 
+            modelBuilder.Entity("BaytReel.Core.Checks.Finding", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<string>("CheckCode")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("check_code");
+
+                    b.Property<int>("CheckVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("check_version");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<decimal?>("Confidence")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)")
+                        .HasColumnName("confidence");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CurrentValue")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("current_value");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("evidence");
+
+                    b.Property<string>("Field")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("field");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("listing_id");
+
+                    b.Property<string>("Params")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("params");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("severity");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("SuggestedValue")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("suggested_value");
+
+                    b.HasKey("Id")
+                        .HasName("pk_findings");
+
+                    b.HasIndex("AgencyId", "ListingId", "Status")
+                        .HasDatabaseName("ix_findings_agency_id_listing_id_status");
+
+                    b.HasIndex("AgencyId", "Status", "CheckCode")
+                        .HasDatabaseName("ix_findings_agency_id_status_check_code");
+
+                    b.ToTable("findings", "core");
+                });
+
             modelBuilder.Entity("BaytReel.Core.Features.Agencies.Agency", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1063,6 +1168,17 @@ namespace BaytReel.Core.Data.Migrations
                         .HasDatabaseName("ix_sync_runs_agency_id_source_id_started_at");
 
                     b.ToTable("sync_runs", "core");
+                });
+
+            modelBuilder.Entity("BaytReel.Core.Checks.Finding", b =>
+                {
+                    b.HasOne("BaytReel.Core.Listings.Listing", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId", "ListingId")
+                        .HasPrincipalKey("AgencyId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_findings_listings_agency_id_listing_id");
                 });
 
             modelBuilder.Entity("BaytReel.Core.Features.Agencies.AgencyProfile", b =>

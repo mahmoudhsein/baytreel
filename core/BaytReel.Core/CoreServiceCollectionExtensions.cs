@@ -1,10 +1,12 @@
 using System.Threading.RateLimiting;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Audit;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Features.Agencies;
+using BaytReel.Core.Features.Checks;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
 using BaytReel.Core.Features.Listings;
@@ -14,6 +16,7 @@ using BaytReel.Core.Features.Sources;
 using BaytReel.Core.Sources;
 using BaytReel.Core.Verticals;
 using BaytReel.Core.Verticals.RealEstate;
+using BaytReel.Core.Verticals.RealEstate.Rules;
 using BaytReel.Core.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -47,6 +50,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<VerticalRegistry>();
         services.AddScoped<ListingStore>();
         services.AddCoreSync();
+        services.AddCoreChecks();
         return services;
     }
 
@@ -86,6 +90,17 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<ISafeFetcher, SafeFetcher>();
         services.AddSingleton<IListingSource, WebsiteSource>();
         services.AddJobHandler<SyncSource, SyncRunner>(SyncRunner.JobType, JobPriority.Bulk, maxAttempts: 3);
+    }
+
+    private static void AddCoreChecks(this IServiceCollection services)
+    {
+        services.AddOptions<CheckOptions>().BindConfiguration(CheckOptions.SectionName);
+        foreach (var rule in RealEstateRules.All)
+        {
+            services.AddSingleton(rule);
+        }
+
+        services.AddJobHandler<CheckListings, CheckRunner>(CheckRunner.JobType, JobPriority.Bulk, maxAttempts: 3);
     }
 
     private static void AddCoreStorage(this IServiceCollection services)
@@ -192,6 +207,7 @@ public static class CoreServiceCollectionExtensions
         app.MapAdminJobEndpoints();
         app.MapListingEndpoints();
         app.MapSourceEndpoints();
+        app.MapFindingEndpoints();
         return app;
     }
 }

@@ -1,0 +1,436 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using BaytReel.Core.Checks;
+using BaytReel.Core.Listings;
+
+namespace BaytReel.Core.Verticals.RealEstate.Rules;
+
+/// <summary>Shared helpers for the real-estate rules.</summary>
+internal static partial class Re
+{
+    public const string Vertical = RealEstateVertical.VerticalId;
+
+    public static long? Int(Listing l, string name) =>
+        l.Attributes.TryGetValue(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : null;
+
+    public static string? Text(Listing l, string name) =>
+        l.Attributes.TryGetValue(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// <summary>The property type, from the attribute or else the category text.</summary>
+    public static string? PropertyType(Listing l)
+    {
+        if (Text(l, "property_type") is { } type)
+        {
+            return type;
+        }
+
+        var category = l.Category?.ToLowerInvariant() ?? "";
+        return RealEstateVertical.PropertyTypes.FirstOrDefault(t => category.Contains(t, StringComparison.Ordinal));
+    }
+
+    /// <summary>Types where bedrooms are expected.</summary>
+    public static bool IsResidential(string? type) =>
+        type is "apartment" or "duplex" or "triplex" or "penthouse" or "villa" or "house" or "townhouse" or "chalet";
+
+    public static string Money(long amount) => amount.ToString("N0", CultureInfo.InvariantCulture);
+
+    public static Dictionary<string, JsonElement> Evidence(params (string Key, object Value)[] items) =>
+        items.ToDictionary(i => i.Key, i => JsonSerializer.SerializeToElement(i.Value));
+
+    // Title words in English, French and Arabic. Lead and listing text is data only; these are fixed lists.
+    [GeneratedRegex(@"\bfor\s+rent\b|\brental\b|\bà\s+louer\b|\blocation\b|للإيجار|للايجار|ايجار|إيجار", RegexOptions.IgnoreCase)]
+    public static partial Regex SaysRent();
+
+    [GeneratedRegex(@"\bfor\s+sale\b|\bà\s+vendre\b|للبيع", RegexOptions.IgnoreCase)]
+    public static partial Regex SaysSale();
+
+    [GeneratedRegex(@"\binstal(l)?ments?\b|\bdown\s*payment\b|\bmonthly\s+payments?\b|\bfacilit(ies|é|és)\b|\bversements?\b|\bacompte\b|تقسيط|أقساط|اقساط|دفعة\s*أولى|دفعة\s*اولى|\bta2sit\b|\btaksit\b", RegexOptions.IgnoreCase)]
+    public static partial Regex MentionsInstalments();
+
+    [GeneratedRegex(@"\bREF\s*[#:.]?\s*#?\s*([A-Z]{1,4}\d{3,})", RegexOptions.IgnoreCase)]
+    public static partial Regex RefInText();
+}
+
+/// <summary>A sale priced like a monthly rent, or a rent priced like a sale.</summary>
+public sealed class DealTypePriceRule : IListingRule
+{
+    public string Code => "deal_type_price";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.PriceAmount is not { } price || price <= 0 || l.DealType is null || Re.PropertyType(l) == "land")
+        {
+            yield break;
+        }
+
+        var title = l.Title ?? "";
+        if (l.DealType == "sale" && price < context.Options.SaleMinPrice)
+        {
+            // The title saying "for rent" proves it; otherwise it might be a per-m² or instalment price (other rules).
+            var proven = Re.SaysRent().IsMatch(title) && !Re.SaysSale().IsMatch(title);
+            yield return new FindingDraft(proven ? FindingKind.Confirmed : FindingKind.Likely, FindingSeverity.Serious)
+            {
+                Field = "deal_type",
+                CurrentValue = "sale",
+                SuggestedValue = price <= context.Options.RentMaxPrice ? "rent" : null,
+                Params = new() { ["price"] = Re.Money(price), ["threshold"] = Re.Money(context.Options.SaleMinPrice) },
+                Evidence = Re.Evidence(("titleSaysRent", proven)),
+            };
+        }
+        else if (l.DealType == "rent" && price > context.Options.RentMaxPrice)
+        {
+            var proven = Re.SaysSale().IsMatch(title) && !Re.SaysRent().IsMatch(title);
+            yield return new FindingDraft(proven ? FindingKind.Confirmed : FindingKind.Likely, FindingSeverity.Serious)
+            {
+                Field = "deal_type",
+                CurrentValue = "rent",
+                SuggestedValue = "sale",
+                Params = new() { ["price"] = Re.Money(price), ["threshold"] = Re.Money(context.Options.RentMaxPrice) },
+                Evidence = Re.Evidence(("titleSaysSale", proven)),
+            };
+        }
+    }
+}
+
+/// <summary>A sale price that is probably the price per m² (price × size would be a normal price).</summary>
+public sealed class PricePerSqmRule : IListingRule
+{
+    public string Code => "price_per_sqm";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.DealType != "sale" || l.PriceAmount is not { } price || Re.Int(l, "size_sqm") is not { } size
+            || price is < 200 or > 10_000 || size < 20)
+        {
+            yield break;
+        }
+
+        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Serious)
+        {
+            Field = "price_amount",
+            CurrentValue = price.ToString(CultureInfo.InvariantCulture),
+            SuggestedValue = (price * size).ToString(CultureInfo.InvariantCulture),
+            Params = new() { ["price"] = Re.Money(price), ["size"] = size.ToString(CultureInfo.InvariantCulture), ["total"] = Re.Money(price * size) },
+        };
+    }
+}
+
+/// <summary>The price is an instalment or down payment: far below its group and the text says so.</summary>
+public sealed class InstalmentPriceRule : IListingRule
+{
+    public string Code => "instalment_price";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.DealType != "sale" || l.PriceAmount is not { } price
+            || !context.Prices.TryGetValue(CheckContext.GroupKey(l), out var group) || group.Count < context.Options.MinGroupSize
+            || price >= group.Median * 0.3)
+        {
+            yield break;
+        }
+
+        var match = Re.MentionsInstalments().Match($"{l.Title} {l.Description}");
+        if (!match.Success)
+        {
+            yield break;
+        }
+
+        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Serious)
+        {
+            Field = "price_amount",
+            CurrentValue = price.ToString(CultureInfo.InvariantCulture),
+            Params = new() { ["price"] = Re.Money(price), ["median"] = Re.Money((long)group.Median) },
+            Evidence = Re.Evidence(("matched", match.Value), ("groupMedian", group.Median)),
+        };
+    }
+}
+
+/// <summary>Price per m² far outside its group (location × category × deal type).</summary>
+public sealed class PriceOutlierRule : IListingRule
+{
+    public string Code => "price_outlier";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.PriceAmount is not { } price || Re.Int(l, "size_sqm") is not { } size || size <= 0
+            || !context.PricePerSize.TryGetValue(CheckContext.GroupKey(l), out var group)
+            || group.Count < context.Options.MinGroupSize || group.Mad <= 0)
+        {
+            yield break;
+        }
+
+        var perSqm = (double)price / size;
+        var limit = context.Options.OutlierMadFactor * group.Mad;
+        if (Math.Abs(perSqm - group.Median) <= limit)
+        {
+            yield break;
+        }
+
+        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Serious)
+        {
+            Field = "price_amount",
+            CurrentValue = price.ToString(CultureInfo.InvariantCulture),
+            Params = new()
+            {
+                ["perSqm"] = Re.Money((long)perSqm),
+                ["median"] = Re.Money((long)group.Median),
+                ["direction"] = perSqm > group.Median ? "high" : "low",
+            },
+            Evidence = Re.Evidence(("groupSize", group.Count), ("mad", group.Mad)),
+        };
+    }
+}
+
+/// <summary>Key fields missing for the category.</summary>
+public sealed class MissingFieldsRule : IListingRule
+{
+    public string Code => "missing_field";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        var type = Re.PropertyType(l);
+        if (l.PriceAmount is null)
+        {
+            yield return Missing("price_amount");
+        }
+
+        if (type == "land" ? Re.Int(l, "land_sqm") is null && Re.Int(l, "size_sqm") is null : Re.Int(l, "size_sqm") is null)
+        {
+            yield return Missing(type == "land" ? "attributes.land_sqm" : "attributes.size_sqm");
+        }
+
+        if (Re.IsResidential(type) && Re.Int(l, "bedrooms") is null)
+        {
+            yield return Missing("attributes.bedrooms");
+        }
+
+        if (l.Photos.Count == 0)
+        {
+            yield return Missing("photos");
+        }
+
+        static FindingDraft Missing(string field) => new(FindingKind.Confirmed, FindingSeverity.Missing) { Field = field };
+    }
+}
+
+/// <summary>Titles that read as keyword lists, shout, repeat words or carry the REF.</summary>
+public sealed partial class TitleFormatRule : IListingRule
+{
+    public string Code => "title_format";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.Title is not { } title)
+        {
+            yield break;
+        }
+
+        var problems = new List<string>();
+        if (title.Count(c => c == '/') >= 3)
+        {
+            problems.Add("keyword_list");
+        }
+
+        var letters = title.Where(char.IsAsciiLetter).ToList();
+        if (letters.Count >= 10 && letters.Count(char.IsAsciiLetterUpper) > letters.Count * 0.8)
+        {
+            problems.Add("all_caps");
+        }
+
+        var words = Words().Matches(title.ToLowerInvariant()).Select(m => m.Value).Where(w => w.Length > 2).ToList();
+        if (words.Count != words.Distinct().Count())
+        {
+            problems.Add("repeated_words");
+        }
+
+        if (Re.RefInText().IsMatch(title))
+        {
+            problems.Add("ref_in_title");
+        }
+
+        if (problems.Count == 0)
+        {
+            yield break;
+        }
+
+        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Polish)
+        {
+            Field = "title",
+            CurrentValue = title,
+            SuggestedValue = SuggestTitle(l),
+            Params = new() { ["problems"] = string.Join(",", problems) },
+            Evidence = Re.Evidence(("problems", problems)),
+        };
+    }
+
+    /// <summary>Built from facts only (architecture §4.7): "3-bedroom apartment for sale in Achrafieh, 180 m²".</summary>
+    internal static string? SuggestTitle(Listing l)
+    {
+        var type = Re.PropertyType(l);
+        if (type is null || l.DealType is null)
+        {
+            return null;
+        }
+
+        var bedrooms = Re.Int(l, "bedrooms");
+        var size = Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
+        var head = bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {type}" : type;
+        var text = $"{char.ToUpperInvariant(head[0])}{head[1..]} for {l.DealType}";
+        if (l.Location is { } location)
+        {
+            text += $" in {location.Split(',')[0].Trim()}";
+        }
+
+        return size is { } s ? $"{text}, {s.ToString(CultureInfo.InvariantCulture)} m²" : text;
+    }
+
+    [GeneratedRegex(@"[\p{L}]+")]
+    private static partial Regex Words();
+}
+
+/// <summary>The title's "REF #..." differs from the listing's REF.</summary>
+public sealed class RefMismatchRule : IListingRule
+{
+    public string Code => "ref_mismatch";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.Ref is null || l.Title is null || Re.RefInText().Match(l.Title) is not { Success: true } match)
+        {
+            yield break;
+        }
+
+        var inTitle = match.Groups[1].Value.ToUpperInvariant();
+        if (inTitle != l.Ref)
+        {
+            yield return new FindingDraft(FindingKind.Confirmed, FindingSeverity.Serious)
+            {
+                Field = "title",
+                CurrentValue = l.Title,
+                Params = new() { ["titleRef"] = inTitle, ["ref"] = l.Ref },
+            };
+        }
+    }
+}
+
+/// <summary>The same REF on more than one active listing.</summary>
+public sealed class DuplicateRefRule : IListingRule
+{
+    public string Code => "duplicate_ref";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.Ref is null || !context.ListingsByRef.TryGetValue(l.Ref, out var ids) || ids.Count < 2)
+        {
+            yield break;
+        }
+
+        yield return new FindingDraft(FindingKind.Confirmed, FindingSeverity.Serious)
+        {
+            Field = "ref",
+            CurrentValue = l.Ref,
+            Params = new() { ["count"] = ids.Count.ToString(CultureInfo.InvariantCulture) },
+            Evidence = Re.Evidence(("listings", ids.Where(id => id != l.Id).ToList())),
+        };
+    }
+}
+
+/// <summary>The cover photo is a template image shared by many listings, not the property.</summary>
+public sealed class SharedCoverPhotoRule : IListingRule
+{
+    public string Code => "shared_cover_photo";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (CheckContext.CoverKey(l) is not { } key || context.CoverPhotoUse.GetValueOrDefault(key) < context.Options.SharedCoverMinListings)
+        {
+            yield break;
+        }
+
+        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Polish)
+        {
+            Field = "photos",
+            CurrentValue = l.Photos.OrderBy(p => p.Position).First().SourceUrl,
+            Params = new() { ["count"] = context.CoverPhotoUse[key].ToString(CultureInfo.InvariantCulture) },
+        };
+    }
+}
+
+/// <summary>Listed long ago and still active: a person should confirm it's still available.</summary>
+public sealed class PossiblyOutdatedRule : IListingRule
+{
+    public string Code => "possibly_outdated";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    private static readonly string[] Formats = ["dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd", "dd-MM-yyyy", "dd.MM.yyyy"];
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (l.Status != ListingStatus.Active
+            || Re.Text(l, "listed_on") is not { } listed
+            || !DateTime.TryParseExact(listed, Formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date))
+        {
+            yield break;
+        }
+
+        var days = (int)(context.Now.UtcDateTime - date).TotalDays;
+        if (days > context.Options.OutdatedAfterDays)
+        {
+            // Never a suggestion, never a status change: only "verify availability".
+            yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
+            {
+                Params = new() { ["days"] = days.ToString(CultureInfo.InvariantCulture), ["listedOn"] = listed },
+            };
+        }
+    }
+}
+
+/// <summary>Registers the real-estate rules.</summary>
+public static class RealEstateRules
+{
+    public static IReadOnlyList<IListingRule> All { get; } =
+    [
+        new DealTypePriceRule(), new PricePerSqmRule(), new InstalmentPriceRule(), new PriceOutlierRule(), new MissingFieldsRule(),
+        new TitleFormatRule(), new RefMismatchRule(), new DuplicateRefRule(), new SharedCoverPhotoRule(), new PossiblyOutdatedRule(),
+    ];
+}

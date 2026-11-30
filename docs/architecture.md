@@ -445,6 +445,21 @@ Two kinds of checks, run in this order:
 Each check has a version; changing a rule creates new findings on the next run, never rewrites old
 ones.
 
+*Built in Phase 0 (`core/BaytReel.Core/Checks`, real-estate rules in `Verticals/RealEstate/Rules`):*
+the rules above except near-duplicates, plus two the pilot sample asked for: *REF mismatch* (the
+title's "REF #…" differs from the listing's REF, `confirmed`) and *shared cover photo* (a first photo
+used by 5+ active listings is a template image such as a portal banner, `likely`). `CheckRunner`
+(job `core.check_listings`, enqueued after every sync that read listings) builds the agency-wide
+statistics once (REF counts, cover use, median and 1.4826·MAD of price per size unit per area ×
+category × deal type, groups under 8 listings give none) and reconciles findings by fingerprint
+(code, version, field, suggestion): the same finding stays open with fresh numbers, one no longer
+produced is `resolved`, and one a reviewer rejected or accepted is not raised again. The
+explanation is not stored as text: a finding carries `params` and the web app renders
+`checks.{code}` in the reader's language. *Possibly outdated* uses the vertical's `listed_on`
+attribute, since the pilot site shows no update date. Thresholds are `Checks:*` configuration for
+now; per-agency overrides come with Fix. Read-only endpoints: `GET /api/findings` (filters, paging),
+`GET /api/findings/summary`, `GET /api/listings/{id}/findings`.
+
 ### 4.9 Feature auto-tagging
 
 `core.tag_features` extracts a controlled vocabulary from the description, fields and (optionally)

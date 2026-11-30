@@ -140,6 +140,10 @@ cd web && npm run lint && npm test && npm run build
 - Sources implement `IListingSource` (fetch and map only); `SyncRunner` does the rest. Every outbound
   fetch goes through `ISafeFetcher`; tests replace it with `FakeWebsite`. Listings are written only
   through `ListingStore`, which versions every change.
+- Deterministic checks are `IListingRule` classes per vertical (registered in `AddCoreChecks`); they
+  only read and return `FindingDraft`s. `CheckRunner` (job `core.check_listings`) stores and reconciles
+  findings by fingerprint; bump a rule's `Version` when its logic changes. Rejected findings are
+  never raised again, and no rule changes a listing.
 - Assistant channels go through `IMessagingChannel`. Web chat comes first; WhatsApp is a later
   adapter, so nothing above the channel may assume WhatsApp.
 - WhatsApp only through the official Meta Cloud API. No unofficial libraries or automation

@@ -50,6 +50,9 @@ public abstract class VerticalDefinition
     /// <summary>Deal types this vertical uses ("sale", "rent").</summary>
     public abstract IReadOnlyList<string> DealTypes { get; }
 
+    /// <summary>The integer attribute prices are compared per unit of ("size_sqm"), if the vertical has one.</summary>
+    public virtual string? SizeAttribute => null;
+
     public AttributeDefinition? Find(string name) =>
         (_byName ??= Attributes.ToFrozenDictionary(a => a.Name)).GetValueOrDefault(name);
 

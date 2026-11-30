@@ -1,0 +1,269 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BaytReel.Core.Checks;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Checks;
+using BaytReel.Core.Listings;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Tests.Infrastructure;
+using BaytReel.Core.Verticals;
+using BaytReel.Core.Verticals.RealEstate;
+using BaytReel.Core.Verticals.RealEstate.Rules;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BaytReel.Core.Tests;
+
+[Collection(ApiCollection.Name)]
+public sealed class CheckTests(ApiFixture fixture)
+{
+    private readonly BaytReelApiFactory _factory = fixture.Factory;
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly VerticalRegistry Verticals = new([new RealEstateVertical()]);
+
+    private static Listing Apartment(
+        string? @ref = "CD100001",
+        string dealType = "sale",
+        long? price = 300_000,
+        long? size = 150,
+        long? bedrooms = 3,
+        string? title = "3-bedroom apartment for sale in Achrafieh",
+        string location = "Achrafieh",
+        string cover = "https://cdn.example/a/1.jpg",
+        string? listedOn = null)
+    {
+        var attributes = new Dictionary<string, JsonElement> { ["property_type"] = JsonSerializer.SerializeToElement("apartment") };
+        if (size is { } s)
+        {
+            attributes["size_sqm"] = JsonSerializer.SerializeToElement(s);
+        }
+
+        if (bedrooms is { } b)
+        {
+            attributes["bedrooms"] = JsonSerializer.SerializeToElement(b);
+        }
+
+        if (listedOn is not null)
+        {
+            attributes["listed_on"] = JsonSerializer.SerializeToElement(listedOn);
+        }
+
+        var id = Guid.NewGuid();
+        return new Listing
+        {
+            Id = id,
+            Vertical = RealEstateVertical.VerticalId,
+            Ref = @ref,
+            DealType = dealType,
+            Category = "Apartment",
+            Title = title,
+            PriceAmount = price,
+            PriceCurrency = "USD",
+            Location = location,
+            Attributes = attributes,
+            ContentHash = "x",
+            Photos = [new ListingPhoto { ListingId = id, Position = 0, SourceUrl = cover }],
+        };
+    }
+
+    private static List<(string Code, FindingDraft Draft)> Run(IReadOnlyList<Listing> all, Listing target, CheckOptions? options = null)
+    {
+        var context = CheckRunner.BuildContext(all, Verticals, options ?? new CheckOptions(), Now);
+        return RealEstateRules.All.SelectMany(r => r.Check(target, context).Select(d => (r.Code, d))).ToList();
+    }
+
+    private static List<(string Code, FindingDraft Draft)> Run(Listing listing) => Run([listing], listing);
+
+    [Fact]
+    public void CleanListing_HasNoFindings() => Assert.Empty(Run(Apartment()));
+
+    [Fact]
+    public void SaleAtRentPrice_IsConfirmed_WhenTheTitleSaysRent_OtherwiseLikely()
+    {
+        var proven = Assert.Single(Run(Apartment(price: 1_200, title: "Apartment for rent in Achrafieh")), f => f.Code == "deal_type_price").Draft;
+        var suspected = Assert.Single(Run(Apartment(price: 1_200, size: null)), f => f.Code == "deal_type_price").Draft;
+        var rentAtSalePrice = Assert.Single(Run(Apartment(dealType: "rent", price: 400_000, title: "Apartment for sale")), f => f.Code == "deal_type_price").Draft;
+
+        Assert.Equal((FindingKind.Confirmed, "rent"), (proven.Kind, proven.SuggestedValue));
+        Assert.Equal(FindingKind.Likely, suspected.Kind);
+        Assert.Equal((FindingKind.Confirmed, "sale"), (rentAtSalePrice.Kind, rentAtSalePrice.SuggestedValue));
+    }
+
+    [Fact]
+    public void PricePerSqm_SuggestsTheTotal()
+    {
+        var finding = Assert.Single(Run(Apartment(price: 2_000, size: 150)), f => f.Code == "price_per_sqm").Draft;
+        Assert.Equal(("price_amount", "300000"), (finding.Field, finding.SuggestedValue));
+    }
+
+    [Fact]
+    public void MissingFields_AreConfirmed()
+    {
+        var listing = Apartment(size: null, bedrooms: null);
+        listing.Photos.Clear();
+
+        var fields = Run(listing).Where(f => f.Code == "missing_field").Select(f => f.Draft).ToList();
+
+        Assert.All(fields, f => Assert.Equal((FindingKind.Confirmed, FindingSeverity.Missing), (f.Kind, f.Severity)));
+        Assert.Equal(["attributes.bedrooms", "attributes.size_sqm", "photos"], fields.Select(f => f.Field).Order());
+    }
+
+    [Fact]
+    public void KeywordTitle_GetsAFactBasedSuggestion_AndARefMismatchIsConfirmed()
+    {
+        var keywords = Assert.Single(Run(Apartment(title: "APARTMENT / SALE / ACHRAFIEH / SEA VIEW")), f => f.Code == "title_format").Draft;
+        var mismatch = Run(Apartment(title: "Apartment for sale REF #CD999999"));
+
+        Assert.Equal("3-bedroom apartment for sale in Achrafieh, 150 m²", keywords.SuggestedValue);
+        Assert.Contains("keyword_list", keywords.Params["problems"]);
+        Assert.Equal(FindingKind.Confirmed, Assert.Single(mismatch, f => f.Code == "ref_mismatch").Draft.Kind);
+    }
+
+    [Fact]
+    public void DuplicateRefs_AndSharedCovers_ComeFromTheWholeAgency()
+    {
+        var a = Apartment(cover: "https://cdn.example/templates/olx-sale_1712345.jpg");
+        var b = Apartment(cover: "https://cdn.example/templates/olx-sale_1799999.jpg");
+        var others = Enumerable.Range(0, 3).Select(i => Apartment(@ref: $"CD20000{i}", cover: $"https://cdn.example/t/olx-sale.png?v={i}")).ToList();
+        List<Listing> all = [a, b, .. others];
+
+        var findings = Run(all, a);
+
+        var duplicate = Assert.Single(findings, f => f.Code == "duplicate_ref").Draft;
+        Assert.Equal([b.Id], duplicate.Evidence["listings"].Deserialize<List<Guid>>());
+        Assert.Equal("5", Assert.Single(findings, f => f.Code == "shared_cover_photo").Draft.Params["count"]);
+    }
+
+    [Fact]
+    public void PriceOutlier_IsLikely_AgainstItsGroup()
+    {
+        var group = Enumerable.Range(0, 10).Select(i => Apartment(@ref: $"CD3{i:00000}", price: 300_000 + i * 3_000, cover: $"https://cdn.example/{i}.jpg")).ToList();
+        var outlier = Apartment(@ref: "CD399999", price: 1_500_000, cover: "https://cdn.example/x.jpg");
+        group.Add(outlier);
+
+        var finding = Assert.Single(Run(group, outlier), f => f.Code == "price_outlier").Draft;
+
+        Assert.Equal((FindingKind.Likely, "high"), (finding.Kind, finding.Params["direction"]));
+        Assert.DoesNotContain(Run(group, group[0]), f => f.Code == "price_outlier");
+    }
+
+    [Fact]
+    public void InstalmentPrice_NeedsTheTextAndALowPrice()
+    {
+        var group = Enumerable.Range(0, 10).Select(i => Apartment(@ref: $"CD4{i:00000}", size: null, cover: $"https://cdn.example/{i}.jpg")).ToList();
+        var instalment = Apartment(@ref: "CD499999", price: 40_000, size: null, title: "Apartment for sale, 40,000 down payment and instalments");
+        group.Add(instalment);
+
+        Assert.Single(Run(group, instalment), f => f.Code == "instalment_price");
+    }
+
+    [Fact]
+    public void OldListing_AsksToVerify_WithoutASuggestion()
+    {
+        var finding = Assert.Single(Run(Apartment(listedOn: "01/01/2025")), f => f.Code == "possibly_outdated").Draft;
+        Assert.Equal((FindingKind.Verify, null), (finding.Kind, finding.SuggestedValue));
+        Assert.DoesNotContain(Run(Apartment(listedOn: "01/10/2026")), f => f.Code == "possibly_outdated");
+    }
+
+    private async Task<(AsyncServiceScope Scope, CoreDbContext Db, CheckRunner Runner)> ForAgencyAsync(Guid agencyId)
+    {
+        var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
+        return (scope, scope.ServiceProvider.GetRequiredService<CoreDbContext>(), scope.ServiceProvider.GetRequiredService<CheckRunner>());
+    }
+
+    private async Task<CheckRunResult> CheckAsync(Guid agencyId, Func<CoreDbContext, Task>? change = null)
+    {
+        var (scope, db, runner) = await ForAgencyAsync(agencyId);
+        await using var _ = scope;
+        if (change is not null)
+        {
+            await change(db);
+            await db.SaveChangesAsync();
+        }
+
+        return await runner.RunAsync(default);
+    }
+
+    private async Task<List<Finding>> FindingsAsync(Guid agencyId)
+    {
+        var (scope, db, _) = await ForAgencyAsync(agencyId);
+        await using var __ = scope;
+        return await db.Findings.AsNoTracking().ToListAsync();
+    }
+
+    [Fact]
+    public async Task Runs_KeepTheSameFinding_ResolveFixedOnes_AndNeverReRaiseRejected()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var duplicateA = Apartment(@ref: "CD500001");
+        var duplicateB = Apartment(@ref: "CD500001", cover: "https://cdn.example/b.jpg");
+        var noSize = Apartment(@ref: "CD500002", size: null, cover: "https://cdn.example/c.jpg");
+
+        var first = await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.AddRange(duplicateA, duplicateB, noSize);
+            return Task.CompletedTask;
+        });
+        Assert.Equal((3, 3, 0, 0), (first.Checked, first.Raised, first.Kept, first.Resolved));
+
+        // Nothing changed: the same three findings stay open.
+        var second = await CheckAsync(agency.Id);
+        Assert.Equal((0, 3, 0), (second.Raised, second.Kept, second.Resolved));
+
+        // The size is added and a reviewer rejects one duplicate finding.
+        var third = await CheckAsync(agency.Id, async db =>
+        {
+            var listing = await db.Listings.SingleAsync(l => l.Id == noSize.Id);
+            listing.Attributes = new(listing.Attributes) { ["size_sqm"] = JsonSerializer.SerializeToElement(120) };
+            var rejected = await db.Findings.SingleAsync(f => f.ListingId == duplicateA.Id);
+            rejected.Status = FindingStatus.Rejected;
+        });
+        Assert.Equal((0, 1, 1), (third.Raised, third.Kept, third.Resolved));
+
+        var findings = await FindingsAsync(agency.Id);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.ListingId == noSize.Id).Status);
+        Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.ListingId == duplicateA.Id).Status);
+        Assert.Equal(FindingStatus.Open, findings.Single(f => f.ListingId == duplicateB.Id).Status);
+
+        // Listings are never changed by a check.
+        var (scope, db, _) = await ForAgencyAsync(agency.Id);
+        await using var __ = scope;
+        Assert.Equal(2, await db.Listings.CountAsync(l => l.Ref == "CD500001" && l.Status == ListingStatus.Active));
+        Assert.Empty(await db.ListingVersions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Endpoints_ShowTheAgencysFindings_AnotherAgencyGets404()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var other = await _factory.CreateAgencyAsync();
+        var listing = Apartment(@ref: "CD600001", price: 1_200, title: "Apartment for rent", bedrooms: null);
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.Add(listing);
+            return Task.CompletedTask;
+        });
+
+        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
+        var forListing = await viewer.GetFromJsonAsync<List<FindingResponse>>($"/api/listings/{listing.Id}/findings", JsonDefaults.Options);
+        Assert.Equal("deal_type_price", forListing![0].CheckCode);
+        Assert.Contains(forListing, f => f.CheckCode == "missing_field" && f.Field == "attributes.bedrooms");
+
+        var confirmed = await viewer.GetFromJsonAsync<FindingPage>("/api/findings?kind=confirmed&severity=serious", JsonDefaults.Options);
+        var item = Assert.Single(confirmed!.Items);
+        Assert.Equal(("CD600001", "rent"), (item.ListingRef, item.SuggestedValue));
+        var summary = await viewer.GetFromJsonAsync<FindingSummary>("/api/findings/summary", JsonDefaults.Options);
+        Assert.Equal(1, summary!.Listings);
+        Assert.Equal(forListing.Count, summary.Counts.Sum(c => c.Count));
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/findings?kind=maybe")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.GetAsync($"/api/listings/{listing.Id}/findings")).StatusCode);
+        Assert.Empty((await other.Owner.GetFromJsonAsync<FindingPage>("/api/findings", JsonDefaults.Options))!.Items);
+        Assert.Empty((await other.Owner.GetFromJsonAsync<FindingSummary>("/api/findings/summary", JsonDefaults.Options))!.Counts);
+    }
+}

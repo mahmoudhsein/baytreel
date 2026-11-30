@@ -19,6 +19,8 @@ public sealed class RealEstateVertical : VerticalDefinition
 
     public override IReadOnlyList<string> DealTypes { get; } = ["sale", "rent"];
 
+    public override string? SizeAttribute => "size_sqm";
+
     public override IReadOnlyList<AttributeDefinition> Attributes { get; } =
     [
         new("property_type", AttributeKind.Choice) { AllowedValues = PropertyTypes },

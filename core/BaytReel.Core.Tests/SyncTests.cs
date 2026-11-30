@@ -4,6 +4,7 @@ using System.Text.Json;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Sources;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Sources;
@@ -146,6 +147,8 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Equal(1250, listing.Attributes["size_sqm"].GetInt64());
         Assert.Equal(["https://cdn.example/2/1.jpg", "https://agency.example/img/2/2.jpg"], listing.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl));
         Assert.DoesNotContain(_web.Requested, u => u.EndsWith("/about"));
+        var check = await QueryAsync(agency.Id, db => db.Jobs.SingleAsync(j => j.Type == CheckRunner.JobType));
+        Assert.Equal($"check_listings:{run.Id:N}", check.IdempotencyKey);
     }
 
     [Fact]
