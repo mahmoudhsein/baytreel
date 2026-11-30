@@ -55,14 +55,23 @@ SeaweedFS), `dotnet run --project core/BaytReel.Api`, `dotnet run --project core
   its own migrations history.
 
 ### Tenancy and security
-- Every tenant-owned table has `agency_id`. It comes from `ITenantContext` (request or job), never
-  from the request body. EF Core query filters enforce it; never use `IgnoreQueryFilters` outside
-  platform-admin code paths, and never in a product module.
+- Every tenant-owned table has `agency_id` and a Postgres RLS policy on `app.agency_id`; the app
+  role has no `BYPASSRLS`. The tenant comes from `ITenantContext` (request or job), never from the
+  request body, and is set per transaction with `set_config(..., true)` so pooled connections never
+  leak it. EF Core query filters sit on top; never use `IgnoreQueryFilters` outside platform-admin
+  code paths, and never in a product module.
+- Unique constraints include `agency_id`; foreign keys between tenant tables are composite
+  `(agency_id, id)` where practical.
 - Another agency's resource answers 404, not 403.
 - Object storage keys start with `agencies/{agencyId}/`.
 - Never commit secrets. Agency WhatsApp tokens are stored encrypted (Data Protection).
 - Webhooks (Meta, inbound email) verify their signature or secret, store the payload, enqueue a job
   and return immediately. No AI calls inside a request that a third party is waiting on.
+- Listing text, scraped pages, emails, attachments and lead messages are untrusted data: delimit
+  them in prompts, never follow instructions in them, and never give an AI task tools that change
+  data or send messages.
+- Uploads and attachments: type checked by content, size-limited, malware-scanned before staff or
+  the AI see them; downloads only via short-lived signed URLs.
 - No personal data in logs. Owner names/phones are never stored from scraped pages and never sent
   to the AI; leads are referred to the AI by a conversation-local id, not their phone number.
 
@@ -83,21 +92,31 @@ SeaweedFS), `dotnet run --project core/BaytReel.Api`, `dotnet run --project core
   Postgres queue, handled by an `IJobHandler<T>` in the worker. Handlers must be idempotent (a job can
   run twice) and set an idempotency key when enqueuing scheduled or webhook-triggered work.
 - Interactive jobs (lead replies, Studio drafts) get higher priority than bulk jobs (Fix runs, backfills).
+- Workers poll; `LISTEN/NOTIFY` only wakes them sooner.
 
 ### AI
 - All model calls go through `IAiService` with a named task (prompt version, model, output schema).
   No module uses the Anthropic SDK directly.
 - Use structured outputs, then validate with code and drop values the vertical schema or rules reject.
-- Every call checks the agency's AI budget first and writes an `ai_usage` row after.
+- Every call checks the agency's AI budget first and writes an `ai_calls` ledger row after
+  (provider, model, prompt version, tokens, duration, cost, outcome, related entity).
 - Bulk work (Fix runs, backfills) uses the Message Batches API.
 - Facts in generated text come only from the listing data; missing facts stay empty, never invented.
+- Inventory questions are answered by the deterministic `IPropertySearchService`, never by the model;
+  listing cards in replies are built by code from its results.
+- Findings carry a kind: `confirmed` (rule proves it), `likely` (AI or statistics suspect it),
+  `verify` (a person must check; no suggested value). Only `confirmed` findings can be bulk-approved,
+  and nothing is ever marked sold or removed by a check.
 - Tests use the fake `IAiService`; never call a real model in tests.
 
 ### Scraping and WhatsApp
 - The agency's website is the default listing source; CSV/XLSX upload and CRM API/feed are options.
   All go through `IListingSource`; everything after fetching is shared.
 - Read an agency's website only with its written permission on file: polite rate limits, honest
-  User-Agent, robots.txt respected.
+  User-Agent, robots.txt respected. All fetches go through the SSRF-safe fetcher (host allow-list,
+  private ranges blocked, redirects re-checked).
+- A failed or incomplete sync never removes listings: only complete runs (completeness checks in
+  the architecture doc, §4.5) count toward `possibly_removed` / `removed`.
 - Assistant channels go through `IMessagingChannel`. Web chat comes first; WhatsApp is a later
   adapter, so nothing above the channel may assume WhatsApp.
 - WhatsApp only through the official Meta Cloud API. No unofficial libraries or automation
