@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using BaytReel.Core.Ai;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
@@ -6,6 +7,8 @@ using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Builder;
@@ -31,7 +34,47 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<PhoneOptions>().BindConfiguration(PhoneOptions.SectionName);
         services.AddCoreDatabase();
         services.AddScoped<AuditLog>();
+        services.AddCoreJobs();
+        services.AddCoreAi();
+        services.AddCoreStorage();
         return services;
+    }
+
+    /// <summary>The worker host's loops: job slots, scheduler, lease reclaim.</summary>
+    public static IServiceCollection AddBaytReelWorker(this IServiceCollection services)
+    {
+        services.AddHostedService<JobWorkerService>();
+        return services;
+    }
+
+    private static void AddCoreJobs(this IServiceCollection services)
+    {
+        services.AddOptions<JobOptions>().BindConfiguration(JobOptions.SectionName);
+        services.TryAddSingleton<PlatformDataSource>();
+        services.TryAddSingleton<JobTypeRegistry>();
+        services.AddScoped<JobContextAccessor>();
+        services.AddScoped<IJobContextAccessor>(sp => sp.GetRequiredService<JobContextAccessor>());
+        services.AddScoped<IJobQueue, JobQueue>();
+        services.AddSingleton<IPlatformJobQueue, PlatformJobQueue>();
+        services.TryAddSingleton<JobRunner>();
+        services.TryAddSingleton<Scheduler>();
+        services.AddJobHandler<ArchiveJobs, ArchiveJobsHandler>(ArchiveJobsHandler.Type, JobPriority.Bulk);
+    }
+
+    private static void AddCoreAi(this IServiceCollection services)
+    {
+        services.AddOptions<AiOptions>().BindConfiguration(AiOptions.SectionName);
+        services.AddOptions<AnthropicOptions>().BindConfiguration(AnthropicOptions.SectionName);
+        services.TryAddSingleton<IAiProvider, AnthropicAiProvider>();
+        services.AddScoped<IAiService, AiService>();
+    }
+
+    private static void AddCoreStorage(this IServiceCollection services)
+    {
+        services.AddOptions<StorageOptions>().BindConfiguration(StorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.TryAddSingleton<S3Store>();
+        services.AddScoped<IObjectStorage, TenantObjectStorage>();
+        services.AddHostedService<StorageStartup>();
     }
 
     /// <summary>What the API host adds on top: sign-in, tokens, rate limits, admin access.</summary>
@@ -127,6 +170,7 @@ public static class CoreServiceCollectionExtensions
         app.MapAgencyEndpoints();
         app.MapMemberEndpoints();
         app.MapAdminEndpoints();
+        app.MapAdminJobEndpoints();
         return app;
     }
 }

@@ -1,3 +1,4 @@
+using BaytReel.Core.Ai;
 using BaytReel.Core.Features.Auth;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,16 +10,22 @@ using Microsoft.Extensions.Time.Testing;
 namespace BaytReel.Core.Tests.Infrastructure;
 
 /// <summary>The API wired to the test database, a controllable clock and a capturing OTP sender.</summary>
-public sealed class BaytReelApiFactory(ApiFixture fixture, (string Key, string Value)[] settings) : WebApplicationFactory<Program>
+public sealed class BaytReelApiFactory(
+    ApiFixture fixture,
+    (string Key, string Value)[] settings,
+    Action<IServiceCollection>? extraServices) : WebApplicationFactory<Program>
 {
-    /// <summary>Signs in as a platform admin (listed in Admin:PhoneNumbers).</summary>
-    public const string AdminPhone = "+96170999000";
+    /// <summary>A platform admin (listed in Admin:PhoneNumbers); each factory has its own, since a phone can only get a new code once a minute.</summary>
+    public string AdminPhone { get; } = TestPhones.Next();
 
     public ApiFixture Fixture => fixture;
 
     public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
 
     public CapturingOtpSender OtpSender { get; } = new();
+
+    /// <summary>Answers model calls; never a real model in tests.</summary>
+    public FakeAiProvider Ai { get; } = new();
 
     private Task<HttpClient>? _admin;
 
@@ -35,6 +42,12 @@ public sealed class BaytReelApiFactory(ApiFixture fixture, (string Key, string V
         builder.UseSetting("Otp:IpPermitLimit", "10000");
         builder.UseSetting("RateLimits:PermitLimit", "100000");
         builder.UseSetting("Admin:PhoneNumbers:0", AdminPhone);
+        builder.UseSetting("Storage:ServiceUrl", fixture.StorageUrl);
+        builder.UseSetting("Storage:Region", "us-east-1");
+        builder.UseSetting("Storage:Bucket", ApiFixture.StorageBucket);
+        builder.UseSetting("Storage:AccessKey", ApiFixture.StorageAccessKey);
+        builder.UseSetting("Storage:SecretKey", ApiFixture.StorageSecretKey);
+        builder.UseSetting("Storage:CreateBucketOnStartup", "true");
         foreach (var (key, value) in settings)
         {
             builder.UseSetting(key, value);
@@ -46,6 +59,9 @@ public sealed class BaytReelApiFactory(ApiFixture fixture, (string Key, string V
             services.AddSingleton<TimeProvider>(Time);
             services.RemoveAll<IOtpSender>();
             services.AddSingleton<IOtpSender>(OtpSender);
+            services.RemoveAll<IAiProvider>();
+            services.AddSingleton<IAiProvider>(Ai);
+            extraServices?.Invoke(services);
         });
     }
 }

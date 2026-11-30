@@ -9,7 +9,7 @@ public class HealthEndpointTests(WebApplicationFactory<Program> factory)
     : IClassFixture<WebApplicationFactory<Program>>
 {
     private readonly HttpClient _client = factory
-        .WithWebHostBuilder(b => b.UseSetting("Database:MigrateOnStartup", "false"))
+        .WithWebHostBuilder(b => b.UseSetting("Database:MigrateOnStartup", "false").UseSetting("Storage:CreateBucketOnStartup", "false"))
         .CreateClient();
 
     [Fact]

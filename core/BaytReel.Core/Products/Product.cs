@@ -15,6 +15,13 @@ public enum Product
     Assistant,
 }
 
+/// <summary>Keys of <see cref="AgencyProduct.Limits"/>.</summary>
+public static class ProductLimits
+{
+    /// <summary>Monthly AI budget in USD for the product's calls (architecture §4.7).</summary>
+    public const string AiBudgetUsd = "ai_budget_usd";
+}
+
 /// <summary>Which products an agency has, on which plan and with which limits (architecture §4.3).</summary>
 public class AgencyProduct : ITenantOwned
 {
