@@ -1,11 +1,10 @@
 import { createI18n } from 'vue-i18n'
 import en from './locales/en.json'
 import ar from './locales/ar.json'
-import fr from './locales/fr.json'
 
-export type AppLocale = 'en' | 'ar' | 'fr'
+export type AppLocale = 'en' | 'ar'
 
-export const SUPPORTED_LOCALES: readonly AppLocale[] = ['en', 'ar', 'fr']
+export const SUPPORTED_LOCALES: readonly AppLocale[] = ['en', 'ar']
 const RTL_LOCALES: readonly AppLocale[] = ['ar']
 const STORAGE_KEY = 'baytreel.locale'
 
@@ -29,7 +28,7 @@ export const i18n = createI18n({
   legacy: false,
   locale: 'en' as AppLocale,
   fallbackLocale: 'en',
-  messages: { en, ar, fr },
+  messages: { en, ar },
 })
 
 /** Switches the UI language and the document direction (RTL for Arabic). */

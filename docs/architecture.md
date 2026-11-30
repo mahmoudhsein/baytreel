@@ -12,7 +12,7 @@ shared platform:
 | Product | What it does for the agency | How it is sold |
 | --- | --- | --- |
 | **BaytReel Fix** | Finds and proposes fixes for problems in the listings the agency already publishes: wrong Sale/Rent tags, bad prices, messy titles, duplicates, stale listings. Staff approve, edit or reject every fix and export the approved ones. | One-time service, priced by listing count |
-| **BaytReel Studio** | Creates new listings from agents' emails or notes (Arabic, English, French), social posts and reels, and paperwork drafts. | Subscription (billing in Phase 4) |
+| **BaytReel Studio** | Creates new listings from agents' emails or notes (Arabic and English; French words common in Lebanese notes are still understood), social posts and reels, and paperwork drafts. | Subscription (billing in Phase 4) |
 | **BaytReel Assistant** | Answers leads in a web chat widget on the agency's site, later on its own WhatsApp number, understands Lebanese dialect and Arabizi, suggests matching listings and hands the lead to the right agent. | Subscription (billing in Phase 4) |
 
 First pilot: **Confidence Real Estate** (about 8,595 live listings). The pilot sets the scale to
@@ -57,7 +57,7 @@ Taken from `homereel`, with the additions this product needs.
 | AI (text, vision) | Claude via the official `Anthropic` .NET SDK | Structured outputs, Message Batches for bulk Fix runs, prompt caching |
 | Embeddings | Azure OpenAI `text-embedding-3-small` by default, behind `IEmbeddingProvider` so it can be swapped | See §7.3 |
 | Speech | Azure AI Speech fast transcription (as homereel voice fill) | Voice notes in Studio and WhatsApp |
-| Web | Vue 3 + Vite + TypeScript, vue-i18n, vue-router, Pinia | One app for all products; Arabic, English, French; RTL |
+| Web | Vue 3 + Vite + TypeScript, vue-i18n, vue-router, Pinia | One app for all products; Arabic and English (no French); RTL |
 | Browser video | Mediabunny / WebCodecs (as homereel) | Reels are rendered in the browser, not on the server |
 | Email in | Postmark Inbound (recommended) or SendGrid Inbound Parse, via webhook | Behind `IInboundMailProvider` |
 | WhatsApp | Meta WhatsApp Cloud API | BaytReel's own number for sign-in OTP; per-agency numbers for Assistant come later (§7.2) |
@@ -215,7 +215,7 @@ flowchart LR
 Structured settings each product reads, so generated content sounds like the agency instead of
 being rediscovered by the AI every time (no RAG system; plain settings and templates):
 
-- Brand: display names (ar/en/fr), logo, colours, branded photo frame for covers.
+- Brand: display names (ar/en), logo, colours, branded photo frame for covers.
 - Voice: tone (formal / friendly), preferred terms and words to avoid, default languages per
   channel, emoji yes/no, standard disclaimer and commission wording.
 - Contacts: office phones, WhatsApp link, address line, website, social accounts.
@@ -235,9 +235,9 @@ The shared model every product reads and writes.
 | `source_listings` | One row per listing per source: `agency_id`, `source_id`, `external_id` (the source's own key: URL, CRM id, file row REF), `listing_id`, `source_url`, `raw_hash`, `last_seen_at`, `missing_since`. Unique on `(agency_id, source_id, external_id)`. The same unit on the website and in a CSV becomes two source rows pointing at one listing (matched by REF, or linked by staff) |
 | `listing_versions` | Every change: previous and new snapshot + diff, `changed_at`, `actor_type` (`sync`, `import`, `staff`, `ai_draft_approved`), `actor_user_id`, `source_id`, `fix_proposal_id` / `studio_draft_id` when the change came from one. Answers "who changed this price, and why?" and lets Fix show "before" and verify that an approved fix went live |
 | `listing_photos` | URL/storage key, order, size, perceptual hashes (pHash/dHash), quality scores |
-| `listing_translations` | Title/description per language (`ar`, `en`, `fr`), with origin (`source`, `ai`, `edited`) |
+| `listing_translations` | Title/description per language (`ar`, `en`), with origin (`source`, `ai`, `edited`) |
 | `listing_tags` | Controlled-vocabulary tags (§4.9) with `source` and `confidence` |
-| `areas` | Lebanese locations: governorate › district › area, with Arabic/English/French names and spelling variants (Arabizi, French transliterations). Seeded and curated; used by checks, search and Assistant |
+| `areas` | Lebanese locations: governorate › district › area, with Arabic and English names and spelling variants (Arabizi, French-style transliterations, used only for matching). Seeded and curated; used by checks, search and Assistant |
 
 **Vertical schema.** `attributes` is validated against a per-vertical definition registered in code
 (`IVerticalDefinition`): field names, types, units, allowed values, which fields a title is built
@@ -397,7 +397,7 @@ Used by Fix (existing listings), Studio (new drafts before approval) and the nig
 produces **findings**:
 
 `finding (listing_id, check_code, kind, severity [serious|missing|polish], field, current_value,
-suggested_value, explanation (ar/en/fr), evidence, confidence, source [rule|ai], check_version)`
+suggested_value, explanation (ar/en), evidence, confidence, source [rule|ai], check_version)`
 
 `kind` tells the reviewer how much to trust it, and the review screen shows it prominently:
 
@@ -420,7 +420,7 @@ Two kinds of checks, run in this order:
      price ÷ size is far below the area's median price per m² but price itself sits in the usual
      per-m² range.
    - *Price is an instalment or down payment*: price far below the area/category median and the
-     description mentions instalments, down payment, monthly payments (English, Arabic, French,
+     description mentions instalments, down payment, monthly payments (English, Arabic, the French words common in Lebanese listings,
      Arabizi keyword lists).
    - *Price outlier*: price per m² outside a robust range (median ± k·MAD) for area × category ×
      deal type, computed nightly from the agency's listings.
@@ -541,7 +541,7 @@ website or CRM; the output is an export the agency applies, which the next night
    extraction), photos (kept as listing photos, fingerprinted), voice notes (Azure Speech). Claude
    reads images and scanned PDFs directly. Email content is untrusted data (§4.7).
 3. **Draft.** `studio.write_listing` produces the listing in the vertical schema: fields, title from
-   the title template, description in Arabic, English and French, tags. Validation drops impossible
+   the title template, description in Arabic and English, tags. Validation drops impossible
    values; missing facts stay empty and are flagged, never invented.
 4. **Check.** Shared checks (§4.8) and a duplicate search against the agency's existing listings
    ("this looks like CD143282, already online").
@@ -630,7 +630,8 @@ stop all automated messages.
 ### 7.3 Understanding leads and matching listings
 
 1. **Understand** (`assistant.understand`): detect language and script (Arabic, Lebanese dialect,
-   Arabizi such as "badde chi 2 bedroom bel Achrafieh", English, French, mixed) and extract a search
+   Arabizi such as "badde chi 2 bedroom bel Achrafieh", English, mixed with French words; replies
+   are always Arabic or English) and extract a search
    intent: deal type, categories, areas (resolved against `areas` with spelling variants), budget,
    bedrooms, size, must-have tags, timeline; or other intents (question about a specific REF,
    request for a visit, wants a human, off-topic).
@@ -687,7 +688,7 @@ link to the agency's current number; no API needed).
 
 - One Vue 3 app, `web/src/{core,fix,studio,assistant}`, lazy-loaded per product so an agency without
   Studio never downloads it. Navigation shows only enabled products.
-- Languages: English, Arabic and French from Phase 0 for every string (vue-i18n); full RTL polish and
+- Languages: English and Arabic only (no French in any product) from Phase 0 for every string (vue-i18n); full RTL polish and
   mobile layouts are Phase 4, but logical CSS properties are used from the start (homereel rule).
 - Desktop-first for review screens (Fix, Studio approvals), mobile-friendly for agents (notes,
   handoffs).

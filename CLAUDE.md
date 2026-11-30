@@ -47,7 +47,7 @@ cd web && npm run lint && npm test && npm run build
 - Each feature goes on its own branch (`feature/<short-name>`) and reaches `main` through a reviewed PR.
 - **Never change listing data silently.** AI and rules propose; a person approves, edits or rejects.
   Approvals, edits, rejections, exports and admin actions go to the audit log.
-- Every user-facing string goes through i18n (English, Arabic, French); layouts must work in RTL; use
+- Every user-facing string goes through i18n (English and Arabic; no French anywhere, in any product); layouts must work in RTL; use
   logical CSS properties (`margin-inline-start`).
 - Nothing agency-specific in code. What differs between agencies (listing source and column
   mapping, website selectors, REF pattern, price thresholds, routing rules, templates) is per-agency

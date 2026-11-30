@@ -2,7 +2,7 @@ namespace BaytReel.Core.Common;
 
 /// <summary>
 /// Machine-readable validation messages. The API returns these codes in problem details
-/// "errors"; the web app maps them to Arabic, English and French text.
+/// "errors"; the web app maps them to Arabic and English text.
 /// </summary>
 public static class ValidationCodes
 {
