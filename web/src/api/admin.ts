@@ -1,5 +1,5 @@
 import type { Impersonation } from './auth'
-import { getJson, postJson, putJson, request } from './client'
+import { ApiError, getJson, postJson, putJson, request } from './client'
 
 export type Product = 'fix' | 'studio' | 'assistant'
 export const PRODUCTS: readonly Product[] = ['fix', 'studio', 'assistant']
@@ -52,6 +52,8 @@ export interface SourceHealth {
   expectedListings: number | null
   lastRun: SyncRun | null
   lastCompleteRunAt: string | null
+  /** A file source's current import file, when one was uploaded. */
+  fileUploadedAt?: string | null
 }
 
 export interface AdminSource {
@@ -60,12 +62,14 @@ export interface AdminSource {
   source: SourceHealth
 }
 
+export type SourceKind = 'website' | 'file'
+
 export interface CreateSourceInput {
   name: string
-  kind: 'website'
+  kind: SourceKind
   config: Record<string, unknown>
-  permissionNote: string
-  nightlyHourUtc: number
+  permissionNote?: string
+  nightlyHourUtc?: number
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead'
@@ -129,4 +133,39 @@ export const startImpersonation = (agencyId: string, reason: string) =>
 
 export async function stopImpersonation(): Promise<void> {
   await request('/api/admin/impersonation', { method: 'DELETE' })
+}
+
+interface FileUpload {
+  key: string
+  uploadUrl: string
+  contentType: string
+  maxBytes: number
+}
+
+/** Thrown before uploading when the file is over the source's size limit. */
+export class FileTooLargeError extends Error {}
+
+/**
+ * Uploads an import file to a file source: a pre-signed PUT straight to storage (the API never
+ * handles the bytes), then the API checks it and queues a sync.
+ */
+export async function uploadSourceFile(sourceId: string, file: Blob): Promise<void> {
+  const upload = await postJson<FileUpload>(`/api/admin/sources/${sourceId}/file`, {})
+  if (file.size > upload.maxBytes) throw new FileTooLargeError()
+  let put: Response
+  try {
+    put = await fetch(upload.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': upload.contentType },
+      body: file,
+    })
+  } catch {
+    throw new ApiError(0, { errorCode: 'network_error' })
+  }
+  if (!put.ok) throw new ApiError(put.status, { errorCode: 'upload_failed' })
+  await request(`/api/admin/sources/${sourceId}/file/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: upload.key }),
+  })
 }

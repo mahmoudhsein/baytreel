@@ -89,6 +89,8 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<SyncOptions>().BindConfiguration(SyncOptions.SectionName);
         services.TryAddSingleton<ISafeFetcher, SafeFetcher>();
         services.AddSingleton<IListingSource, WebsiteSource>();
+        services.AddOptions<FileSourceOptions>().BindConfiguration(FileSourceOptions.SectionName);
+        services.AddScoped<IListingSource, FileSource>();
         services.AddJobHandler<SyncSource, SyncRunner>(SyncRunner.JobType, JobPriority.Bulk, maxAttempts: 3);
         services.AddOptions<RetentionOptions>().BindConfiguration(RetentionOptions.SectionName);
         services.AddJobHandler<DeleteRawPages, RawPageCleanup>(RawPageCleanup.JobType, JobPriority.Bulk, maxAttempts: 3);

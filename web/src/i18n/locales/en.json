@@ -35,7 +35,12 @@
     "slug_taken": "That link name is taken.",
     "job_not_retryable": "Only failed or dead jobs can be retried.",
     "sync_already_queued": "A sync of this source is already queued or running.",
-    "impersonation_read_only": "Support view is read-only."
+    "impersonation_read_only": "Support view is read-only.",
+    "not_a_file_source": "Only a file source takes uploads.",
+    "file_not_uploaded": "The file didn't reach storage. Try again.",
+    "file_too_large": "The file is too large.",
+    "file_format": "This isn't a BaytReel import file.",
+    "upload_failed": "The upload failed. Try again."
   },
   "validation": {
     "required": "Required.",
@@ -119,7 +124,7 @@
         "complete": "Complete",
         "incomplete": "Incomplete"
       },
-      "create": "New website source",
+      "create": "New source",
       "agency": "Agency",
       "name": "Name",
       "nightlyHour": "Nightly sync hour (UTC)",
@@ -137,7 +142,19 @@
         "no_discovery": "Give a sitemap URL or at least one index page.",
         "invalid_listing_url_pattern": "The listing URL pattern is not a valid regular expression.",
         "delay_too_short": "Wait at least 500 ms between pages."
-      }
+      },
+      "kind": "Kind",
+      "kinds": {
+        "website": "Website",
+        "file": "File upload"
+      },
+      "fileHint": "Listings come from an import file (for example the render reader's export). A file source has no nightly sync: each upload is synced once.",
+      "upload": "Upload file",
+      "uploading": "Uploading…",
+      "uploaded": "File for {name} uploaded; its sync is queued.",
+      "fileUploadedAt": "File uploaded",
+      "createdFile": "Source added. Upload a file to sync it.",
+      "fileTooLarge": "The file is too large."
     },
     "jobs": {
       "status": "Show",

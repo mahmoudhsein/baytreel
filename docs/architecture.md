@@ -265,10 +265,15 @@ options for agencies that prefer or need them:
   pattern) covers most sites; a coded `ISiteAdapter` is written only for a website platform the
   generic one can't handle, and then serves every agency on that platform. Prefer the site's sitemap
   or JSON endpoints over HTML.
-- `file` (option, Phase 1): CSV or XLSX upload of the agency's listings (a CRM or spreadsheet
-  export), for an agency without a readable website or one that prefers to send its data. A
-  column-mapping screen maps the agency's columns to the vertical schema once; the mapping is saved
-  and reused for the next upload.
+- `file`: an uploaded file of the agency's listings. *Built in Phase 0:* the BaytReel import format
+  ([listing-import-format.md](listing-import-format.md), JSON Lines with a header saying whether the
+  file holds the whole source), uploaded by a platform admin on `/admin` through a pre-signed URL
+  and synced once per upload (no nightly schedule). The pilot agency is fed this way until its vendor
+  API or feed is available: the pilot render reader (`tools/render-reader`, outside the platform)
+  reads the site with `--all` and `export.mjs` writes the import file. Phase 1 adds CSV or XLSX
+  upload (a CRM or spreadsheet export) for an agency without a readable website or one that prefers
+  to send its data: a column-mapping screen maps the agency's columns to the vertical schema once,
+  the mapping is saved and reused, and the result goes through the same file source.
 - `api` (option, later): connection to the agency's CRM API or a feed URL (XML, JSON or CSV) fetched
   on a schedule; one connector per CRM product. Gives fields the website doesn't show (internal
   notes, owner-side status) and lets Studio push approved listings back.
@@ -281,7 +286,9 @@ Sync job (nightly per scheduled source, on each upload for `file`, plus on deman
 
 1. Fetch: for `website`, enumerate listing URLs and fetch politely (per-host concurrency 1 to 2,
    delay, honest User-Agent, honour robots.txt, back off on errors), with the agency's written
-   permission on file. For `feed` and `file`, read the rows.
+   permission on file. For `feed` and `file`, read the rows. A file whose header says it isn't
+   complete (a sample), or that holds fewer rows than its header announced, makes the run incomplete;
+   rows the producer couldn't read count as failed pages.
 2. Map to the vertical schema; store the raw page, feed or file in object storage for 30 days for
    debugging. Rows that fail mapping are listed on the source's page, not silently dropped.
 3. Upsert `source_listings` by `(agency_id, source_id, external_id)` and the linked listing;
@@ -815,6 +822,8 @@ embeddings.
     found the pilot site is a JavaScript app whose data comes from its vendor's API, so the generic
     page adapter can't read it. Recommended: feed or API access through the vendor (one adapter for
     that platform), with a CSV/XLSX export as the fallback.
+    Decided on Dec 1 for the pilot: the render reader reads the site and its export is uploaded to
+    a `file` source; the source is swapped for the vendor's API or feed once the agency provides it.
 
 ## 13. Reuse from homereel
 

@@ -56,6 +56,23 @@ const source = {
   },
 }
 
+const fileSource = {
+  agencyId: 'a1',
+  agencyName: 'Pilot agency',
+  source: {
+    id: 's2',
+    name: 'Listings file',
+    kind: 'file',
+    enabled: true,
+    permissionOnFile: false,
+    healthy: false,
+    expectedListings: null,
+    lastCompleteRunAt: null,
+    lastRun: null,
+    fileUploadedAt: null,
+  },
+}
+
 const deadJob = {
   id: 'j1',
   agencyId: 'a1',
@@ -84,7 +101,18 @@ function fakeApi(calls: string[]) {
     const key = `${init?.method ?? 'GET'} ${url}`
     calls.push(key)
     if (key === 'GET /api/admin/agencies') return Promise.resolve(json(200, [agency]))
-    if (key === 'GET /api/admin/sources') return Promise.resolve(json(200, [source]))
+    if (key === 'GET /api/admin/sources') return Promise.resolve(json(200, [source, fileSource]))
+    if (key === 'POST /api/admin/sources/s2/file')
+      return Promise.resolve(
+        json(200, {
+          key: 'agencies/a1/imports/s2/f.jsonl',
+          uploadUrl: 'https://storage.test/put',
+          contentType: 'application/x-ndjson',
+          maxBytes: 1000,
+        }),
+      )
+    if (key === 'PUT https://storage.test/put') return Promise.resolve(json(200))
+    if (key === 'POST /api/admin/sources/s2/file/complete') return Promise.resolve(json(202))
     if (key === 'GET /api/admin/jobs?status=dead') return Promise.resolve(json(200, [deadJob]))
     if (key === 'POST /api/admin/jobs/j1/retry') return Promise.resolve(json(204))
     if (key === 'POST /api/admin/sources/s1/sync')
@@ -140,6 +168,44 @@ describe('AdminView', () => {
     await wrapper.find('[data-test=sync-s1]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('A sync of this source is already queued or running.')
+  })
+
+  it('uploads an import file to a file source, straight to storage', async () => {
+    const wrapper = mountView()
+    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=upload-s1]').exists()).toBe(false)
+
+    const input = wrapper.find('[data-test=upload-s2]')
+    const file = new File(['{"format":"baytreel.listings.v1"}\n'], 'import.jsonl')
+    Object.defineProperty(input.element, 'files', { value: [file] })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        'POST /api/admin/sources/s2/file',
+        'PUT https://storage.test/put',
+        'POST /api/admin/sources/s2/file/complete',
+      ]),
+    )
+    expect(wrapper.find('[data-test=upload-notice]').text()).toContain('Listings file')
+  })
+
+  it('refuses a file over the size limit before uploading', async () => {
+    const wrapper = mountView()
+    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    await flushPromises()
+
+    const input = wrapper.find('[data-test=upload-s2]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['x'.repeat(2000)], 'big.jsonl')],
+    })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(calls).not.toContain('PUT https://storage.test/put')
+    expect(wrapper.text()).toContain('The file is too large.')
   })
 
   it('refuses source settings that are not JSON before calling the API', async () => {
