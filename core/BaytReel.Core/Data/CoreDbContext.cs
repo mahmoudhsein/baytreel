@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Checks;
+using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
@@ -51,6 +52,7 @@ public sealed class CoreDbContext : DbContext
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<Impersonation> Impersonations => Set<Impersonation>();
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Schedule> Schedules => Set<Schedule>();

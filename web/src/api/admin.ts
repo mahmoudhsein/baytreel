@@ -1,3 +1,4 @@
+import type { Impersonation } from './auth'
 import { getJson, postJson, putJson, request } from './client'
 
 export type Product = 'fix' | 'studio' | 'assistant'
@@ -121,3 +122,11 @@ export async function retryJob(jobId: string): Promise<void> {
 }
 
 export const aiUsage = () => getJson<AiUsage[]>('/api/admin/ai-usage')
+
+/** Opens a read-only, audited support view of an agency; the reason goes to the agency's audit log. */
+export const startImpersonation = (agencyId: string, reason: string) =>
+  postJson<Impersonation>(`/api/admin/agencies/${agencyId}/impersonation`, { reason })
+
+export async function stopImpersonation(): Promise<void> {
+  await request('/api/admin/impersonation', { method: 'DELETE' })
+}

@@ -16,6 +16,17 @@ export interface Me {
   language: string
   isPlatformAdmin: boolean
   agencies: MyAgency[]
+  /** A platform admin's open support view of an agency (read-only), if any. */
+  impersonation?: Impersonation | null
+}
+
+export interface Impersonation {
+  id: string
+  agencyId: string
+  agencyName: string
+  reason: string
+  startedAt: string
+  expiresAt: string
 }
 
 export interface RequestOtpResponse {

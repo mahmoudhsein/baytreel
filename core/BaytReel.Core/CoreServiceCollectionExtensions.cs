@@ -117,6 +117,7 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<OtpOptions>().BindConfiguration(OtpOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<AdminOptions>().BindConfiguration(AdminOptions.SectionName);
+        services.AddOptions<ImpersonationOptions>().BindConfiguration(ImpersonationOptions.SectionName);
         services.AddScoped<OtpService>();
         services.AddSingleton<TokenService>();
         services.AddSingleton<AdminAccess>();
@@ -207,6 +208,7 @@ public static class CoreServiceCollectionExtensions
         app.MapAdminEndpoints();
         app.MapAdminJobEndpoints();
         app.MapAdminSourceEndpoints();
+        app.MapImpersonationEndpoints();
         app.MapListingEndpoints();
         app.MapSourceEndpoints();
         app.MapFindingEndpoints();

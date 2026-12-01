@@ -34,7 +34,8 @@
     "forbidden": "You don't have access to this.",
     "slug_taken": "That link name is taken.",
     "job_not_retryable": "Only failed or dead jobs can be retried.",
-    "sync_already_queued": "A sync of this source is already queued or running."
+    "sync_already_queued": "A sync of this source is already queued or running.",
+    "impersonation_read_only": "Support view is read-only."
   },
   "validation": {
     "required": "Required.",
@@ -159,6 +160,16 @@
       "failed": "Failed",
       "refused": "Refused (budget)",
       "cost": "Cost"
+    },
+    "impersonation": {
+      "banner": "Support view of {agency}: read-only, every page you open is recorded in the agency's audit log.",
+      "stop": "End support view",
+      "start": "Support view",
+      "reason": "Why do you need to see this agency's account?",
+      "reasonHint": "At least 10 characters. The agency can see this reason in its audit log.",
+      "startButton": "Open read-only view",
+      "cancel": "Cancel",
+      "started": "Support view of {agency} is open until {until}."
     }
   }
 }

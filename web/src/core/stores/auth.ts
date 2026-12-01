@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { getMe, type Me, type VerifyOtpResponse } from '@/api/auth'
+import { getMe, type Impersonation, type Me, type VerifyOtpResponse } from '@/api/auth'
 import { ApiError } from '@/api/client'
 
 const STORAGE_KEY = 'baytreel.session'
@@ -40,6 +40,12 @@ export const useAuthStore = defineStore('auth', () => {
     () => !!session.value && new Date(session.value.expiresAt).getTime() > Date.now(),
   )
   const isPlatformAdmin = computed(() => me.value?.isPlatformAdmin ?? false)
+  const impersonation = computed(() => me.value?.impersonation ?? null)
+
+  /** Records the admin's support view after it starts or stops on the server. */
+  function setImpersonation(value: Impersonation | null) {
+    if (me.value) me.value = { ...me.value, impersonation: value }
+  }
 
   function signIn(result: VerifyOtpResponse) {
     session.value = { accessToken: result.accessToken, expiresAt: result.expiresAt }
@@ -83,6 +89,8 @@ export const useAuthStore = defineStore('auth', () => {
     meUnavailable,
     isAuthenticated,
     isPlatformAdmin,
+    impersonation,
+    setImpersonation,
     signIn,
     signOut,
     ensureMeLoaded,

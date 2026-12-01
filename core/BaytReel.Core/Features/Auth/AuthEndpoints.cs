@@ -21,7 +21,11 @@ public sealed record VerifyOtpRequest(string? PhoneNumber, string? Code);
 
 public sealed record VerifyOtpResponse(string AccessToken, DateTimeOffset ExpiresAt, MeResponse Me);
 
-public sealed record MeResponse(Guid Id, string PhoneNumber, string? Name, string Language, bool IsPlatformAdmin, IReadOnlyList<MyAgency> Agencies);
+public sealed record MeResponse(Guid Id, string PhoneNumber, string? Name, string Language, bool IsPlatformAdmin, IReadOnlyList<MyAgency> Agencies)
+{
+    /// <summary>The admin's active support view, shown as a banner in the web app.</summary>
+    public ImpersonationResponse? Impersonation { get; init; }
+}
 
 public sealed record MyAgency(Guid Id, string Name, string Slug, MemberRole Role);
 
@@ -158,18 +162,18 @@ public static class AuthEndpoints
         await db.SaveChangesAsync(cancellationToken);
 
         var token = tokens.CreateFor(user.Id, session.Id, session.ExpiresAt);
-        return TypedResults.Ok(new VerifyOtpResponse(token.Token, token.ExpiresAt, await LoadMeAsync(db, user, admin, cancellationToken)));
+        return TypedResults.Ok(new VerifyOtpResponse(token.Token, token.ExpiresAt, await LoadMeAsync(db, user, admin, now, cancellationToken)));
     }
 
     private static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> GetMe(
-        ITenantContext tenant, IPlatformDb platformDb, AdminAccess admin, CancellationToken cancellationToken)
+        ITenantContext tenant, IPlatformDb platformDb, AdminAccess admin, TimeProvider time, CancellationToken cancellationToken)
     {
         await using var db = platformDb.Create();
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == tenant.UserId, cancellationToken);
-        return user is null ? Problems.NotFound() : TypedResults.Ok(await LoadMeAsync(db, user, admin, cancellationToken));
+        return user is null ? Problems.NotFound() : TypedResults.Ok(await LoadMeAsync(db, user, admin, time.GetUtcNow(), cancellationToken));
     }
 
-    private static async Task<MeResponse> LoadMeAsync(CoreDbContext db, User user, AdminAccess admin, CancellationToken cancellationToken)
+    private static async Task<MeResponse> LoadMeAsync(CoreDbContext db, User user, AdminAccess admin, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var agencies = await (
                 from m in db.Memberships
@@ -178,6 +182,10 @@ public static class AuthEndpoints
                 orderby a.Name
                 select new MyAgency(a.Id, a.Name, a.Slug, m.Role))
             .ToListAsync(cancellationToken);
-        return new MeResponse(user.Id, user.PhoneNumber, user.Name, user.Language, admin.IsAdmin(user.PhoneNumber), agencies);
+        var isAdmin = admin.IsAdmin(user.PhoneNumber);
+        return new MeResponse(user.Id, user.PhoneNumber, user.Name, user.Language, isAdmin, agencies)
+        {
+            Impersonation = isAdmin ? await ImpersonationAccess.CurrentForAsync(db, user.Id, now, cancellationToken) : null,
+        };
     }
 }
