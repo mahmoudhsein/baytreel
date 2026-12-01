@@ -34,6 +34,7 @@ var app = builder.Build();
 // two replicas never race; development and tests migrate on start.
 if (args.Contains("--migrate"))
 {
+    await DatabaseSetup.PrepareAsync(app.Configuration);
     await DatabaseSetup.MigrateAsync(app.Configuration);
     return;
 }

@@ -46,5 +46,74 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -f deploy/docker/api.Dockerfile -t baytreel-api:${{ github.sha }} .
       - run: docker build -f deploy/docker/worker.Dockerfile -t baytreel-worker:${{ github.sha }} .
-      # Pushing to Azure Container Registry and deploying to Container Apps are added once the
-      # Azure resources exist (deploy/azure).
+
+  # main → staging (architecture §10). Resources and the variables come from deploy/azure/azure-setup.ps1;
+  # until they exist (no AZURE_CLIENT_ID variable on the environment) the deploy is skipped.
+  deploy:
+    name: Deploy to staging
+    needs: [images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: deploy-staging
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      API_IMAGE: ${{ vars.AZURE_REGISTRY }}/baytreel-api:${{ github.sha }}
+      WORKER_IMAGE: ${{ vars.AZURE_REGISTRY }}/baytreel-worker:${{ github.sha }}
+      GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - name: Check the staging environment is set up
+        id: ready
+        run: echo "ready=${{ vars.AZURE_CLIENT_ID != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.ready.outputs.ready != 'true'
+        run: echo "::notice::Staging isn't set up yet (deploy/azure/azure-setup.ps1); skipping the deploy."
+      - if: steps.ready.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.ready.outputs.ready == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and push images
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          az acr login --name "${{ vars.AZURE_REGISTRY }}"
+          docker build -f deploy/docker/api.Dockerfile -t "$API_IMAGE" .
+          docker build -f deploy/docker/worker.Dockerfile -t "$WORKER_IMAGE" .
+          docker push "$API_IMAGE"
+          docker push "$WORKER_IMAGE"
+      - name: Migrate the database
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+          job="${{ vars.AZURE_MIGRATE_JOB }}"
+          az containerapp job update --name "$job" --resource-group "$GROUP" --image "$API_IMAGE" --only-show-errors -o none
+          execution=$(az containerapp job start --name "$job" --resource-group "$GROUP" --query name -o tsv)
+          echo "Migration $execution started"
+          for i in $(seq 1 90); do
+            status=$(az containerapp job execution show --name "$job" --resource-group "$GROUP" --job-execution-name "$execution" --query properties.status -o tsv)
+            case "$status" in
+              Succeeded) echo "Migration succeeded"; exit 0 ;;
+              Failed|Stopped|Degraded) echo "::error::Migration $status. See the job's logs in Azure (Container Apps job > Execution history)."; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Migration still running after 15 minutes."; exit 1
+      - name: Release worker and API
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          az containerapp update --name "${{ vars.AZURE_WORKER_APP }}" --resource-group "$GROUP" --image "$WORKER_IMAGE" --only-show-errors -o none
+          az containerapp update --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --image "$API_IMAGE" --only-show-errors -o none
+          az containerapp ingress update --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --target-port 8080 --only-show-errors -o none
+      - name: Health check
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          url="https://${{ vars.AZURE_API_HOST }}/health/ready"
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 10 "$url" > /dev/null; then echo "Healthy: $url"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::$url didn't answer healthy within 5 minutes."; exit 1

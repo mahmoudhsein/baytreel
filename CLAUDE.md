@@ -19,7 +19,8 @@ and conventions; when in doubt, do it the way homereel does.
   AI service, storage, checks), `BaytReel.Api` (HTTP host), `BaytReel.Worker` (background host), tests
 - `fix/`, `studio/`, `assistant/` – one module library per product plus its tests
 - `web/` – Vue 3 + Vite + TypeScript app, `src/{core,fix,studio,assistant}`
-- `deploy/` – Dockerfiles, docker-compose files, Azure scripts
+- `deploy/` – Dockerfiles, docker-compose files, Azure scripts (`deploy/azure`: staging setup and
+  secrets scripts; `main` deploys to staging through the CI `deploy` job)
 - `docs/` – architecture and design notes
 
 (`core/` and `web/` exist; the product folders arrive with their phases.)
