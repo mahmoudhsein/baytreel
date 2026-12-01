@@ -758,6 +758,13 @@ the privacy page says so. When an agency leaves, its data is exported on request
   PostgreSQL Flexible Server with `vector`, `pg_trgm` and `unaccent` allow-listed; Cloudflare R2
   bucket(s); Key Vault for secrets; Application Insights. Migrations run as a one-off job before the
   new revision takes traffic (not on app start, to avoid two replicas racing).
+  *Staging built in Phase 0* ([deploy/azure](../deploy/azure/README.md)): `azure-setup.ps1` creates
+  the resources (api scales 0 to 2, worker exactly 1, a manual `migrate` job), and `main` deploys
+  through the CI `deploy` job (federated GitHub login, images pushed to the registry, migrate job,
+  release, health check). Until Phase 3b the secrets are Container Apps secrets, generated or entered
+  by the scripts and never printed; Key Vault (with the Data Protection keys for agency tokens)
+  arrives with the WhatsApp adapter. The migrate job also creates the `baytreel_app` and
+  `baytreel_platform` roles and the extensions (`dotnet BaytReel.Api.dll --migrate`).
 - **Private deployment:** `deploy/compose/docker-compose.private.yml` with api, worker,
   `pgvector/pgvector:pg17`, and MinIO or SeaweedFS; one `.env` file. Same images, settings select
   providers (embedding model, mail provider). A single-tenant install is simply one agency row.

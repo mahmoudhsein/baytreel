@@ -23,4 +23,5 @@ cd web && npm run lint && npm test && npm run build
 
 The API and worker connect as `baytreel_app`, a role without table ownership or `BYPASSRLS`
 (created by `dev/postgres-init.sql`), so row-level security applies to them. Container images are
-built from `deploy/docker/`.
+built from `deploy/docker/`; staging on Azure is set up with the scripts in
+[deploy/azure](deploy/azure/README.md) and deployed from `main` by CI.
