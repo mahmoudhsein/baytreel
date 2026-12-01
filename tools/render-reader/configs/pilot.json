@@ -38,5 +38,26 @@
       "breadcrumbCategory": { "selector": ".breadcrumb-section span:not(.border)", "last": true }
     },
     "labelValuePairs": { "row": ".single-specification", "label": "span:first-child", "value": "span:last-child" }
+    },
+  "export": {
+    "fields": {
+      "ref": { "paths": ["card.ref", "detail.pairs.Reference"], "pattern": "#?\\s*(\\S+)" },
+      "dealType": "card.dealType",
+      "category": ["card.category", "detail.breadcrumbCategory"],
+      "title": ["detail.title", "card.title"],
+      "description": "detail.description",
+      "price": ["detail.price", "card.price"],
+      "location": ["detail.location", "card.location"],
+      "photos": "detail.photos"
+    },
+    "attributes": {
+      "bedrooms": "detail.bedrooms",
+      "bathrooms": "detail.bathrooms",
+      "size_sqm": { "path": "detail.size", "pattern": "([\\d,.]+)" },
+      "listed_on": "detail.pairs.Listed",
+      "payment_terms": "detail.pairs.Payment Type",
+      "condition": "detail.pairs.Condition",
+      "furnished": "detail.pairs.Furnished"
+    }
   }
 }

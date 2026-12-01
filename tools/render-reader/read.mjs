@@ -8,6 +8,7 @@ const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     'index-pages': { type: 'string', default: '10' },
+    all: { type: 'boolean', default: false },
     'tail-pages': { type: 'string', default: '0' },
     'max-details': { type: 'string' },
     'delay-ms': { type: 'string' },
@@ -15,7 +16,7 @@ const { values: opts, positionals } = parseArgs({
   },
 })
 if (positionals.length !== 1) {
-  console.error('Usage: node read.mjs <config.json> [--index-pages N] [--tail-pages N] [--out dir]')
+  console.error('Usage: node read.mjs <config.json> [--all | --index-pages N] [--tail-pages N] [--out dir]')
   process.exit(2)
 }
 
@@ -137,11 +138,18 @@ async function main() {
 
   assertAllowed(idx.path)
   await page.goto(new URL(idx.path, config.baseUrl).href, { waitUntil: 'networkidle', timeout: 60000 })
-  const headPages = Number(opts['index-pages'])
+  // --all reads every index page; the run is then complete (the platform may count missing listings
+  // toward removal) only if it reached the last page and read every detail page it found.
+  const headPages = opts.all ? Infinity : Number(opts['index-pages'])
+  stats.indexComplete = false
   for (let i = 0; i < headPages; i++) {
     await readCards()
     log(`index page ${await activePage()}: ${cards.size} listings so far`)
-    if (i === headPages - 1 || !(await page.$(idx.nextButton))) break
+    if (!(await page.$(idx.nextButton))) {
+      stats.indexComplete = true
+      break
+    }
+    if (i === headPages - 1) break
     await clickAndWait(idx.nextButton)
   }
 
@@ -194,6 +202,7 @@ async function main() {
   stats.finishedAt = new Date().toISOString()
   stats.listingsFound = cards.size
   stats.detailsRead = list.length
+  stats.complete = stats.indexComplete && list.length === cards.size
   fs.writeFileSync(path.join(opts.out, 'stats.json'), JSON.stringify(stats, null, 2))
   log('done', JSON.stringify({ ...stats, failedDetails: stats.failedDetails.length }))
   await browser.close()

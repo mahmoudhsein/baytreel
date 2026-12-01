@@ -151,6 +151,10 @@ cd web && npm run lint && npm test && npm run build
   private ranges blocked, redirects re-checked).
 - A failed or incomplete sync never removes listings: only complete runs (completeness checks in
   the architecture doc, §4.5) count toward `possibly_removed` / `removed`.
+- A `file` source reads the BaytReel import format (`docs/listing-import-format.md`, `FileSource`),
+  uploaded by a platform admin (pre-signed PUT, then `POST /api/admin/sources/{id}/file/complete`)
+  and synced once per upload. The pilot is fed by `tools/render-reader` (`--all`, then `export.mjs`)
+  until its vendor API is available.
 - Raw pages a sync stores live under `agencies/{id}/sync/{run}/`; the daily `core.delete_raw_pages`
   job (`RawPageCleanup`) deletes them 30 days after the run (`Retention:RawPages`).
 - Sources implement `IListingSource` (fetch and map only); `SyncRunner` does the rest. Every outbound

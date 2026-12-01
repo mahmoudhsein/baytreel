@@ -5,9 +5,12 @@ import {
   createSource,
   listAgencies,
   listSources,
+  FileTooLargeError,
   syncSource,
+  uploadSourceFile,
   type AdminAgency,
   type AdminSource,
+  type SourceKind,
 } from '@/api/admin'
 import { ApiError } from '@/api/client'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
@@ -22,6 +25,7 @@ const syncNotice = ref<string | null>(null)
 
 const form = reactive({
   agencyId: '',
+  kind: 'website' as SourceKind,
   name: 'Website',
   permissionNote: '',
   nightlyHourUtc: 0,
@@ -30,7 +34,29 @@ const form = reactive({
 const formErrors = ref<Record<string, string>>({})
 const configErrors = ref<string[]>([])
 const saving = ref(false)
-const createdNotice = ref(false)
+const createdNotice = ref<'website' | 'file' | null>(null)
+const uploadingId = ref<string | null>(null)
+const uploadNotice = ref<string | null>(null)
+
+async function upload(row: AdminSource, event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  errorKey.value = null
+  uploadNotice.value = null
+  uploadingId.value = row.source.id
+  try {
+    await uploadSourceFile(row.source.id, file)
+    uploadNotice.value = row.source.name
+    await load()
+  } catch (error) {
+    errorKey.value =
+      error instanceof FileTooLargeError ? 'admin.sources.fileTooLarge' : errorMessageKey(error)
+  } finally {
+    uploadingId.value = null
+  }
+}
 
 async function load() {
   loading.value = true
@@ -62,6 +88,7 @@ const configKey = (code: string) =>
   te(`admin.sources.config.${code}`) ? `admin.sources.config.${code}` : 'validation.unsupported'
 
 const parsedConfig = computed<Record<string, unknown> | null>(() => {
+  if (form.kind === 'file' && form.config.trim() === '') return {}
   try {
     const value: unknown = JSON.parse(form.config)
     return value && typeof value === 'object' && !Array.isArray(value)
@@ -76,21 +103,22 @@ async function submit() {
   formErrors.value = {}
   configErrors.value = []
   errorKey.value = null
-  createdNotice.value = false
+  createdNotice.value = null
   if (!parsedConfig.value) {
     configErrors.value = ['invalid_config']
     return
   }
   saving.value = true
   try {
+    const website = form.kind === 'website'
     await createSource(form.agencyId, {
       name: form.name,
-      kind: 'website',
+      kind: form.kind,
       config: parsedConfig.value,
-      permissionNote: form.permissionNote,
-      nightlyHourUtc: Number(form.nightlyHourUtc),
+      permissionNote: website ? form.permissionNote : undefined,
+      nightlyHourUtc: website ? Number(form.nightlyHourUtc) : undefined,
     })
-    createdNotice.value = true
+    createdNotice.value = form.kind
     form.config = ''
     await load()
   } catch (error) {
@@ -108,6 +136,9 @@ async function submit() {
     <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
     <p v-if="syncNotice" class="notice">
       {{ t('admin.sources.syncQueued', { name: syncNotice }) }}
+    </p>
+    <p v-if="uploadNotice" class="notice" data-test="upload-notice">
+      {{ t('admin.sources.uploaded', { name: uploadNotice }) }}
     </p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <p v-else-if="sources.length === 0" class="muted">{{ t('admin.sources.empty') }}</p>
@@ -128,9 +159,16 @@ async function submit() {
             <td>
               <strong>{{ row.source.name }}</strong>
               <div class="muted">{{ row.agencyName }}</div>
-              <span v-if="!row.source.permissionOnFile" class="badge badge-bad">{{
-                t('admin.sources.noPermission')
-              }}</span>
+              <div class="muted">{{ t(`admin.sources.kinds.${row.source.kind}`) }}</div>
+              <div v-if="row.source.fileUploadedAt" class="muted">
+                {{ t('admin.sources.fileUploadedAt') }}:
+                {{ formatDateTime(row.source.fileUploadedAt, locale) }}
+              </div>
+              <span
+                v-if="row.source.kind === 'website' && !row.source.permissionOnFile"
+                class="badge badge-bad"
+                >{{ t('admin.sources.noPermission') }}</span
+              >
               <span v-if="!row.source.enabled" class="badge">{{
                 t('admin.sources.disabled')
               }}</span>
@@ -170,7 +208,22 @@ async function submit() {
             <td>
               {{ row.source.lastRun ? formatNumber(row.source.lastRun.failedPages, locale) : '' }}
             </td>
-            <td>
+            <td class="actions">
+              <label v-if="row.source.kind === 'file'" class="btn btn-small">
+                {{
+                  uploadingId === row.source.id
+                    ? t('admin.sources.uploading')
+                    : t('admin.sources.upload')
+                }}
+                <input
+                  type="file"
+                  accept=".jsonl,application/x-ndjson"
+                  class="visually-hidden"
+                  :disabled="uploadingId !== null"
+                  :data-test="`upload-${row.source.id}`"
+                  @change="upload(row, $event)"
+                />
+              </label>
               <button
                 type="button"
                 class="btn btn-small"
@@ -203,6 +256,13 @@ async function submit() {
           </select>
         </div>
         <div class="field">
+          <label for="source-kind">{{ t('admin.sources.kind') }}</label>
+          <select id="source-kind" v-model="form.kind" class="input" data-test="source-kind">
+            <option value="website">{{ t('admin.sources.kinds.website') }}</option>
+            <option value="file">{{ t('admin.sources.kinds.file') }}</option>
+          </select>
+        </div>
+        <div class="field">
           <label for="source-name">{{ t('admin.sources.name') }}</label>
           <input
             id="source-name"
@@ -212,7 +272,7 @@ async function submit() {
           />
           <p v-if="formErrors.name" class="error-text">{{ t(formErrors.name) }}</p>
         </div>
-        <div class="field">
+        <div v-if="form.kind === 'website'" class="field">
           <label for="source-hour">{{ t('admin.sources.nightlyHour') }}</label>
           <input
             id="source-hour"
@@ -225,7 +285,8 @@ async function submit() {
           <p class="hint">{{ t('admin.sources.nightlyHourHint') }}</p>
         </div>
       </div>
-      <div class="field">
+      <p v-if="form.kind === 'file'" class="hint">{{ t('admin.sources.fileHint') }}</p>
+      <div v-if="form.kind === 'website'" class="field">
         <label for="source-permission">{{ t('admin.sources.permissionNote') }}</label>
         <input
           id="source-permission"
@@ -254,12 +315,28 @@ async function submit() {
           {{ t('admin.sources.createButton') }}
         </button>
       </div>
-      <p v-if="createdNotice" class="notice">{{ t('admin.sources.created') }}</p>
+      <p v-if="createdNotice" class="notice">
+        {{ createdNotice === 'file' ? t('admin.sources.createdFile') : t('admin.sources.created') }}
+      </p>
     </form>
   </div>
 </template>
 
 <style scoped>
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 h2 {
   margin: 0;
   font-size: 1.1rem;

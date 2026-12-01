@@ -50,7 +50,8 @@ public sealed record SourceHealthResponse(
     bool Healthy,
     int? ExpectedListings,
     SyncRunResponse? LastRun,
-    DateTimeOffset? LastCompleteRunAt);
+    DateTimeOffset? LastCompleteRunAt,
+    DateTimeOffset? FileUploadedAt = null);
 
 public sealed record SyncRunDetail(SyncRunResponse Run, IReadOnlyList<string> FailedUrls);
 
@@ -65,6 +66,14 @@ public sealed record CreateSourceRequest(
 public static class SourceErrorCodes
 {
     public const string SyncAlreadyQueued = "sync_already_queued";
+
+    public const string NotAFileSource = "not_a_file_source";
+
+    public const string FileNotUploaded = "file_not_uploaded";
+
+    public const string FileTooLarge = "file_too_large";
+
+    public const string FileFormat = "file_format";
 }
 
 public static class SourceEndpoints
@@ -110,7 +119,8 @@ public static class SourceEndpoints
             Healthy: lastComplete is not null && now - lastComplete.StartedAt <= options.HealthyWithin,
             lastComplete?.Found,
             last is null ? null : SyncRunResponse.From(last),
-            lastComplete?.StartedAt);
+            lastComplete?.StartedAt,
+            source.CurrentFileUploadedAt);
     }
 
     /// <summary>Queued or running syncs of a source (the payload is jsonb, so plain SQL).</summary>
@@ -233,19 +243,25 @@ public static class SourceEndpoints
         };
         db.ListingSources.Add(source);
 
+        // A file source syncs when a new file is uploaded; re-reading the same file nightly would count
+        // listings missing from it toward removal without anything having been read again.
         var hour = request.NightlyHourUtc ?? 0; // 02:00 or 03:00 in Beirut
         var firstRun = new DateTimeOffset(now.Year, now.Month, now.Day, hour, 0, 0, TimeSpan.Zero);
-        db.Schedules.Add(new Schedule
+        if (kind != ListingSourceKind.File)
         {
-            Id = Guid.CreateVersion7(now),
-            AgencyId = agencyId,
-            Name = $"sync:{source.Id:N}",
-            JobType = SyncRunner.JobType,
-            Payload = JsonSerializer.Serialize(new SyncSource(source.Id), JsonDefaults.Options),
-            Priority = (int)JobPriority.Bulk,
-            Interval = TimeSpan.FromDays(1),
-            NextRunAt = firstRun > now ? firstRun : firstRun.AddDays(1),
-        });
+            db.Schedules.Add(new Schedule
+            {
+                Id = Guid.CreateVersion7(now),
+                AgencyId = agencyId,
+                Name = $"sync:{source.Id:N}",
+                JobType = SyncRunner.JobType,
+                Payload = JsonSerializer.Serialize(new SyncSource(source.Id), JsonDefaults.Options),
+                Priority = (int)JobPriority.Bulk,
+                Interval = TimeSpan.FromDays(1),
+                NextRunAt = firstRun > now ? firstRun : firstRun.AddDays(1),
+            });
+        }
+
         audit.Record(db, "admin.source_created", "listing_source", source.Id.ToString(),
             after: new { source.Name, source.Kind, source.Vertical, PermissionOnFile = source.PermissionNote is not null },
             agencyId: agencyId, byPlatformAdmin: true);

@@ -30,6 +30,11 @@ public class ListingSource : ITenantOwned
     public string? PermissionNote { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>A file source's current import file in object storage; replaced (and the old one deleted) on each upload.</summary>
+    public string? CurrentFileKey { get; set; }
+
+    public DateTimeOffset? CurrentFileUploadedAt { get; set; }
 }
 
 public enum ListingSourceKind
@@ -116,6 +121,7 @@ public class ListingSourceConfiguration : IEntityTypeConfiguration<ListingSource
         builder.Property(s => s.Vertical).HasMaxLength(40);
         builder.Property(s => s.Config).AsJsonb();
         builder.Property(s => s.PermissionNote).HasMaxLength(500);
+        builder.Property(s => s.CurrentFileKey).HasMaxLength(300);
         builder.HasIndex(s => new { s.AgencyId, s.Name }).IsUnique();
     }
 }
