@@ -309,6 +309,51 @@ namespace BaytReel.Core.Data.Migrations
                     b.ToTable("findings", "core");
                 });
 
+            modelBuilder.Entity("BaytReel.Core.Features.Admin.Impersonation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AdminUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("admin_user_id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_impersonations");
+
+                    b.HasIndex("AgencyId")
+                        .HasDatabaseName("ix_impersonations_agency_id");
+
+                    b.HasIndex("AdminUserId", "EndedAt")
+                        .HasDatabaseName("ix_impersonations_admin_user_id_ended_at");
+
+                    b.ToTable("impersonations", "core");
+                });
+
             modelBuilder.Entity("BaytReel.Core.Features.Agencies.Agency", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1221,6 +1266,23 @@ namespace BaytReel.Core.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_findings_listings_agency_id_listing_id");
+                });
+
+            modelBuilder.Entity("BaytReel.Core.Features.Admin.Impersonation", b =>
+                {
+                    b.HasOne("BaytReel.Core.Features.Members.User", null)
+                        .WithMany()
+                        .HasForeignKey("AdminUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_impersonations_users_admin_user_id");
+
+                    b.HasOne("BaytReel.Core.Features.Agencies.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_impersonations_agencies_agency_id");
                 });
 
             modelBuilder.Entity("BaytReel.Core.Features.Agencies.AgencyProfile", b =>

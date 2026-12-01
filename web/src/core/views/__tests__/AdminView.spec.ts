@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@/i18n'
+import { useAuthStore } from '@/core/stores/auth'
 import AdminView from '../AdminView.vue'
 
 function json(status: number, body: unknown = {}) {
@@ -68,6 +69,15 @@ const deadJob = {
   finishedAt: null,
 }
 
+const impersonation = {
+  id: 'i1',
+  agencyId: 'a1',
+  agencyName: 'Pilot agency',
+  reason: 'Agency asked about a flagged listing',
+  startedAt: '2026-12-01T10:00:00Z',
+  expiresAt: '2026-12-01T11:00:00Z',
+}
+
 /** Answers like the API, by method and path. */
 function fakeApi(calls: string[]) {
   return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url, init) => {
@@ -80,6 +90,12 @@ function fakeApi(calls: string[]) {
     if (key === 'POST /api/admin/sources/s1/sync')
       return Promise.resolve(json(409, { errorCode: 'sync_already_queued' }))
     if (key === 'PUT /api/admin/agencies/a1/products/studio') return Promise.resolve(json(204))
+    if (key === 'POST /api/admin/agencies/a1/impersonation') {
+      const reason = (JSON.parse(String(init?.body)) as { reason: string }).reason
+      if (reason.length < 10)
+        return Promise.resolve(json(400, { errors: { reason: ['too_short'] } }))
+      return Promise.resolve(json(201, impersonation))
+    }
     return Promise.resolve(json(404))
   })
 }
@@ -137,6 +153,33 @@ describe('AdminView', () => {
 
     expect(wrapper.find('[data-test=config-error]').text()).toBe('The settings are not valid JSON.')
     expect(calls.some((c) => c.startsWith('POST /api/admin/agencies/'))).toBe(false)
+  })
+
+  it('opens a support view only with a reason', async () => {
+    const auth = useAuthStore()
+    auth.me = {
+      id: 'u1',
+      phoneNumber: '+96170000000',
+      name: null,
+      language: 'en',
+      isPlatformAdmin: true,
+      agencies: [],
+    }
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test=support-a1]').trigger('click')
+    await wrapper.find('[data-test=support-form] textarea').setValue('look')
+    await wrapper.find('[data-test=support-form]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test=support-form]').text()).toContain('Too short')
+    expect(auth.impersonation).toBeNull()
+
+    await wrapper.find('[data-test=support-form] textarea').setValue(impersonation.reason)
+    await wrapper.find('[data-test=support-form]').trigger('submit')
+    await flushPromises()
+    expect(auth.impersonation?.agencyName).toBe('Pilot agency')
+    expect(wrapper.find('[data-test=support-started]').exists()).toBe(true)
   })
 
   it('retries a dead job', async () => {

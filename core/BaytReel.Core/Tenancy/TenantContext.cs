@@ -14,6 +14,9 @@ public interface ITenantContext
 
     /// <summary>The user's role in <see cref="AgencyId"/>, when a user acts for an agency.</summary>
     MemberRole? Role { get; }
+
+    /// <summary>A platform admin viewing the agency for support: read-only, every request audited.</summary>
+    Guid? ImpersonationId { get; }
 }
 
 /// <summary>Scoped, settable implementation. Only tenancy code (middleware, job runner) sets it.</summary>
@@ -24,6 +27,10 @@ public sealed class TenantContext : ITenantContext
     public Guid? UserId { get; private set; }
 
     public MemberRole? Role { get; private set; }
+
+    public Guid? ImpersonationId { get; private set; }
+
+    public void SetImpersonation(Guid impersonationId) => ImpersonationId = impersonationId;
 
     public void SetUser(Guid userId) => UserId = userId;
 

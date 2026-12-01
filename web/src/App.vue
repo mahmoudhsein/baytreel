@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRouter } from 'vue-router'
+import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { signOutSession } from '@/api/auth'
@@ -38,6 +39,7 @@ async function signOut() {
         <LanguageSwitch />
       </nav>
     </header>
+    <ImpersonationBanner />
     <main>
       <p v-if="auth.meUnavailable" class="error-text" role="alert">
         {{ $t('errors.network_error') }}

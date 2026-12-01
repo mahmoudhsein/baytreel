@@ -6,11 +6,13 @@ import {
   listAgencies,
   PRODUCTS,
   setProduct,
+  startImpersonation,
   type AdminAgency,
   type Product,
 } from '@/api/admin'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
-import { formatNumber } from './format'
+import { useAuthStore } from '@/core/stores/auth'
+import { formatDateTime, formatNumber } from './format'
 
 const { t, locale } = useI18n()
 const agencies = ref<AdminAgency[]>([])
@@ -27,6 +29,31 @@ const form = reactive({
 const formErrors = ref<Record<string, string>>({})
 const saving = ref(false)
 const createdNotice = ref(false)
+
+const auth = useAuthStore()
+const supportFor = ref<string | null>(null)
+const supportReason = ref('')
+const supportError = ref<string | null>(null)
+const supportBusy = ref(false)
+
+function openSupport(agency: AdminAgency) {
+  supportFor.value = agency.id
+  supportReason.value = ''
+  supportError.value = null
+}
+
+async function submitSupport(agency: AdminAgency) {
+  supportBusy.value = true
+  supportError.value = null
+  try {
+    auth.setImpersonation(await startImpersonation(agency.id, supportReason.value.trim()))
+    supportFor.value = null
+  } catch (error) {
+    supportError.value = fieldErrorKeys(error).reason ?? errorMessageKey(error)
+  } finally {
+    supportBusy.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -80,6 +107,14 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
 <template>
   <div class="stack">
     <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
+    <p v-if="auth.impersonation" class="notice" data-test="support-started">
+      {{
+        t('admin.impersonation.started', {
+          agency: auth.impersonation.agencyName,
+          until: formatDateTime(auth.impersonation.expiresAt, locale),
+        })
+      }}
+    </p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <p v-else-if="agencies.length === 0" class="muted">{{ t('admin.agencies.empty') }}</p>
     <div v-else class="table-wrap card">
@@ -91,6 +126,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
             <th>{{ t('admin.agencies.listings') }}</th>
             <th>{{ t('admin.agencies.findings') }}</th>
             <th v-for="product in PRODUCTS" :key="product">{{ t(`products.${product}`) }}</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -112,6 +148,46 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 :aria-label="`${agency.name}: ${t(`products.${product}`)}`"
                 @change="toggle(agency, product, ($event.target as HTMLInputElement).checked)"
               />
+            </td>
+            <td>
+              <button
+                v-if="supportFor !== agency.id && agency.status === 'active'"
+                type="button"
+                class="btn"
+                :data-test="`support-${agency.id}`"
+                @click="openSupport(agency)"
+              >
+                {{ t('admin.impersonation.start') }}
+              </button>
+              <form
+                v-else-if="supportFor === agency.id"
+                class="stack support-form"
+                novalidate
+                data-test="support-form"
+                @submit.prevent="submitSupport(agency)"
+              >
+                <label :for="`support-reason-${agency.id}`">{{
+                  t('admin.impersonation.reason')
+                }}</label>
+                <textarea
+                  :id="`support-reason-${agency.id}`"
+                  v-model="supportReason"
+                  class="input"
+                  rows="2"
+                  maxlength="500"
+                  :aria-invalid="!!supportError"
+                ></textarea>
+                <p class="hint">{{ t('admin.impersonation.reasonHint') }}</p>
+                <p v-if="supportError" class="error-text" role="alert">{{ t(supportError) }}</p>
+                <div class="actions">
+                  <button class="btn btn-primary" type="submit" :disabled="supportBusy">
+                    {{ t('admin.impersonation.startButton') }}
+                  </button>
+                  <button type="button" class="btn" @click="supportFor = null">
+                    {{ t('admin.impersonation.cancel') }}
+                  </button>
+                </div>
+              </form>
             </td>
           </tr>
         </tbody>
@@ -192,6 +268,15 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
 .products legend {
   font-weight: 600;
   margin-block-end: 0.5rem;
+}
+
+.support-form {
+  min-width: 16rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
 }
 
 h2 {

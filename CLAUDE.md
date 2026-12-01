@@ -86,6 +86,10 @@ cd web && npm run lint && npm test && npm run build
   data or send messages.
 - Uploads and attachments: type checked by content, size-limited, malware-scanned before staff or
   the AI see them; downloads only via short-lived signed URLs.
+- Support impersonation: a platform admin opens a view of an agency with a reason
+  (`POST /api/admin/agencies/{id}/impersonation`); `TenantMiddleware` then lets them send that
+  agency's `X-Agency-Id` as a viewer, refuses every write (403 `impersonation_read_only`) and audits
+  each request. `/api/admin`, `/api/auth` and `/api/me` never read the agency header.
 - Tokens carry a session id (`sid`); `SessionEndpoints.ValidateAsync` refuses revoked or expired
   sessions on every request. Log with the request's correlation id, never phone numbers or names.
 - No personal data in logs. Owner names/phones are never stored from scraped pages and never sent
