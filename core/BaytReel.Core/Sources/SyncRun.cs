@@ -50,6 +50,9 @@ public class SyncRun : ITenantOwned
     public int MarkedPossiblyRemoved { get; set; }
 
     public int MarkedRemoved { get; set; }
+
+    /// <summary>When <see cref="RawPageCleanup"/> deleted this run's stored pages (30 days after the run).</summary>
+    public DateTimeOffset? RawPagesDeletedAt { get; set; }
 }
 
 public enum SyncRunStatus

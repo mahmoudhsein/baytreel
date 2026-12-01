@@ -1226,6 +1226,10 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("missing_fields");
 
+                    b.Property<DateTimeOffset?>("RawPagesDeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("raw_pages_deleted_at");
+
                     b.Property<Guid>("SourceId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_id");
