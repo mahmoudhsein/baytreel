@@ -151,6 +151,8 @@ cd web && npm run lint && npm test && npm run build
   private ranges blocked, redirects re-checked).
 - A failed or incomplete sync never removes listings: only complete runs (completeness checks in
   the architecture doc, §4.5) count toward `possibly_removed` / `removed`.
+- Raw pages a sync stores live under `agencies/{id}/sync/{run}/`; the daily `core.delete_raw_pages`
+  job (`RawPageCleanup`) deletes them 30 days after the run (`Retention:RawPages`).
 - Sources implement `IListingSource` (fetch and map only); `SyncRunner` does the rest. Every outbound
   fetch goes through `ISafeFetcher`; tests replace it with `FakeWebsite`. Listings are written only
   through `ListingStore`, which versions every change.

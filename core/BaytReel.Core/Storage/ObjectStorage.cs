@@ -189,6 +189,34 @@ internal sealed class S3Store : IDisposable
         }
     }
 
+    /// <summary>
+    /// Deletes every object under an agency folder such as <c>agencies/{id}/sync/{run}/</c>; returns
+    /// how many were deleted. Platform code only (retention), so the prefix must name an agency.
+    /// </summary>
+    public async Task<int> DeleteFolderAsync(string prefix, CancellationToken cancellationToken)
+    {
+        if (!prefix.EndsWith('/') || StorageKeys.AgencyOf(prefix + "x") is null || prefix.Count(c => c == '/') < 4)
+        {
+            throw new ArgumentException("Only a folder inside an agency's module can be deleted.", nameof(prefix));
+        }
+
+        var deleted = 0;
+        string? token = null;
+        do
+        {
+            var page = await _client.ListObjectsV2Async(
+                new ListObjectsV2Request { BucketName = _options.Bucket, Prefix = prefix, ContinuationToken = token, MaxKeys = 1000 },
+                cancellationToken);
+            var keys = (page.S3Objects ?? []).Select(o => o.Key).ToList();
+            await DeleteAsync(keys, cancellationToken);
+            deleted += keys.Count;
+            token = page.IsTruncated == true ? page.NextContinuationToken : null;
+        }
+        while (token is not null);
+
+        return deleted;
+    }
+
     public async Task DeleteAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken)
     {
         if (keys.Count > 0)

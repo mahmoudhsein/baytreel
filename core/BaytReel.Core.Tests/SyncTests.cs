@@ -9,6 +9,7 @@ using BaytReel.Core.Checks;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Sources;
+using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -338,5 +339,37 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.False(rules.Allows("/property/1?print=1"));
         Assert.True(rules.Allows("/property/1?print=12"));
         Assert.False(RobotsRules.Parse("User-agent: *\nDisallow: /\n", "BaytReelBot").Allows("/x"));
+    }
+
+    [Fact]
+    public async Task RawPages_AreDeletedThirtyDaysAfterTheirRun()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 4));
+        var old = await SyncAsync(agency, source);
+        _factory.Time.Advance(TimeSpan.FromDays(25));
+        var recent = await SyncAsync(agency, source);
+        _factory.Time.Advance(TimeSpan.FromDays(5));
+
+        var externalId = await QueryAsync(agency.Id, db => db.SourceListings.Select(s => s.ExternalId).FirstAsync());
+        var name = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(externalId)))[..32] + ".html";
+        string Key(SyncRun run) => StorageKeys.For(agency.Id, "sync", run.Id.ToString("N"), name);
+        var storage = _factory.Services.GetRequiredService<S3Store>();
+        Assert.NotNull(await storage.GetSizeAsync(Key(old), default));
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var cleanup = ActivatorUtilities.CreateInstance<RawPageCleanup>(scope.ServiceProvider);
+            var context = new JobContext(Guid.NewGuid(), RawPageCleanup.JobType, null, 1, 3);
+            await cleanup.HandleAsync(new DeleteRawPages(), context, default);
+            await cleanup.HandleAsync(new DeleteRawPages(), context, default); // a second run is harmless
+        }
+
+        Assert.Null(await storage.GetSizeAsync(Key(old), default));
+        Assert.NotNull(await storage.GetSizeAsync(Key(recent), default));
+        var runs = await QueryAsync(agency.Id, db => db.SyncRuns.Where(r => r.Id == old.Id || r.Id == recent.Id).ToDictionaryAsync(r => r.Id, r => r.RawPagesDeletedAt));
+        Assert.NotNull(runs[old.Id]);
+        Assert.Null(runs[recent.Id]);
+        Assert.Equal(4, await QueryAsync(agency.Id, db => db.Listings.CountAsync()));
     }
 }

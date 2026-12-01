@@ -65,4 +65,18 @@ public sealed class ObjectStorageTests(ApiFixture fixture)
         await Assert.ThrowsAsync<InvalidOperationException>(() => storage.OpenReadAsync(otherKey, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => storage.DeleteAsync([otherKey], default));
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("agencies/")]
+    [InlineData("agencies/{0}/")]
+    [InlineData("agencies/{0}/sync/")]
+    [InlineData("agencies/{0}/sync/run")]
+    [InlineData("other/{0}/sync/run/")]
+    public async Task DeleteFolder_RefusesAnythingWiderThanAModuleFolder(string prefix)
+    {
+        var store = _factory.Services.GetRequiredService<S3Store>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.DeleteFolderAsync(string.Format(prefix, Guid.NewGuid()), default));
+    }
 }

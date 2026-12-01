@@ -735,7 +735,7 @@ Deleting a thing deletes what was derived from it.
 | Lead conversations and contacts | 12 months after last message, or on the lead's request | Messages, media files, AI call payloads, conversation embeddings |
 | Inbound emails | 90 days after the draft is approved or rejected | Raw message and attachments (photos kept only if they became listing photos) |
 | AI prompts and answers | 30 days | Only the `ai_calls` ledger row (no content) remains |
-| Raw scraped pages, feeds, files | 30 days | — |
+| Raw scraped pages, feeds, files | 30 days | — (built in Phase 0: the daily platform job `core.delete_raw_pages` deletes a sync run's `agencies/{id}/sync/{run}/` folder once the run is older than `Retention:RawPages` and marks the run; the per-agency setting comes with `retention_policies`) |
 | Listings, versions, findings, Fix proposals | While the agency is a customer, then 90 days | Photos, embeddings, exports |
 | Generated documents | While the agency is a customer (agency can delete earlier) | All revisions and files |
 | Audit log | 2 years | — |
