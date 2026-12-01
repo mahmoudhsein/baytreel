@@ -86,6 +86,8 @@ cd web && npm run lint && npm test && npm run build
   data or send messages.
 - Uploads and attachments: type checked by content, size-limited, malware-scanned before staff or
   the AI see them; downloads only via short-lived signed URLs.
+- Tokens carry a session id (`sid`); `SessionEndpoints.ValidateAsync` refuses revoked or expired
+  sessions on every request. Log with the request's correlation id, never phone numbers or names.
 - No personal data in logs. Owner names/phones are never stored from scraped pages and never sent
   to the AI; leads are referred to the AI by a conversation-local id, not their phone number.
 

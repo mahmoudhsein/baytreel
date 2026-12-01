@@ -2,11 +2,14 @@
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
 import { useAuthStore } from '@/core/stores/auth'
+import { signOutSession } from '@/api/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
 
 async function signOut() {
+  // Signing out here works even if the server can't be reached; the session then expires on its own.
+  await signOutSession().catch(() => {})
   auth.signOut()
   await router.replace({ name: 'home' })
 }

@@ -155,6 +155,7 @@ public static class CoreServiceCollectionExtensions
                     NameClaimType = JwtRegisteredClaimNames.Sub,
                     ClockSkew = TimeSpan.FromMinutes(1),
                 };
+                bearer.Events = new JwtBearerEvents { OnTokenValidated = SessionEndpoints.ValidateAsync };
             });
         services.AddAuthorization();
 

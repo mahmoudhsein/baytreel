@@ -1,4 +1,4 @@
-import { getJson, postJson } from './client'
+import { getJson, postJson, request } from './client'
 
 export type MemberRole = 'owner' | 'manager' | 'agent' | 'viewer'
 
@@ -40,4 +40,9 @@ export function verifyOtp(phoneNumber: string, code: string): Promise<VerifyOtpR
 
 export function getMe(): Promise<Me> {
   return getJson('/api/me')
+}
+
+/** Ends this session on the server; the token stops working everywhere it was copied. */
+export async function signOutSession(): Promise<void> {
+  await request('/api/auth/sign-out', { method: 'POST' })
 }

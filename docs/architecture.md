@@ -715,6 +715,14 @@ link to the agency's current number; no API needed).
 | Logging | No personal data or message content in logs; correlation ids instead | 0 |
 | Backups | Daily encrypted Postgres backups (Azure, 7 days point-in-time restore); storage bucket versioning off, lifecycle rules for retention | 0 |
 
+*Built in Phase 0:* each sign-in is a `user_sessions` row (platform table) named by the token's
+`sid`; a revoked or expired session's token is refused on its next request. Users list and end their
+sessions (`/api/me/sessions`, `POST /api/auth/sign-out`); platform admins end all of a user's
+sessions (`DELETE /api/admin/users/{id}/sessions`). A session stores a device label ("Chrome on
+Windows"), never the full user agent or IP; a sign-in from a device label the user hasn't used before
+writes `auth.new_device_sign_in` to the audit log (no agency). Every response carries
+`X-Correlation-Id` (a well-formed incoming one is kept), and it is on every log line of the request.
+
 ### Retention
 
 One `retention_policies` setting per agency (defaults below), applied by a nightly cleanup job.
