@@ -82,9 +82,10 @@ Read-Setting 'Admin__PhoneNumbers__0' 'First admin number'
 Read-Setting 'Admin__PhoneNumbers__1' 'Second admin number (optional)'
 
 Write-Host ''
-Write-Host 'WhatsApp sign-in codes (Meta developer app > WhatsApp > API Setup; token from Business settings > System users)'
-Read-Setting 'WhatsApp__PhoneNumberId' 'Phone number ID'
-Read-Setting 'WhatsApp__AuthTemplateName' 'Authentication template name'
+Write-Host 'WhatsApp sign-in codes: staging uses the HomeReel number and its authentication template (the defaults);'
+Write-Host 'the token is the same system user token (Meta Business settings > System users).'
+Read-Setting 'WhatsApp__PhoneNumberId' 'Phone number ID' '1383851204818859'
+Read-Setting 'WhatsApp__AuthTemplateName' 'Authentication template name' 'homereel_login'
 Read-Setting 'WhatsApp__AccessToken' 'System user access token (paste with right-click)' -Secret 'whatsapp-token' -MinLength 50
 
 Write-Host ''

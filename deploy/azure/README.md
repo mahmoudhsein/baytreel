@@ -10,8 +10,9 @@ these steps are done; the CI `deploy` job skips itself until then.
   prints them otherwise).
 - A Cloudflare R2 bucket for staging (e.g. `baytreel-staging`) and an R2 API token with read and
   write on it.
-- The WhatsApp sign-in settings: phone number ID, authentication template name and a system user
-  token.
+- The WhatsApp sign-in settings. Staging sends sign-in codes from the HomeReel number with its
+  authentication template (the secrets script offers both as defaults); you only paste the system
+  user token.
 - An Anthropic API key for staging, with a monthly limit set on it.
 
 ## Steps
