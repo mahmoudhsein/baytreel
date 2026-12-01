@@ -8,12 +8,12 @@ these steps are done; the CI `deploy` job skips itself until then.
 - An Azure subscription where you can create resources, the Azure CLI (`az`) and PowerShell.
 - The GitHub CLI (`gh`) signed in, so the setup script can set the deploy variables (optional; it
   prints them otherwise).
-- A Cloudflare R2 bucket for staging (e.g. `baytreel-staging`) and an R2 API token with read and
-  write on it.
+- A Cloudflare R2 bucket for staging (e.g. `baytreel-staging`, in the same Cloudflare account as
+  HomeReel) and a new R2 API token with read and write on that bucket only.
 - The WhatsApp sign-in settings. Staging sends sign-in codes from the HomeReel number with its
   authentication template (the secrets script offers both as defaults); you only paste the system
   user token.
-- An Anthropic API key for staging, with a monthly limit set on it.
+- A new Anthropic API key for staging (same account as HomeReel), with a monthly limit set on it.
 
 ## Steps
 
