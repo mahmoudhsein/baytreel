@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Listings;
@@ -21,7 +22,8 @@ public sealed record ListingSummary(
     long? PriceAmount,
     string? PriceCurrency,
     string? Location,
-    DateTimeOffset LastSeenAt);
+    DateTimeOffset LastSeenAt,
+    int OpenFindings);
 
 public sealed record ListingDetail(
     Guid Id,
@@ -38,9 +40,13 @@ public sealed record ListingDetail(
     string? Location,
     Dictionary<string, JsonElement> Attributes,
     IReadOnlyList<string> PhotoUrls,
+    IReadOnlyList<ListingSourceLink> Sources,
     DateTimeOffset FirstSeenAt,
     DateTimeOffset LastSeenAt,
     DateTimeOffset UpdatedAt);
+
+/// <summary>Where a source found the listing: the agency's own page for a website source.</summary>
+public sealed record ListingSourceLink(Guid SourceId, string SourceName, ListingSourceKind Kind, string? Url, DateTimeOffset LastSeenAt);
 
 public sealed record ListingVersionResponse(
     Guid Id,
@@ -72,6 +78,8 @@ public static class ListingEndpoints
         CoreDbContext db,
         string? status,
         string? @ref,
+        string? dealType,
+        bool? hasFindings,
         int page = 1,
         int pageSize = 50,
         CancellationToken cancellationToken = default)
@@ -109,11 +117,23 @@ public static class ListingEndpoints
             query = query.Where(l => l.Ref != null && l.Ref.StartsWith(reference));
         }
 
+        if (!string.IsNullOrWhiteSpace(dealType))
+        {
+            query = query.Where(l => l.DealType == dealType);
+        }
+
+        if (hasFindings is { } has)
+        {
+            var withFindings = db.Findings.Where(f => f.Status == FindingStatus.Open).Select(f => f.ListingId);
+            query = has ? query.Where(l => withFindings.Contains(l.Id)) : query.Where(l => !withFindings.Contains(l.Id));
+        }
+
         var total = await query.CountAsync(cancellationToken);
         var items = await query
             .OrderByDescending(l => l.UpdatedAt).ThenBy(l => l.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(l => new ListingSummary(l.Id, l.Ref, l.Status, l.DealType, l.Category, l.Title, l.PriceAmount, l.PriceCurrency, l.Location, l.LastSeenAt))
+            .Select(l => new ListingSummary(l.Id, l.Ref, l.Status, l.DealType, l.Category, l.Title, l.PriceAmount, l.PriceCurrency, l.Location, l.LastSeenAt,
+                db.Findings.Count(f => f.ListingId == l.Id && f.Status == FindingStatus.Open)))
             .ToListAsync(cancellationToken);
         return TypedResults.Ok(new ListingPage(items, total, page, pageSize));
     }
@@ -126,10 +146,18 @@ public static class ListingEndpoints
             return Problems.NotFound();
         }
 
+        var sources = await (
+                from sl in db.Set<SourceListing>().AsNoTracking()
+                join s in db.Set<ListingSource>().AsNoTracking() on sl.SourceId equals s.Id
+                where sl.ListingId == id
+                orderby sl.LastSeenAt descending
+                select new ListingSourceLink(s.Id, s.Name, s.Kind, sl.SourceUrl, sl.LastSeenAt))
+            .ToListAsync(cancellationToken);
+
         return TypedResults.Ok(new ListingDetail(
             l.Id, l.Vertical, l.Ref, l.Status, l.DealType, l.Category, l.Title, l.Description, l.PriceAmount, l.PriceCurrency,
             l.PricePeriod, l.Location, l.Attributes, l.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).ToList(),
-            l.FirstSeenAt, l.LastSeenAt, l.UpdatedAt));
+            sources, l.FirstSeenAt, l.LastSeenAt, l.UpdatedAt));
     }
 
     private static async Task<Results<Ok<List<ListingVersionResponse>>, ProblemHttpResult>> Versions(Guid id, CoreDbContext db, CancellationToken cancellationToken)

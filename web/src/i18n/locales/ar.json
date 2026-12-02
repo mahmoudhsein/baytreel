@@ -61,7 +61,10 @@
     "today": "اليوم",
     "more": "المزيد",
     "main": "القائمة الرئيسية",
-    "staff": "فريق BaytReel"
+    "staff": "فريق BaytReel",
+    "settings": "الإعدادات",
+    "profile": "ملف الوكالة",
+    "listings": "العقارات"
   },
   "notFound": {
     "title": "الصفحة غير موجودة",
@@ -185,14 +188,16 @@
       "cost": "الكلفة"
     },
     "impersonation": {
-      "banner": "عرض الدعم لحساب {agency}: للقراءة فقط، وكل صفحة تفتحها تُسجَّل في سجل تدقيق الوكالة.",
+      "banner": "{agency}، للقراءة فقط. كل صفحة تفتحها تُسجَّل في سجل تدقيق الوكالة.",
       "stop": "إنهاء عرض الدعم",
       "start": "عرض الدعم",
       "reason": "لماذا تحتاج إلى رؤية حساب هذه الوكالة؟",
       "reasonHint": "١٠ أحرف على الأقل. يمكن للوكالة رؤية هذا السبب في سجل التدقيق.",
       "startButton": "فتح عرض للقراءة فقط",
       "cancel": "إلغاء",
-      "started": "عرض الدعم لحساب {agency} مفتوح حتى {until}."
+      "started": "عرض الدعم لحساب {agency} مفتوح حتى {until}.",
+      "title": "فتح عرض دعم لـ {agency}",
+      "terms": "للقراءة فقط لمدة ساعة. كل صفحة تفتحها تُسجَّل في سجل تدقيق الوكالة."
     }
   },
   "roles": {
@@ -200,5 +205,195 @@
     "manager": "مدير",
     "agent": "وكيل",
     "viewer": "مُشاهد"
+  },
+  "settings": {
+    "profile": {
+      "title": "ملف الوكالة",
+      "tabs": {
+        "brand": "الهوية",
+        "contacts": "التواصل",
+        "rules": "قواعد الإعلانات"
+      },
+      "hasErrors": "في هذا القسم أخطاء",
+      "managersOnly": "يمكن لمالك الوكالة أو المدير فقط تعديل الملف.",
+      "nameEn": "الاسم بالإنجليزية",
+      "nameAr": "الاسم بالعربية",
+      "color": "لون العلامة",
+      "colorPicker": "اختر لونًا",
+      "colorHint": "يُستخدم في المنشورات والمستندات التي يعدّها لك BaytReel، بصيغة ‎#RRGGBB.",
+      "officePhones": "هواتف المكتب",
+      "officePhoneN": "هاتف المكتب {n}",
+      "remove": "إزالة",
+      "addPhone": "إضافة رقم",
+      "whatsApp": "رقم واتساب",
+      "whatsAppHint": "الرقم الذي يتواصل عليه العملاء مع الوكالة.",
+      "website": "الموقع الإلكتروني",
+      "address": "عنوان المكتب",
+      "addressHint": "يظهر على المستندات؛ تكفي المنطقة.",
+      "refPattern": "نمط الرمز المرجعي (REF)",
+      "refPatternHint": "تعبير نمطي لرموز إعلاناتك. سمِّ مجموعة \"agent\" إذا كان الرمز يبدأ بالأحرف الأولى لاسم الوكيل.",
+      "refPatternInvalid": "هذا النمط غير صالح.",
+      "saved": "تم حفظ الملف.",
+      "save": "حفظ"
+    }
+  },
+  "listings": {
+    "title": "العقارات",
+    "detailTitle": "العقار",
+    "searchLabel": "البحث بالرمز المرجعي",
+    "searchPlaceholder": "ابحث بالرمز المرجعي (REF)",
+    "search": "بحث",
+    "filters": "الفلاتر",
+    "filter": {
+      "all": "الكل",
+      "sale": "بيع",
+      "rent": "إيجار",
+      "findings": "فيها ملاحظات",
+      "possibly_removed": "ربما أُزيلت"
+    },
+    "empty": "لا توجد عقارات بعد. تظهر بعد أول مزامنة لمصدر العقارات.",
+    "noMatch": "لا توجد عقارات مطابقة.",
+    "range": "عرض {from}–{to} من {total}",
+    "previous": "السابق",
+    "next": "التالي",
+    "untitled": "عقار بلا عنوان",
+    "openFindingsCount": "{n} ملاحظات مفتوحة",
+    "deal": {
+      "sale": "بيع",
+      "rent": "إيجار"
+    },
+    "status": {
+      "draft": "مسودّة",
+      "active": "نشِط",
+      "possibly_removed": "ربما أُزيل",
+      "removed": "أُزيل"
+    },
+    "per": {
+      "monthly": "⁨{price}⁩ / شهريًا",
+      "yearly": "⁨{price}⁩ / سنويًا"
+    },
+    "sqm": "⁨{n} m²⁩",
+    "emptyValue": "فارغ",
+    "photoN": "الصورة {n}",
+    "description": "الوصف",
+    "descriptionSource": "النص الأصلي كما نُشر.",
+    "openFindings": "ملاحظات مفتوحة",
+    "noFindings": "لا توجد ملاحظات مفتوحة.",
+    "findingsHint": "الفحوصات تقترح فقط. لا يتغيّر شيء في العقار قبل أن يوافق عليه شخص في Fix.",
+    "history": {
+      "title": "السجل",
+      "firstSeen": "أوّل ظهور",
+      "status": "تغيّرت الحالة إلى {status}",
+      "changed": "تغيّر: {fields}"
+    },
+    "actors": {
+      "sync": "المزامنة",
+      "import": "استيراد ملف",
+      "staff": "الفريق",
+      "ai_draft_approved": "مسودّة موافق عليها"
+    },
+    "sources": "المصادر",
+    "openPage": "فتح الصفحة",
+    "lastSeen": "آخر ظهور",
+    "viewOnWebsite": "عرض على الموقع",
+    "fields": {
+      "property_type": "النوع",
+      "bedrooms": "غرف النوم",
+      "bathrooms": "الحمّامات",
+      "size_sqm": "المساحة",
+      "land_sqm": "مساحة الأرض",
+      "floor": "الطابق",
+      "parking_spaces": "المواقف",
+      "year_built": "سنة البناء",
+      "condition": "الحالة",
+      "furnished": "الفرش",
+      "payment_terms": "شروط الدفع",
+      "listed_on": "تاريخ النشر",
+      "view": "الإطلالة",
+      "price_amount": "السعر",
+      "price_currency": "العملة",
+      "price_period": "فترة السعر",
+      "deal_type": "نوع العرض",
+      "title": "العنوان",
+      "description": "الوصف",
+      "location": "المنطقة",
+      "ref": "الرمز المرجعي",
+      "photos": "الصور",
+      "status": "الحالة",
+      "category": "الفئة",
+      "attributes": "التفاصيل"
+    },
+    "values": {
+      "property_type": {
+        "apartment": "شقة",
+        "duplex": "دوبلكس",
+        "triplex": "تريبلكس",
+        "penthouse": "بنتهاوس",
+        "studio": "استوديو",
+        "chalet": "شاليه",
+        "villa": "فيلا",
+        "house": "منزل",
+        "townhouse": "تاون هاوس",
+        "land": "أرض",
+        "building": "مبنى",
+        "office": "مكتب",
+        "shop": "محل",
+        "showroom": "صالة عرض",
+        "warehouse": "مستودع",
+        "factory": "مصنع",
+        "restaurant": "مطعم",
+        "hotel": "فندق",
+        "farm": "مزرعة",
+        "other": "أخرى"
+      },
+      "condition": {
+        "new": "جديد",
+        "excellent": "ممتاز",
+        "good": "جيد",
+        "needs_renovation": "بحاجة إلى ترميم",
+        "under_construction": "قيد الإنشاء",
+        "shell_and_core": "على العظم"
+      },
+      "furnished": {
+        "furnished": "مفروش",
+        "semi_furnished": "نصف مفروش",
+        "unfurnished": "غير مفروش"
+      }
+    }
+  },
+  "findings": {
+    "kinds": {
+      "confirmed": "مؤكَّدة",
+      "likely": "مرجَّحة",
+      "verify": "للتحقّق"
+    },
+    "severities": {
+      "serious": "جدّية",
+      "missing": "ناقصة",
+      "polish": "تحسين"
+    },
+    "suggested": "المقترح",
+    "listSeparator": "، ",
+    "titleProblems": {
+      "keyword_list": "قائمة كلمات",
+      "all_caps": "بأحرف كبيرة",
+      "repeated_words": "كلمات مكرّرة",
+      "ref_in_title": "يتضمّن الرمز المرجعي"
+    },
+    "checks": {
+      "deal_type_price_sale": "معروض للبيع بسعر ⁨${price}⁩، أقل من الحدّ الأدنى للبيع ⁨${threshold}⁩. قد يكون إيجارًا.",
+      "deal_type_price_rent": "معروض للإيجار بسعر ⁨${price}⁩، أعلى من الحدّ الأقصى للإيجار ⁨${threshold}⁩. قد يكون بيعًا.",
+      "price_per_sqm": "يبدو أن ⁨${price}⁩ سعر للمتر المربّع. لمساحة ⁨{size} m²⁩ يكون المجموع ⁨${total}⁩.",
+      "instalment_price": "السعر ⁨${price}⁩ أقل بكثير من عقارات مشابهة (الوسيط ⁨${median}⁩). قد يكون دفعة أولى أو قسطًا.",
+      "price_outlier_high": "سعر المتر ⁨${perSqm}⁩ أعلى بكثير من عقارات مشابهة (الوسيط ⁨${median}⁩).",
+      "price_outlier_low": "سعر المتر ⁨${perSqm}⁩ أقل بكثير من عقارات مشابهة (الوسيط ⁨${median}⁩).",
+      "missing_field": "الحقل «{field}» فارغ.",
+      "title_format": "العنوان بحاجة إلى تحسين: {problems}.",
+      "ref_mismatch": "العنوان يذكر ⁨{titleRef}⁩ لكن الرمز المرجعي ⁨{ref}⁩.",
+      "duplicate_ref": "{count} عقارات تحمل هذا الرمز المرجعي.",
+      "shared_cover_photo": "صورة الغلاف مستخدمة أيضًا في {count} عقارات.",
+      "possibly_outdated": "منشور منذ {days} يومًا (⁨{listedOn}⁩). هل ما زال متاحًا؟",
+      "other": "تحقّق من «{field}»."
+    }
   }
 }

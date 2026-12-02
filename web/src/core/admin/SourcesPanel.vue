@@ -12,9 +12,15 @@ import {
   type AdminSource,
   type SourceKind,
 } from '@/api/admin'
+import AppIcon from '@/core/components/AppIcon.vue'
 import { ApiError } from '@/api/client'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
-import { formatDateTime, formatNumber } from './format'
+import { formatDateTime, formatNumber } from '@/core/format'
+
+/** Complete runs are routine; incomplete ones need a look. */
+function runBadge(status: string) {
+  return status === 'incomplete' ? 'badge-amber' : status === 'running' ? 'badge-sea' : ''
+}
 
 const { t, te, locale } = useI18n()
 const sources = ref<AdminSource[]>([])
@@ -133,17 +139,17 @@ async function submit() {
 
 <template>
   <div class="stack">
-    <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
-    <p v-if="syncNotice" class="notice">
+    <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
+    <p v-if="syncNotice" class="banner banner-ok">
       {{ t('admin.sources.syncQueued', { name: syncNotice }) }}
     </p>
-    <p v-if="uploadNotice" class="notice" data-test="upload-notice">
+    <p v-if="uploadNotice" class="banner banner-ok" data-test="upload-notice">
       {{ t('admin.sources.uploaded', { name: uploadNotice }) }}
     </p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <p v-else-if="sources.length === 0" class="muted">{{ t('admin.sources.empty') }}</p>
+    <p v-else-if="sources.length === 0" class="empty">{{ t('admin.sources.empty') }}</p>
     <div v-else class="table-wrap card">
-      <table class="table" data-test="sources">
+      <table class="table stack-on-phone" data-test="sources">
         <thead>
           <tr>
             <th>{{ t('admin.sources.source') }}</th>
@@ -156,11 +162,12 @@ async function submit() {
         </thead>
         <tbody>
           <tr v-for="row in sources" :key="row.source.id">
-            <td>
+            <td class="source-cell">
               <strong>{{ row.source.name }}</strong>
-              <div class="muted">{{ row.agencyName }}</div>
-              <div class="muted">{{ t(`admin.sources.kinds.${row.source.kind}`) }}</div>
-              <div v-if="row.source.fileUploadedAt" class="muted">
+              <div class="muted small">
+                {{ row.agencyName }} · {{ t(`admin.sources.kinds.${row.source.kind}`) }}
+              </div>
+              <div v-if="row.source.fileUploadedAt" class="muted small">
                 {{ t('admin.sources.fileUploadedAt') }}:
                 {{ formatDateTime(row.source.fileUploadedAt, locale) }}
               </div>
@@ -173,31 +180,37 @@ async function submit() {
                 t('admin.sources.disabled')
               }}</span>
             </td>
-            <td>
-              <span :class="['badge', row.source.healthy ? 'badge-ok' : 'badge-bad']">
+            <td :data-label="t('admin.sources.health')">
+              <span :class="['health', row.source.healthy ? 'health-ok' : 'health-bad']">
                 {{ row.source.healthy ? t('admin.sources.healthy') : t('admin.sources.unhealthy') }}
               </span>
-              <div class="muted">
+              <div class="muted small">
                 {{ t('admin.sources.lastComplete') }}:
                 {{ formatDateTime(row.source.lastCompleteRunAt, locale) }}
               </div>
             </td>
-            <td>
+            <td :data-label="t('admin.sources.lastRun')">
               <template v-if="row.source.lastRun">
-                <span class="badge">{{
+                <span :class="['badge', runBadge(row.source.lastRun.status)]">{{
                   t(`admin.sources.status.${row.source.lastRun.status}`)
                 }}</span>
-                <div class="muted">{{ formatDateTime(row.source.lastRun.startedAt, locale) }}</div>
+                <div class="muted small">
+                  {{ formatDateTime(row.source.lastRun.startedAt, locale) }}
+                </div>
                 <span v-if="row.source.lastRun.layoutChanged" class="badge badge-bad">{{
                   t('admin.sources.layoutChanged')
                 }}</span>
-                <div v-if="row.source.lastRun.incompleteReasons.length" class="muted" dir="ltr">
+                <div
+                  v-if="row.source.lastRun.incompleteReasons.length"
+                  class="muted small"
+                  dir="ltr"
+                >
                   {{ row.source.lastRun.incompleteReasons.join(', ') }}
                 </div>
               </template>
               <span v-else class="muted">{{ t('admin.sources.never') }}</span>
             </td>
-            <td>
+            <td class="num" :data-label="t('admin.sources.found')">
               <template v-if="row.source.lastRun">
                 {{ formatNumber(row.source.lastRun.found, locale) }}
                 <span v-if="row.source.expectedListings !== null" class="muted">
@@ -205,12 +218,12 @@ async function submit() {
                 </span>
               </template>
             </td>
-            <td>
+            <td class="num" :data-label="t('admin.sources.failedPages')">
               {{ row.source.lastRun ? formatNumber(row.source.lastRun.failedPages, locale) : '' }}
             </td>
             <td class="actions">
               <label v-if="row.source.kind === 'file'" class="btn btn-small">
-                {{
+                <AppIcon name="upload" small />{{
                   uploadingId === row.source.id
                     ? t('admin.sources.uploading')
                     : t('admin.sources.upload')
@@ -230,7 +243,7 @@ async function submit() {
                 :data-test="`sync-${row.source.id}`"
                 @click="sync(row)"
               >
-                {{ t('admin.sources.syncNow') }}
+                <AppIcon name="refresh" small />{{ t('admin.sources.syncNow') }}
               </button>
             </td>
           </tr>
@@ -315,7 +328,7 @@ async function submit() {
           {{ t('admin.sources.createButton') }}
         </button>
       </div>
-      <p v-if="createdNotice" class="notice">
+      <p v-if="createdNotice" class="banner banner-ok">
         {{ createdNotice === 'file' ? t('admin.sources.createdFile') : t('admin.sources.created') }}
       </p>
     </form>
@@ -329,16 +342,7 @@ async function submit() {
   flex-wrap: wrap;
 }
 
-.visually-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-h2 {
-  margin: 0;
-  font-size: 1.1rem;
+.source-cell {
+  min-width: 12rem;
 }
 </style>

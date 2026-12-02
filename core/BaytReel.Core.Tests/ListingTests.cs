@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Listings;
@@ -185,6 +186,47 @@ public sealed class ListingTests(ApiFixture fixture) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.GetAsync($"/api/listings/{id}/versions")).StatusCode);
         Assert.Empty((await other.Owner.GetFromJsonAsync<ListingPage>("/api/listings", JsonDefaults.Options))!.Items);
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/listings?status=sold")).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_FiltersByDealTypeAndOpenFindings_DetailLinksTheSourcePage()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        Guid sale, rent;
+        {
+            var (scope, store, db) = await ForAgencyAsync(agency.Id);
+            await using var _ = scope;
+            var source = await AddSourceAsync(db);
+            sale = (await store.UpsertFromSourceAsync(source, new SourceItem("1", "https://agency.example/p/1", null, Apartment()), default)).ListingId;
+            var rentContent = Apartment(price: 1_200) with { Ref = "RH19950", DealType = "rent" };
+            rent = (await store.UpsertFromSourceAsync(source, new SourceItem("2", null, null, rentContent), default)).ListingId;
+            db.Findings.Add(new Finding
+            {
+                Id = Guid.NewGuid(), ListingId = sale, CheckCode = "title_format", Kind = FindingKind.Likely,
+                Severity = FindingSeverity.Polish, Fingerprint = "f1", CreatedAt = DateTimeOffset.UtcNow,
+            });
+            db.Findings.Add(new Finding
+            {
+                Id = Guid.NewGuid(), ListingId = rent, CheckCode = "title_format", Kind = FindingKind.Likely,
+                Severity = FindingSeverity.Polish, Fingerprint = "f2", CreatedAt = DateTimeOffset.UtcNow, Status = FindingStatus.Rejected,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var owner = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+        async Task<List<Guid>> Ids(string query) =>
+            (await owner.GetFromJsonAsync<ListingPage>($"/api/listings?{query}", JsonDefaults.Options))!.Items.Select(i => i.Id).ToList();
+
+        Assert.Equal([rent], await Ids("dealType=rent"));
+        Assert.Equal([sale], await Ids("hasFindings=true"));
+        Assert.Equal([rent], await Ids("hasFindings=false"));
+        var page = await owner.GetFromJsonAsync<ListingPage>("/api/listings", JsonDefaults.Options);
+        Assert.Equal(1, page!.Items.Single(i => i.Id == sale).OpenFindings);
+        Assert.Equal(0, page.Items.Single(i => i.Id == rent).OpenFindings);
+
+        var detail = await owner.GetFromJsonAsync<ListingDetail>($"/api/listings/{sale}", JsonDefaults.Options);
+        var link = Assert.Single(detail!.Sources);
+        Assert.Equal(("Website", ListingSourceKind.Website, "https://agency.example/p/1"), (link.SourceName, link.Kind, link.Url));
     }
 
     [Fact]

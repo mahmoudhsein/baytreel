@@ -3,10 +3,12 @@ import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { listJobs, retryJob, type AdminJob } from '@/api/admin'
 import { errorMessageKey } from '@/api/errors'
-import { formatDateTime } from './format'
+import { formatDateTime } from '@/core/format'
+import AppIcon from '@/core/components/AppIcon.vue'
 
 const { t, locale } = useI18n()
-const status = ref<'dead' | 'failed'>('dead')
+const statuses = ['dead', 'failed'] as const
+const status = ref<(typeof statuses)[number]>('dead')
 const jobs = ref<AdminJob[]>([])
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
@@ -39,23 +41,31 @@ async function retry(job: AdminJob) {
 
 <template>
   <div class="stack">
-    <div class="field status">
-      <label for="job-status">{{ t('admin.jobs.status') }}</label>
-      <select id="job-status" v-model="status" class="input" data-test="job-status">
-        <option value="dead">{{ t('admin.jobs.dead') }}</option>
-        <option value="failed">{{ t('admin.jobs.failed') }}</option>
-      </select>
+    <div class="stack status">
+      <div class="chips" role="group" :aria-label="t('admin.jobs.status')">
+        <button
+          v-for="option in statuses"
+          :key="option"
+          type="button"
+          class="chip"
+          :aria-pressed="status === option"
+          :data-test="`job-status-${option}`"
+          @click="status = option"
+        >
+          {{ t(`admin.jobs.${option}`) }}
+        </button>
+      </div>
       <p class="hint">
         {{ t(status === 'dead' ? 'admin.jobs.deadHint' : 'admin.jobs.failedHint') }}
       </p>
     </div>
-    <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
+    <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <p v-else-if="jobs.length === 0" class="muted" data-test="no-jobs">
+    <p v-else-if="jobs.length === 0" class="empty" data-test="no-jobs">
       {{ t('admin.jobs.empty') }}
     </p>
     <div v-else class="table-wrap card">
-      <table class="table" data-test="jobs">
+      <table class="table stack-on-phone" data-test="jobs">
         <thead>
           <tr>
             <th>{{ t('admin.jobs.type') }}</th>
@@ -67,10 +77,18 @@ async function retry(job: AdminJob) {
         </thead>
         <tbody>
           <tr v-for="job in jobs" :key="job.id">
-            <td dir="ltr">{{ job.type }}</td>
-            <td>{{ job.attempts }} / {{ job.maxAttempts }}</td>
-            <td class="error" dir="ltr">{{ job.lastError }}</td>
-            <td>{{ formatDateTime(job.createdAt, locale) }}</td>
+            <td>
+              <span class="ltr">{{ job.type }}</span>
+            </td>
+            <td class="num" :data-label="t('admin.jobs.attempts')">
+              {{ job.attempts }} / {{ job.maxAttempts }}
+            </td>
+            <td class="error" :data-label="t('admin.jobs.lastError')">
+              <span class="ltr">{{ job.lastError }}</span>
+            </td>
+            <td :data-label="t('admin.jobs.created')">
+              {{ formatDateTime(job.createdAt, locale) }}
+            </td>
             <td>
               <button
                 type="button"
@@ -78,7 +96,7 @@ async function retry(job: AdminJob) {
                 :data-test="`retry-${job.id}`"
                 @click="retry(job)"
               >
-                {{ t('admin.jobs.retry') }}
+                <AppIcon name="refresh" small />{{ t('admin.jobs.retry') }}
               </button>
             </td>
           </tr>
@@ -90,7 +108,7 @@ async function retry(job: AdminJob) {
 
 <style scoped>
 .status {
-  max-width: 16rem;
+  gap: 6px;
 }
 
 .error {

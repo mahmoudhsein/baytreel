@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   createAgency,
@@ -12,7 +12,8 @@ import {
 } from '@/api/admin'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
-import { formatDateTime, formatNumber } from './format'
+import AppIcon from '@/core/components/AppIcon.vue'
+import { formatDateTime, formatNumber } from '@/core/format'
 
 const { t, locale } = useI18n()
 const agencies = ref<AdminAgency[]>([])
@@ -35,6 +36,7 @@ const supportFor = ref<string | null>(null)
 const supportReason = ref('')
 const supportError = ref<string | null>(null)
 const supportBusy = ref(false)
+const supportAgency = computed(() => agencies.value.find((a) => a.id === supportFor.value) ?? null)
 
 function openSupport(agency: AdminAgency) {
   supportFor.value = agency.id
@@ -106,8 +108,8 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
 
 <template>
   <div class="stack">
-    <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
-    <p v-if="auth.impersonation" class="notice" data-test="support-started">
+    <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
+    <p v-if="auth.impersonation" class="banner banner-ok" data-test="support-started">
       {{
         t('admin.impersonation.started', {
           agency: auth.impersonation.agencyName,
@@ -116,9 +118,9 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
       }}
     </p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <p v-else-if="agencies.length === 0" class="muted">{{ t('admin.agencies.empty') }}</p>
+    <p v-else-if="agencies.length === 0" class="empty">{{ t('admin.agencies.empty') }}</p>
     <div v-else class="table-wrap card">
-      <table class="table" data-test="agencies">
+      <table class="table stack-on-phone" data-test="agencies">
         <thead>
           <tr>
             <th>{{ t('admin.agencies.name') }}</th>
@@ -132,18 +134,28 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
         <tbody>
           <tr v-for="agency in agencies" :key="agency.id">
             <td>
-              <strong>{{ agency.name }}</strong>
-              <div class="muted" dir="ltr">{{ agency.slug }}</div>
-              <span v-if="agency.status === 'suspended'" class="badge badge-bad">{{
-                t('admin.agencies.suspended')
-              }}</span>
+              <span class="agency-name">
+                <strong>{{ agency.name }}</strong>
+                <span class="muted small ltr">{{ agency.slug }}</span>
+                <span v-if="agency.status === 'suspended'" class="badge badge-bad">{{
+                  t('admin.agencies.suspended')
+                }}</span>
+              </span>
             </td>
-            <td>{{ formatNumber(agency.members, locale) }}</td>
-            <td>{{ formatNumber(agency.activeListings, locale) }}</td>
-            <td>{{ formatNumber(agency.openFindings, locale) }}</td>
-            <td v-for="product in PRODUCTS" :key="product">
+            <td class="num" :data-label="t('admin.agencies.members')">
+              {{ formatNumber(agency.members, locale) }}
+            </td>
+            <td class="num" :data-label="t('admin.agencies.listings')">
+              {{ formatNumber(agency.activeListings, locale) }}
+            </td>
+            <td class="num" :data-label="t('admin.agencies.findings')">
+              {{ formatNumber(agency.openFindings, locale) }}
+            </td>
+            <td v-for="product in PRODUCTS" :key="product" :data-label="t(`products.${product}`)">
               <input
                 type="checkbox"
+                role="switch"
+                class="switch"
                 :checked="agency.products.includes(product)"
                 :aria-label="`${agency.name}: ${t(`products.${product}`)}`"
                 @change="toggle(agency, product, ($event.target as HTMLInputElement).checked)"
@@ -151,48 +163,52 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
             </td>
             <td>
               <button
-                v-if="supportFor !== agency.id && agency.status === 'active'"
+                v-if="agency.status === 'active'"
                 type="button"
-                class="btn"
+                class="btn btn-small"
+                :aria-expanded="supportFor === agency.id"
                 :data-test="`support-${agency.id}`"
                 @click="openSupport(agency)"
               >
-                {{ t('admin.impersonation.start') }}
+                <AppIcon name="eye" small />{{ t('admin.impersonation.start') }}
               </button>
-              <form
-                v-else-if="supportFor === agency.id"
-                class="stack support-form"
-                novalidate
-                data-test="support-form"
-                @submit.prevent="submitSupport(agency)"
-              >
-                <label :for="`support-reason-${agency.id}`">{{
-                  t('admin.impersonation.reason')
-                }}</label>
-                <textarea
-                  :id="`support-reason-${agency.id}`"
-                  v-model="supportReason"
-                  class="input"
-                  rows="2"
-                  maxlength="500"
-                  :aria-invalid="!!supportError"
-                ></textarea>
-                <p class="hint">{{ t('admin.impersonation.reasonHint') }}</p>
-                <p v-if="supportError" class="error-text" role="alert">{{ t(supportError) }}</p>
-                <div class="actions">
-                  <button class="btn btn-primary" type="submit" :disabled="supportBusy">
-                    {{ t('admin.impersonation.startButton') }}
-                  </button>
-                  <button type="button" class="btn" @click="supportFor = null">
-                    {{ t('admin.impersonation.cancel') }}
-                  </button>
-                </div>
-              </form>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <form
+      v-if="supportAgency"
+      class="card stack support-form"
+      novalidate
+      data-test="support-form"
+      @submit.prevent="submitSupport(supportAgency)"
+    >
+      <h2>{{ t('admin.impersonation.title', { agency: supportAgency.name }) }}</h2>
+      <div class="field">
+        <label for="support-reason">{{ t('admin.impersonation.reason') }}</label>
+        <textarea
+          id="support-reason"
+          v-model="supportReason"
+          class="input"
+          rows="2"
+          maxlength="500"
+          :aria-invalid="!!supportError"
+        ></textarea>
+        <p class="hint">{{ t('admin.impersonation.reasonHint') }}</p>
+        <p v-if="supportError" class="error-text" role="alert">{{ t(supportError) }}</p>
+      </div>
+      <p class="muted small">{{ t('admin.impersonation.terms') }}</p>
+      <div class="row wrap">
+        <button class="btn btn-primary" type="submit" :disabled="supportBusy">
+          {{ t('admin.impersonation.startButton') }}
+        </button>
+        <button type="button" class="btn" @click="supportFor = null">
+          {{ t('admin.impersonation.cancel') }}
+        </button>
+      </div>
+    </form>
 
     <form class="card stack" novalidate data-test="create-agency" @submit.prevent="submit">
       <h2>{{ t('admin.agencies.create') }}</h2>
@@ -256,6 +272,20 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
 </template>
 
 <style scoped>
+.agency-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.support-form {
+  border-color: var(--amber);
+}
+
+.support-form textarea {
+  min-height: 5rem;
+}
+
 .products {
   display: flex;
   gap: 1.25rem;
@@ -268,19 +298,5 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
 .products legend {
   font-weight: 600;
   margin-block-end: 0.5rem;
-}
-
-.support-form {
-  min-width: 16rem;
-}
-
-.actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-h2 {
-  margin: 0;
-  font-size: 1.1rem;
 }
 </style>
