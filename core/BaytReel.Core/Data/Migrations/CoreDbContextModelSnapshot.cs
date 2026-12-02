@@ -964,6 +964,11 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("current_file_key");
 
+                    b.Property<string>("CurrentFileName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("current_file_name");
+
                     b.Property<DateTimeOffset?>("CurrentFileUploadedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("current_file_uploaded_at");

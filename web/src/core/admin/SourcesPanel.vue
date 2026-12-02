@@ -88,6 +88,9 @@ async function load() {
 
 onMounted(load)
 
+/** A file source syncs only once it has a file; uploading alone never syncs. */
+const needsFile = (row: AdminSource) => row.source.kind === 'file' && !row.source.fileUploadedAt
+
 async function sync(row: AdminSource) {
   errorKey.value = null
   syncNotice.value = null
@@ -177,9 +180,22 @@ async function submit() {
               <div class="muted small">
                 {{ row.agencyName }} · {{ t(`admin.sources.kinds.${row.source.kind}`) }}
               </div>
-              <div v-if="row.source.fileUploadedAt" class="muted small">
-                {{ t('admin.sources.fileUploadedAt') }}:
-                {{ formatDateTime(row.source.fileUploadedAt, locale) }}
+              <div
+                v-if="row.source.kind === 'file'"
+                class="muted small"
+                :data-test="`file-${row.source.id}`"
+              >
+                <template v-if="row.source.fileUploadedAt">
+                  {{
+                    row.source.fileName
+                      ? t('admin.sources.currentFile')
+                      : t('admin.sources.fileUploadedAt')
+                  }}:
+                  <bdi v-if="row.source.fileName" class="file-name">{{ row.source.fileName }}</bdi>
+                  <template v-if="row.source.fileName"> · </template>
+                  {{ formatDateTime(row.source.fileUploadedAt, locale) }}
+                </template>
+                <template v-else>{{ t('admin.sources.noFile') }}</template>
               </div>
               <span
                 v-if="row.source.kind === 'website' && !row.source.permissionOnFile"
@@ -251,6 +267,8 @@ async function submit() {
                 type="button"
                 class="btn btn-small"
                 :data-test="`sync-${row.source.id}`"
+                :disabled="needsFile(row)"
+                :title="needsFile(row) ? t('admin.sources.syncNeedsFile') : undefined"
                 @click="sync(row)"
               >
                 <AppIcon name="refresh" small />{{ t('admin.sources.syncNow') }}
@@ -372,5 +390,9 @@ async function submit() {
 
 .source-cell {
   min-width: 12rem;
+}
+
+.file-name {
+  overflow-wrap: anywhere;
 }
 </style>

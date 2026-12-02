@@ -51,7 +51,8 @@ public sealed record SourceHealthResponse(
     int? ExpectedListings,
     SyncRunResponse? LastRun,
     DateTimeOffset? LastCompleteRunAt,
-    DateTimeOffset? FileUploadedAt = null);
+    DateTimeOffset? FileUploadedAt = null,
+    string? FileName = null);
 
 public sealed record SyncRunDetail(SyncRunResponse Run, IReadOnlyList<string> FailedUrls);
 
@@ -74,6 +75,8 @@ public static class SourceErrorCodes
     public const string FileTooLarge = "file_too_large";
 
     public const string FileFormat = "file_format";
+
+    public const string NoFile = "no_file";
 }
 
 public static class SourceEndpoints
@@ -120,8 +123,15 @@ public static class SourceEndpoints
             lastComplete?.Found,
             last is null ? null : SyncRunResponse.From(last),
             lastComplete?.StartedAt,
-            source.CurrentFileUploadedAt);
+            source.CurrentFileUploadedAt,
+            source.CurrentFileName);
     }
+
+    /// <summary>A file source syncs only when an admin asks, and only once it has a file.</summary>
+    internal static ProblemHttpResult? CheckCanSync(ListingSource source) =>
+        source.Kind == ListingSourceKind.File && source.CurrentFileKey is null
+            ? Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.NoFile, "Upload a file before syncing this source.")
+            : null;
 
     /// <summary>Queued or running syncs of a source (the payload is jsonb, so plain SQL).</summary>
     internal static Task<int> PendingSyncsAsync(CoreDbContext db, Guid sourceId, CancellationToken cancellationToken) =>
@@ -154,6 +164,11 @@ public static class SourceEndpoints
         if (source is null)
         {
             return Problems.NotFound();
+        }
+
+        if (CheckCanSync(source) is { } cannotSync)
+        {
+            return cannotSync;
         }
 
         if (await PendingSyncsAsync(db, id, cancellationToken) > 0)

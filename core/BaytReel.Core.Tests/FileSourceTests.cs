@@ -58,7 +58,7 @@ public sealed class FileSourceTests(ApiFixture fixture) : IAsyncLifetime
         return (agency, source.Id);
     }
 
-    private async Task<HttpResponseMessage> UploadAsync(Guid sourceId, string content)
+    private async Task<HttpResponseMessage> UploadAsync(Guid sourceId, string content, string? fileName = null)
     {
         var admin = await _factory.AdminClientAsync();
         var start = await admin.PostAsync($"/api/admin/sources/{sourceId}/file", null);
@@ -70,7 +70,7 @@ public sealed class FileSourceTests(ApiFixture fixture) : IAsyncLifetime
         put.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(upload.ContentType);
         (await http.PutAsync(upload.UploadUrl, put)).EnsureSuccessStatusCode();
 
-        return await admin.PostAsJsonAsync($"/api/admin/sources/{sourceId}/file/complete", new { key = upload.Key });
+        return await admin.PostAsJsonAsync($"/api/admin/sources/{sourceId}/file/complete", new { key = upload.Key, fileName });
     }
 
     private async Task<SyncRun> SyncAsync(Guid agencyId, Guid sourceId)
@@ -95,13 +95,20 @@ public sealed class FileSourceTests(ApiFixture fixture) : IAsyncLifetime
     {
         var (agency, sourceId) = await CreateFileSourceAsync();
 
-        var complete = await UploadAsync(sourceId, File(Header(expected: 4), Enumerable.Range(1, 4).Select(i => Row(i))));
+        var admin = await _factory.AdminClientAsync();
+        await (await admin.PostAsync($"/api/admin/sources/{sourceId}/sync", null)).AssertProblemAsync(HttpStatusCode.Conflict, SourceErrorCodes.NoFile);
+
+        var complete = await UploadAsync(sourceId, File(Header(expected: 4), Enumerable.Range(1, 4).Select(i => Row(i))), @"C:\exports\confidence.jsonl");
         Assert.Equal(HttpStatusCode.Accepted, complete.StatusCode);
 
-        // No nightly schedule for a file source; the upload queued a sync of the new file.
+        // No nightly schedule for a file source, and the upload only stores the file: Sync now runs it.
         Assert.False(await QueryAsync(agency.Id, db => db.Schedules.AnyAsync(s => s.Name == $"sync:{sourceId:N}")));
-        var source = await QueryAsync(agency.Id, db => db.ListingSources.AsNoTracking().SingleAsync(s => s.Id == sourceId));
-        Assert.True(await QueryAsync(agency.Id, db => db.Jobs.AnyAsync(j => j.IdempotencyKey == $"sync_file:{source.CurrentFileKey}")));
+        Assert.False(await QueryAsync(agency.Id, db => db.Jobs.AnyAsync(j => j.Type == SyncRunner.JobType)));
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsync($"/api/admin/sources/{sourceId}/sync", null)).StatusCode);
+        Assert.True(await QueryAsync(agency.Id, db => db.Jobs.AnyAsync(j => j.Type == SyncRunner.JobType)));
+
+        // A new file can't replace the one a queued sync is about to read.
+        await (await UploadAsync(sourceId, File(Header(), [Row(1)]))).AssertProblemAsync(HttpStatusCode.Conflict, SourceErrorCodes.SyncAlreadyQueued);
 
         var run = await SyncAsync(agency.Id, sourceId);
 
@@ -114,7 +121,9 @@ public sealed class FileSourceTests(ApiFixture fixture) : IAsyncLifetime
         Assert.Equal(["https://cdn.example/2/1.jpg"], listing.Photos.Select(p => p.SourceUrl));
 
         var health = await agency.Owner.GetFromJsonAsync<List<SourceHealthResponse>>("/api/sources", JsonDefaults.Options);
-        Assert.NotNull(Assert.Single(health!).FileUploadedAt);
+        var file = Assert.Single(health!);
+        Assert.NotNull(file.FileUploadedAt);
+        Assert.Equal("confidence.jsonl", file.FileName);
     }
 
     [Fact]

@@ -268,7 +268,7 @@ options for agencies that prefer or need them:
 - `file`: an uploaded file of the agency's listings. *Built in Phase 0:* the BaytReel import format
   ([listing-import-format.md](listing-import-format.md), JSON Lines with a header saying whether the
   file holds the whole source), uploaded by a platform admin on `/admin` through a pre-signed URL
-  and synced once per upload (no nightly schedule). The pilot agency is fed this way until its vendor
+  and synced when the admin presses Sync now (uploading only stores it; no nightly schedule). The pilot agency is fed this way until its vendor
   API or feed is available: the pilot render reader (`tools/render-reader`, outside the platform)
   reads the site with `--all` and `export.mjs` writes the import file. Phase 1 adds CSV or XLSX
   upload (a CRM or spreadsheet export) for an agency without a readable website or one that prefers
