@@ -164,8 +164,13 @@ else {
 # Extensions must be allow-listed before the migrate job can create them.
 Invoke-Az postgres flexible-server parameter set --server-name $dbServer --resource-group $group `
     --name azure.extensions --value 'VECTOR,PG_TRGM,UNACCENT' | Out-Null
-if (-not (Test-Az postgres flexible-server db show --server-name $dbServer --resource-group $group --database-name $dbName)) {
-    Invoke-Az postgres flexible-server db create --server-name $dbServer --resource-group $group --database-name $dbName | Out-Null
+# Newer Azure CLI versions name the database with --name, older ones with --database-name, so the
+# check lists databases and the create tries the new flag first.
+$databases = @(Invoke-Az postgres flexible-server db list --server-name $dbServer --resource-group $group | ForEach-Object { $_.name })
+if ($databases -notcontains $dbName) {
+    if (-not (Test-Az postgres flexible-server db create --server-name $dbServer --resource-group $group --name $dbName)) {
+        Invoke-Az postgres flexible-server db create --server-name $dbServer --resource-group $group --database-name $dbName | Out-Null
+    }
 }
 $dbHost = "$dbServer.postgres.database.azure.com"
 
