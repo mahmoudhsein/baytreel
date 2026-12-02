@@ -22,6 +22,13 @@ interface NavItem {
 // Product areas join this list as they're built; an agency only sees products it has.
 const agencyNav: NavItem[] = [{ name: 'home', icon: 'home', labelKey: 'nav.today' }]
 const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
+const settingsNav: NavItem = { name: 'settings-profile', icon: 'gear', labelKey: 'nav.settings' }
+
+/** Sidebar: the agency's sections, then its settings when the user belongs to an agency. */
+const sideNav = computed<NavItem[]>(() => [
+  ...agencyNav,
+  ...(auth.currentAgency ? [settingsNav] : []),
+])
 
 /** Phone tab bar: the agency's sections, Admin for BaytReel staff, and More. */
 const tabs = computed<NavItem[]>(() => [
@@ -33,7 +40,7 @@ const tabs = computed<NavItem[]>(() => [
 // Sign-in and pages seen while signed out have no app chrome.
 const bare = computed(() => !auth.isAuthenticated || route.meta.bare === true)
 const title = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : ''))
-const agency = computed(() => auth.me?.agencies[0] ?? null)
+const agency = computed(() => auth.currentAgency)
 const initials = computed(() => {
   const name = auth.me?.name?.trim()
   if (!name) return '·'
@@ -46,7 +53,10 @@ const initials = computed(() => {
 })
 
 function isActive(name: string) {
-  return route.name === name || route.matched.some((r) => r.meta.section === name)
+  if (route.name === name) return true
+  // On a phone, Settings pages live under More.
+  const section = route.meta.section
+  return section === name || (name === 'more' && section === 'settings')
 }
 
 async function signOut() {
@@ -73,10 +83,11 @@ async function signOut() {
       </div>
       <nav class="nav" :aria-label="t('nav.main')">
         <RouterLink
-          v-for="item in agencyNav"
+          v-for="item in sideNav"
           :key="item.name"
           :to="{ name: item.name }"
           :class="{ on: isActive(item.name) }"
+          :data-test="`nav-${item.name}`"
         >
           <AppIcon :name="item.icon" />{{ t(item.labelKey) }}
         </RouterLink>

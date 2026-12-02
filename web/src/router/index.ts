@@ -27,6 +27,12 @@ const router = createRouter({
       meta: { requiresAuth: true, titleKey: 'nav.more' },
     },
     {
+      path: '/settings/profile',
+      name: 'settings-profile',
+      component: () => import('@/core/views/settings/AgencyProfileView.vue'),
+      meta: { requiresAuth: true, titleKey: 'settings.profile.title', section: 'settings' },
+    },
+    {
       path: '/admin',
       name: 'admin',
       component: () => import('@/core/views/AdminView.vue'),
