@@ -185,14 +185,16 @@
       "cost": "Cost"
     },
     "impersonation": {
-      "banner": "Support view of {agency}: read-only, every page you open is recorded in the agency's audit log.",
+      "banner": "{agency}, read only. Every page you open is recorded in the agency's audit log.",
       "stop": "End support view",
       "start": "Support view",
       "reason": "Why do you need to see this agency's account?",
       "reasonHint": "At least 10 characters. The agency can see this reason in its audit log.",
       "startButton": "Open read-only view",
       "cancel": "Cancel",
-      "started": "Support view of {agency} is open until {until}."
+      "started": "Support view of {agency} is open until {until}.",
+      "title": "Open a support view of {agency}",
+      "terms": "Read only for 1 hour. Every page you open is recorded in the agency's audit log."
     }
   },
   "roles": {
