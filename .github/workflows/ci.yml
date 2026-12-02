@@ -46,6 +46,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -f deploy/docker/api.Dockerfile -t baytreel-api:${{ github.sha }} .
       - run: docker build -f deploy/docker/worker.Dockerfile -t baytreel-worker:${{ github.sha }} .
+      - name: Check each image has the .NET frameworks its app needs
+        run: |
+          deploy/docker/check-runtime.sh baytreel-api:${{ github.sha }} BaytReel.Api.dll
+          deploy/docker/check-runtime.sh baytreel-worker:${{ github.sha }} BaytReel.Worker.dll
 
   # main → staging (architecture §10). Resources and the variables come from deploy/azure/azure-setup.ps1;
   # until they exist (no AZURE_CLIENT_ID variable on the environment) the deploy is skipped.
@@ -117,6 +121,27 @@ jobs:
             sleep 10
           done
           echo "::error::$url didn't answer healthy within 5 minutes."; exit 1
+      - name: Worker check
+        id: worker
+        if: steps.ready.outputs.ready == 'true'
+        run: |
+          # The worker serves no HTTP, so a crash shows only as a revision that keeps restarting.
+          app="${{ vars.AZURE_WORKER_APP }}"
+          revision=$(az containerapp show --name "$app" --resource-group "$GROUP" --query properties.latestRevisionName -o tsv)
+          sleep 90
+          state=$(az containerapp revision show --name "$app" --resource-group "$GROUP" --revision "$revision" --query properties.runningState -o tsv)
+          restarts=$(az containerapp replica list --name "$app" --resource-group "$GROUP" --revision "$revision" \
+            --query "sum([].properties.containers[].restartCount)" -o tsv)
+          echo "Worker revision $revision: state ${state:-unknown}, restarts ${restarts:-unknown}"
+          case "$state" in Running|RunningAtMaxScale) ;; *) echo "::error::Worker revision $revision is $state."; exit 1 ;; esac
+          if [ -z "$restarts" ] || [ "$restarts" != "0" ]; then
+            echo "::error::Worker revision $revision restarted ${restarts:-?} times since the release."; exit 1
+          fi
+      - name: Show the worker's recent logs
+        if: failure() && steps.worker.conclusion == 'failure'
+        run: |
+          az containerapp logs show --name "${{ vars.AZURE_WORKER_APP }}" --resource-group "$GROUP" --type system --tail 40 --format text || true
+          az containerapp logs show --name "${{ vars.AZURE_WORKER_APP }}" --resource-group "$GROUP" --type console --tail 100 --format text || true
       - name: Show the API's revisions and recent logs
         if: failure() && steps.ready.outputs.ready == 'true'
         run: |
