@@ -117,3 +117,12 @@ jobs:
             sleep 10
           done
           echo "::error::$url didn't answer healthy within 5 minutes."; exit 1
+      - name: Show the API's revisions and recent logs
+        if: failure() && steps.ready.outputs.ready == 'true'
+        run: |
+          az containerapp revision list --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" \
+            --query "[].{revision:name, active:properties.active, health:properties.healthState, running:properties.runningState, replicas:properties.replicas, traffic:properties.trafficWeight}" -o table || true
+          echo "--- System events (scheduling, probes, restarts) ---"
+          az containerapp logs show --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --type system --tail 40 --format text || true
+          echo "--- Console output of the latest revision ---"
+          az containerapp logs show --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --type console --tail 100 --format text || true
