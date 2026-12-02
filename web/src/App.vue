@@ -1,86 +1,352 @@
 <script setup lang="ts">
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { computed } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { signOutSession } from '@/api/auth'
 
+const { t } = useI18n()
 const auth = useAuthStore()
+const route = useRoute()
 const router = useRouter()
+
+interface NavItem {
+  name: string
+  icon: IconName
+  labelKey: string
+}
+
+// Product areas join this list as they're built; an agency only sees products it has.
+const agencyNav: NavItem[] = [{ name: 'home', icon: 'home', labelKey: 'nav.today' }]
+const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
+
+/** Phone tab bar: the agency's sections, Admin for BaytReel staff, and More. */
+const tabs = computed<NavItem[]>(() => [
+  ...agencyNav,
+  ...(auth.isPlatformAdmin ? [staffNav] : []),
+  { name: 'more', icon: 'more', labelKey: 'nav.more' },
+])
+
+// Sign-in and pages seen while signed out have no app chrome.
+const bare = computed(() => !auth.isAuthenticated || route.meta.bare === true)
+const title = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : ''))
+const agency = computed(() => auth.me?.agencies[0] ?? null)
+const initials = computed(() => {
+  const name = auth.me?.name?.trim()
+  if (!name) return '·'
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase()
+})
+
+function isActive(name: string) {
+  return route.name === name || route.matched.some((r) => r.meta.section === name)
+}
 
 async function signOut() {
   // Signing out here works even if the server can't be reached; the session then expires on its own.
   await signOutSession().catch(() => {})
   auth.signOut()
-  await router.replace({ name: 'home' })
+  await router.replace({ name: 'sign-in' })
 }
 </script>
 
 <template>
-  <div class="layout">
-    <header class="topbar">
-      <RouterLink :to="{ name: 'home' }" class="brand">{{ $t('app.name') }}</RouterLink>
-      <nav class="nav">
-        <RouterLink v-if="auth.isPlatformAdmin" :to="{ name: 'admin' }" data-test="admin-link">
-          {{ $t('nav.admin') }}
-        </RouterLink>
-        <button
-          v-if="auth.isAuthenticated"
-          type="button"
-          class="btn-link"
-          data-test="sign-out"
-          @click="signOut"
+  <RouterView v-if="bare" />
+  <div v-else class="app">
+    <aside class="side">
+      <RouterLink :to="{ name: 'home' }" class="brand">
+        <span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}
+      </RouterLink>
+      <div v-if="agency" class="agency" data-test="agency">
+        <span class="agency-mark" aria-hidden="true">{{ agency.name.charAt(0) }}</span>
+        <span class="agency-text">
+          {{ agency.name }}
+          <small class="muted">{{ t(`roles.${agency.role}`) }}</small>
+        </span>
+      </div>
+      <nav class="nav" :aria-label="t('nav.main')">
+        <RouterLink
+          v-for="item in agencyNav"
+          :key="item.name"
+          :to="{ name: item.name }"
+          :class="{ on: isActive(item.name) }"
         >
-          {{ $t('nav.signOut') }}
-        </button>
-        <RouterLink v-else :to="{ name: 'sign-in' }" data-test="sign-in-link">{{
-          $t('nav.signIn')
-        }}</RouterLink>
-        <LanguageSwitch />
+          <AppIcon :name="item.icon" />{{ t(item.labelKey) }}
+        </RouterLink>
       </nav>
-    </header>
-    <ImpersonationBanner />
-    <main>
-      <p v-if="auth.meUnavailable" class="error-text" role="alert">
-        {{ $t('errors.network_error') }}
-      </p>
-      <RouterView />
-    </main>
+      <template v-if="auth.isPlatformAdmin">
+        <p class="nav-heading">{{ t('nav.staff') }}</p>
+        <nav class="nav" :aria-label="t('nav.staff')">
+          <RouterLink
+            :to="{ name: staffNav.name }"
+            :class="{ on: isActive(staffNav.name) }"
+            data-test="admin-link"
+          >
+            <AppIcon :name="staffNav.icon" />{{ t(staffNav.labelKey) }}
+          </RouterLink>
+        </nav>
+      </template>
+      <div class="me">
+        <div class="row">
+          <span class="avatar" aria-hidden="true">{{ initials }}</span>
+          <span class="me-text">
+            <span v-if="auth.me?.name">{{ auth.me.name }}</span>
+            <small class="muted"
+              ><bdi dir="ltr">{{ auth.me?.phoneNumber }}</bdi></small
+            >
+          </span>
+        </div>
+        <div class="row wrap me-actions">
+          <LanguageSwitch />
+          <button
+            type="button"
+            class="btn btn-ghost btn-small"
+            data-test="sign-out"
+            @click="signOut"
+          >
+            <AppIcon name="logout" small flip />{{ t('nav.signOut') }}
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <ImpersonationBanner />
+      <header class="top">
+        <RouterLink :to="{ name: 'home' }" class="brand phone-only" :aria-label="t('app.name')">
+          <span class="brand-mark" aria-hidden="true">B</span>
+        </RouterLink>
+        <h1 data-test="page-title">{{ title }}</h1>
+      </header>
+      <main class="content">
+        <p v-if="auth.meUnavailable" class="banner banner-bad" role="alert">
+          {{ t('errors.network_error') }}
+        </p>
+        <RouterView />
+      </main>
+      <nav class="tabbar" :aria-label="t('nav.main')">
+        <RouterLink
+          v-for="item in tabs"
+          :key="item.name"
+          :to="{ name: item.name }"
+          :class="{ on: isActive(item.name) }"
+        >
+          <AppIcon :name="item.icon" />{{ t(item.labelKey) }}
+        </RouterLink>
+      </nav>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.layout {
-  max-width: 1200px;
-  margin-inline: auto;
-  padding: 1rem;
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
 }
 
-.topbar {
+.side {
+  display: none;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.top {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-block-end: 1.25rem;
+  gap: 10px;
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
 }
 
-.brand {
-  font-weight: 700;
-  font-size: 1.2rem;
-  color: var(--color-text);
+.top h1 {
+  flex: 1;
+  overflow: hidden;
+  font-size: 18px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  /* Room for the tab bar. */
+  padding-block-end: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+.tabbar {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 5;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  padding: 6px 4px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-block-start: 1px solid var(--line);
+  background: var(--card);
+}
+
+.tabbar a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+  color: var(--soft);
+  font-size: 12px;
   text-decoration: none;
+}
+
+.tabbar a.on {
+  color: var(--sea);
+  font-weight: 600;
+}
+
+.agency {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 14px;
+}
+
+.agency-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 6px;
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.agency-text,
+.me-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
 }
 
 .nav {
   display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .nav a {
-  color: var(--color-accent);
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: 15px;
   text-decoration: none;
+}
+
+.nav a:hover {
+  background: var(--bg);
+}
+
+.nav a.on {
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-weight: 600;
+}
+
+.nav-heading {
+  margin: 12px 10px 0;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.me {
+  display: grid;
+  gap: 8px;
+  margin-block-start: auto;
+  padding: 8px;
+  font-size: 14px;
+}
+
+.me-actions {
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 50%;
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (min-width: 820px) {
+  .app {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
+
+  .side {
+    position: sticky;
+    inset-block-start: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    block-size: 100vh;
+    overflow: auto;
+    padding: 14px 12px;
+    border-inline-end: 1px solid var(--line);
+    background: var(--card);
+  }
+
+  .tabbar,
+  .phone-only {
+    display: none;
+  }
+
+  .top {
+    padding: 12px 24px;
+  }
+
+  .top h1 {
+    font-size: 21px;
+  }
+
+  .content {
+    padding: 20px 24px 32px;
+  }
 }
 </style>

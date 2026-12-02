@@ -6,6 +6,7 @@ import { requestOtp, verifyOtp } from '@/api/auth'
 import { ApiError } from '@/api/client'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
+import { SUPPORTED_LOCALES, setLocale } from '@/i18n'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -116,85 +117,159 @@ watch(code, (value) => {
 </script>
 
 <template>
-  <section class="sign-in stack card">
-    <h1>{{ t('signIn.title') }}</h1>
+  <div class="auth">
+    <section class="box">
+      <p class="brand"><span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
 
-    <form v-if="step === 'phone'" class="stack" novalidate @submit.prevent="submitPhone">
-      <div class="field">
-        <label for="phone">{{ t('signIn.phone') }}</label>
-        <input
-          id="phone"
-          v-model="phoneInput"
-          class="input"
-          type="tel"
-          dir="ltr"
-          autocomplete="tel"
-          inputmode="tel"
-          :placeholder="t('signIn.phonePlaceholder')"
-          :aria-invalid="!!phoneErrorKey"
-          data-test="phone"
-        />
-        <p class="hint">{{ t('signIn.phoneHint') }}</p>
-        <p v-if="phoneErrorKey" class="error-text">{{ t(phoneErrorKey) }}</p>
-      </div>
-      <button class="btn btn-primary btn-block" type="submit" :disabled="busy" data-test="send">
-        {{ t('signIn.sendCode') }}
-      </button>
-    </form>
+      <template v-if="step === 'phone'">
+        <div class="heading">
+          <h1>{{ t('signIn.title') }}</h1>
+          <p class="muted">{{ t('signIn.subtitle') }}</p>
+        </div>
+        <form class="stack" novalidate @submit.prevent="submitPhone">
+          <div class="field">
+            <label for="phone">{{ t('signIn.phone') }}</label>
+            <input
+              id="phone"
+              v-model="phoneInput"
+              class="input"
+              type="tel"
+              dir="ltr"
+              autocomplete="tel"
+              inputmode="tel"
+              :placeholder="t('signIn.phonePlaceholder')"
+              :aria-invalid="!!phoneErrorKey"
+              data-test="phone"
+            />
+            <p class="hint">{{ t('signIn.phoneHint') }}</p>
+            <p v-if="phoneErrorKey" class="error-text">{{ t(phoneErrorKey) }}</p>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" :disabled="busy" data-test="send">
+            {{ t('signIn.sendCode') }}
+          </button>
+        </form>
+      </template>
 
-    <form v-else class="stack" novalidate @submit.prevent="submitCode">
-      <p class="muted">
-        {{ t('signIn.codeSentTo') }} <bdi dir="ltr">{{ phoneNumber }}</bdi>
+      <template v-else>
+        <div class="heading">
+          <h1>{{ t('signIn.codeTitle') }}</h1>
+          <p class="muted">
+            {{ t('signIn.codeSentTo') }} <bdi dir="ltr">{{ phoneNumber }}</bdi>
+          </p>
+        </div>
+        <form class="stack" novalidate @submit.prevent="submitCode">
+          <div class="field">
+            <label for="code">{{ t('signIn.code') }}</label>
+            <input
+              id="code"
+              v-model="code"
+              class="input code-input"
+              dir="ltr"
+              autocomplete="one-time-code"
+              inputmode="numeric"
+              maxlength="6"
+              data-test="code"
+            />
+          </div>
+          <button
+            class="btn btn-primary btn-block"
+            type="submit"
+            :disabled="busy || code.length !== 6"
+            data-test="verify"
+          >
+            {{ t('signIn.verify') }}
+          </button>
+          <div class="actions">
+            <button
+              type="button"
+              class="btn-link"
+              :disabled="busy || resendSeconds > 0"
+              @click="resend"
+            >
+              {{
+                resendSeconds > 0
+                  ? t('signIn.resendIn', { seconds: resendSeconds })
+                  : t('signIn.resend')
+              }}
+            </button>
+            <button type="button" class="btn-link" :disabled="busy" @click="changeNumber">
+              {{ t('signIn.changeNumber') }}
+            </button>
+          </div>
+        </form>
+      </template>
+
+      <p v-if="noticeKey" class="notice">{{ t(noticeKey) }}</p>
+      <p v-if="errorKey" class="banner banner-bad" role="alert" data-test="error">
+        {{ t(errorKey) }}
       </p>
-      <div class="field">
-        <label for="code">{{ t('signIn.code') }}</label>
-        <input
-          id="code"
-          v-model="code"
-          class="input"
-          dir="ltr"
-          autocomplete="one-time-code"
-          inputmode="numeric"
-          maxlength="6"
-          data-test="code"
-        />
-      </div>
-      <button
-        class="btn btn-primary btn-block"
-        type="submit"
-        :disabled="busy || code.length !== 6"
-        data-test="verify"
-      >
-        {{ t('signIn.verify') }}
-      </button>
-      <div class="actions">
-        <button
-          type="button"
-          class="btn-link"
-          :disabled="busy || resendSeconds > 0"
-          @click="resend"
-        >
-          {{
-            resendSeconds > 0
-              ? t('signIn.resendIn', { seconds: resendSeconds })
-              : t('signIn.resend')
-          }}
-        </button>
-        <button type="button" class="btn-link" :disabled="busy" @click="changeNumber">
-          {{ t('signIn.changeNumber') }}
-        </button>
-      </div>
-    </form>
 
-    <p v-if="noticeKey" class="notice">{{ t(noticeKey) }}</p>
-    <p v-if="errorKey" class="error-text" role="alert" data-test="error">{{ t(errorKey) }}</p>
-  </section>
+      <div class="languages">
+        <button
+          v-for="lang in SUPPORTED_LOCALES"
+          :key="lang"
+          type="button"
+          class="btn btn-ghost btn-small"
+          :lang="lang"
+          :aria-pressed="locale === lang"
+          @click="setLocale(lang)"
+        >
+          {{ t(`language.${lang}`) }}
+        </button>
+      </div>
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.sign-in {
-  max-width: 26rem;
-  margin-inline: auto;
+.auth {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+  background: linear-gradient(180deg, var(--sea-tint), var(--bg) 60%);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 400px;
+}
+
+.brand {
+  margin: 0;
+  font-size: 20px;
+}
+
+.brand-mark {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 9px;
+}
+
+.heading {
+  display: grid;
+  gap: 4px;
+}
+
+.heading h1 {
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.heading p {
+  margin: 0;
+}
+
+/* Codes read left to right in both languages. */
+.code-input {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.4em;
+  text-align: center;
 }
 
 .actions {
@@ -202,5 +277,16 @@ watch(code, (value) => {
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
+}
+
+.languages {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+}
+
+.languages [aria-pressed='true'] {
+  color: var(--sea);
+  font-weight: 600;
 }
 </style>

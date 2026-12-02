@@ -8,6 +8,12 @@ declare module 'vue-router' {
     requiresAdmin?: boolean
     /** Only for signed-out visitors (sign-in screen). */
     guestOnly?: boolean
+    /** Shown without the app's sidebar and tab bar. */
+    bare?: boolean
+    /** i18n key of the page title in the top bar. */
+    titleKey?: string
+    /** The navigation entry this page belongs to, when it isn't the entry itself. */
+    section?: string
   }
 }
 

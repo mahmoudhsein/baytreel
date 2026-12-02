@@ -9,11 +9,11 @@
     "ar": "العربية"
   },
   "home": {
-    "title": "BaytReel for agencies",
-    "intro": "Fix, Studio and Assistant run on one platform. Sign in with your WhatsApp number.",
-    "apiStatus": "Service status",
-    "apiOk": "Running",
-    "apiDown": "Not reachable"
+    "hello": "Welcome to BaytReel",
+    "helloName": "Welcome, {name}",
+    "yourAgencies": "Your agency",
+    "noAgency": "Your agency isn't set up on BaytReel yet. We'll let you know on WhatsApp when it is.",
+    "adminHint": "Agencies, listing sources, jobs and AI usage"
   },
   "products": {
     "fix": "BaytReel Fix",
@@ -57,7 +57,11 @@
   "nav": {
     "admin": "Admin",
     "signIn": "Sign in",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "today": "Today",
+    "more": "More",
+    "main": "Main",
+    "staff": "BaytReel staff"
   },
   "notFound": {
     "title": "Page not found",
@@ -65,7 +69,7 @@
     "home": "Back to the start"
   },
   "signIn": {
-    "title": "Sign in to BaytReel",
+    "title": "Sign in to your agency",
     "phone": "WhatsApp number",
     "phonePlaceholder": "03 123 456 or +961 3 123 456",
     "phoneHint": "We send a 6-digit code to this number on WhatsApp.",
@@ -76,7 +80,9 @@
     "resend": "Send a new code",
     "resendIn": "New code in {seconds} s",
     "codeResent": "A new code is on its way.",
-    "changeNumber": "Change number"
+    "changeNumber": "Change number",
+    "subtitle": "We send a code to your WhatsApp.",
+    "codeTitle": "Enter the code"
   },
   "admin": {
     "title": "Admin",
@@ -188,5 +194,11 @@
       "cancel": "Cancel",
       "started": "Support view of {agency} is open until {until}."
     }
+  },
+  "roles": {
+    "owner": "Owner",
+    "manager": "Manager",
+    "agent": "Agent",
+    "viewer": "Viewer"
   }
 }

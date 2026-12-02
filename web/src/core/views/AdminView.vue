@@ -14,7 +14,6 @@ const active = ref<Tab>('agencies')
 
 <template>
   <section class="stack">
-    <h1>{{ t('admin.title') }}</h1>
     <nav class="tabs" role="tablist">
       <button
         v-for="tab in tabs"
@@ -35,28 +34,3 @@ const active = ref<Tab>('agencies')
     <AiUsagePanel v-else />
   </section>
 </template>
-
-<style scoped>
-.tabs {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  border-block-end: 1px solid var(--color-border);
-}
-
-.tab {
-  padding: 0.5rem 0.75rem;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  background: none;
-  color: var(--color-muted);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.tab[aria-selected='true'] {
-  border-block-end-color: var(--color-accent);
-  color: var(--color-text);
-}
-</style>

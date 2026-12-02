@@ -24,10 +24,10 @@ function onChange(event: Event) {
 .language-switch select {
   padding-block: 0.4rem;
   padding-inline: 0.9rem;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--color-surface);
-  color: var(--color-text);
+  background: var(--card);
+  color: var(--ink);
   font: inherit;
 }
 

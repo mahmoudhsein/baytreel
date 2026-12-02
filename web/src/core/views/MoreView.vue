@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { RouterLink, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import AppIcon from '@/core/components/AppIcon.vue'
+import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
+import { useAuthStore } from '@/core/stores/auth'
+import { signOutSession } from '@/api/auth'
+
+const { t } = useI18n()
+const auth = useAuthStore()
+const router = useRouter()
+
+async function signOut() {
+  await signOutSession().catch(() => {})
+  auth.signOut()
+  await router.replace({ name: 'sign-in' })
+}
+</script>
+
+<template>
+  <section class="stack">
+    <div class="card me">
+      <span v-if="auth.me?.name" class="name">{{ auth.me.name }}</span>
+      <span class="muted"
+        ><bdi dir="ltr">{{ auth.me?.phoneNumber }}</bdi></span
+      >
+    </div>
+
+    <div class="card list">
+      <RouterLink v-if="auth.isPlatformAdmin" :to="{ name: 'admin' }" class="item">
+        <AppIcon name="shield" /><span class="spacer">{{ t('nav.admin') }}</span>
+      </RouterLink>
+      <div class="item">
+        <AppIcon name="globe" /><span class="spacer">{{ t('language.label') }}</span>
+        <LanguageSwitch />
+      </div>
+      <button type="button" class="item" data-test="more-sign-out" @click="signOut">
+        <AppIcon name="logout" flip /><span class="spacer">{{ t('nav.signOut') }}</span>
+      </button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.me {
+  display: flex;
+  flex-direction: column;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  padding-block: 4px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px;
+  border: 0;
+  border-block-end: 1px solid var(--line2);
+  background: none;
+  color: var(--ink);
+  font-size: 15px;
+  text-align: start;
+  text-decoration: none;
+}
+
+.item:last-child {
+  border-block-end: 0;
+}
+</style>

@@ -115,6 +115,7 @@ cd web && npm run lint && npm test && npm run build
   `requiresAdmin` or `guestOnly` and `src/router/guard.ts` decides. Non-admins see "not found" on
   `/admin`, as the API answers 404.
 - Phone numbers and codes are shown left-to-right (`dir="ltr"` / `<bdi>`) even in Arabic.
+- Look and feel follow the product design (`/mnt/project-files/product-design`, design system tab): tokens and shared classes live in `src/assets/main.css` (sand `--bg`, sea `--sea`, coral, amber, green; Readex Pro), icons in `AppIcon.vue`. The app shell (`App.vue`) is phone first: top bar and bottom tabs below 820px, sidebar above. Routes set `meta.titleKey` for the top bar and `meta.bare` for pages without the shell.
 
 ### Background work
 - Anything slow (AI, scraping, email parsing, exports, sending WhatsApp messages) is a job on the
