@@ -86,7 +86,7 @@ const statusBadge = (status: string) =>
         <div>
           <div class="muted small">{{ t('fix.exports.waitingLabel') }}</div>
           <strong class="big num">{{ formatNumber(waiting, locale) }}</strong>
-          <span class="muted"> {{ t('fix.exports.fixes', waiting) }}</span>
+          <span class="muted unit">{{ t('fix.exports.fixes', waiting) }}</span>
         </div>
         <p class="hint">{{ t('fix.exports.hint') }}</p>
         <div v-if="auth.canManageAgency" class="row wrap actions">
@@ -159,6 +159,10 @@ const statusBadge = (status: string) =>
 
 .big {
   font-size: 24px;
+}
+
+.unit {
+  margin-inline-start: 6px;
 }
 
 .hint {

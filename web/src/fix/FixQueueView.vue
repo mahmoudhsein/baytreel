@@ -181,7 +181,7 @@ function clearFilters() {
       <div>
         <div class="muted small">{{ t('fix.queue.toReview') }}</div>
         <strong class="big num">{{ formatNumber(summary.listings, locale) }}</strong>
-        <span class="muted"> {{ t('fix.queue.listings') }}</span>
+        <span class="muted unit">{{ t('fix.queue.listings') }}</span>
       </div>
       <div>
         <div class="muted small">{{ t('fix.queue.openFindings') }}</div>
@@ -374,6 +374,10 @@ function clearFilters() {
 
 .big {
   font-size: 24px;
+}
+
+.unit {
+  margin-inline-start: 6px;
 }
 
 .export {
