@@ -6,7 +6,9 @@ COPY nuget.config Directory.Build.props BaytReel.slnx ./
 COPY core/ core/
 RUN dotnet publish core/BaytReel.Worker -c Release -o /out
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0
+# aspnet, not runtime: Core references the ASP.NET Core shared framework (endpoints, options,
+# health checks), so the worker needs it even though it serves no HTTP.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /out ./
 USER $APP_UID
