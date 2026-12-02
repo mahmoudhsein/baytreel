@@ -526,6 +526,22 @@ website or CRM; the output is an export the agency applies, which the next night
 5. **Export.** Approved fixes as XLSX/CSV: one row per listing with REF, link, field, old value, new
    value, reason; a separate sheet for listings to remove and duplicate groups. Optionally a
    per-agent export (when the REF pattern identifies agents) so each agent fixes their own listings.
+   *Built in Phase 1 (`fix/BaytReel.Fix`, web `src/fix`):* the queue (`GET /api/fix/queue`, open
+   findings grouped by listing, worst first, filtered by kind, severity and check) and the listing
+   review (listing as published beside each finding). A decision is a `fix.proposals` row (one per
+   finding: approved, edited or rejected; the finding becomes accepted or rejected in the same
+   transaction) and can be undone until it is exported. Verify findings get "still correct",
+   "needs follow-up" or "dismiss". Agents and up decide; viewers and support views read. Bulk approve
+   (`POST /api/fix/bulk-approve`, managers and up) takes one check's open confirmed rule findings
+   only when their count still matches what the reviewer saw (409 `count_changed` otherwise); the
+   batch can be undone as a whole. Every decision, bulk approval and undo goes to the audit log.
+   Assignment, comments, area/agent filters, duplicate groups and live updates are still to come.
+   *Export built in Phase 1:* `POST /api/fix/exports` (managers and up) claims every approved or
+   edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
+   writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to
+   `agencies/{id}/fix/exports/`; everyone in the agency downloads it through a signed URL
+   (audited). Exported decisions can no longer be undone or changed. XLSX, the removal and
+   duplicate sheets and per-agent files come later.
 6. **Verification.** After export, each nightly sync compares the live listing with the approved
    value and marks proposals `applied` when they match; a progress view shows how much of the
    cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
