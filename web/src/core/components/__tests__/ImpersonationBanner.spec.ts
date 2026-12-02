@@ -42,7 +42,7 @@ describe('ImpersonationBanner', () => {
       },
     }
     const wrapper = mount(ImpersonationBanner, { global: { plugins: [i18n] } })
-    expect(wrapper.text()).toContain('Support view of Pilot agency')
+    expect(wrapper.text()).toContain('Pilot agency, read only')
 
     await wrapper.find('[data-test=stop-impersonation]').trigger('click')
     await flushPromises()

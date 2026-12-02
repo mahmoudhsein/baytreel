@@ -405,17 +405,25 @@ textarea.input.code {
   }
 
   .table.stack-on-phone td {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
+    position: relative;
     padding: 3px 0;
     border: 0;
   }
 
+  /* The label sits at the start; the cell's own content flows beside it. */
+  .table.stack-on-phone td[data-label] {
+    padding-inline-start: 9rem;
+  }
+
   .table.stack-on-phone td[data-label]::before {
     content: attr(data-label);
+    position: absolute;
+    inset-inline-start: 0;
+    inline-size: 8.5rem;
     color: var(--soft);
     font-size: 13px;
+    font-weight: 400;
+    white-space: normal;
   }
 }
 
@@ -514,4 +522,100 @@ textarea.input.code {
   background: var(--sea-strong);
   color: var(--on-sea);
   font-size: 14px;
+}
+
+/* Switches: a checkbox with role="switch", styled as a toggle. */
+
+.switch {
+  position: relative;
+  flex: none;
+  inline-size: 40px;
+  block-size: 24px;
+  margin: 0;
+  border-radius: 99px;
+  background: var(--line);
+  appearance: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: inset-inline-start 0.15s;
+}
+
+.switch:checked {
+  background: var(--ok);
+}
+
+.switch:checked::after {
+  inset-inline-start: 19px;
+}
+
+.switch:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--sea) 50%, transparent);
+  outline-offset: 2px;
+}
+
+/* Health: a dot plus the word, never colour alone. */
+
+.health {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.health::before {
+  content: '';
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.health-ok {
+  color: var(--ok);
+}
+
+.health-bad {
+  color: var(--coral);
+}
+
+.health-warn {
+  color: var(--amber);
+}
+
+/* Filter chips */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--sea);
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-weight: 500;
 }
