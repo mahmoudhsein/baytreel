@@ -115,7 +115,7 @@ public static class ExportEndpoints
         audit.Record(core, "fix.export_downloaded", "fix_export", export.Id.ToString());
         await core.SaveChangesAsync(cancellationToken);
         var fileName = $"baytreel-fix-{export.RequestedAt.UtcDateTime:yyyy-MM-dd-HHmm}.csv";
-        return TypedResults.Ok(new DownloadResponse(storage.PresignGet(export.FileKey), fileName));
+        return TypedResults.Ok(new DownloadResponse(storage.PresignGet(export.FileKey, fileName), fileName));
     }
 
     private static ExportResponse Response(FixExport e, Dictionary<Guid, string?> names) =>

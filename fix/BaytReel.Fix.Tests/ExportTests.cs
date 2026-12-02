@@ -88,6 +88,10 @@ public sealed class ExportTests(ApiFixture fixture)
         var download = await viewer.GetFromJsonAsync<DownloadResponse>($"/api/fix/exports/{export.Id}/download", JsonDefaults.Options);
         Assert.Contains("X-Amz-Signature", download!.Url);
         Assert.EndsWith(".csv", download.FileName);
+        using var http = new HttpClient();
+        using var file = await http.GetAsync(download.Url);
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Equal(download.FileName, file.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
 
         // Exported decisions are final here.
         await (await agency.Owner.DeleteAsync($"/api/fix/findings/{title}/decision")).AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.AlreadyExported);
