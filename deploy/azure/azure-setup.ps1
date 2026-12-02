@@ -66,6 +66,23 @@ function New-Secret([int]$Length = 48) {
     return -join ($bytes | ForEach-Object { $alphabet[$_ % $alphabet.Length] })
 }
 
+function Grant-Role([string]$PrincipalId, [string]$Role, [string]$Scope) {
+    # Matches on the object ID instead of `list --assignee`, which looks the ID up in Entra ID and
+    # fails for a few minutes after an identity is created. The create can hit the same delay, so
+    # it retries for up to about three minutes.
+    $existing = @(Invoke-Az role assignment list --scope $Scope --role $Role | Where-Object { $_.principalId -eq $PrincipalId })
+    if ($existing.Count -gt 0) { return }
+    for ($attempt = 1; ; $attempt++) {
+        if (Test-Az role assignment create --assignee-object-id $PrincipalId --assignee-principal-type ServicePrincipal --role $Role --scope $Scope) { return }
+        if ($attempt -ge 12) {
+            Invoke-Az role assignment create --assignee-object-id $PrincipalId --assignee-principal-type ServicePrincipal --role $Role --scope $Scope | Out-Null
+            return
+        }
+        Write-Host "  Waiting for the new identity to reach Entra ID ($attempt/12) ..."
+        Start-Sleep -Seconds 15
+    }
+}
+
 function Get-SecretNames([string]$Kind, [string]$Name) {
     # $Kind is 'app' (container app) or 'job'.
     $list = if ($Kind -eq 'job') { Invoke-Az containerapp job secret list --name $Name --resource-group $group } else { Invoke-Az containerapp secret list --name $Name --resource-group $group }
@@ -200,10 +217,7 @@ if (-not (Test-Az identity show --name $identity --resource-group $group)) {
     Invoke-Az identity create --name $identity --resource-group $group --location $Location | Out-Null
 }
 $pull = Invoke-Az identity show --name $identity --resource-group $group
-if (@(Invoke-Az role assignment list --assignee $pull.principalId --scope $acr.id --role AcrPull).Count -eq 0) {
-    Invoke-Az role assignment create --assignee-object-id $pull.principalId --assignee-principal-type ServicePrincipal `
-        --role AcrPull --scope $acr.id | Out-Null
-}
+Grant-Role $pull.principalId 'AcrPull' $acr.id
 
 # --- Container apps and the migrate job -------------------------------------------------------
 $registryArgs = @('--registry-server', $acr.loginServer, '--registry-identity', $pull.id)
@@ -324,10 +338,7 @@ if (-not ($credentials | Where-Object { $_.subject -eq $GitHubOidcSubject })) {
 # Push images to this registry and update the apps in this resource group, nothing else.
 $groupId = (Invoke-Az group show --name $group).id
 foreach ($grant in @(@{ Role = 'AcrPush'; Scope = $acr.id }, @{ Role = 'Contributor'; Scope = $groupId })) {
-    if (@(Invoke-Az role assignment list --assignee $servicePrincipalId --scope $grant.Scope --role $grant.Role).Count -eq 0) {
-        Invoke-Az role assignment create --assignee-object-id $servicePrincipalId --assignee-principal-type ServicePrincipal `
-            --role $grant.Role --scope $grant.Scope | Out-Null
-    }
+    Grant-Role $servicePrincipalId $grant.Role $grant.Scope
 }
 
 $variables = [ordered]@{
