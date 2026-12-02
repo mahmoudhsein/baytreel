@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
+import SupportViewsNav from '@/core/components/SupportViewsNav.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { useAgencyStore } from '@/core/stores/agency'
 import { signOutSession } from '@/api/auth'
@@ -108,6 +109,7 @@ async function signOut() {
         </RouterLink>
       </nav>
       <template v-if="auth.isPlatformAdmin">
+        <SupportViewsNav />
         <p class="nav-heading">{{ t('nav.staff') }}</p>
         <nav class="nav" :aria-label="t('nav.staff')">
           <RouterLink
@@ -155,7 +157,8 @@ async function signOut() {
         <p v-if="auth.meUnavailable" class="banner banner-bad" role="alert">
           {{ t('errors.network_error') }}
         </p>
-        <RouterView />
+        <!-- A new key per agency reloads the page when the admin switches support views. -->
+        <RouterView :key="agency?.id ?? 'none'" />
       </main>
       <nav class="tabbar" :aria-label="t('nav.main')">
         <RouterLink

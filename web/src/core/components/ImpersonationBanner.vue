@@ -12,11 +12,13 @@ const stopping = ref(false)
 const errorKey = ref<string | null>(null)
 
 async function stop() {
+  const view = auth.impersonation
+  if (!view) return
   stopping.value = true
   errorKey.value = null
   try {
-    await stopImpersonation()
-    auth.setImpersonation(null)
+    await stopImpersonation(view.id)
+    auth.removeImpersonation(view.id)
   } catch (error) {
     errorKey.value = errorMessageKey(error)
   } finally {
@@ -32,6 +34,19 @@ async function stop() {
       <strong>{{ t('admin.impersonation.start') }}</strong> ·
       {{ t('admin.impersonation.banner', { agency: auth.impersonation.agencyName }) }}
     </span>
+    <!-- Phones have no side menu: switch between open support views here. -->
+    <select
+      v-if="auth.impersonations.length > 1"
+      class="input switch"
+      :aria-label="t('admin.impersonation.switch')"
+      :value="auth.impersonation.agencyId"
+      data-test="switch-impersonation"
+      @change="auth.selectAgency(($event.target as HTMLSelectElement).value)"
+    >
+      <option v-for="view in auth.impersonations" :key="view.id" :value="view.agencyId">
+        {{ view.agencyName }}
+      </option>
+    </select>
     <button
       type="button"
       class="btn btn-small"
@@ -63,6 +78,19 @@ async function stop() {
 
 .support-bar .btn {
   color: var(--ink);
+}
+
+.switch {
+  flex-basis: 100%;
+  min-height: 40px;
+  padding-block: 6px;
+}
+
+@media (min-width: 820px) {
+  /* The side menu lists the open views there. */
+  .switch {
+    display: none;
+  }
 }
 
 .error {
