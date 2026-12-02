@@ -20,45 +20,6 @@ public sealed class ProposalTests(ApiFixture fixture)
 {
     private readonly BaytReelApiFactory _factory = fixture.Factory;
 
-    /// <summary>A listing with a title finding (with a suggestion) and an outdated one (verify, no suggestion, no field).</summary>
-    private async Task<(Guid Listing, Guid Title, Guid Outdated)> SeedAsync(Guid agencyId, string reference = "CD1001")
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
-        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
-        var source = new ListingSource { Id = Guid.NewGuid(), Kind = ListingSourceKind.Website, Name = "Website " + reference, CreatedAt = DateTimeOffset.UtcNow };
-        db.ListingSources.Add(source);
-        await db.SaveChangesAsync();
-        var content = new ListingContent
-        {
-            Ref = reference,
-            DealType = "sale",
-            Category = "Apartment",
-            Title = "APARTMENT/SALE/ACHRAFIEH",
-            PriceAmount = 250_000,
-            PriceCurrency = "usd",
-            PricePeriod = PricePeriod.Total,
-            Location = "Achrafieh",
-            Attributes = new() { ["size_sqm"] = JsonSerializer.SerializeToElement(180) },
-        };
-        var listing = (await scope.ServiceProvider.GetRequiredService<ListingStore>()
-            .UpsertFromSourceAsync(source, new SourceItem(reference, null, null, content), default)).ListingId;
-        var title = new Finding
-        {
-            Id = Guid.NewGuid(), ListingId = listing, CheckCode = "title_format", Kind = FindingKind.Confirmed, Severity = FindingSeverity.Polish,
-            Field = "title", CurrentValue = content.Title, SuggestedValue = "Apartment for sale in Achrafieh", Fingerprint = "t" + reference,
-            CreatedAt = DateTimeOffset.UtcNow,
-        };
-        var outdated = new Finding
-        {
-            Id = Guid.NewGuid(), ListingId = listing, CheckCode = "possibly_outdated", Kind = FindingKind.Verify, Severity = FindingSeverity.Serious,
-            Fingerprint = "o" + reference, CreatedAt = DateTimeOffset.UtcNow,
-        };
-        db.Findings.AddRange(title, outdated);
-        await db.SaveChangesAsync();
-        return (listing, title.Id, outdated.Id);
-    }
-
     private async Task<Finding> FindingAsync(Guid agencyId, Guid id)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -70,8 +31,8 @@ public sealed class ProposalTests(ApiFixture fixture)
     public async Task Queue_ListsListingsWithOpenFindings_WorstFirst()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var (first, _, _) = await SeedAsync(agency.Id, "CD2001");
-        var (second, secondTitle, secondOutdated) = await SeedAsync(agency.Id, "CD2002");
+        var (first, _, _) = await _factory.SeedFixAsync(agency.Id, "CD2001");
+        var (second, secondTitle, secondOutdated) = await _factory.SeedFixAsync(agency.Id, "CD2002");
         (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{secondOutdated}/decision", new { action = "reject" })).EnsureSuccessStatusCode();
 
         var queue = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue", JsonDefaults.Options);
@@ -90,7 +51,7 @@ public sealed class ProposalTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        var (listing, title, outdated) = await SeedAsync(agency.Id);
+        var (listing, title, outdated) = await _factory.SeedFixAsync(agency.Id);
 
         var approved = await (await agent.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" }))
             .Content.ReadFromJsonAsync<ProposalResponse>(JsonDefaults.Options);
@@ -134,7 +95,7 @@ public sealed class ProposalTests(ApiFixture fixture)
     public async Task Viewers_AndSupportViews_OnlyRead()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var (listing, title, _) = await SeedAsync(agency.Id);
+        var (listing, title, _) = await _factory.SeedFixAsync(agency.Id);
         var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
 
         Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/fix/queue")).StatusCode);
@@ -159,7 +120,7 @@ public sealed class ProposalTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         var other = await _factory.CreateAgencyAsync(Product.Fix);
         var withoutFix = await _factory.CreateAgencyAsync();
-        var (listing, title, _) = await SeedAsync(agency.Id);
+        var (listing, title, _) = await _factory.SeedFixAsync(agency.Id);
 
         await (await other.Owner.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" }))
             .AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
@@ -175,7 +136,7 @@ public sealed class ProposalTests(ApiFixture fixture)
     public async Task AResolvedFinding_CannotBeDecided()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var (_, title, _) = await SeedAsync(agency.Id);
+        var (_, title, _) = await _factory.SeedFixAsync(agency.Id);
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
@@ -190,9 +151,9 @@ public sealed class ProposalTests(ApiFixture fixture)
     public async Task BulkApprove_TakesOneConfirmedCheck_OnlyTheCountSeen_AndCanBeUndone()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var (listing, title, outdated) = await SeedAsync(agency.Id, "CD3001");
-        var (_, otherTitle, _) = await SeedAsync(agency.Id, "CD3002");
-        var (_, decidedTitle, _) = await SeedAsync(agency.Id, "CD3003");
+        var (listing, title, outdated) = await _factory.SeedFixAsync(agency.Id, "CD3001");
+        var (_, otherTitle, _) = await _factory.SeedFixAsync(agency.Id, "CD3002");
+        var (_, decidedTitle, _) = await _factory.SeedFixAsync(agency.Id, "CD3003");
         (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{decidedTitle}/decision", new { action = "reject" })).EnsureSuccessStatusCode();
         var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
 

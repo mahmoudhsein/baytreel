@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace BaytReel.Fix.Data.Migrations
 {
     [DbContext(typeof(FixDbContext))]
-    [Migration("20261202222621_InitialFix")]
+    [Migration("20261202223300_InitialFix")]
     partial class InitialFix
     {
         /// <inheritdoc />
@@ -25,6 +25,62 @@ namespace BaytReel.Fix.Data.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("BaytReel.Fix.Exports.FixExport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("FileKey")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("file_key");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("language");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<int>("Rows")
+                        .HasColumnType("integer")
+                        .HasColumnName("rows");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_exports");
+
+                    b.HasAlternateKey("AgencyId", "Id")
+                        .HasName("ak_exports_agency_id_id");
+
+                    b.HasIndex("AgencyId", "RequestedAt")
+                        .HasDatabaseName("ix_exports_agency_id_requested_at");
+
+                    b.ToTable("exports", "fix");
+                });
 
             modelBuilder.Entity("BaytReel.Fix.Proposals.Proposal", b =>
                 {
@@ -48,6 +104,10 @@ namespace BaytReel.Fix.Data.Migrations
                     b.Property<Guid>("DecidedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("decided_by_user_id");
+
+                    b.Property<Guid?>("ExportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("export_id");
 
                     b.Property<string>("Field")
                         .HasMaxLength(100)
@@ -89,6 +149,9 @@ namespace BaytReel.Fix.Data.Migrations
 
                     b.HasIndex("AgencyId", "BatchId")
                         .HasDatabaseName("ix_proposals_agency_id_batch_id");
+
+                    b.HasIndex("AgencyId", "ExportId")
+                        .HasDatabaseName("ix_proposals_agency_id_export_id");
 
                     b.HasIndex("AgencyId", "FindingId")
                         .IsUnique()

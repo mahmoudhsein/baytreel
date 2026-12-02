@@ -28,7 +28,8 @@ public sealed record ProposalResponse(
     string? Reason,
     Guid DecidedByUserId,
     string? DecidedByName,
-    DateTimeOffset DecidedAt);
+    DateTimeOffset DecidedAt,
+    bool Exported);
 
 /// <summary>A listing with open findings, for the review queue.</summary>
 public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish);
@@ -47,6 +48,15 @@ public static class FixErrorCodes
 
     /// <summary>A later sync no longer finds the problem, so there is nothing to decide.</summary>
     public const string FindingClosed = "finding_closed";
+
+    /// <summary>The decision already went to the agency in an export, so it can't be changed or undone here.</summary>
+    public const string AlreadyExported = "already_exported";
+
+    /// <summary>No approved fix is waiting for an export.</summary>
+    public const string NothingToExport = "nothing_to_export";
+
+    internal static ProblemHttpResult Exported() =>
+        Problems.WithCode(StatusCodes.Status409Conflict, AlreadyExported, "This decision was already exported.");
 }
 
 /// <summary>
@@ -218,6 +228,11 @@ public static class ProposalEndpoints
         var now = time.GetUtcNow();
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
         var proposal = await fix.Proposals.SingleOrDefaultAsync(p => p.FindingId == id, cancellationToken);
+        if (proposal?.ExportId is not null)
+        {
+            return FixErrorCodes.Exported();
+        }
+
         var before = proposal is null ? null : new { proposal.Status, proposal.NewValue };
         if (proposal is null)
         {
@@ -249,7 +264,7 @@ public static class ProposalEndpoints
         return TypedResults.Ok(Response(proposal, names));
     }
 
-    /// <summary>Takes a decision back: the finding is open again and the proposal is gone (until exports exist).</summary>
+    /// <summary>Takes a decision back: the finding is open again and the proposal is gone. Not once it is exported.</summary>
     private static async Task<Results<NoContent, ProblemHttpResult>> Undo(
         Guid id, CoreDbContext core, FixDbContext fix, AuditLog audit, CancellationToken cancellationToken)
     {
@@ -258,6 +273,11 @@ public static class ProposalEndpoints
         if (finding is null || proposal is null)
         {
             return Problems.NotFound();
+        }
+
+        if (proposal.ExportId is not null)
+        {
+            return FixErrorCodes.Exported();
         }
 
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
@@ -347,15 +367,25 @@ public static class ProposalEndpoints
         return TypedResults.Ok(new BulkApproveResponse(batchId, findings.Count));
     }
 
-    /// <summary>Undoes a bulk approval: its proposals that nobody has decided again since are removed and their findings reopen.</summary>
+    /// <summary>
+    /// Undoes a bulk approval: its proposals that nobody has decided again since, and that no export
+    /// carried yet, are removed and their findings reopen.
+    /// </summary>
     private static async Task<Results<Ok<BulkApproveResponse>, ProblemHttpResult>> UndoBulk(
         Guid batchId, CoreDbContext core, FixDbContext fix, AuditLog audit, CancellationToken cancellationToken)
     {
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
-        var proposals = await fix.Proposals.Where(p => p.BatchId == batchId).ToListAsync(cancellationToken);
-        if (proposals.Count == 0)
+        var all = await fix.Proposals.Where(p => p.BatchId == batchId).ToListAsync(cancellationToken);
+        if (all.Count == 0)
         {
             return Problems.NotFound();
+        }
+
+        // What an export already carried to the agency stays decided.
+        var proposals = all.Where(p => p.ExportId is null).ToList();
+        if (proposals.Count == 0)
+        {
+            return FixErrorCodes.Exported();
         }
 
         var ids = proposals.Select(p => p.FindingId).ToList();
@@ -374,7 +404,7 @@ public static class ProposalEndpoints
         return TypedResults.Ok(new BulkApproveResponse(batchId, proposals.Count));
     }
 
-    private static async Task<Dictionary<Guid, string?>> NamesAsync(CoreDbContext core, IEnumerable<Guid> userIds, CancellationToken cancellationToken)
+    internal static async Task<Dictionary<Guid, string?>> NamesAsync(CoreDbContext core, IEnumerable<Guid> userIds, CancellationToken cancellationToken)
     {
         var ids = userIds.Distinct().ToList();
         // Members of the current agency only (RLS on memberships): the agency's name for them, else
@@ -388,7 +418,7 @@ public static class ProposalEndpoints
 
     private static ProposalResponse Response(Proposal p, Dictionary<Guid, string?> names) =>
         new(p.Id, p.FindingId, p.ListingId, p.Field, p.OldValue, p.NewValue, p.Status, p.Reason, p.DecidedByUserId,
-            names.GetValueOrDefault(p.DecidedByUserId), p.DecidedAt);
+            names.GetValueOrDefault(p.DecidedByUserId), p.DecidedAt, p.ExportId is not null);
 
     private static T? ParseEnum<T>(string value, string name, Dictionary<string, string[]> errors) where T : struct, Enum
     {

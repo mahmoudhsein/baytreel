@@ -1,5 +1,7 @@
 using BaytReel.Core.Data;
+using BaytReel.Core.Jobs;
 using BaytReel.Fix.Data;
+using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,12 +14,14 @@ public static class FixModule
     public static IServiceCollection AddFix(this IServiceCollection services)
     {
         services.AddModuleDbContext<FixDbContext>(FixDbContext.Schema, (options, tenant, platform) => new FixDbContext(options, tenant, platform));
+        services.AddJobHandler<BuildFixExport, BuildExportHandler>(BuildExportHandler.JobType, JobPriority.Interactive);
         return services;
     }
 
     public static IEndpointRouteBuilder MapFixEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapProposalEndpoints();
+        app.MapExportEndpoints();
         return app;
     }
 }
