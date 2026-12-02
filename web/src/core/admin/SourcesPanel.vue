@@ -41,6 +41,15 @@ const formErrors = ref<Record<string, string>>({})
 const configErrors = ref<string[]>([])
 const saving = ref(false)
 const createdNotice = ref<'website' | 'file' | null>(null)
+/** The new-source form stays closed until asked for, so the page leads with the sources. */
+const creating = ref(false)
+
+function openCreate() {
+  createdNotice.value = null
+  formErrors.value = {}
+  configErrors.value = []
+  creating.value = true
+}
 const uploadingId = ref<string | null>(null)
 const uploadNotice = ref<string | null>(null)
 
@@ -125,6 +134,7 @@ async function submit() {
       nightlyHourUtc: website ? Number(form.nightlyHourUtc) : undefined,
     })
     createdNotice.value = form.kind
+    creating.value = false
     form.config = ''
     await load()
   } catch (error) {
@@ -251,8 +261,21 @@ async function submit() {
       </table>
     </div>
 
+    <p v-if="createdNotice" class="banner banner-ok" data-test="source-created">
+      {{ createdNotice === 'file' ? t('admin.sources.createdFile') : t('admin.sources.created') }}
+    </p>
+    <div v-if="agencies.length && !creating">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-test="open-create-source"
+        @click="openCreate"
+      >
+        <AppIcon name="plus" small />{{ t('admin.sources.add') }}
+      </button>
+    </div>
     <form
-      v-if="agencies.length"
+      v-if="agencies.length && creating"
       class="card stack"
       novalidate
       data-test="create-source"
@@ -323,14 +346,19 @@ async function submit() {
           {{ t(configKey(code)) }}
         </p>
       </div>
-      <div>
+      <div class="row">
         <button class="btn btn-primary" type="submit" :disabled="saving">
           {{ t('admin.sources.createButton') }}
         </button>
+        <button
+          type="button"
+          class="btn"
+          data-test="cancel-create-source"
+          @click="creating = false"
+        >
+          {{ t('admin.cancel') }}
+        </button>
       </div>
-      <p v-if="createdNotice" class="banner banner-ok">
-        {{ createdNotice === 'file' ? t('admin.sources.createdFile') : t('admin.sources.created') }}
-      </p>
     </form>
   </div>
 </template>

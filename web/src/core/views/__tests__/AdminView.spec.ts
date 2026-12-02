@@ -213,12 +213,26 @@ describe('AdminView', () => {
     await wrapper.find('[data-test=tab-sources]').trigger('click')
     await flushPromises()
 
+    expect(wrapper.find('[data-test=create-source]').exists()).toBe(false)
+    await wrapper.find('[data-test=open-create-source]').trigger('click')
     await wrapper.find('#source-config').setValue('{ not json')
     await wrapper.find('[data-test=create-source]').trigger('submit')
     await flushPromises()
 
     expect(wrapper.find('[data-test=config-error]').text()).toBe('The settings are not valid JSON.')
     expect(calls.some((c) => c.startsWith('POST /api/admin/agencies/'))).toBe(false)
+  })
+
+  it('keeps the new-agency form closed until Add agency, and Cancel closes it', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=create-agency]').exists()).toBe(false)
+    await wrapper.find('[data-test=open-create-agency]').trigger('click')
+    expect(wrapper.find('[data-test=create-agency]').exists()).toBe(true)
+    await wrapper.find('[data-test=cancel-create-agency]').trigger('click')
+    expect(wrapper.find('[data-test=create-agency]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=open-create-agency]').exists()).toBe(true)
   })
 
   it('opens a support view only with a reason', async () => {
