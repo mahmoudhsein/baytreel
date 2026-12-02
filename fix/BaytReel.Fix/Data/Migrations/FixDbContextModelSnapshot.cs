@@ -34,6 +34,10 @@ namespace BaytReel.Fix.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
                     b.Property<DateTimeOffset>("DecidedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decided_at");
@@ -79,6 +83,9 @@ namespace BaytReel.Fix.Data.Migrations
 
                     b.HasAlternateKey("AgencyId", "Id")
                         .HasName("ak_proposals_agency_id_id");
+
+                    b.HasIndex("AgencyId", "BatchId")
+                        .HasDatabaseName("ix_proposals_agency_id_batch_id");
 
                     b.HasIndex("AgencyId", "FindingId")
                         .IsUnique()

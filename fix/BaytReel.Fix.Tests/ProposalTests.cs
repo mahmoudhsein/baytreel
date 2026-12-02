@@ -185,4 +185,43 @@ public sealed class ProposalTests(ApiFixture fixture)
         await (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" }))
             .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.FindingClosed);
     }
+
+    [Fact]
+    public async Task BulkApprove_TakesOneConfirmedCheck_OnlyTheCountSeen_AndCanBeUndone()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (listing, title, outdated) = await SeedAsync(agency.Id, "CD3001");
+        var (_, otherTitle, _) = await SeedAsync(agency.Id, "CD3002");
+        var (_, decidedTitle, _) = await SeedAsync(agency.Id, "CD3003");
+        (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{decidedTitle}/decision", new { action = "reject" })).EnsureSuccessStatusCode();
+        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+
+        await (await agent.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", expectedCount = 2 }))
+            .AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+        await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", expectedCount = 3 }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.CountChanged);
+        // Verify findings are never bulk-approved.
+        await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "possibly_outdated", expectedCount = 3 }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.CountChanged);
+
+        var bulk = await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", expectedCount = 2 }))
+            .Content.ReadFromJsonAsync<BulkApproveResponse>(JsonDefaults.Options);
+        Assert.Equal(2, bulk!.Approved);
+        Assert.Equal(FindingStatus.Accepted, (await FindingAsync(agency.Id, title)).Status);
+        Assert.Equal(FindingStatus.Accepted, (await FindingAsync(agency.Id, otherTitle)).Status);
+        Assert.Equal(FindingStatus.Rejected, (await FindingAsync(agency.Id, decidedTitle)).Status);
+        Assert.Equal(FindingStatus.Open, (await FindingAsync(agency.Id, outdated)).Status);
+        var proposal = Assert.Single((await agency.Owner.GetFromJsonAsync<List<ProposalResponse>>($"/api/fix/listings/{listing}/proposals", JsonDefaults.Options))!);
+        Assert.Equal("Apartment for sale in Achrafieh", proposal.NewValue);
+
+        // One of them is then edited by hand: undoing the bulk approval leaves that one.
+        (await agent.PostAsJsonAsync($"/api/fix/findings/{otherTitle}/decision", new { action = "edit", value = "Apartment in Achrafieh" })).EnsureSuccessStatusCode();
+        var undone = await (await agency.Owner.DeleteAsync($"/api/fix/bulk/{bulk.BatchId}")).Content.ReadFromJsonAsync<BulkApproveResponse>(JsonDefaults.Options);
+        Assert.Equal(1, undone!.Approved);
+        Assert.Equal(FindingStatus.Open, (await FindingAsync(agency.Id, title)).Status);
+        Assert.Equal(FindingStatus.Accepted, (await FindingAsync(agency.Id, otherTitle)).Status);
+
+        var other = await _factory.CreateAgencyAsync(Product.Fix);
+        await (await other.Owner.DeleteAsync($"/api/fix/bulk/{bulk.BatchId}")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+    }
 }

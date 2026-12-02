@@ -29,6 +29,7 @@ namespace BaytReel.Fix.Data.Migrations
                     new_value = table.Column<string>(type: "text", nullable: true),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    batch_id = table.Column<Guid>(type: "uuid", nullable: true),
                     decided_by_user_id = table.Column<Guid>(type: "uuid", nullable: false),
                     decided_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
@@ -37,6 +38,12 @@ namespace BaytReel.Fix.Data.Migrations
                     table.PrimaryKey("pk_proposals", x => x.id);
                     table.UniqueConstraint("ak_proposals_agency_id_id", x => new { x.agency_id, x.id });
                 });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_proposals_agency_id_batch_id",
+                schema: "fix",
+                table: "proposals",
+                columns: new[] { "agency_id", "batch_id" });
 
             migrationBuilder.CreateIndex(
                 name: "ix_proposals_agency_id_finding_id",

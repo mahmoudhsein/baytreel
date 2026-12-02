@@ -35,8 +35,16 @@ public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int O
 
 public sealed record QueuePage(IReadOnlyList<QueueItem> Items, int Total, int Page, int PageSize);
 
+/// <summary>Approve every open confirmed rule finding of one check; <c>ExpectedCount</c> is what the reviewer saw.</summary>
+public sealed record BulkApproveRequest(string? Code, int? ExpectedCount);
+
+public sealed record BulkApproveResponse(Guid BatchId, int Approved);
+
 public static class FixErrorCodes
 {
+    /// <summary>The number of matching findings changed since the reviewer looked; they should look again.</summary>
+    public const string CountChanged = "count_changed";
+
     /// <summary>A later sync no longer finds the problem, so there is nothing to decide.</summary>
     public const string FindingClosed = "finding_closed";
 }
@@ -59,6 +67,8 @@ public static class ProposalEndpoints
         group.MapGet("/listings/{id:guid}/proposals", ForListing).WithName("FixListingProposals");
         group.MapPost("/findings/{id:guid}/decision", Decide).RequireAgency(MemberRole.Agent).WithName("FixDecide");
         group.MapDelete("/findings/{id:guid}/decision", Undo).RequireAgency(MemberRole.Agent).WithName("FixUndoDecision");
+        group.MapPost("/bulk-approve", BulkApprove).RequireAgency(MemberRole.Manager).WithName("FixBulkApprove");
+        group.MapDelete("/bulk/{batchId:guid}", UndoBulk).RequireAgency(MemberRole.Manager).WithName("FixUndoBulk");
         return app;
     }
 
@@ -222,6 +232,8 @@ public static class ProposalEndpoints
         proposal.Reason = reason;
         proposal.DecidedByUserId = tenant.UserId!.Value;
         proposal.DecidedAt = now;
+        // Decided one by one now, so undoing the bulk approval leaves it alone.
+        proposal.BatchId = null;
 
         finding.Status = status == ProposalStatus.Rejected ? FindingStatus.Rejected : FindingStatus.Accepted;
         finding.ClosedAt = now;
@@ -262,6 +274,104 @@ public static class ProposalEndpoints
         await core.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// Bulk approve (architecture §5): only within one check, only confirmed findings from rules, and
+    /// only as many as the reviewer saw. Managers and up.
+    /// </summary>
+    private static async Task<Results<Ok<BulkApproveResponse>, ValidationProblem, ProblemHttpResult>> BulkApprove(
+        BulkApproveRequest request,
+        CoreDbContext core,
+        FixDbContext fix,
+        ITenantContext tenant,
+        AuditLog audit,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var code = request.Code?.Trim();
+        if (string.IsNullOrEmpty(code) || request.ExpectedCount is not > 0)
+        {
+            var errors = new Dictionary<string, string[]>();
+            if (string.IsNullOrEmpty(code))
+            {
+                errors["code"] = [ValidationCodes.Required];
+            }
+
+            if (request.ExpectedCount is not > 0)
+            {
+                errors["expectedCount"] = [request.ExpectedCount is null ? ValidationCodes.Required : ValidationCodes.OutOfRange];
+            }
+
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var now = time.GetUtcNow();
+        await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
+        var findings = await core.Findings
+            .Where(f => f.Status == FindingStatus.Open && f.Kind == FindingKind.Confirmed && f.Source == FindingSource.Rule && f.CheckCode == code)
+            .ToListAsync(cancellationToken);
+        if (findings.Count != request.ExpectedCount)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, FixErrorCodes.CountChanged, "The number of matching findings changed. Look again.");
+        }
+
+        var batchId = Guid.CreateVersion7(now);
+        var ids = findings.Select(f => f.Id).ToList();
+        // An open finding normally has no proposal; drop any left over so each finding keeps one.
+        await fix.Proposals.Where(p => ids.Contains(p.FindingId)).ExecuteDeleteAsync(cancellationToken);
+        foreach (var finding in findings)
+        {
+            fix.Proposals.Add(new Proposal
+            {
+                Id = Guid.CreateVersion7(now),
+                FindingId = finding.Id,
+                ListingId = finding.ListingId,
+                Field = finding.Field,
+                OldValue = finding.CurrentValue,
+                NewValue = finding.SuggestedValue,
+                Status = ProposalStatus.Approved,
+                BatchId = batchId,
+                DecidedByUserId = tenant.UserId!.Value,
+                DecidedAt = now,
+            });
+            finding.Status = FindingStatus.Accepted;
+            finding.ClosedAt = now;
+        }
+
+        audit.Record(core, "fix.bulk_approved", "fix_batch", batchId.ToString(),
+            after: new { CheckCode = code, Count = findings.Count, FindingIds = ids });
+        await fix.SaveChangesAsync(cancellationToken);
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return TypedResults.Ok(new BulkApproveResponse(batchId, findings.Count));
+    }
+
+    /// <summary>Undoes a bulk approval: its proposals that nobody has decided again since are removed and their findings reopen.</summary>
+    private static async Task<Results<Ok<BulkApproveResponse>, ProblemHttpResult>> UndoBulk(
+        Guid batchId, CoreDbContext core, FixDbContext fix, AuditLog audit, CancellationToken cancellationToken)
+    {
+        await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
+        var proposals = await fix.Proposals.Where(p => p.BatchId == batchId).ToListAsync(cancellationToken);
+        if (proposals.Count == 0)
+        {
+            return Problems.NotFound();
+        }
+
+        var ids = proposals.Select(p => p.FindingId).ToList();
+        var findings = await core.Findings.Where(f => ids.Contains(f.Id) && f.Status == FindingStatus.Accepted).ToListAsync(cancellationToken);
+        foreach (var finding in findings)
+        {
+            finding.Status = FindingStatus.Open;
+            finding.ClosedAt = null;
+        }
+
+        fix.Proposals.RemoveRange(proposals);
+        audit.Record(core, "fix.bulk_undone", "fix_batch", batchId.ToString(), after: new { Count = proposals.Count });
+        await fix.SaveChangesAsync(cancellationToken);
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return TypedResults.Ok(new BulkApproveResponse(batchId, proposals.Count));
     }
 
     private static async Task<Dictionary<Guid, string?>> NamesAsync(CoreDbContext core, IEnumerable<Guid> userIds, CancellationToken cancellationToken)
