@@ -110,7 +110,8 @@
       "ownerName": "Owner's name",
       "products": "Products",
       "createButton": "Create agency",
-      "created": "Agency created. The owner can sign in with their number."
+      "created": "Agency created. The owner can sign in with their number.",
+      "add": "Add agency"
     },
     "sources": {
       "empty": "No sources yet.",
@@ -163,7 +164,8 @@
       "uploaded": "File for {name} uploaded; its sync is queued.",
       "fileUploadedAt": "File uploaded",
       "createdFile": "Source added. Upload a file to sync it.",
-      "fileTooLarge": "The file is too large."
+      "fileTooLarge": "The file is too large.",
+      "add": "Add source"
     },
     "jobs": {
       "status": "Show",
@@ -198,7 +200,8 @@
       "started": "Support view of {agency} is open until {until}.",
       "title": "Open a support view of {agency}",
       "terms": "Read only for 1 hour. Every page you open is recorded in the agency's audit log."
-    }
+    },
+    "cancel": "Cancel"
   },
   "roles": {
     "owner": "Owner",

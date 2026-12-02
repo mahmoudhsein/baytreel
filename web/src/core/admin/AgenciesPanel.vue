@@ -30,6 +30,14 @@ const form = reactive({
 const formErrors = ref<Record<string, string>>({})
 const saving = ref(false)
 const createdNotice = ref(false)
+/** The new-agency form stays closed until asked for, so the page leads with the agencies. */
+const creating = ref(false)
+
+function openCreate() {
+  createdNotice.value = false
+  formErrors.value = {}
+  creating.value = true
+}
 
 const auth = useAuthStore()
 const supportFor = ref<string | null>(null)
@@ -86,6 +94,7 @@ async function submit() {
       products: ['fix'],
     })
     createdNotice.value = true
+    creating.value = false
     await load()
   } catch (error) {
     formErrors.value = fieldErrorKeys(error)
@@ -210,7 +219,20 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
       </div>
     </form>
 
-    <form class="card stack" novalidate data-test="create-agency" @submit.prevent="submit">
+    <p v-if="createdNotice" class="banner banner-ok" data-test="agency-created">
+      {{ t('admin.agencies.created') }}
+    </p>
+    <div v-if="!creating">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-test="open-create-agency"
+        @click="openCreate"
+      >
+        <AppIcon name="plus" small />{{ t('admin.agencies.add') }}
+      </button>
+    </div>
+    <form v-else class="card stack" novalidate data-test="create-agency" @submit.prevent="submit">
       <h2>{{ t('admin.agencies.create') }}</h2>
       <div class="form-grid">
         <div class="field">
@@ -261,12 +283,19 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
           {{ t(`products.${product}`) }}
         </label>
       </fieldset>
-      <div>
+      <div class="row">
         <button class="btn btn-primary" type="submit" :disabled="saving">
           {{ t('admin.agencies.createButton') }}
         </button>
+        <button
+          type="button"
+          class="btn"
+          data-test="cancel-create-agency"
+          @click="creating = false"
+        >
+          {{ t('admin.cancel') }}
+        </button>
       </div>
-      <p v-if="createdNotice" class="notice">{{ t('admin.agencies.created') }}</p>
     </form>
   </div>
 </template>
