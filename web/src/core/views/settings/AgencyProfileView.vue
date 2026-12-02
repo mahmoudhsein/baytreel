@@ -115,7 +115,10 @@ async function save() {
         @click="active = tab"
       >
         {{ t(`settings.profile.tabs.${tab}`) }}
-        <span v-if="tabHasError(tab)" class="tab-error" :aria-label="t('settings.profile.hasErrors')"
+        <span
+          v-if="tabHasError(tab)"
+          class="tab-error"
+          :aria-label="t('settings.profile.hasErrors')"
           >!</span
         >
       </button>

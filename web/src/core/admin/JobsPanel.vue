@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { listJobs, retryJob, type AdminJob } from '@/api/admin'
 import { errorMessageKey } from '@/api/errors'
-import { formatDateTime } from './format'
+import { formatDateTime } from '@/core/format'
 import AppIcon from '@/core/components/AppIcon.vue'
 
 const { t, locale } = useI18n()

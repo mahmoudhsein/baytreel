@@ -20,19 +20,21 @@ interface NavItem {
 }
 
 // Product areas join this list as they're built; an agency only sees products it has.
-const agencyNav: NavItem[] = [{ name: 'home', icon: 'home', labelKey: 'nav.today' }]
+const homeNav: NavItem = { name: 'home', icon: 'home', labelKey: 'nav.today' }
+const listingsNav: NavItem = { name: 'listings', icon: 'list', labelKey: 'nav.listings' }
+const agencyNav = computed<NavItem[]>(() => [homeNav, ...(auth.currentAgency ? [listingsNav] : [])])
 const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
 const settingsNav: NavItem = { name: 'settings-profile', icon: 'gear', labelKey: 'nav.settings' }
 
 /** Sidebar: the agency's sections, then its settings when the user belongs to an agency. */
 const sideNav = computed<NavItem[]>(() => [
-  ...agencyNav,
+  ...agencyNav.value,
   ...(auth.currentAgency ? [settingsNav] : []),
 ])
 
 /** Phone tab bar: the agency's sections, Admin for BaytReel staff, and More. */
 const tabs = computed<NavItem[]>(() => [
-  ...agencyNav,
+  ...agencyNav.value,
   ...(auth.isPlatformAdmin ? [staffNav] : []),
   { name: 'more', icon: 'more', labelKey: 'nav.more' },
 ])

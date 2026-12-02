@@ -27,6 +27,18 @@ const router = createRouter({
       meta: { requiresAuth: true, titleKey: 'nav.more' },
     },
     {
+      path: '/listings',
+      name: 'listings',
+      component: () => import('@/core/listings/ListingsView.vue'),
+      meta: { requiresAuth: true, titleKey: 'listings.title' },
+    },
+    {
+      path: '/listings/:id',
+      name: 'listing',
+      component: () => import('@/core/listings/ListingView.vue'),
+      meta: { requiresAuth: true, titleKey: 'listings.detailTitle', section: 'listings' },
+    },
+    {
       path: '/settings/profile',
       name: 'settings-profile',
       component: () => import('@/core/views/settings/AgencyProfileView.vue'),

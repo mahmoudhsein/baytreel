@@ -63,7 +63,8 @@
     "main": "Main",
     "staff": "BaytReel staff",
     "settings": "Settings",
-    "profile": "Agency profile"
+    "profile": "Agency profile",
+    "listings": "Listings"
   },
   "notFound": {
     "title": "Page not found",
@@ -234,6 +235,165 @@
       "refPatternInvalid": "This is not a valid pattern.",
       "saved": "Profile saved.",
       "save": "Save"
+    }
+  },
+  "listings": {
+    "title": "Listings",
+    "detailTitle": "Listing",
+    "searchLabel": "Search by REF",
+    "searchPlaceholder": "Search by REF",
+    "search": "Search",
+    "filters": "Filters",
+    "filter": {
+      "all": "All",
+      "sale": "Sale",
+      "rent": "Rent",
+      "findings": "Has findings",
+      "possibly_removed": "Possibly removed"
+    },
+    "empty": "No listings yet. They appear after the first sync of a listing source.",
+    "noMatch": "No listings match.",
+    "range": "Showing {from}–{to} of {total}",
+    "previous": "Previous",
+    "next": "Next",
+    "untitled": "Untitled listing",
+    "openFindingsCount": "{n} open findings",
+    "deal": {
+      "sale": "Sale",
+      "rent": "Rent"
+    },
+    "status": {
+      "draft": "Draft",
+      "active": "Active",
+      "possibly_removed": "Possibly removed",
+      "removed": "Removed"
+    },
+    "per": {
+      "monthly": "{price} / month",
+      "yearly": "{price} / year"
+    },
+    "sqm": "{n} m²",
+    "emptyValue": "Empty",
+    "photoN": "Photo {n}",
+    "description": "Description",
+    "descriptionSource": "Source text, as published.",
+    "openFindings": "Open findings",
+    "noFindings": "No open findings.",
+    "findingsHint": "Checks only suggest. Nothing changes on the listing until a person approves it in Fix.",
+    "history": {
+      "title": "History",
+      "firstSeen": "First seen",
+      "status": "Status changed to {status}",
+      "changed": "Changed: {fields}"
+    },
+    "actors": {
+      "sync": "Sync",
+      "import": "File import",
+      "staff": "Staff",
+      "ai_draft_approved": "Approved draft"
+    },
+    "sources": "Sources",
+    "openPage": "Open page",
+    "lastSeen": "Last seen",
+    "viewOnWebsite": "View on the website",
+    "fields": {
+      "property_type": "Type",
+      "bedrooms": "Bedrooms",
+      "bathrooms": "Bathrooms",
+      "size_sqm": "Size",
+      "land_sqm": "Land size",
+      "floor": "Floor",
+      "parking_spaces": "Parking",
+      "year_built": "Year built",
+      "condition": "Condition",
+      "furnished": "Furnished",
+      "payment_terms": "Payment terms",
+      "listed_on": "Listed on",
+      "view": "View",
+      "price_amount": "Price",
+      "price_currency": "Currency",
+      "price_period": "Price period",
+      "deal_type": "Deal type",
+      "title": "Title",
+      "description": "Description",
+      "location": "Area",
+      "ref": "REF",
+      "photos": "Photos",
+      "status": "Status",
+      "category": "Category",
+      "attributes": "Details"
+    },
+    "values": {
+      "property_type": {
+        "apartment": "Apartment",
+        "duplex": "Duplex",
+        "triplex": "Triplex",
+        "penthouse": "Penthouse",
+        "studio": "Studio",
+        "chalet": "Chalet",
+        "villa": "Villa",
+        "house": "House",
+        "townhouse": "Townhouse",
+        "land": "Land",
+        "building": "Building",
+        "office": "Office",
+        "shop": "Shop",
+        "showroom": "Showroom",
+        "warehouse": "Warehouse",
+        "factory": "Factory",
+        "restaurant": "Restaurant",
+        "hotel": "Hotel",
+        "farm": "Farm",
+        "other": "Other"
+      },
+      "condition": {
+        "new": "New",
+        "excellent": "Excellent",
+        "good": "Good",
+        "needs_renovation": "Needs renovation",
+        "under_construction": "Under construction",
+        "shell_and_core": "Shell and core"
+      },
+      "furnished": {
+        "furnished": "Furnished",
+        "semi_furnished": "Semi furnished",
+        "unfurnished": "Unfurnished"
+      }
+    }
+  },
+  "findings": {
+    "kinds": {
+      "confirmed": "Confirmed",
+      "likely": "Likely",
+      "verify": "Check"
+    },
+    "severities": {
+      "serious": "Serious",
+      "missing": "Missing",
+      "polish": "Polish"
+    },
+    "suggested": "Suggested",
+    "listSeparator": ", ",
+    "titleProblems": {
+      "keyword_list": "a keyword list",
+      "all_caps": "in capitals",
+      "repeated_words": "repeated words",
+      "ref_in_title": "has the REF in it"
+    },
+    "checks": {
+      "deal_type_price_sale": "Marked for sale at ${price}, below the ${threshold} sale minimum. It may be a rent.",
+      "deal_type_price_rent": "Marked for rent at ${price}, above the ${threshold} rent maximum. It may be a sale.",
+      "price_per_sqm": "${price} looks like a price per m². For {size} m² the total would be ${total}.",
+      "instalment_price": "${price} is far below similar listings (median ${median}). It may be a down payment or instalment.",
+      "price_outlier_high": "${perSqm} per m² is much higher than similar listings (median ${median}).",
+      "price_outlier_low": "${perSqm} per m² is much lower than similar listings (median ${median}).",
+      "missing_field": "{field} is empty.",
+      "title_format": "The title needs work: {problems}.",
+      "ref_mismatch": "The title mentions {titleRef} but the REF is {ref}.",
+      "duplicate_ref": "{count} listings share this REF.",
+      "shared_cover_photo": "The cover photo is also used on {count} listings.",
+      "possibly_outdated": "Listed {days} days ago ({listedOn}). Is it still available?",
+      "other": "Check {field}."
     }
   }
 }

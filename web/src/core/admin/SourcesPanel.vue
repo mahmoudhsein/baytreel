@@ -15,7 +15,7 @@ import {
 import AppIcon from '@/core/components/AppIcon.vue'
 import { ApiError } from '@/api/client'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
-import { formatDateTime, formatNumber } from './format'
+import { formatDateTime, formatNumber } from '@/core/format'
 
 /** Complete runs are routine; incomplete ones need a look. */
 function runBadge(status: string) {

@@ -16,6 +16,7 @@ async function mountApp(me: Me | null, path = '/') {
       { path: '/', name: 'home', component: page, meta: { titleKey: 'nav.today' } },
       { path: '/sign-in', name: 'sign-in', component: page, meta: { bare: true } },
       { path: '/more', name: 'more', component: page },
+      { path: '/listings', name: 'listings', component: page },
       {
         path: '/settings/profile',
         name: 'settings-profile',
@@ -61,7 +62,7 @@ describe('App shell', () => {
     expect(wrapper.find('[data-test=page-title]').text()).toBe('Today')
     expect(wrapper.find('[data-test=agency]').text()).toContain('Demo Realty')
     expect(wrapper.find('[data-test=admin-link]').exists()).toBe(false)
-    expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'More'])
+    expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'Listings', 'More'])
   })
 
   it('links agency settings in the sidebar and keeps More lit on a phone', async () => {

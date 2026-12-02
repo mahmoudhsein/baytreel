@@ -1,0 +1,235 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { i18n } from '@/i18n'
+import type { Finding, ListingDetail, ListingSummary } from '@/api/listings'
+import ListingsView from '../ListingsView.vue'
+import ListingView from '../ListingView.vue'
+import { findingMessage } from '../findings'
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const summary = (id: string, extra: Partial<ListingSummary> = {}): ListingSummary => ({
+  id,
+  ref: 'CD143282',
+  status: 'active',
+  dealType: 'sale',
+  category: 'apartment',
+  title: 'Apartment for sale in Achrafieh',
+  priceAmount: 250000,
+  priceCurrency: 'USD',
+  location: 'Achrafieh',
+  lastSeenAt: '2026-12-02T02:00:00Z',
+  openFindings: 0,
+  ...extra,
+})
+
+const finding = (extra: Partial<Finding>): Finding => ({
+  id: 'f1',
+  listingId: 'l1',
+  listingRef: 'CD143282',
+  listingTitle: null,
+  checkCode: 'missing_field',
+  checkVersion: 1,
+  kind: 'confirmed',
+  severity: 'missing',
+  source: 'rule',
+  field: 'attributes.bedrooms',
+  currentValue: null,
+  suggestedValue: null,
+  params: {},
+  confidence: null,
+  status: 'open',
+  createdAt: '2026-12-02T02:00:00Z',
+  ...extra,
+})
+
+const page = { template: '<p>page</p>' }
+
+function makeRouter(): Router {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/listings', name: 'listings', component: ListingsView },
+      { path: '/listings/:id', name: 'listing', component: ListingView },
+      { path: '/', name: 'home', component: page },
+    ],
+  })
+}
+
+describe('listings', () => {
+  let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+    fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  async function mountAt(path: string, component: object) {
+    const router = makeRouter()
+    await router.push(path)
+    const wrapper = mount(component, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  it('lists listings with their open findings and pages through them', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ items: [summary('l1', { openFindings: 3 })], total: 120, page: 1, pageSize: 50 }),
+    )
+    const { wrapper, router } = await mountAt('/listings', ListingsView)
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/listings?page=1')
+    expect(wrapper.find('[data-test=listing-l1]').text()).toContain('CD143282')
+    expect(wrapper.find('[data-test=finding-count]').text()).toBe('3')
+    expect(wrapper.find('[data-test=range]').text()).toBe('Showing 1–50 of 120')
+
+    fetchMock.mockResolvedValueOnce(
+      json({ items: [summary('l2')], total: 120, page: 2, pageSize: 50 }),
+    )
+    await wrapper.find('[data-test=next]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.page).toBe('2')
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/listings?page=2')
+  })
+
+  it('filters by chip and searches by REF from the first page', async () => {
+    fetchMock.mockImplementation(async () => json({ items: [], total: 0, page: 1, pageSize: 50 }))
+    const { wrapper } = await mountAt('/listings?page=3', ListingsView)
+
+    await wrapper.find('[data-test=filter-findings]').trigger('click')
+    await flushPromises()
+    expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?hasFindings=true&page=1')
+
+    await wrapper.find('[data-test=search]').setValue(' rh199 ')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?hasFindings=true&ref=rh199&page=1')
+    expect(wrapper.find('[data-test=empty]').text()).toBe('No listings match.')
+  })
+
+  it('shows a listing with facts, findings, history and its page on the website', async () => {
+    const detail: ListingDetail = {
+      id: 'l1',
+      vertical: 'real_estate',
+      ref: 'RH19950',
+      status: 'active',
+      dealType: 'rent',
+      category: 'apartment',
+      title: 'Sea view apartment',
+      description: 'Three bedrooms, parking.',
+      priceAmount: 1450,
+      priceCurrency: 'USD',
+      pricePeriod: 'monthly',
+      location: 'Mar Mikhael',
+      attributes: {
+        property_type: 'apartment',
+        bedrooms: 3,
+        size_sqm: 180,
+        furnished: 'semi_furnished',
+      },
+      photoUrls: ['https://cdn.example/1.jpg'],
+      sources: [
+        {
+          sourceId: 's1',
+          sourceName: 'Website',
+          kind: 'website',
+          url: 'https://agency.example/p/1',
+          lastSeenAt: '2026-12-02T02:00:00Z',
+        },
+      ],
+      firstSeenAt: '2026-10-30T02:00:00Z',
+      lastSeenAt: '2026-12-02T02:00:00Z',
+      updatedAt: '2026-11-28T02:00:00Z',
+    }
+    fetchMock
+      .mockResolvedValueOnce(json(detail))
+      .mockResolvedValueOnce(json([finding({ field: 'attributes.bathrooms' })]))
+      .mockResolvedValueOnce(
+        json([
+          {
+            id: 'v2',
+            changedAt: '2026-11-28T02:00:00Z',
+            actorType: 'sync',
+            actorUserId: null,
+            sourceId: 's1',
+            changedFields: ['price_amount'],
+            before: { price_amount: 1500 },
+            after: { price_amount: 1450 },
+          },
+          {
+            id: 'v1',
+            changedAt: '2026-10-30T02:00:00Z',
+            actorType: 'import',
+            actorUserId: null,
+            sourceId: 's1',
+            changedFields: [],
+            before: null,
+            after: {},
+          },
+        ]),
+      )
+    const { wrapper } = await mountAt('/listings/l1', ListingView)
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      '/api/listings/l1',
+      '/api/listings/l1/findings',
+      '/api/listings/l1/versions',
+    ])
+    expect(wrapper.find('[data-test=price]').text()).toBe('$1,450 / month')
+    const facts = wrapper.find('[data-test=facts]').text()
+    expect(facts).toContain('Apartment')
+    expect(facts).toContain('180 m²')
+    expect(facts).toContain('Semi furnished')
+    expect(facts).toContain('BathroomsEmpty')
+    expect(wrapper.find('[data-test=findings]').text()).toContain('Bathrooms is empty.')
+    const history = wrapper.find('[data-test=history]').text()
+    expect(history).toContain('Changed: Price')
+    expect(history).toContain('First seen')
+    expect(wrapper.find('[data-test=view-on-site]').attributes('href')).toBe(
+      'https://agency.example/p/1',
+    )
+  })
+
+  it('says another agency’s listing is not found', async () => {
+    fetchMock.mockImplementation(async () => json({ status: 404, errorCode: 'not_found' }, 404))
+    const { wrapper } = await mountAt('/listings/l9', ListingView)
+
+    expect(wrapper.find('[role=alert]').exists()).toBe(true)
+  })
+
+  it('words each check from its params', () => {
+    const { t, te } = i18n.global
+    expect(
+      findingMessage(
+        finding({
+          checkCode: 'deal_type_price',
+          currentValue: 'rent',
+          params: { price: '450,000', threshold: '20,000' },
+        }),
+        t,
+        te,
+      ),
+    ).toBe('Marked for rent at $450,000, above the $20,000 rent maximum. It may be a sale.')
+    expect(
+      findingMessage(
+        finding({ checkCode: 'title_format', params: { problems: 'all_caps,ref_in_title' } }),
+        t,
+        te,
+      ),
+    ).toBe('The title needs work: in capitals, has the REF in it.')
+    expect(findingMessage(finding({ checkCode: 'new_check', field: 'title' }), t, te)).toBe(
+      'Check Title.',
+    )
+  })
+})

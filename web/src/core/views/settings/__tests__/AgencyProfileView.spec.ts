@@ -39,7 +39,11 @@ function me(role: MemberRole, extra: Partial<Me> = {}): Me {
 
 function signIn(user: Me) {
   const auth = useAuthStore()
-  auth.signIn({ accessToken: 't', expiresAt: new Date(Date.now() + 60_000).toISOString(), me: user })
+  auth.signIn({
+    accessToken: 't',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    me: user,
+  })
   configureAuth({
     getToken: () => auth.accessToken,
     getAgencyId: () => auth.currentAgency?.id ?? null,

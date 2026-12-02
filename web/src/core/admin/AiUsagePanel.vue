@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { aiUsage, type AiUsage } from '@/api/admin'
 import { errorMessageKey } from '@/api/errors'
-import { formatNumber, formatUsd } from './format'
+import { formatNumber, formatUsd } from '@/core/format'
 
 const { t, locale } = useI18n()
 const rows = ref<AiUsage[]>([])

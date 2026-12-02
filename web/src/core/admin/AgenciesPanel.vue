@@ -13,7 +13,7 @@ import {
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
 import AppIcon from '@/core/components/AppIcon.vue'
-import { formatDateTime, formatNumber } from './format'
+import { formatDateTime, formatNumber } from '@/core/format'
 
 const { t, locale } = useI18n()
 const agencies = ref<AdminAgency[]>([])
