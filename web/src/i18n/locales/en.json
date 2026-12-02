@@ -43,7 +43,9 @@
     "no_file": "Upload a file before syncing this source.",
     "upload_failed": "The upload failed. Try again.",
     "finding_closed": "A later sync resolved this finding, so it no longer needs a decision.",
-    "count_changed": "The findings changed while you were looking. Check the new count and try again."
+    "count_changed": "The findings changed while you were looking. Check the new count and try again.",
+    "already_exported": "This decision was already exported to the agency, so it can no longer be changed here.",
+    "nothing_to_export": "No approved fix is waiting for an export."
   },
   "validation": {
     "required": "Required.",
@@ -489,7 +491,31 @@
       "nextListing": "Next listing",
       "readOnly": "You can see the review, but only agents, managers and owners can decide.",
       "fullListing": "Full listing and history",
-      "hint": "Decisions go to the audit log. Approved changes go into the export for the agency to apply; the next sync checks that they are live."
+      "hint": "Decisions go to the audit log. Approved changes go into the export for the agency to apply; the next sync checks that they are live.",
+      "exported": "Exported"
+    },
+    "exports": {
+      "title": "Export",
+      "open": "Export approved fixes",
+      "waitingLabel": "Ready to export",
+      "fixes": "approved fixes | approved fix | approved fixes",
+      "hint": "The file lists each fix with the listing REF, link, current and new value. The agency applies it on its website or CRM; the next sync checks what went live. Exported decisions are final here.",
+      "language": "File language",
+      "languages": {
+        "en": "English",
+        "ar": "Arabic"
+      },
+      "create": "Nothing to export | Export 1 fix | Export {n} fixes",
+      "managersOnly": "Owners and managers create exports. You can download the ones below.",
+      "history": "Exports",
+      "none": "No exports yet.",
+      "rows": "No fixes | 1 fix | {n} fixes",
+      "status": {
+        "pending": "Preparing",
+        "ready": "Ready",
+        "failed": "Failed"
+      },
+      "download": "Download CSV"
     }
   }
 }

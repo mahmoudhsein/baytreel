@@ -41,6 +41,8 @@ export interface Proposal {
   decidedByUserId: string
   decidedByName: string | null
   decidedAt: string
+  /** An export carried it to the agency; it can no longer be undone. */
+  exported: boolean
 }
 
 export type DecisionAction = 'approve' | 'edit' | 'reject'
@@ -75,3 +77,30 @@ export const bulkApprove = (code: string, expectedCount: number) =>
   postJson<BulkApproveResult>('/api/fix/bulk-approve', { code, expectedCount })
 
 export const undoBulk = (batchId: string) => deleteJson(`/api/fix/bulk/${batchId}`)
+
+export type ExportStatus = 'pending' | 'ready' | 'failed'
+
+/** A file of approved fixes for the agency to apply on its website or CRM. */
+export interface FixExport {
+  id: string
+  status: ExportStatus
+  language: string
+  rows: number
+  requestedByName: string | null
+  requestedAt: string
+  completedAt: string | null
+}
+
+export interface ExportsOverview {
+  /** Approved and edited fixes no export carried yet. */
+  waiting: number
+  items: FixExport[]
+}
+
+export const getExports = () => getJson<ExportsOverview>('/api/fix/exports')
+
+export const createExport = (language: string) =>
+  postJson<FixExport>('/api/fix/exports', { language })
+
+export const getExportDownload = (id: string) =>
+  getJson<{ url: string; fileName: string }>(`/api/fix/exports/${id}/download`)

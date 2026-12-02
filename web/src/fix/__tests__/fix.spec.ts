@@ -8,6 +8,10 @@ import type { Me, MemberRole } from '@/api/auth'
 import { useAuthStore } from '@/core/stores/auth'
 import FixQueueView from '../FixQueueView.vue'
 import FixReviewView from '../FixReviewView.vue'
+import FixExportsView from '../FixExportsView.vue'
+import { openDownload } from '@/core/download'
+
+vi.mock('@/core/download', () => ({ openDownload: vi.fn<(url: string) => void>() }))
 
 function json(status: number, body: unknown = {}) {
   return new Response(status === 204 ? null : JSON.stringify(body), {
@@ -115,6 +119,7 @@ const proposal = (
   decidedByUserId: 'u1',
   decidedByName: 'Rana Khoury',
   decidedAt: '2026-12-02T10:00:00Z',
+  exported: false,
 })
 
 async function mountView(component: object, path: string) {
@@ -123,6 +128,7 @@ async function mountView(component: object, path: string) {
     routes: [
       { path: '/fix/review', name: 'fix-queue', component: FixQueueView },
       { path: '/fix/review/:id', name: 'fix-review', component: FixReviewView },
+      { path: '/fix/exports', name: 'fix-exports', component: FixExportsView },
       { path: '/listings/:id', name: 'listing', component: { template: '<p />' } },
     ],
   })
@@ -402,5 +408,74 @@ describe('Fix review', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.fullPath).toBe('/fix/review/l2')
+  })
+  it('exports approved fixes, waits for the file, and downloads it', async () => {
+    vi.useFakeTimers()
+    try {
+      signIn('manager')
+      const pending = {
+        id: 'e1',
+        status: 'pending',
+        language: 'ar',
+        rows: 3,
+        requestedByName: 'Rana Khoury',
+        requestedAt: '2026-12-02T20:00:00Z',
+        completedAt: null,
+      }
+      let overview: unknown = { waiting: 3, items: [] }
+      answers['GET /api/fix/exports'] = () => json(200, overview)
+      answers['POST /api/fix/exports'] = () => {
+        overview = { waiting: 0, items: [pending] }
+        return json(200, pending)
+      }
+      answers['GET /api/fix/exports/e1/download'] = () =>
+        json(200, { url: 'https://files.example/e1.csv?X-Amz-Signature=x', fileName: 'f.csv' })
+
+      const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+      expect(wrapper.find('[data-test=waiting]').text()).toContain('3')
+      expect(wrapper.find('[data-test=none]').exists()).toBe(true)
+
+      await wrapper.find('[data-test=language]').setValue('ar')
+      expect(wrapper.find('[data-test=create]').text()).toContain('Export 3 fixes')
+      await wrapper.find('[data-test=create]').trigger('click')
+      await flushPromises()
+
+      expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({ language: 'ar' })
+      expect(wrapper.find('[data-test=export-e1] [data-test=status]').text()).toBe('Preparing')
+      expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-test=download]').exists()).toBe(false)
+
+      overview = { waiting: 0, items: [{ ...pending, status: 'ready' }] }
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(wrapper.find('[data-test=export-e1] [data-test=status]').text()).toBe('Ready')
+
+      await wrapper.find('[data-test=download]').trigger('click')
+      await flushPromises()
+      expect(openDownload).toHaveBeenCalledWith('https://files.example/e1.csv?X-Amz-Signature=x')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets agents download exports but not create them', async () => {
+    signIn('agent')
+    answers['GET /api/fix/exports'] = () => json(200, { waiting: 2, items: [] })
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    expect(wrapper.find('[data-test=create]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=managers-only]').exists()).toBe(true)
+  })
+
+  it('shows exported decisions as final', async () => {
+    signIn('agent')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () =>
+      json(200, [{ ...proposal('f1', 'approved', titleFinding.suggestedValue), exported: true }])
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    const card = wrapper.find('[data-test=finding-f1]')
+    expect(card.find('[data-test=exported]').text()).toBe('Exported')
+    expect(card.find('[data-test=undo]').exists()).toBe(false)
   })
 })

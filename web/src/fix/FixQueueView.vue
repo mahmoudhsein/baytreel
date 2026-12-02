@@ -187,6 +187,9 @@ function clearFilters() {
         <div class="muted small">{{ t('fix.queue.openFindings') }}</div>
         <strong class="big num">{{ formatNumber(openTotal, locale) }}</strong>
       </div>
+      <RouterLink :to="{ name: 'fix-exports' }" class="btn btn-small export" data-test="exports-link">
+        <AppIcon name="download" small />{{ t('fix.exports.open') }}
+      </RouterLink>
       <p class="hint">{{ t('fix.queue.hint') }}</p>
     </div>
 
@@ -371,6 +374,10 @@ function clearFilters() {
 
 .big {
   font-size: 24px;
+}
+
+.export {
+  margin-inline-start: auto;
 }
 
 .filters {

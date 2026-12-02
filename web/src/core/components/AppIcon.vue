@@ -16,6 +16,7 @@ const paths = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   check: 'M5 12l5 5L20 7',
   alert: 'M12 3l10 18H2zM12 10v5M12 18h.01',

@@ -11,7 +11,7 @@ import { fieldLabel, findingMessage, kindBadge } from '@/core/listings/findings'
 /**
  * One finding with what to do about it (architecture §5): approve the suggestion, edit then
  * approve, or reject; verify findings (no suggestion) are checked or dismissed. A decision can be
- * undone until it is exported.
+ * undone until it is exported; after that it is final here.
  */
 const props = defineProps<{
   finding: Finding
@@ -110,6 +110,9 @@ const decidedLine = computed(() => {
       <span v-if="statusBadge" :class="['badge', statusBadge.cls]" data-test="status">
         <AppIcon v-if="statusBadge.cls" name="check" small />{{ statusBadge.text }}
       </span>
+      <span v-if="proposal?.exported" class="badge badge-sea" data-test="exported">{{
+        t('fix.review.exported')
+      }}</span>
       <span v-else-if="resolved" class="badge" data-test="status">{{
         t('fix.review.resolved')
       }}</span>
@@ -171,7 +174,7 @@ const decidedLine = computed(() => {
 
     <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
 
-    <div v-if="canDecide && !resolved" class="row wrap actions">
+    <div v-if="canDecide && !resolved && !proposal?.exported" class="row wrap actions">
       <template v-if="proposal">
         <button
           type="button"
