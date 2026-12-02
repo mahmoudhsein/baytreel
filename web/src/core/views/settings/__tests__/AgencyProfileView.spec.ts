@@ -135,14 +135,16 @@ describe('AgencyProfileView', () => {
       me('owner', {
         isPlatformAdmin: true,
         agencies: [],
-        impersonation: {
-          id: 'i1',
-          agencyId: 'a9',
-          agencyName: 'Pilot agency',
-          reason: 'Ticket 12',
-          startedAt: '2026-12-02T10:00:00Z',
-          expiresAt: '2026-12-02T11:00:00Z',
-        },
+        impersonations: [
+          {
+            id: 'i1',
+            agencyId: 'a9',
+            agencyName: 'Pilot agency',
+            reason: 'Ticket 12',
+            startedAt: '2026-12-02T10:00:00Z',
+            expiresAt: '2026-12-02T11:00:00Z',
+          },
+        ],
       }),
     )
     fetchMock.mockResolvedValueOnce(json(200, profile))

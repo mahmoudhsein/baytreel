@@ -56,7 +56,7 @@ async function submitSupport(agency: AdminAgency) {
   supportBusy.value = true
   supportError.value = null
   try {
-    auth.setImpersonation(await startImpersonation(agency.id, supportReason.value.trim()))
+    auth.addImpersonation(await startImpersonation(agency.id, supportReason.value.trim()))
     supportFor.value = null
   } catch (error) {
     supportError.value = fieldErrorKeys(error).reason ?? errorMessageKey(error)

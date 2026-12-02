@@ -133,8 +133,9 @@ export const aiUsage = () => getJson<AiUsage[]>('/api/admin/ai-usage')
 export const startImpersonation = (agencyId: string, reason: string) =>
   postJson<Impersonation>(`/api/admin/agencies/${agencyId}/impersonation`, { reason })
 
-export async function stopImpersonation(): Promise<void> {
-  await request('/api/admin/impersonation', { method: 'DELETE' })
+/** Ends one support view; the admin's other open views stay. */
+export async function stopImpersonation(id: string): Promise<void> {
+  await request(`/api/admin/impersonation/${id}`, { method: 'DELETE' })
 }
 
 interface FileUpload {

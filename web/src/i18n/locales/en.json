@@ -203,7 +203,11 @@
       "cancel": "Cancel",
       "started": "Support view of {agency} is open until {until}.",
       "title": "Open a support view of {agency}",
-      "terms": "Read only for 1 hour. Every page you open is recorded in the agency's audit log."
+      "terms": "Read only for 1 hour. Every page you open is recorded in the agency's audit log.",
+      "views": "Support views",
+      "end": "End",
+      "endNamed": "End the support view of {agency}",
+      "switch": "Switch support view"
     },
     "cancel": "Cancel"
   },
