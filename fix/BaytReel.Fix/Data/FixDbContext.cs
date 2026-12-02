@@ -1,0 +1,22 @@
+using BaytReel.Core.Data;
+using BaytReel.Core.Tenancy;
+using BaytReel.Fix.Proposals;
+using Microsoft.EntityFrameworkCore;
+
+namespace BaytReel.Fix.Data;
+
+/// <summary>The fix schema: Fix's own tables, with their own migrations history. App role only.</summary>
+public sealed class FixDbContext(DbContextOptions<FixDbContext> options, ITenantContext tenant, bool platform)
+    : TenantDbContext(options, tenant, platform)
+{
+    public const string Schema = "fix";
+
+    public DbSet<Proposal> Proposals => Set<Proposal>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(FixDbContext).Assembly);
+        ApplyTenantFilters(modelBuilder);
+    }
+}

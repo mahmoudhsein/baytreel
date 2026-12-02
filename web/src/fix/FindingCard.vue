@@ -1,0 +1,359 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { decide, undoDecision, type DecisionAction, type Proposal } from '@/api/fix'
+import type { Finding } from '@/api/listings'
+import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import AppIcon from '@/core/components/AppIcon.vue'
+import { formatDateTime } from '@/core/format'
+import { fieldLabel, findingMessage, kindBadge } from '@/core/listings/findings'
+
+/**
+ * One finding with what to do about it (architecture §5): approve the suggestion, edit then
+ * approve, or reject; verify findings (no suggestion) are checked or dismissed. A decision can be
+ * undone until it is exported.
+ */
+const props = defineProps<{
+  finding: Finding
+  proposal: Proposal | null
+  canDecide: boolean
+}>()
+
+const emit = defineEmits<{
+  decided: [proposal: Proposal]
+  undone: [findingId: string]
+}>()
+
+const { t, te, locale } = useI18n()
+
+const mode = ref<'idle' | 'edit' | 'reject'>('idle')
+const value = ref('')
+const reason = ref('')
+const busy = ref(false)
+const errorKey = ref<string | null>(null)
+const fieldErrors = ref<Record<string, string>>({})
+
+const isVerify = computed(() => props.finding.kind === 'verify')
+const resolved = computed(() => props.finding.status === 'resolved')
+const canEdit = computed(() => !!props.finding.field)
+const field = computed(() => fieldLabel(props.finding.field, t, te))
+
+function startEdit() {
+  value.value = props.finding.suggestedValue ?? props.finding.currentValue ?? ''
+  fieldErrors.value = {}
+  mode.value = 'edit'
+}
+
+function startReject() {
+  reason.value = ''
+  fieldErrors.value = {}
+  mode.value = 'reject'
+}
+
+async function send(action: DecisionAction, extra: { value?: string; reason?: string } = {}) {
+  busy.value = true
+  errorKey.value = null
+  fieldErrors.value = {}
+  try {
+    const proposal = await decide(props.finding.id, { action, ...extra })
+    mode.value = 'idle'
+    emit('decided', proposal)
+  } catch (error) {
+    fieldErrors.value = fieldErrorKeys(error)
+    if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function undo() {
+  busy.value = true
+  errorKey.value = null
+  try {
+    await undoDecision(props.finding.id)
+    emit('undone', props.finding.id)
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+const statusBadge = computed(() => {
+  const p = props.proposal
+  if (!p) return null
+  if (p.status === 'rejected')
+    return { cls: '', text: isVerify.value ? t('fix.review.dismissed') : t('fix.review.rejected') }
+  return {
+    cls: 'badge-ok',
+    text: isVerify.value ? t('fix.review.followUp') : t('fix.review.approved'),
+  }
+})
+
+const decidedLine = computed(() => {
+  const p = props.proposal
+  if (!p) return ''
+  const when = formatDateTime(p.decidedAt, locale.value)
+  return p.decidedByName ? t('fix.review.decidedBy', { name: p.decidedByName, when }) : when
+})
+</script>
+
+<template>
+  <div :class="['finding', { done: !!proposal || resolved }]" :data-test="`finding-${finding.id}`">
+    <div class="row wrap head">
+      <span :class="['badge', kindBadge[finding.kind]]">{{
+        t(`findings.kinds.${finding.kind}`)
+      }}</span>
+      <span class="badge">{{ t(`findings.severities.${finding.severity}`) }}</span>
+      <span v-if="field" class="muted small">· {{ field }}</span>
+      <span class="spacer"></span>
+      <span v-if="statusBadge" :class="['badge', statusBadge.cls]" data-test="status">
+        <AppIcon v-if="statusBadge.cls" name="check" small />{{ statusBadge.text }}
+      </span>
+      <span v-else-if="resolved" class="badge" data-test="status">{{
+        t('fix.review.resolved')
+      }}</span>
+    </div>
+    <strong class="message">{{ findingMessage(finding, t, te) }}</strong>
+    <p class="muted small why">{{ t(`fix.review.kindWhy.${finding.kind}`) }}</p>
+
+    <div
+      v-if="finding.field && (finding.currentValue || finding.suggestedValue || proposal?.newValue)"
+      class="diff"
+    >
+      <div class="old">
+        <small>{{ t('fix.review.now') }}</small>
+        <bdi dir="auto">{{ finding.currentValue || t('listings.emptyValue') }}</bdi>
+      </div>
+      <div class="new">
+        <small>{{
+          proposal?.status === 'edited' ? t('fix.review.edited') : t('fix.review.proposed')
+        }}</small>
+        <template v-if="mode === 'edit'">
+          <textarea
+            v-model="value"
+            class="input"
+            rows="2"
+            dir="auto"
+            :aria-label="t('fix.review.newValue', { field })"
+            :aria-invalid="!!fieldErrors.value"
+            data-test="edit-value"
+          />
+          <span v-if="fieldErrors.value" class="error-text">{{ t(fieldErrors.value) }}</span>
+        </template>
+        <bdi v-else dir="auto">{{
+          (proposal ? proposal.newValue : finding.suggestedValue) || t('fix.review.noSuggestion')
+        }}</bdi>
+      </div>
+    </div>
+
+    <p v-if="proposal" class="muted small decided" data-test="decided">
+      {{ decidedLine
+      }}<template v-if="proposal.reason">
+        · “<bdi dir="auto">{{ proposal.reason }}</bdi
+        >”</template
+      >
+    </p>
+
+    <div v-if="mode === 'reject'" class="field">
+      <label :for="`reason-${finding.id}`">{{ t('fix.review.reason') }}</label>
+      <input
+        :id="`reason-${finding.id}`"
+        v-model="reason"
+        class="input"
+        maxlength="500"
+        dir="auto"
+        :aria-invalid="!!fieldErrors.reason"
+        data-test="reject-reason"
+      />
+      <span v-if="fieldErrors.reason" class="error-text">{{ t(fieldErrors.reason) }}</span>
+    </div>
+
+    <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
+
+    <div v-if="canDecide && !resolved" class="row wrap actions">
+      <template v-if="proposal">
+        <button
+          type="button"
+          class="btn btn-small btn-ghost"
+          :disabled="busy"
+          data-test="undo"
+          @click="undo"
+        >
+          {{ t('fix.review.undo') }}
+        </button>
+      </template>
+      <template v-else-if="mode === 'edit'">
+        <button
+          type="button"
+          class="btn btn-small btn-ok"
+          :disabled="busy"
+          data-test="save-edit"
+          @click="send('edit', { value })"
+        >
+          <AppIcon name="check" small />{{ t('fix.review.saveApprove') }}
+        </button>
+        <button type="button" class="btn btn-small btn-ghost" @click="mode = 'idle'">
+          {{ t('admin.cancel') }}
+        </button>
+      </template>
+      <template v-else-if="mode === 'reject'">
+        <button
+          type="button"
+          class="btn btn-small btn-danger"
+          :disabled="busy"
+          data-test="confirm-reject"
+          @click="send('reject', { reason: reason || undefined })"
+        >
+          {{ isVerify ? t('fix.review.dismiss') : t('fix.review.reject') }}
+        </button>
+        <button type="button" class="btn btn-small btn-ghost" @click="mode = 'idle'">
+          {{ t('admin.cancel') }}
+        </button>
+      </template>
+      <template v-else-if="isVerify">
+        <button
+          type="button"
+          class="btn btn-small"
+          :disabled="busy"
+          data-test="still-ok"
+          @click="send('reject', { reason: t('fix.review.stillOkReason') })"
+        >
+          {{ t('fix.review.stillOk') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-small"
+          :disabled="busy"
+          data-test="follow-up"
+          @click="send('approve')"
+        >
+          {{ t('fix.review.needsFollowUp') }}
+        </button>
+        <button
+          v-if="canEdit"
+          type="button"
+          class="btn btn-small"
+          :disabled="busy"
+          data-test="edit"
+          @click="startEdit"
+        >
+          {{ t('fix.review.editField') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-small btn-ghost"
+          :disabled="busy"
+          data-test="reject"
+          @click="startReject"
+        >
+          {{ t('fix.review.dismiss') }}
+        </button>
+      </template>
+      <template v-else>
+        <button
+          type="button"
+          class="btn btn-small btn-ok"
+          :disabled="busy"
+          data-test="approve"
+          @click="send('approve')"
+        >
+          <AppIcon name="check" small />{{ t('fix.review.approve') }}
+        </button>
+        <button
+          v-if="canEdit"
+          type="button"
+          class="btn btn-small"
+          :disabled="busy"
+          data-test="edit"
+          @click="startEdit"
+        >
+          {{ t('fix.review.edit') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-small btn-danger"
+          :disabled="busy"
+          data-test="reject"
+          @click="startReject"
+        >
+          {{ t('fix.review.reject') }}
+        </button>
+      </template>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.finding {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.finding.done {
+  background: var(--bg);
+}
+
+.head {
+  gap: 6px;
+}
+
+.message {
+  font-weight: 600;
+}
+
+.why,
+.decided {
+  margin: 0;
+}
+
+.diff {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 620px) {
+  .diff {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.diff > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.diff small {
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.old {
+  background: var(--line2);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--soft) 60%, transparent);
+}
+
+.old small {
+  text-decoration: none;
+}
+
+.new {
+  background: var(--ok-tint);
+}
+
+.actions {
+  gap: 6px;
+}
+</style>

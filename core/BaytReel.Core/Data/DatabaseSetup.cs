@@ -92,7 +92,11 @@ public static class DatabaseSetup
     }
 
     /// <summary>Applies pending migrations as the table owner (dev startup, deploy job, tests).</summary>
-    public static async Task MigrateAsync(IConfiguration configuration, CancellationToken cancellationToken = default)
+    public static async Task MigrateAsync(IConfiguration configuration, CancellationToken cancellationToken = default) =>
+        await MigrateAsync(configuration, [], cancellationToken);
+
+    /// <summary>Applies the core's pending migrations, then each product module's (own schema and history).</summary>
+    public static async Task MigrateAsync(IConfiguration configuration, IEnumerable<ModuleDatabase> modules, CancellationToken cancellationToken = default)
     {
         var connectionString = configuration.GetConnectionString(MigrationsConnection);
         if (string.IsNullOrEmpty(connectionString))
@@ -104,6 +108,12 @@ public static class DatabaseSetup
         Configure(options, connectionString);
         await using var db = new CoreDbContext(options.Options, new TenantContext(), platform: true);
         await db.Database.MigrateAsync(cancellationToken);
+        foreach (var module in modules)
+        {
+            await using var moduleDb = module.CreateForMigrations(connectionString);
+            await moduleDb.Database.MigrateAsync(cancellationToken);
+        }
+
         // Types created by migrations (enums, extensions) must be reloaded by pooled connections.
         NpgsqlConnection.ClearAllPools();
     }

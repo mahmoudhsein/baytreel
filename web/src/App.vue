@@ -1,15 +1,23 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
 import { useAuthStore } from '@/core/stores/auth'
+import { useAgencyStore } from '@/core/stores/agency'
 import { signOutSession } from '@/api/auth'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const agencyStore = useAgencyStore()
+// Products decide which areas the navigation shows; reload them when the agency changes.
+watch(
+  () => (auth.isAuthenticated ? (auth.currentAgency?.id ?? null) : null),
+  (id) => void agencyStore.load(id),
+  { immediate: true },
+)
 const route = useRoute()
 const router = useRouter()
 
@@ -22,7 +30,12 @@ interface NavItem {
 // Product areas join this list as they're built; an agency only sees products it has.
 const homeNav: NavItem = { name: 'home', icon: 'home', labelKey: 'nav.today' }
 const listingsNav: NavItem = { name: 'listings', icon: 'list', labelKey: 'nav.listings' }
-const agencyNav = computed<NavItem[]>(() => [homeNav, ...(auth.currentAgency ? [listingsNav] : [])])
+const reviewNav: NavItem = { name: 'fix-queue', icon: 'check', labelKey: 'nav.review' }
+const agencyNav = computed<NavItem[]>(() => [
+  homeNav,
+  ...(auth.currentAgency && agencyStore.has('fix') ? [reviewNav] : []),
+  ...(auth.currentAgency ? [listingsNav] : []),
+])
 const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
 const settingsNav: NavItem = { name: 'settings-profile', icon: 'gear', labelKey: 'nav.settings' }
 

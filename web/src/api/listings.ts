@@ -112,6 +112,8 @@ export const getListing = (id: string) => getJson<ListingDetail>(`/api/listings/
 export const getListingVersions = (id: string) =>
   getJson<ListingVersion[]>(`/api/listings/${id}/versions`)
 
-export const getListingFindings = (id: string) => getJson<Finding[]>(`/api/listings/${id}/findings`)
+/** Open findings, or every finding (decided and resolved ones too) with `all`. */
+export const getListingFindings = (id: string, all = false) =>
+  getJson<Finding[]>(`/api/listings/${id}/findings${all ? '?status=all' : ''}`)
 
 export const getFindingSummary = () => getJson<FindingSummary>('/api/findings/summary')

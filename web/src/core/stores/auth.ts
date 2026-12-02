@@ -74,6 +74,14 @@ export const useAuthStore = defineStore('auth', () => {
       (currentAgency.value.role === 'owner' || currentAgency.value.role === 'manager'),
   )
 
+  /** Agents and up decide on findings (Fix review); viewers and support views only read. */
+  const canReview = computed(
+    () =>
+      !!currentAgency.value &&
+      !currentAgency.value.readOnly &&
+      currentAgency.value.role !== 'viewer',
+  )
+
   /** Records the admin's support view after it starts or stops on the server. */
   function setImpersonation(value: Impersonation | null) {
     if (me.value) me.value = { ...me.value, impersonation: value }
@@ -124,6 +132,7 @@ export const useAuthStore = defineStore('auth', () => {
     impersonation,
     currentAgency,
     canManageAgency,
+    canReview,
     setImpersonation,
     signIn,
     signOut,

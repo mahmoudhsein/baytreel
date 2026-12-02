@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BaytReel.Core\BaytReel.Core.csproj" />
+    <ProjectReference Include="..\..\fix\BaytReel.Fix\BaytReel.Fix.csproj" />
   </ItemGroup>
 
 </Project>

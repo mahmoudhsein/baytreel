@@ -3,6 +3,7 @@ using BaytReel.Core.Common;
 using BaytReel.Api;
 using BaytReel.Core.Data;
 using BaytReel.Core.Web;
+using BaytReel.Fix;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,6 +19,7 @@ builder.Services.ConfigureHttpJsonOptions(options => JsonDefaults.Configure(opti
 
 builder.Services.AddBaytReelCore(builder.Configuration);
 builder.Services.AddBaytReelCoreApi(builder.Configuration, builder.Environment);
+builder.Services.AddFix();
 
 builder.Services.AddHealthChecks()
     .AddNpgSql(GetConnectionString, name: "postgres", tags: ["ready"]);
@@ -35,13 +37,13 @@ var app = builder.Build();
 if (args.Contains("--migrate"))
 {
     await DatabaseSetup.PrepareAsync(app.Configuration);
-    await DatabaseSetup.MigrateAsync(app.Configuration);
+    await DatabaseSetup.MigrateAsync(app.Configuration, app.Services.GetServices<ModuleDatabase>());
     return;
 }
 
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
-    await DatabaseSetup.MigrateAsync(app.Configuration);
+    await DatabaseSetup.MigrateAsync(app.Configuration, app.Services.GetServices<ModuleDatabase>());
 }
 
 if (app.Environment.IsDevelopment())
@@ -67,6 +69,7 @@ app.MapGet("/api/info", (IHostEnvironment env) => new { name = "BaytReel API", e
     .WithName("GetInfo");
 
 app.MapCoreEndpoints();
+app.MapFixEndpoints();
 app.MapWebAppFallback();
 
 app.Run();
