@@ -8,23 +8,35 @@ import { resolveNavigation } from './guard'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'home', component: HomeView },
+    {
+      path: '/',
+      name: 'home',
+      component: HomeView,
+      meta: { requiresAuth: true, titleKey: 'nav.today' },
+    },
     {
       path: '/sign-in',
       name: 'sign-in',
       component: () => import('@/core/views/SignInView.vue'),
-      meta: { guestOnly: true },
+      meta: { guestOnly: true, bare: true },
+    },
+    {
+      path: '/more',
+      name: 'more',
+      component: () => import('@/core/views/MoreView.vue'),
+      meta: { requiresAuth: true, titleKey: 'nav.more' },
     },
     {
       path: '/admin',
       name: 'admin',
       component: () => import('@/core/views/AdminView.vue'),
-      meta: { requiresAdmin: true },
+      meta: { requiresAdmin: true, titleKey: 'nav.admin' },
     },
     {
       path: '/:path(.*)*',
       name: 'not-found',
       component: () => import('@/core/views/NotFoundView.vue'),
+      meta: { titleKey: 'notFound.title' },
     },
   ],
 })

@@ -301,7 +301,7 @@ async function submit() {
         <textarea
           id="source-config"
           v-model="form.config"
-          class="input"
+          class="input code"
           dir="ltr"
           spellcheck="false"
         />

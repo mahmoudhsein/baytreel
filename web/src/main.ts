@@ -1,3 +1,4 @@
+import '@fontsource-variable/readex-pro'
 import './assets/main.css'
 
 import { createApp } from 'vue'

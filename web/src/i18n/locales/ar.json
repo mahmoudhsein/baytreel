@@ -9,11 +9,11 @@
     "ar": "العربية"
   },
   "home": {
-    "title": "BaytReel للوكالات",
-    "intro": "Fix وStudio وAssistant على منصة واحدة. سجّل الدخول برقم واتساب.",
-    "apiStatus": "حالة الخدمة",
-    "apiOk": "تعمل",
-    "apiDown": "غير متاحة"
+    "hello": "أهلًا بك في BaytReel",
+    "helloName": "أهلًا {name}",
+    "yourAgencies": "وكالتك",
+    "noAgency": "لم تُجهَّز وكالتك على BaytReel بعد. سنُعلمك على واتساب عندما تصبح جاهزة.",
+    "adminHint": "الوكالات ومصادر العقارات والمهام واستخدام الذكاء الاصطناعي"
   },
   "products": {
     "fix": "BaytReel Fix",
@@ -57,7 +57,11 @@
   "nav": {
     "admin": "الإدارة",
     "signIn": "تسجيل الدخول",
-    "signOut": "تسجيل الخروج"
+    "signOut": "تسجيل الخروج",
+    "today": "اليوم",
+    "more": "المزيد",
+    "main": "القائمة الرئيسية",
+    "staff": "فريق BaytReel"
   },
   "notFound": {
     "title": "الصفحة غير موجودة",
@@ -65,7 +69,7 @@
     "home": "العودة إلى البداية"
   },
   "signIn": {
-    "title": "تسجيل الدخول إلى BaytReel",
+    "title": "سجّل الدخول إلى وكالتك",
     "phone": "رقم واتساب",
     "phonePlaceholder": "03 123 456 أو ‎+961 3 123 456",
     "phoneHint": "نرسل رمزًا من 6 أرقام إلى هذا الرقم على واتساب.",
@@ -76,7 +80,9 @@
     "resend": "أرسل رمزًا جديدًا",
     "resendIn": "رمز جديد بعد {seconds} ث",
     "codeResent": "رمز جديد في الطريق.",
-    "changeNumber": "تغيير الرقم"
+    "changeNumber": "تغيير الرقم",
+    "subtitle": "نرسل رمزًا إلى واتساب الخاص بك.",
+    "codeTitle": "أدخل الرمز"
   },
   "admin": {
     "title": "الإدارة",
@@ -188,5 +194,11 @@
       "cancel": "إلغاء",
       "started": "عرض الدعم لحساب {agency} مفتوح حتى {until}."
     }
+  },
+  "roles": {
+    "owner": "مالك",
+    "manager": "مدير",
+    "agent": "وكيل",
+    "viewer": "مُشاهد"
   }
 }
