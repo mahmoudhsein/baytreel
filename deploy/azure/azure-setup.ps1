@@ -31,9 +31,9 @@ param(
     [string]$Prefix = 'baytreel',
     [string]$Environment = 'staging',
     [string]$GitHubRepo = 'mahmoudhsein/baytreel',
-    # The subject GitHub puts in the deploy job's login token. A failed deploy login prints the exact
-    # value to use (newer repositories use a format with owner and repo IDs).
-    [string]$GitHubOidcSubject = 'repo:mahmoudhsein/baytreel:environment:staging'
+    # The subject GitHub puts in the deploy job's login token. This repository's tokens use the format
+    # with owner and repo IDs; a failed deploy login prints the exact value to use.
+    [string]$GitHubOidcSubject = 'repo:mahmoudhsein@16366192/baytreel@1477624129:environment:staging'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -329,7 +329,14 @@ if (-not ($credentials | Where-Object { $_.subject -eq $GitHubOidcSubject })) {
     try {
         $credential = @{ name = "github-$Environment"; issuer = 'https://token.actions.githubusercontent.com'; subject = $GitHubOidcSubject; audiences = @('api://AzureADTokenExchange') }
         [IO.File]::WriteAllText($credFile, (ConvertTo-Json $credential -Depth 3))
-        Invoke-Az ad app federated-credential create --id $clientId --parameters "@$credFile" | Out-Null
+        # A credential of this name with an older subject is updated in place (names are unique).
+        $sameName = $credentials | Where-Object { $_.name -eq $credential.name } | Select-Object -First 1
+        if ($sameName) {
+            Invoke-Az ad app federated-credential update --id $clientId --federated-credential-id $sameName.id --parameters "@$credFile" | Out-Null
+        }
+        else {
+            Invoke-Az ad app federated-credential create --id $clientId --parameters "@$credFile" | Out-Null
+        }
     }
     finally {
         Remove-Item $credFile -Force -ErrorAction SilentlyContinue
