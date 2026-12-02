@@ -27,6 +27,14 @@ async function signOut() {
     </div>
 
     <div class="card list">
+      <RouterLink
+        v-if="auth.currentAgency"
+        :to="{ name: 'settings-profile' }"
+        class="item"
+        data-test="more-profile"
+      >
+        <AppIcon name="gear" /><span class="spacer">{{ t('nav.profile') }}</span>
+      </RouterLink>
       <RouterLink v-if="auth.isPlatformAdmin" :to="{ name: 'admin' }" class="item">
         <AppIcon name="shield" /><span class="spacer">{{ t('nav.admin') }}</span>
       </RouterLink>

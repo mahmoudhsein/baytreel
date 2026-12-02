@@ -61,7 +61,9 @@
     "today": "Today",
     "more": "More",
     "main": "Main",
-    "staff": "BaytReel staff"
+    "staff": "BaytReel staff",
+    "settings": "Settings",
+    "profile": "Agency profile"
   },
   "notFound": {
     "title": "Page not found",
@@ -202,5 +204,36 @@
     "manager": "Manager",
     "agent": "Agent",
     "viewer": "Viewer"
+  },
+  "settings": {
+    "profile": {
+      "title": "Agency profile",
+      "tabs": {
+        "brand": "Brand",
+        "contacts": "Contacts",
+        "rules": "Listing rules"
+      },
+      "hasErrors": "This tab has errors",
+      "managersOnly": "Only the agency owner or a manager can change the profile.",
+      "nameEn": "Name in English",
+      "nameAr": "Name in Arabic",
+      "color": "Brand colour",
+      "colorPicker": "Pick a colour",
+      "colorHint": "Used on posts and documents BaytReel makes for you, as #RRGGBB.",
+      "officePhones": "Office phones",
+      "officePhoneN": "Office phone {n}",
+      "remove": "Remove",
+      "addPhone": "Add a phone",
+      "whatsApp": "WhatsApp number",
+      "whatsAppHint": "The number clients reach the agency on.",
+      "website": "Website",
+      "address": "Office address",
+      "addressHint": "Shown on documents; the area is enough.",
+      "refPattern": "REF pattern",
+      "refPatternHint": "A regular expression for your listing references. Name a group \"agent\" if the REF starts with the agent's initials.",
+      "refPatternInvalid": "This is not a valid pattern.",
+      "saved": "Profile saved.",
+      "save": "Save"
+    }
   }
 }

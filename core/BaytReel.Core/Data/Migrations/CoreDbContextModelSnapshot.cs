@@ -414,11 +414,6 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("display_name_en");
 
-                    b.Property<string>("DisplayNameFr")
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)")
-                        .HasColumnName("display_name_fr");
-
                     b.Property<string>("LogoKey")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")

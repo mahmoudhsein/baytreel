@@ -1,0 +1,347 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { getAgencyProfile, updateAgencyProfile, type AgencyProfile } from '@/api/agency'
+import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { useAuthStore } from '@/core/stores/auth'
+import AppIcon from '@/core/components/AppIcon.vue'
+
+const { t } = useI18n()
+const auth = useAuthStore()
+
+// Voice and templates join with Studio (architecture §4.3a); price rules with Fix.
+const tabs = ['brand', 'contacts', 'rules'] as const
+type Tab = (typeof tabs)[number]
+const fieldsByTab: Record<Tab, string[]> = {
+  brand: ['displayNameEn', 'displayNameAr', 'primaryColor'],
+  contacts: ['officePhones', 'whatsAppNumber', 'website', 'addressLine'],
+  rules: ['refPattern'],
+}
+const MAX_PHONES = 5
+
+const active = ref<Tab>('brand')
+const loading = ref(true)
+const saving = ref(false)
+const saved = ref(false)
+const errorKey = ref<string | null>(null)
+const fieldErrors = ref<Record<string, string>>({})
+
+const form = reactive({
+  displayNameEn: '',
+  displayNameAr: '',
+  primaryColor: '',
+  officePhones: [''] as string[],
+  whatsAppNumber: '',
+  website: '',
+  addressLine: '',
+  refPattern: '',
+})
+
+const readOnly = computed(() => !auth.canManageAgency)
+const tabHasError = (tab: Tab) => fieldsByTab[tab].some((f) => fieldErrors.value[f])
+const colorValid = computed(() => /^#[0-9a-fA-F]{6}$/.test(form.primaryColor))
+
+function fill(profile: AgencyProfile) {
+  form.displayNameEn = profile.displayNameEn ?? ''
+  form.displayNameAr = profile.displayNameAr ?? ''
+  form.primaryColor = profile.primaryColor ?? ''
+  form.officePhones = profile.officePhones?.length ? [...profile.officePhones] : ['']
+  form.whatsAppNumber = profile.whatsAppNumber ?? ''
+  form.website = profile.website ?? ''
+  form.addressLine = profile.addressLine ?? ''
+  form.refPattern = profile.refPattern ?? ''
+}
+
+const orNull = (value: string) => value.trim() || null
+
+onMounted(async () => {
+  try {
+    fill(await getAgencyProfile())
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  } finally {
+    loading.value = false
+  }
+})
+
+async function save() {
+  saving.value = true
+  saved.value = false
+  errorKey.value = null
+  fieldErrors.value = {}
+  try {
+    fill(
+      await updateAgencyProfile({
+        displayNameEn: orNull(form.displayNameEn),
+        displayNameAr: orNull(form.displayNameAr),
+        primaryColor: orNull(form.primaryColor),
+        officePhones: form.officePhones.map((p) => p.trim()).filter(Boolean),
+        whatsAppNumber: orNull(form.whatsAppNumber),
+        website: orNull(form.website),
+        addressLine: orNull(form.addressLine),
+        refPattern: orNull(form.refPattern),
+      }),
+    )
+    saved.value = true
+  } catch (error) {
+    fieldErrors.value = fieldErrorKeys(error)
+    const firstTab = tabs.find(tabHasError)
+    if (firstTab) active.value = firstTab
+    else errorKey.value = errorMessageKey(error)
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="stack">
+    <p v-if="auth.currentAgency?.readOnly" class="banner" data-test="read-only">
+      <AppIcon name="eye" />{{ t('errors.impersonation_read_only') }}
+    </p>
+    <p v-else-if="readOnly" class="banner banner-sea" data-test="read-only">
+      <AppIcon name="shield" />{{ t('settings.profile.managersOnly') }}
+    </p>
+
+    <nav class="tabs" role="tablist">
+      <button
+        v-for="tab in tabs"
+        :key="tab"
+        type="button"
+        role="tab"
+        class="tab"
+        :aria-selected="active === tab"
+        :data-test="`tab-${tab}`"
+        @click="active = tab"
+      >
+        {{ t(`settings.profile.tabs.${tab}`) }}
+        <span v-if="tabHasError(tab)" class="tab-error" :aria-label="t('settings.profile.hasErrors')"
+          >!</span
+        >
+      </button>
+    </nav>
+
+    <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
+    <form v-else class="stack" novalidate data-test="profile-form" @submit.prevent="save">
+      <fieldset class="card stack" :disabled="readOnly">
+        <template v-if="active === 'brand'">
+          <div class="form-grid">
+            <div class="field">
+              <label for="name-en">{{ t('settings.profile.nameEn') }}</label>
+              <input
+                id="name-en"
+                v-model="form.displayNameEn"
+                class="input"
+                dir="ltr"
+                maxlength="120"
+                :aria-invalid="!!fieldErrors.displayNameEn"
+              />
+              <p v-if="fieldErrors.displayNameEn" class="error-text">
+                {{ t(fieldErrors.displayNameEn) }}
+              </p>
+            </div>
+            <div class="field">
+              <label for="name-ar">{{ t('settings.profile.nameAr') }}</label>
+              <input
+                id="name-ar"
+                v-model="form.displayNameAr"
+                class="input"
+                dir="rtl"
+                lang="ar"
+                maxlength="120"
+                :aria-invalid="!!fieldErrors.displayNameAr"
+              />
+              <p v-if="fieldErrors.displayNameAr" class="error-text">
+                {{ t(fieldErrors.displayNameAr) }}
+              </p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="color">{{ t('settings.profile.color') }}</label>
+            <div class="row">
+              <input
+                :value="colorValid ? form.primaryColor : '#0c4a6e'"
+                type="color"
+                class="swatch"
+                :aria-label="t('settings.profile.colorPicker')"
+                @input="form.primaryColor = ($event.target as HTMLInputElement).value"
+              />
+              <input
+                id="color"
+                v-model="form.primaryColor"
+                class="input hex"
+                dir="ltr"
+                maxlength="7"
+                placeholder="#1d3b2f"
+                :aria-invalid="!!fieldErrors.primaryColor"
+                data-test="color"
+              />
+            </div>
+            <p class="hint">{{ t('settings.profile.colorHint') }}</p>
+            <p v-if="fieldErrors.primaryColor" class="error-text">
+              {{ t(fieldErrors.primaryColor) }}
+            </p>
+          </div>
+        </template>
+
+        <template v-else-if="active === 'contacts'">
+          <div class="field">
+            <label for="phone-0">{{ t('settings.profile.officePhones') }}</label>
+            <div v-for="(_, i) in form.officePhones" :key="i" class="row">
+              <input
+                :id="`phone-${i}`"
+                v-model="form.officePhones[i]"
+                class="input"
+                type="tel"
+                dir="ltr"
+                :aria-label="i ? t('settings.profile.officePhoneN', { n: i + 1 }) : undefined"
+                :aria-invalid="!!fieldErrors.officePhones"
+                :data-test="`phone-${i}`"
+              />
+              <button
+                v-if="form.officePhones.length > 1"
+                type="button"
+                class="btn btn-ghost btn-small"
+                @click="form.officePhones.splice(i, 1)"
+              >
+                {{ t('settings.profile.remove') }}
+              </button>
+            </div>
+            <div>
+              <button
+                v-if="form.officePhones.length < MAX_PHONES"
+                type="button"
+                class="btn btn-small"
+                data-test="add-phone"
+                @click="form.officePhones.push('')"
+              >
+                <AppIcon name="plus" small />{{ t('settings.profile.addPhone') }}
+              </button>
+            </div>
+            <p v-if="fieldErrors.officePhones" class="error-text">
+              {{ t(fieldErrors.officePhones) }}
+            </p>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="whatsapp">{{ t('settings.profile.whatsApp') }}</label>
+              <input
+                id="whatsapp"
+                v-model="form.whatsAppNumber"
+                class="input"
+                type="tel"
+                dir="ltr"
+                :aria-invalid="!!fieldErrors.whatsAppNumber"
+                data-test="whatsapp"
+              />
+              <p class="hint">{{ t('settings.profile.whatsAppHint') }}</p>
+              <p v-if="fieldErrors.whatsAppNumber" class="error-text" data-test="whatsapp-error">
+                {{ t(fieldErrors.whatsAppNumber) }}
+              </p>
+            </div>
+            <div class="field">
+              <label for="website">{{ t('settings.profile.website') }}</label>
+              <input
+                id="website"
+                v-model="form.website"
+                class="input"
+                type="url"
+                dir="ltr"
+                placeholder="https://"
+                :aria-invalid="!!fieldErrors.website"
+              />
+              <p v-if="fieldErrors.website" class="error-text">{{ t(fieldErrors.website) }}</p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="address">{{ t('settings.profile.address') }}</label>
+            <input
+              id="address"
+              v-model="form.addressLine"
+              class="input"
+              dir="auto"
+              maxlength="200"
+              :aria-invalid="!!fieldErrors.addressLine"
+            />
+            <p class="hint">{{ t('settings.profile.addressHint') }}</p>
+            <p v-if="fieldErrors.addressLine" class="error-text">
+              {{ t(fieldErrors.addressLine) }}
+            </p>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="field">
+            <label for="ref-pattern">{{ t('settings.profile.refPattern') }}</label>
+            <input
+              id="ref-pattern"
+              v-model="form.refPattern"
+              class="input code"
+              dir="ltr"
+              spellcheck="false"
+              placeholder="^(?<agent>[A-Z]{2})\d{4,6}$"
+              :aria-invalid="!!fieldErrors.refPattern"
+            />
+            <p class="hint">{{ t('settings.profile.refPatternHint') }}</p>
+            <p v-if="fieldErrors.refPattern" class="error-text">
+              {{ t('settings.profile.refPatternInvalid') }}
+            </p>
+          </div>
+        </template>
+      </fieldset>
+
+      <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
+      <p v-if="saved" class="banner banner-ok" role="status" data-test="saved">
+        <AppIcon name="check" />{{ t('settings.profile.saved') }}
+      </p>
+      <div v-if="!readOnly" class="row save">
+        <button class="btn btn-primary" type="submit" :disabled="saving" data-test="save">
+          {{ t('settings.profile.save') }}
+        </button>
+      </div>
+    </form>
+  </section>
+</template>
+
+<style scoped>
+fieldset {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.tab-error {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  background: var(--coral);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.swatch {
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.hex {
+  max-inline-size: 10rem;
+}
+
+.input.code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 15px;
+}
+
+.save {
+  justify-content: flex-end;
+}
+</style>

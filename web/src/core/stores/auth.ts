@@ -1,9 +1,23 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { getMe, type Impersonation, type Me, type VerifyOtpResponse } from '@/api/auth'
+import {
+  getMe,
+  type Impersonation,
+  type Me,
+  type MemberRole,
+  type VerifyOtpResponse,
+} from '@/api/auth'
 import { ApiError } from '@/api/client'
 
 const STORAGE_KEY = 'baytreel.session'
+
+export interface CurrentAgency {
+  id: string
+  name: string
+  role: MemberRole
+  /** A platform admin's support view: every write is refused. */
+  readOnly: boolean
+}
 
 interface StoredSession {
   accessToken: string
@@ -41,6 +55,24 @@ export const useAuthStore = defineStore('auth', () => {
   )
   const isPlatformAdmin = computed(() => me.value?.isPlatformAdmin ?? false)
   const impersonation = computed(() => me.value?.impersonation ?? null)
+
+  /**
+   * The agency the app works in: the one a support view opened (read-only), otherwise the user's
+   * first agency. Switching between several agencies comes later.
+   */
+  const currentAgency = computed<CurrentAgency | null>(() => {
+    const view = impersonation.value
+    if (view) return { id: view.agencyId, name: view.agencyName, role: 'viewer', readOnly: true }
+    const first = me.value?.agencies[0]
+    return first ? { id: first.id, name: first.name, role: first.role, readOnly: false } : null
+  })
+  /** Owners and managers change agency settings; support views never write. */
+  const canManageAgency = computed(
+    () =>
+      !!currentAgency.value &&
+      !currentAgency.value.readOnly &&
+      (currentAgency.value.role === 'owner' || currentAgency.value.role === 'manager'),
+  )
 
   /** Records the admin's support view after it starts or stops on the server. */
   function setImpersonation(value: Impersonation | null) {
@@ -90,6 +122,8 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     isPlatformAdmin,
     impersonation,
+    currentAgency,
+    canManageAgency,
     setImpersonation,
     signIn,
     signOut,
