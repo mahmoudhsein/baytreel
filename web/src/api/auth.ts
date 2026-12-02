@@ -16,8 +16,8 @@ export interface Me {
   language: string
   isPlatformAdmin: boolean
   agencies: MyAgency[]
-  /** A platform admin's open support view of an agency (read-only), if any. */
-  impersonation?: Impersonation | null
+  /** A platform admin's open support views (read-only), one per agency, oldest first. */
+  impersonations?: Impersonation[]
 }
 
 export interface Impersonation {

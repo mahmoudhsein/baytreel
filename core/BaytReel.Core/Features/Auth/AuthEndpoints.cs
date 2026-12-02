@@ -23,8 +23,8 @@ public sealed record VerifyOtpResponse(string AccessToken, DateTimeOffset Expire
 
 public sealed record MeResponse(Guid Id, string PhoneNumber, string? Name, string Language, bool IsPlatformAdmin, IReadOnlyList<MyAgency> Agencies)
 {
-    /// <summary>The admin's active support view, shown as a banner in the web app.</summary>
-    public ImpersonationResponse? Impersonation { get; init; }
+    /// <summary>The admin's open support views (one per agency), listed in the web app's side menu.</summary>
+    public IReadOnlyList<ImpersonationResponse> Impersonations { get; init; } = [];
 }
 
 public sealed record MyAgency(Guid Id, string Name, string Slug, MemberRole Role);
@@ -185,7 +185,7 @@ public static class AuthEndpoints
         var isAdmin = admin.IsAdmin(user.PhoneNumber);
         return new MeResponse(user.Id, user.PhoneNumber, user.Name, user.Language, isAdmin, agencies)
         {
-            Impersonation = isAdmin ? await ImpersonationAccess.CurrentForAsync(db, user.Id, now, cancellationToken) : null,
+            Impersonations = isAdmin ? await ImpersonationAccess.ListForAsync(db, user.Id, now, cancellationToken) : [],
         };
     }
 }

@@ -10,6 +10,8 @@ import {
 import { ApiError } from '@/api/client'
 
 const STORAGE_KEY = 'baytreel.session'
+/** The agency last chosen in the side menu, so a reload stays on it. */
+const AGENCY_KEY = 'baytreel.agency'
 
 export interface CurrentAgency {
   id: string
@@ -30,6 +32,23 @@ function readSession(): StoredSession | null {
     return raw ? (JSON.parse(raw) as StoredSession) : null
   } catch {
     return null
+  }
+}
+
+function readAgency(): string | null {
+  try {
+    return localStorage.getItem(AGENCY_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeAgency(id: string | null) {
+  try {
+    if (id) localStorage.setItem(AGENCY_KEY, id)
+    else localStorage.removeItem(AGENCY_KEY)
+  } catch {
+    // Without storage the choice lasts until the tab closes.
   }
 }
 
@@ -54,12 +73,20 @@ export const useAuthStore = defineStore('auth', () => {
     () => !!session.value && new Date(session.value.expiresAt).getTime() > Date.now(),
   )
   const isPlatformAdmin = computed(() => me.value?.isPlatformAdmin ?? false)
-  const impersonation = computed(() => me.value?.impersonation ?? null)
+  const impersonations = computed(() => me.value?.impersonations ?? [])
+  const selectedAgencyId = ref<string | null>(readAgency())
 
   /**
-   * The agency the app works in: the one a support view opened (read-only), otherwise the user's
-   * first agency. Switching between several agencies comes later.
+   * The open support view the app is showing, if any: the one chosen in the side menu, otherwise the
+   * last one opened. Support views are read-only.
    */
+  const impersonation = computed<Impersonation | null>(() => {
+    const views = impersonations.value
+    if (views.length === 0) return null
+    return views.find((v) => v.agencyId === selectedAgencyId.value) ?? views[views.length - 1]!
+  })
+
+  /** The agency the app works in: the support view being shown, otherwise the user's first agency. */
   const currentAgency = computed<CurrentAgency | null>(() => {
     const view = impersonation.value
     if (view) return { id: view.agencyId, name: view.agencyName, role: 'viewer', readOnly: true }
@@ -74,9 +101,24 @@ export const useAuthStore = defineStore('auth', () => {
       (currentAgency.value.role === 'owner' || currentAgency.value.role === 'manager'),
   )
 
-  /** Records the admin's support view after it starts or stops on the server. */
-  function setImpersonation(value: Impersonation | null) {
-    if (me.value) me.value = { ...me.value, impersonation: value }
+  /** Shows this agency's support view. */
+  function selectAgency(agencyId: string) {
+    selectedAgencyId.value = agencyId
+    writeAgency(agencyId)
+  }
+
+  /** Records a support view that started on the server (replacing that agency's old one) and shows it. */
+  function addImpersonation(view: Impersonation) {
+    if (!me.value) return
+    const others = impersonations.value.filter((v) => v.agencyId !== view.agencyId)
+    me.value = { ...me.value, impersonations: [...others, view] }
+    selectAgency(view.agencyId)
+  }
+
+  /** Forgets a support view that ended on the server. */
+  function removeImpersonation(id: string) {
+    if (!me.value) return
+    me.value = { ...me.value, impersonations: impersonations.value.filter((v) => v.id !== id) }
   }
 
   function signIn(result: VerifyOtpResponse) {
@@ -121,10 +163,13 @@ export const useAuthStore = defineStore('auth', () => {
     meUnavailable,
     isAuthenticated,
     isPlatformAdmin,
+    impersonations,
     impersonation,
     currentAgency,
     canManageAgency,
-    setImpersonation,
+    selectAgency,
+    addImpersonation,
+    removeImpersonation,
     signIn,
     signOut,
     ensureMeLoaded,

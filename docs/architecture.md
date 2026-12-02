@@ -323,6 +323,8 @@ and open findings), sources (health of every agency's sources from `GET /api/adm
 dead jobs (retry), and this month's AI usage per agency. "Support view" on an agency row opens
 support impersonation (§9): the admin gives a reason, then sends `X-Agency-Id` for that agency and
 is treated as a viewer for an hour (`Impersonation:Lifetime`), while a banner names the agency.
+Several agencies can be open at once (one view per agency); the side menu lists them to switch
+between or end each one.
 
 **Fetching safely.** The website fetcher is an outbound boundary, so it is locked down against
 SSRF: only `http(s)` on ports 80/443, only hosts on the source's allow-list (the agency's domains and
@@ -713,7 +715,7 @@ link to the agency's current number; no API needed).
 | Tenant isolation | Postgres RLS + EF filters; composite tenant keys; cross-agency leak tests on every endpoint (§4.1) | 0 |
 | Sign-in | OTP hashed, single use, expires in 5 minutes, max 5 attempts per code, rate limits per phone and IP (homereel); sessions revocable; new-device sign-ins logged | 0 |
 | Roles | Server-side role checks on every endpoint; another agency's resource answers 404 | 0 |
-| Admin impersonation | Only platform admins listed in config; a reason is required; banner shown while active; every action in the audit log; read-only by default. Built: `core.impersonations` rows (one open view per admin, 1 hour), any write answers 403 `impersonation_read_only`, the start, end and every request (method and path only) go to the agency's audit log; account and admin endpoints ignore the agency header | 0 |
+| Admin impersonation | Only platform admins listed in config; a reason is required; banner shown while active; every action in the audit log; read-only by default. Built: `core.impersonations` rows (one open view per admin and agency, several agencies at once, 1 hour each), any write answers 403 `impersonation_read_only`, the start, end and every request (method and path only) go to the agency's audit log; account and admin endpoints ignore the agency header | 0 |
 | API abuse | Rate limits per user, per agency and per IP (ASP.NET rate limiter); stricter on sign-in, uploads, web chat and webhooks | 0 |
 | Secrets | Key Vault / app settings only; agency WhatsApp tokens and CRM credentials encrypted with Data Protection keys held in Key Vault | 0 (tokens: 3b) |
 | Scraper | SSRF protection and per-source host allow-list (§4.5) | 0 |

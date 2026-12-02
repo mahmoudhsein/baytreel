@@ -48,13 +48,14 @@ public static class ImpersonationAccess
         await db.SaveChangesAsync(http.RequestAborted);
     }
 
-    public static async Task<ImpersonationResponse?> CurrentForAsync(CoreDbContext db, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
+    /// <summary>The admin's open support views, one per agency, oldest first (the order of the side menu).</summary>
+    public static async Task<List<ImpersonationResponse>> ListForAsync(CoreDbContext db, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
         await (from i in db.Set<Impersonation>()
                join a in db.Agencies on i.AgencyId equals a.Id
                where i.AdminUserId == userId && i.EndedAt == null && i.ExpiresAt > now
-               orderby i.StartedAt descending
+               orderby i.StartedAt
                select new ImpersonationResponse(i.Id, i.AgencyId, a.Name, i.Reason, i.StartedAt, i.ExpiresAt))
-            .FirstOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 }
 
 /// <summary>Start and stop a support view of an agency (architecture §9, "Admin impersonation").</summary>
@@ -64,7 +65,8 @@ public static class ImpersonationEndpoints
     {
         var group = app.MapGroup("/api/admin").WithTags("Admin").RequirePlatformAdmin();
         group.MapPost("/agencies/{id:guid}/impersonation", Start).WithName("AdminStartImpersonation");
-        group.MapDelete("/impersonation", Stop).WithName("AdminStopImpersonation");
+        group.MapDelete("/impersonation", StopAll).WithName("AdminStopAllImpersonations");
+        group.MapDelete("/impersonation/{id:guid}", Stop).WithName("AdminStopImpersonation");
         return app;
     }
 
@@ -95,8 +97,8 @@ public static class ImpersonationEndpoints
         var now = time.GetUtcNow();
         var adminId = tenant.UserId!.Value;
 
-        // One support view at a time: starting another ends the previous one.
-        foreach (var open in await db.Set<Impersonation>().Where(i => i.AdminUserId == adminId && i.EndedAt == null).ToListAsync(cancellationToken))
+        // Several agencies can be open at once, but one view per agency: a new one replaces it.
+        foreach (var open in await db.Set<Impersonation>().Where(i => i.AdminUserId == adminId && i.AgencyId == id && i.EndedAt == null).ToListAsync(cancellationToken))
         {
             open.EndedAt = now;
             audit.Record(db, "admin.impersonation_ended", "impersonation", open.Id.ToString(), agencyId: open.AgencyId, byPlatformAdmin: true);
@@ -120,14 +122,27 @@ public static class ImpersonationEndpoints
             new ImpersonationResponse(impersonation.Id, id, agency.Name, reason, now, impersonation.ExpiresAt));
     }
 
-    private static async Task<NoContent> Stop(ITenantContext tenant, IPlatformDb platformDb, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+    /// <summary>Ends one support view; the others stay open.</summary>
+    private static Task<NoContent> Stop(Guid id, ITenantContext tenant, IPlatformDb platformDb, AuditLog audit, TimeProvider time, CancellationToken cancellationToken) =>
+        EndAsync(id, tenant, platformDb, audit, time, cancellationToken);
+
+    private static Task<NoContent> StopAll(ITenantContext tenant, IPlatformDb platformDb, AuditLog audit, TimeProvider time, CancellationToken cancellationToken) =>
+        EndAsync(null, tenant, platformDb, audit, time, cancellationToken);
+
+    private static async Task<NoContent> EndAsync(Guid? id, ITenantContext tenant, IPlatformDb platformDb, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
         await using var db = platformDb.Create();
         var now = time.GetUtcNow();
-        foreach (var open in await db.Set<Impersonation>().Where(i => i.AdminUserId == tenant.UserId && i.EndedAt == null).ToListAsync(cancellationToken))
+        var open = db.Set<Impersonation>().Where(i => i.AdminUserId == tenant.UserId && i.EndedAt == null);
+        if (id is not null)
         {
-            open.EndedAt = now;
-            audit.Record(db, "admin.impersonation_ended", "impersonation", open.Id.ToString(), agencyId: open.AgencyId, byPlatformAdmin: true);
+            open = open.Where(i => i.Id == id);
+        }
+
+        foreach (var view in await open.ToListAsync(cancellationToken))
+        {
+            view.EndedAt = now;
+            audit.Record(db, "admin.impersonation_ended", "impersonation", view.Id.ToString(), agencyId: view.AgencyId, byPlatformAdmin: true);
         }
 
         await db.SaveChangesAsync(cancellationToken);

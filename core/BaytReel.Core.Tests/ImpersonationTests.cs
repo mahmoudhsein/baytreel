@@ -61,7 +61,7 @@ public class ImpersonationTests(ApiFixture fixture)
         var view = await start.Content.ReadFromJsonAsync<ImpersonationResponse>(JsonDefaults.Options);
 
         var me = await admin.GetFromJsonAsync<MeResponse>("/api/me", JsonDefaults.Options);
-        Assert.Equal(agency.Id, me!.Impersonation!.AgencyId);
+        Assert.Equal(agency.Id, Assert.Single(me!.Impersonations).AgencyId);
 
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/listings")).StatusCode);
         await (await admin.PostAsJsonAsync("/api/listings", new { title = "x" }))
@@ -82,7 +82,7 @@ public class ImpersonationTests(ApiFixture fixture)
 
         await (await admin.GetAsync("/api/listings")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         me = await admin.GetFromJsonAsync<MeResponse>("/api/me", JsonDefaults.Options);
-        Assert.Null(me!.Impersonation);
+        Assert.Empty(me!.Impersonations);
     }
 
     [Fact]
@@ -97,6 +97,40 @@ public class ImpersonationTests(ApiFixture fixture)
 
         factory.Time.Advance(TimeSpan.FromMinutes(61));
 
+        await (await admin.GetAsync("/api/listings")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+    }
+
+    [Fact]
+    public async Task SeveralAgencies_CanBeOpenAtOnce_AndEachEndsOnItsOwn()
+    {
+        var factory = _fixture.CreateFactory();
+        var first = await factory.CreateAgencyAsync();
+        var second = await factory.CreateAgencyAsync();
+        var admin = await factory.AdminClientAsync();
+
+        var a = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{first.Id}/impersonation", new { reason = Reason }))
+            .Content.ReadFromJsonAsync<ImpersonationResponse>(JsonDefaults.Options))!;
+        factory.Time.Advance(TimeSpan.FromSeconds(1));
+        (await admin.PostAsJsonAsync($"/api/admin/agencies/{second.Id}/impersonation", new { reason = Reason })).EnsureSuccessStatusCode();
+        // Opening the same agency again replaces its view rather than adding one.
+        factory.Time.Advance(TimeSpan.FromSeconds(1));
+        (await admin.PostAsJsonAsync($"/api/admin/agencies/{second.Id}/impersonation", new { reason = Reason })).EnsureSuccessStatusCode();
+
+        var me = await admin.GetFromJsonAsync<MeResponse>("/api/me", JsonDefaults.Options);
+        Assert.Equal([first.Id, second.Id], me!.Impersonations.Select(v => v.AgencyId));
+
+        // Both views work, and both stay read-only.
+        admin.ForAgency(first.Id);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/listings")).StatusCode);
+        admin.ForAgency(second.Id);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/listings")).StatusCode);
+        await (await admin.PostAsJsonAsync("/api/listings", new { title = "x" }))
+            .AssertProblemAsync(HttpStatusCode.Forbidden, ImpersonationAccess.ReadOnlyCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/admin/impersonation/{a.Id}")).StatusCode);
+        me = await admin.GetFromJsonAsync<MeResponse>("/api/me", JsonDefaults.Options);
+        Assert.Equal(second.Id, Assert.Single(me!.Impersonations).AgencyId);
+        admin.ForAgency(first.Id);
         await (await admin.GetAsync("/api/listings")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
     }
 }
