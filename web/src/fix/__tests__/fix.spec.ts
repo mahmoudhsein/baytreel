@@ -206,6 +206,74 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=empty]').text()).toContain('No listings match')
   })
 
+  it('bulk-approves one confirmed check for managers, sends the count seen, and undoes', async () => {
+    signIn('manager')
+    let open = 312
+    answers['GET /api/findings/summary'] = () =>
+      json(200, {
+        counts: open
+          ? [{ checkCode: 'title_format', kind: 'confirmed', severity: 'polish', count: open }]
+          : [],
+        listings: open ? 300 : 0,
+      })
+    const empty = { items: [], total: 0, page: 1, pageSize: 50 }
+    answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
+      json(200, empty)
+    answers['POST /api/fix/bulk-approve'] = () => {
+      open = 0
+      return json(200, { batchId: 'b1', approved: 312 })
+    }
+    answers['DELETE /api/fix/bulk/b1'] = () => {
+      open = 312
+      return json(204)
+    }
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=check]').setValue('title_format')
+    await flushPromises()
+    expect(wrapper.find('[data-test=bulk]').text()).toContain('312 confirmed')
+
+    await wrapper.find('[data-test=bulk-approve]').trigger('click')
+    await wrapper.find('[data-test=bulk-confirm]').trigger('click')
+    await flushPromises()
+
+    const post = calls.find((c) => c.key === 'POST /api/fix/bulk-approve')
+    expect(post?.body).toEqual({ code: 'title_format', expectedCount: 312 })
+    expect(wrapper.find('[data-test=bulk-done]').text()).toContain('312 fixes approved')
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=bulk-undo]').trigger('click')
+    await flushPromises()
+    expect(calls.map((c) => c.key)).toContain('DELETE /api/fix/bulk/b1')
+    expect(wrapper.find('[data-test=bulk-note]').text()).toContain('undone')
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(true)
+  })
+
+  it('does not offer bulk approval to agents', async () => {
+    signIn('agent')
+    answers['GET /api/findings/summary'] = () =>
+      json(200, {
+        counts: [{ checkCode: 'title_format', kind: 'confirmed', severity: 'polish', count: 5 }],
+        listings: 5,
+      })
+    const empty = { items: [], total: 0, page: 1, pageSize: 50 }
+    answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
+      json(200, empty)
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
+    await wrapper.find('[data-test=check]').setValue('title_format')
+    await flushPromises()
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
+  })
+
   it('approves a suggestion, edits another value, undoes, and dismisses a verify finding with a reason', async () => {
     signIn('agent')
     answers['GET /api/listings/l1'] = () => json(200, listing)

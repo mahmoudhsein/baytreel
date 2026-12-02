@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getQueue, type QueuePage } from '@/api/fix'
+import { bulkApprove, getQueue, undoBulk, type BulkApproveResult, type QueuePage } from '@/api/fix'
 import {
   getFindingSummary,
   type FindingKind,
@@ -11,6 +11,7 @@ import {
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
+import { useAuthStore } from '@/core/stores/auth'
 import { kindBadge } from '@/core/listings/findings'
 
 /**
@@ -18,6 +19,7 @@ import { kindBadge } from '@/core/listings/findings'
  * first, filtered by kind, severity and check. A row opens the listing review.
  */
 const { t, te, locale } = useI18n()
+const auth = useAuthStore()
 
 const kinds: FindingKind[] = ['confirmed', 'likely', 'verify']
 const severities: FindingSeverity[] = ['serious', 'missing', 'polish']
@@ -54,13 +56,15 @@ async function load() {
   }
 }
 
-onMounted(async () => {
+async function loadSummary() {
   try {
     summary.value = await getFindingSummary()
   } catch {
     // The counts are a help; the queue below still works without them.
   }
-})
+}
+
+onMounted(loadSummary)
 
 watch([kind, severity, code], () => {
   page.value = 1
@@ -110,6 +114,59 @@ function toggleKind(value: FindingKind) {
 }
 
 const filtered = computed(() => !!(kind.value || severity.value || code.value))
+
+/**
+ * Bulk approval (architecture §5): only confirmed findings of one check, by owners and managers.
+ * The count shown is sent back, so the server refuses if findings changed in the meantime.
+ */
+const bulkCount = computed(() =>
+  kind.value === 'confirmed' && code.value
+    ? (summary.value?.counts ?? [])
+        .filter((c) => c.kind === 'confirmed' && c.checkCode === code.value)
+        .reduce((sum, c) => sum + c.count, 0)
+    : 0,
+)
+const confirming = ref(false)
+const bulkBusy = ref(false)
+const bulkError = ref<string | null>(null)
+const lastBulk = ref<BulkApproveResult | null>(null)
+const bulkNote = ref<string | null>(null)
+
+watch([kind, code], () => {
+  confirming.value = false
+  bulkError.value = null
+})
+
+async function runBulk() {
+  bulkBusy.value = true
+  bulkError.value = null
+  bulkNote.value = null
+  try {
+    lastBulk.value = await bulkApprove(code.value, bulkCount.value)
+    confirming.value = false
+  } catch (error) {
+    bulkError.value = errorMessageKey(error)
+  } finally {
+    bulkBusy.value = false
+  }
+  await Promise.all([loadSummary(), load()])
+}
+
+async function undoLastBulk() {
+  if (!lastBulk.value) return
+  bulkBusy.value = true
+  bulkError.value = null
+  try {
+    await undoBulk(lastBulk.value.batchId)
+    lastBulk.value = null
+    bulkNote.value = t('fix.queue.bulk.undone')
+  } catch (error) {
+    bulkError.value = errorMessageKey(error)
+  } finally {
+    bulkBusy.value = false
+  }
+  await Promise.all([loadSummary(), load()])
+}
 
 function clearFilters() {
   kind.value = ''
@@ -173,6 +230,66 @@ function clearFilters() {
           {{ checkName(check.value) }} ({{ formatNumber(check.count, locale) }})
         </option>
       </select>
+    </div>
+
+    <div v-if="lastBulk" class="banner banner-ok" data-test="bulk-done">
+      <AppIcon name="check" />
+      <span class="spacer">{{
+        t('fix.queue.bulk.done', { n: formatNumber(lastBulk.approved, locale) })
+      }}</span>
+      <button
+        type="button"
+        class="btn btn-small btn-ghost"
+        :disabled="bulkBusy"
+        data-test="bulk-undo"
+        @click="undoLastBulk"
+      >
+        {{ t('fix.queue.bulk.undo') }}
+      </button>
+    </div>
+    <p v-else-if="bulkNote" class="banner banner-sea" data-test="bulk-note">{{ bulkNote }}</p>
+    <div v-if="auth.canManageAgency && bulkCount > 0" class="card bulk stack" data-test="bulk">
+      <strong>{{
+        t('fix.queue.bulk.title', {
+          n: formatNumber(bulkCount, locale),
+          check: checkName(code),
+        })
+      }}</strong>
+      <p class="muted small">{{ t('fix.queue.bulk.body') }}</p>
+      <p v-if="bulkError" class="error-text" role="alert">{{ t(bulkError) }}</p>
+      <div class="row wrap actions">
+        <template v-if="confirming">
+          <span class="small">{{
+            t('fix.queue.bulk.confirm', { n: formatNumber(bulkCount, locale) })
+          }}</span>
+          <button
+            type="button"
+            class="btn btn-small btn-ok"
+            :disabled="bulkBusy"
+            data-test="bulk-confirm"
+            @click="runBulk"
+          >
+            <AppIcon name="check" small />{{
+              t('fix.queue.bulk.confirmYes', { n: formatNumber(bulkCount, locale) })
+            }}
+          </button>
+          <button type="button" class="btn btn-small btn-ghost" @click="confirming = false">
+            {{ t('admin.cancel') }}
+          </button>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="btn btn-small btn-ok"
+          :disabled="bulkBusy"
+          data-test="bulk-approve"
+          @click="confirming = true"
+        >
+          <AppIcon name="check" small />{{
+            t('fix.queue.bulk.approveAll', { n: formatNumber(bulkCount, locale) })
+          }}
+        </button>
+      </div>
     </div>
 
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
@@ -318,5 +435,18 @@ function clearFilters() {
 
 .pager {
   gap: 8px;
+}
+
+.bulk {
+  border-inline-start: 4px solid var(--ok);
+}
+
+.bulk p {
+  margin: 0;
+}
+
+.actions {
+  gap: 6px;
+  align-items: center;
 }
 </style>

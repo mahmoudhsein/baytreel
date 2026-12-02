@@ -41,7 +41,9 @@
     "file_too_large": "The file is too large.",
     "file_format": "This isn't a BaytReel import file.",
     "no_file": "Upload a file before syncing this source.",
-    "upload_failed": "The upload failed. Try again."
+    "upload_failed": "The upload failed. Try again.",
+    "finding_closed": "A later sync resolved this finding, so it no longer needs a decision.",
+    "count_changed": "The findings changed while you were looking. Check the new count and try again."
   },
   "validation": {
     "required": "Required.",
@@ -439,6 +441,16 @@
         "confirmed": "A rule proves these, so the suggestion can usually be approved as is.",
         "likely": "The checks suspect these. Look at each one before deciding.",
         "verify": "The system can't know the answer. Someone has to check, for example with the owner."
+      },
+      "bulk": {
+        "title": "{n} confirmed “{check}” fixes match",
+        "body": "A rule proves each one. Approving them all records the suggested values for the export; nothing changes on the website yet.",
+        "approveAll": "Approve all {n}",
+        "confirm": "Approve {n} fixes?",
+        "confirmYes": "Yes, approve {n}",
+        "done": "{n} fixes approved.",
+        "undo": "Undo",
+        "undone": "Bulk approval undone."
       }
     },
     "review": {

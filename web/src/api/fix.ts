@@ -64,3 +64,14 @@ export const decide = (
 
 export const undoDecision = (findingId: string) =>
   deleteJson(`/api/fix/findings/${findingId}/decision`)
+
+export interface BulkApproveResult {
+  batchId: string
+  approved: number
+}
+
+/** Approves every open confirmed finding of one check; refused if the count changed meanwhile. */
+export const bulkApprove = (code: string, expectedCount: number) =>
+  postJson<BulkApproveResult>('/api/fix/bulk-approve', { code, expectedCount })
+
+export const undoBulk = (batchId: string) => deleteJson(`/api/fix/bulk/${batchId}`)
