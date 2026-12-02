@@ -20,6 +20,7 @@ app.use(i18n)
 const auth = useAuthStore()
 configureAuth({
   getToken: () => auth.accessToken,
+  getAgencyId: () => auth.currentAgency?.id ?? null,
   onUnauthorized: () => {
     auth.signOut()
     void router.replace({

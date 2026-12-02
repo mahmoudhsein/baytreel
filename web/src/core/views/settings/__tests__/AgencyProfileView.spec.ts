@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { i18n } from '@/i18n'
+import { configureAuth } from '@/api/client'
+import type { Me, MemberRole } from '@/api/auth'
+import { useAuthStore } from '@/core/stores/auth'
+import AgencyProfileView from '../AgencyProfileView.vue'
+
+function json(status: number, body: unknown = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const profile = {
+  displayNameEn: 'Demo Realty',
+  displayNameAr: 'ديمو للعقارات',
+  primaryColor: '#1d3b2f',
+  website: 'https://demo.example',
+  officePhones: ['+9611000000'],
+  whatsAppNumber: '+96170000000',
+  addressLine: 'Achrafieh',
+  refPattern: null,
+}
+
+function me(role: MemberRole, extra: Partial<Me> = {}): Me {
+  return {
+    id: 'u1',
+    phoneNumber: '+96170000101',
+    name: 'Rana Khoury',
+    language: 'en',
+    isPlatformAdmin: false,
+    agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role }],
+    ...extra,
+  }
+}
+
+function signIn(user: Me) {
+  const auth = useAuthStore()
+  auth.signIn({ accessToken: 't', expiresAt: new Date(Date.now() + 60_000).toISOString(), me: user })
+  configureAuth({
+    getToken: () => auth.accessToken,
+    getAgencyId: () => auth.currentAgency?.id ?? null,
+    onUnauthorized: () => auth.signOut(),
+  })
+}
+
+async function mountView() {
+  const wrapper = mount(AgencyProfileView, { global: { plugins: [i18n] } })
+  await flushPromises()
+  return wrapper
+}
+
+describe('AgencyProfileView', () => {
+  let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+    fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('loads the profile for the current agency', async () => {
+    signIn(me('manager'))
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+
+    const wrapper = await mountView()
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/api/agency/profile')
+    expect(new Headers(init!.headers).get('X-Agency-Id')).toBe('a1')
+    expect((wrapper.find('#name-en').element as HTMLInputElement).value).toBe('Demo Realty')
+    expect((wrapper.find('[data-test=color]').element as HTMLInputElement).value).toBe('#1d3b2f')
+  })
+
+  it('saves the edited profile, leaving out empty phones', async () => {
+    signIn(me('owner'))
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test=tab-contacts]').trigger('click')
+    await wrapper.find('[data-test=add-phone]').trigger('click')
+    await wrapper.find('[data-test=whatsapp]').setValue('+96171111111')
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, whatsAppNumber: '+96171111111' }))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const [url, init] = fetchMock.mock.calls[1]!
+    expect(url).toBe('/api/agency/profile')
+    expect(init!.method).toBe('PUT')
+    const body = JSON.parse(init!.body as string)
+    expect(body.whatsAppNumber).toBe('+96171111111')
+    expect(body.officePhones).toEqual(['+9611000000'])
+    expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
+  })
+
+  it('opens the tab with the first field error', async () => {
+    signIn(me('manager'))
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    const wrapper = await mountView()
+
+    fetchMock.mockResolvedValueOnce(
+      json(400, { status: 400, errors: { whatsAppNumber: ['invalid_phone'] } }),
+    )
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=tab-contacts]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=whatsapp-error]').text()).toBe('Enter a valid phone number.')
+    expect(wrapper.find('[data-test=saved]').exists()).toBe(false)
+  })
+
+  it('shows agents the profile without letting them change it', async () => {
+    signIn(me('agent'))
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test=read-only]').text()).toContain('owner or a manager')
+    expect(wrapper.find('fieldset').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test=save]').exists()).toBe(false)
+  })
+
+  it('keeps a support view read-only and sends the viewed agency', async () => {
+    signIn(
+      me('owner', {
+        isPlatformAdmin: true,
+        agencies: [],
+        impersonation: {
+          id: 'i1',
+          agencyId: 'a9',
+          agencyName: 'Pilot agency',
+          reason: 'Ticket 12',
+          startedAt: '2026-12-02T10:00:00Z',
+          expiresAt: '2026-12-02T11:00:00Z',
+        },
+      }),
+    )
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    const wrapper = await mountView()
+
+    expect(new Headers(fetchMock.mock.calls[0]![1]!.headers).get('X-Agency-Id')).toBe('a9')
+    expect(wrapper.find('[data-test=save]').exists()).toBe(false)
+    expect(wrapper.find('fieldset').attributes('disabled')).toBeDefined()
+  })
+})

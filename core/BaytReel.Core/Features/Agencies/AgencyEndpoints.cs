@@ -19,7 +19,6 @@ public sealed record AgencyResponse(Guid Id, string Name, string Slug, MemberRol
 public sealed record AgencyProfileDto(
     string? DisplayNameEn,
     string? DisplayNameAr,
-    string? DisplayNameFr,
     string? PrimaryColor,
     string? Website,
     IReadOnlyList<string>? OfficePhones,
@@ -28,7 +27,7 @@ public sealed record AgencyProfileDto(
     string? RefPattern)
 {
     public static AgencyProfileDto From(AgencyProfile p) => new(
-        p.DisplayNameEn, p.DisplayNameAr, p.DisplayNameFr, p.PrimaryColor, p.Website,
+        p.DisplayNameEn, p.DisplayNameAr, p.PrimaryColor, p.Website,
         p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.RefPattern);
 }
 
@@ -97,7 +96,6 @@ public static partial class AgencyEndpoints
 
         profile.DisplayNameEn = Text("displayNameEn", request.DisplayNameEn, 120);
         profile.DisplayNameAr = Text("displayNameAr", request.DisplayNameAr, 120);
-        profile.DisplayNameFr = Text("displayNameFr", request.DisplayNameFr, 120);
         profile.AddressLine = Text("addressLine", request.AddressLine, 200);
 
         profile.PrimaryColor = Text("primaryColor", request.PrimaryColor, 7);

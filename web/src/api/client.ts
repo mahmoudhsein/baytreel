@@ -35,14 +35,23 @@ export class ApiError extends Error {
 }
 
 let getAccessToken: () => string | null = () => null
+let getAgencyId: () => string | null = () => null
 let onUnauthorized: () => void = () => {}
 
-/** Wires the client to the session: where to read the token and what to do on a 401. */
+/** User-level paths: the API never reads the agency header there. */
+const USER_LEVEL_PATHS = ['/api/admin', '/api/auth', '/api/me']
+
+/**
+ * Wires the client to the session: where to read the token and the current agency (sent as
+ * X-Agency-Id on agency requests), and what to do on a 401.
+ */
 export function configureAuth(options: {
   getToken: () => string | null
+  getAgencyId?: () => string | null
   onUnauthorized: () => void
 }) {
   getAccessToken = options.getToken
+  getAgencyId = options.getAgencyId ?? (() => null)
   onUnauthorized = options.onUnauthorized
 }
 
@@ -53,6 +62,10 @@ export async function request(path: string, init: RequestInit = {}): Promise<Res
   const token = getAccessToken()
   if (token) {
     headers.set('Authorization', `Bearer ${token}`)
+  }
+  const agencyId = getAgencyId()
+  if (agencyId && path.startsWith('/api/') && !USER_LEVEL_PATHS.some((p) => path.startsWith(p))) {
+    headers.set('X-Agency-Id', agencyId)
   }
 
   let response: Response

@@ -16,8 +16,6 @@ public class AgencyProfile : ITenantOwned
 
     public string? DisplayNameAr { get; set; }
 
-    public string? DisplayNameFr { get; set; }
-
     /// <summary>Storage key of the logo (agencies/{id}/...), never a URL.</summary>
     public string? LogoKey { get; set; }
 
@@ -51,7 +49,6 @@ public class AgencyProfileConfiguration : IEntityTypeConfiguration<AgencyProfile
         builder.HasOne<Agency>().WithOne().HasForeignKey<AgencyProfile>(p => p.AgencyId).OnDelete(DeleteBehavior.Cascade);
         builder.Property(p => p.DisplayNameEn).HasMaxLength(120);
         builder.Property(p => p.DisplayNameAr).HasMaxLength(120);
-        builder.Property(p => p.DisplayNameFr).HasMaxLength(120);
         builder.Property(p => p.LogoKey).HasMaxLength(300);
         builder.Property(p => p.PrimaryColor).HasMaxLength(7);
         builder.Property(p => p.Website).HasMaxLength(200);
