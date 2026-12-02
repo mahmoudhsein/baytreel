@@ -19,7 +19,7 @@ public sealed record AdminSourceResponse(Guid AgencyId, string AgencyName, Sourc
 
 public sealed record FileUploadResponse(string Key, string UploadUrl, string ContentType, long MaxBytes);
 
-public sealed record CompleteFileUploadRequest(string? Key);
+public sealed record CompleteFileUploadRequest(string? Key, string? FileName = null);
 
 /// <summary>Platform admin: every agency's sources with their health, and "sync now" for the first sync.</summary>
 public static class AdminSourceEndpoints
@@ -63,6 +63,11 @@ public static class AdminSourceEndpoints
             return Problems.NotFound();
         }
 
+        if (SourceEndpoints.CheckCanSync(source) is { } cannotSync)
+        {
+            return cannotSync;
+        }
+
         if (await SourceEndpoints.PendingSyncsAsync(db, id, cancellationToken) > 0)
         {
             return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.SyncAlreadyQueued, "A sync of this source is already queued or running.");
@@ -99,15 +104,14 @@ public static class AdminSourceEndpoints
     }
 
     /// <summary>
-    /// Checks the uploaded file (size, header line), makes it the source's current file, deletes the
-    /// previous one and queues a sync of it.
+    /// Checks the uploaded file (size, header line), makes it the source's current file and deletes the
+    /// previous one. Nothing syncs until the admin presses Sync now.
     /// </summary>
     private static async Task<Results<Accepted, ValidationProblem, ProblemHttpResult>> CompleteFileUpload(
         Guid id,
         CompleteFileUploadRequest request,
         IPlatformDb platformDb,
         S3Store storage,
-        IPlatformJobQueue queue,
         AuditLog audit,
         IOptions<FileSourceOptions> options,
         TimeProvider time,
@@ -159,13 +163,19 @@ public static class AdminSourceEndpoints
             }
         }
 
+        // A queued or running sync reads the current file, which this upload would delete.
+        if (await SourceEndpoints.PendingSyncsAsync(db, id, cancellationToken) > 0)
+        {
+            await storage.DeleteAsync([key], cancellationToken);
+            return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.SyncAlreadyQueued, "A sync of this source is queued or running; upload once it finishes.");
+        }
+
         var previous = source.CurrentFileKey;
         source.CurrentFileKey = key;
         source.CurrentFileUploadedAt = time.GetUtcNow();
+        source.CurrentFileName = CleanFileName(request.FileName);
         audit.Record(db, "admin.source_file_uploaded", "listing_source", id.ToString(),
-            after: new { Bytes = size }, agencyId: source.AgencyId, byPlatformAdmin: true);
-        await queue.EnqueueAsync(source.AgencyId, new SyncSource(id),
-            new EnqueueOptions { Priority = JobPriority.Normal, IdempotencyKey = $"sync_file:{key}" }, cancellationToken);
+            after: new { Bytes = size, source.CurrentFileName }, agencyId: source.AgencyId, byPlatformAdmin: true);
         await db.SaveChangesAsync(cancellationToken);
         if (previous is not null)
         {
@@ -173,5 +183,18 @@ public static class AdminSourceEndpoints
         }
 
         return TypedResults.Accepted((string?)null);
+    }
+
+    /// <summary>The name only (no folders), without control characters, at most 200 characters.</summary>
+    internal static string? CleanFileName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        var last = name.Replace('\\', '/').Split('/').Last();
+        var clean = new string(last.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return clean.Length == 0 ? null : clean.Length > 200 ? clean[..200] : clean;
     }
 }

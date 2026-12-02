@@ -40,6 +40,7 @@
     "file_not_uploaded": "The file didn't reach storage. Try again.",
     "file_too_large": "The file is too large.",
     "file_format": "This isn't a BaytReel import file.",
+    "no_file": "Upload a file before syncing this source.",
     "upload_failed": "The upload failed. Try again."
   },
   "validation": {
@@ -158,11 +159,14 @@
         "website": "Website",
         "file": "File upload"
       },
-      "fileHint": "Listings come from an import file (for example the render reader's export). A file source has no nightly sync: each upload is synced once.",
+      "fileHint": "Listings come from an import file (for example the render reader's export). A file source has no nightly sync: upload a file, then press Sync now to read it.",
       "upload": "Upload file",
       "uploading": "Uploading…",
-      "uploaded": "File for {name} uploaded; its sync is queued.",
+      "uploaded": "File for {name} uploaded. Press Sync now to read it.",
       "fileUploadedAt": "File uploaded",
+      "currentFile": "File",
+      "noFile": "No file uploaded yet",
+      "syncNeedsFile": "Upload a file first",
       "createdFile": "Source added. Upload a file to sync it.",
       "fileTooLarge": "The file is too large.",
       "add": "Add source"

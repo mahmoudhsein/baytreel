@@ -54,6 +54,8 @@ export interface SourceHealth {
   lastCompleteRunAt: string | null
   /** A file source's current import file, when one was uploaded. */
   fileUploadedAt?: string | null
+  /** The current file's name on the uploader's computer (files uploaded before names were kept have none). */
+  fileName?: string | null
 }
 
 export interface AdminSource {
@@ -147,9 +149,10 @@ export class FileTooLargeError extends Error {}
 
 /**
  * Uploads an import file to a file source: a pre-signed PUT straight to storage (the API never
- * handles the bytes), then the API checks it and queues a sync.
+ * handles the bytes), then the API checks it and keeps it as the source's file. Nothing syncs until
+ * Sync now.
  */
-export async function uploadSourceFile(sourceId: string, file: Blob): Promise<void> {
+export async function uploadSourceFile(sourceId: string, file: File): Promise<void> {
   const upload = await postJson<FileUpload>(`/api/admin/sources/${sourceId}/file`, {})
   if (file.size > upload.maxBytes) throw new FileTooLargeError()
   let put: Response
@@ -166,6 +169,6 @@ export async function uploadSourceFile(sourceId: string, file: Blob): Promise<vo
   await request(`/api/admin/sources/${sourceId}/file/complete`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: upload.key }),
+    body: JSON.stringify({ key: upload.key, fileName: file.name }),
   })
 }

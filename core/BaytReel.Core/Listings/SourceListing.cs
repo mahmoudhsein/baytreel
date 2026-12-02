@@ -35,6 +35,9 @@ public class ListingSource : ITenantOwned
     public string? CurrentFileKey { get; set; }
 
     public DateTimeOffset? CurrentFileUploadedAt { get; set; }
+
+    /// <summary>The current file's name on the uploader's computer, shown so the admin knows what Sync now will read.</summary>
+    public string? CurrentFileName { get; set; }
 }
 
 public enum ListingSourceKind
@@ -122,6 +125,7 @@ public class ListingSourceConfiguration : IEntityTypeConfiguration<ListingSource
         builder.Property(s => s.Config).AsJsonb();
         builder.Property(s => s.PermissionNote).HasMaxLength(500);
         builder.Property(s => s.CurrentFileKey).HasMaxLength(300);
+        builder.Property(s => s.CurrentFileName).HasMaxLength(200);
         builder.HasIndex(s => new { s.AgencyId, s.Name }).IsUnique();
     }
 }

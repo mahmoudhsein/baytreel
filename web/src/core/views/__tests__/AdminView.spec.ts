@@ -97,11 +97,25 @@ const impersonation = {
 
 /** Answers like the API, by method and path. */
 function fakeApi(calls: string[]) {
+  /** The file name the last upload completed with; the file source lists it from then on. */
+  let uploadedName: string | null = null
   return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url, init) => {
     const key = `${init?.method ?? 'GET'} ${url}`
     calls.push(key)
     if (key === 'GET /api/admin/agencies') return Promise.resolve(json(200, [agency]))
-    if (key === 'GET /api/admin/sources') return Promise.resolve(json(200, [source, fileSource]))
+    if (key === 'GET /api/admin/sources') {
+      const file = uploadedName
+        ? {
+            ...fileSource,
+            source: {
+              ...fileSource.source,
+              fileUploadedAt: '2026-12-02T10:00:00Z',
+              fileName: uploadedName,
+            },
+          }
+        : fileSource
+      return Promise.resolve(json(200, [source, file]))
+    }
     if (key === 'POST /api/admin/sources/s2/file')
       return Promise.resolve(
         json(200, {
@@ -112,7 +126,11 @@ function fakeApi(calls: string[]) {
         }),
       )
     if (key === 'PUT https://storage.test/put') return Promise.resolve(json(200))
-    if (key === 'POST /api/admin/sources/s2/file/complete') return Promise.resolve(json(202))
+    if (key === 'POST /api/admin/sources/s2/file/complete') {
+      uploadedName = (JSON.parse(String(init?.body)) as { fileName: string }).fileName
+      return Promise.resolve(json(202))
+    }
+    if (key === 'POST /api/admin/sources/s2/sync') return Promise.resolve(json(202))
     if (key === 'GET /api/admin/jobs?status=dead') return Promise.resolve(json(200, [deadJob]))
     if (key === 'POST /api/admin/jobs/j1/retry') return Promise.resolve(json(204))
     if (key === 'POST /api/admin/sources/s1/sync')
@@ -170,11 +188,13 @@ describe('AdminView', () => {
     expect(wrapper.text()).toContain('A sync of this source is already queued or running.')
   })
 
-  it('uploads an import file to a file source, straight to storage', async () => {
+  it('uploads an import file to a file source, and syncs it only on Sync now', async () => {
     const wrapper = mountView()
     await wrapper.find('[data-test=tab-sources]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test=upload-s1]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=file-s2]').text()).toBe('No file uploaded yet')
+    expect(wrapper.find('[data-test=sync-s2]').attributes('disabled')).toBeDefined()
 
     const input = wrapper.find('[data-test=upload-s2]')
     const file = new File(['{"format":"baytreel.listings.v1"}\n'], 'import.jsonl')
@@ -190,6 +210,14 @@ describe('AdminView', () => {
       ]),
     )
     expect(wrapper.find('[data-test=upload-notice]').text()).toContain('Listings file')
+    expect(calls).not.toContain('POST /api/admin/sources/s2/sync')
+    expect(wrapper.find('[data-test=file-s2]').text()).toContain('import.jsonl')
+
+    const sync = wrapper.find('[data-test=sync-s2]')
+    expect(sync.attributes('disabled')).toBeUndefined()
+    await sync.trigger('click')
+    await flushPromises()
+    expect(calls).toContain('POST /api/admin/sources/s2/sync')
   })
 
   it('refuses a file over the size limit before uploading', async () => {
