@@ -41,6 +41,8 @@ public sealed partial class ReaderMapDetector(
     public const string DetectedMarker = "readerDetectedBy";
 
     private const int MaxCandidates = 300;
+    private const int MaxSitemapReads = 10;
+    private const int MaxSitemapChildren = 5;
     private const int MaxPageChars = 40_000;
     private static readonly HtmlParser Parser = new();
 
@@ -204,7 +206,7 @@ public sealed partial class ReaderMapDetector(
 
             if (indexUrl is null || listings.Count < 3)
             {
-                throw new ReaderDetectionException("no_listing_pages", "No page listing at least three listings was found.");
+                throw new ReaderDetectionException("no_listing_pages", "Neither the sitemap nor the site's pages link to at least three listings.");
             }
         }
 
@@ -370,8 +372,9 @@ public sealed partial class ReaderMapDetector(
 
             var links = new List<Uri>();
             var queue = new Queue<Uri>([url]);
+            var seen = new HashSet<string>(StringComparer.Ordinal) { url.AbsoluteUri };
             var read = 0;
-            while (queue.TryDequeue(out var next) && read++ < 4 && links.Count < 2000)
+            while (queue.TryDequeue(out var next) && read++ < MaxSitemapReads && links.Count < 2000)
             {
                 if (await TryFetchAsync(next, hosts, cancellationToken) is not { } text)
                 {
@@ -389,18 +392,29 @@ public sealed partial class ReaderMapDetector(
                 }
 
                 var index = xml.Root?.Name.LocalName == "sitemapindex";
+                var children = new List<Uri>();
                 foreach (var loc in xml.Descendants().Where(e => e.Name.LocalName == "loc").Select(e => e.Value.Trim()))
                 {
                     if (Uri.TryCreate(loc, UriKind.Absolute, out var found) && hosts.Contains(found.IdnHost, StringComparer.OrdinalIgnoreCase))
                     {
-                        if (index)
+                        // An index lists sitemaps; a plain sitemap can still point at one (a "dynamic-sitemap" entry).
+                        if (index || Sitemaps.IsNestedSitemap(found))
                         {
-                            queue.Enqueue(found);
+                            children.Add(found);
                         }
                         else
                         {
                             links.Add(found);
                         }
+                    }
+                }
+
+                // A big index (hundreds of listing sitemaps) is sampled across its sections, not just its first ones.
+                foreach (var child in Sitemaps.Spread(children, MaxSitemapChildren))
+                {
+                    if (seen.Add(child.AbsoluteUri) && robots.Allows(child.PathAndQuery))
+                    {
+                        queue.Enqueue(child);
                     }
                 }
             }

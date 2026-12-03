@@ -232,7 +232,7 @@
           "reader_render": "The home page couldn't be opened in the browser ({detail}).",
           "reader_render_unavailable": "The website needs a browser, and the browser couldn't start on the server.",
           "reader_robots_unavailable": "The website's robots.txt couldn't be read, so it isn't read without it.",
-          "reader_no_listing_pages": "No page listing at least three listings was found.",
+          "reader_no_listing_pages": "Couldn't find where the website lists its listings: neither its sitemap nor its pages link to at least three of them.",
           "reader_no_sample_pages": "No listing page could be opened.",
           "reader_fields_not_found": "The listing pages were found, but neither the title nor the REF could be read on them.",
           "reader_bad_pattern": "The AI's pattern for listing links didn't work; try again.",
