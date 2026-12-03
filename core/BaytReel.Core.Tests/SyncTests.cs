@@ -32,6 +32,8 @@ public sealed class SyncTests : IAsyncLifetime
         {
             services.RemoveAll<ISafeFetcher>();
             services.AddSingleton<ISafeFetcher>(_web);
+            services.RemoveAll<IPageRenderer>();
+            services.AddSingleton<IPageRenderer>(_web);
         });
     }
 
@@ -359,6 +361,57 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Equal(0, empty.Found);
         var forgotten = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
         Assert.Equal(["allowedHosts", "baseUrl", "delayMs"], forgotten.Keys.Order());
+    }
+
+    [Fact]
+    public async Task ASiteThatShowsListingsOnlyWithJavaScript_IsReadInTheBrowser_WithoutAFile()
+    {
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
+        var admin = await _factory.AdminClientAsync();
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "agency.example" }, JsonDefaults.Options))
+            .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        await NoDelayAsync(agency.Id, source.Id);
+
+        // Read plainly, every page is the same empty app shell; the listings appear once scripts run.
+        _web.Clear();
+        _web.CanRender = true;
+        const string shell = """<html><body><div id="root"></div><script src="/static/main.js"></script></body></html>""";
+        _web.Page($"{Site}/robots.txt", "User-agent: *\nDisallow: /account/\n");
+        _web.Page($"{Site}/", shell);
+        _web.Rendered($"{Site}/", """<html><body><a href="/all-properties">All</a><a href="/property/1">1</a><a href="/property/2">2</a></body></html>""");
+        _web.Rendered($"{Site}/all-properties?page=1", $"<html><body>{string.Join("", Enumerable.Range(1, 3).Select(i => $"<a href=\"/property/{i}\">{i}</a>"))}</body></html>");
+        _web.Rendered($"{Site}/all-properties?page=2", """<html><body><a href="/property/4">4</a></body></html>""");
+        _web.Rendered($"{Site}/all-properties?page=3", "<html><body>No more</body></html>");
+        foreach (var id in Enumerable.Range(1, 4))
+        {
+            _web.Page($"{Site}/property/{id}", shell);
+            _web.Rendered($"{Site}/property/{id}", Detail(id));
+        }
+
+        var asked = _factory.Ai.Requests.Count;
+        _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/all-properties?page={page}"}""");
+        _factory.Ai.Answer("""
+            {"fields":[
+              {"name":"title","selector":"h1","attribute":null,"pattern":null},
+              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"},
+              {"name":"price","selector":".price","attribute":null,"pattern":null}],
+             "attributes":[],"dealTypeMap":[]}
+            """);
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal((SyncRunStatus.Complete, 4), (run.Status, run.Found));
+        var config = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.True(config["render"].GetBoolean());
+        // The plain read found no links, so the AI was asked only about the rendered pages.
+        Assert.Equal(asked + 2, _factory.Ai.Requests.Count);
+        Assert.Contains($"{Site}/property/2", _factory.Ai.Requests.ElementAt(asked).User);
+        var listing = await QueryAsync(agency.Id, db => db.Listings.SingleAsync(l => l.Ref == "CD000004"));
+        Assert.Equal(("Apartment 4 for sale", 250_000L), (listing.Title, listing.PriceAmount));
+        // Listing pages were opened in the browser; robots.txt was still read plainly.
+        Assert.Contains($"render:{Site}/property/4", _web.Requested);
+        Assert.DoesNotContain($"{Site}/property/4", _web.Requested);
+        Assert.Contains($"{Site}/robots.txt", _web.Requested);
     }
 
     [Fact]

@@ -236,7 +236,7 @@ if (-not (Test-Az containerapp show --name $workerApp --resource-group $group)) 
     # Exactly one worker: it polls the job queue, so it must not scale to zero.
     Invoke-Az containerapp create --name $workerApp --resource-group $group --environment $containerEnv `
         --image $placeholder --user-assigned $pull.id @registryArgs `
-        --cpu 0.25 --memory 0.5Gi --min-replicas 1 --max-replicas 1 | Out-Null
+        --cpu 0.5 --memory 1Gi --min-replicas 1 --max-replicas 1 | Out-Null  # room for the headless browser
 }
 
 Write-Host "Migrate job $migrateJob ..."

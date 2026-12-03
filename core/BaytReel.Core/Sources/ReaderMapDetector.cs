@@ -25,6 +25,7 @@ public sealed class ReaderDetectionException(string code, string message) : Exce
 /// </summary>
 public sealed partial class ReaderMapDetector(
     ISafeFetcher fetcher,
+    IPageRenderer renderer,
     IAiService ai,
     VerticalRegistry verticals,
     IOptions<FetcherOptions> fetcherOptions,
@@ -106,8 +107,28 @@ public sealed partial class ReaderMapDetector(
 
     internal sealed record FieldsAnswer(List<SelectorAnswer> Fields, List<SelectorAnswer> Attributes, List<DealWord> DealTypeMap);
 
+    /// <summary>Failures that a site showing its listings only through JavaScript gives when read plainly.</summary>
+    private static readonly string[] RenderMayHelp = ["no_links", "no_listing_pages", "no_sample_pages", "fields_not_found"];
+
     /// <returns>The source's settings with a working reader map added.</returns>
+    /// <remarks>
+    /// The site is read plainly first. If that finds no listings and a browser is available, it is read
+    /// again with its pages rendered, and the map says so (<c>render: true</c>).
+    /// </remarks>
     public async Task<Dictionary<string, JsonElement>> DetectAsync(ListingSource source, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await DetectAsync(source, render: false, cancellationToken);
+        }
+        catch (ReaderDetectionException ex) when (renderer.IsAvailable && RenderMayHelp.Contains(ex.Code))
+        {
+            logger.LogInformation("Source {SourceId} read plainly gave {Code}; reading it again in a browser", source.Id, ex.Code);
+            return await DetectAsync(source, render: true, cancellationToken);
+        }
+    }
+
+    private async Task<Dictionary<string, JsonElement>> DetectAsync(ListingSource source, bool render, CancellationToken cancellationToken)
     {
         var baseUrl = new Uri(source.Config["baseUrl"].GetString()!);
         var hosts = source.Config["allowedHosts"].EnumerateArray().Select(h => h.GetString()!).ToList();
@@ -116,7 +137,7 @@ public sealed partial class ReaderMapDetector(
 
         // 1. Candidate links: the sitemap first, then the home page.
         var (sitemapUrl, sitemapLinks) = await ReadSitemapAsync(baseUrl, hosts, robots, sitemapHints, cancellationToken);
-        var homeLinks = await LinksAsync(baseUrl, hosts, robots, cancellationToken);
+        var homeLinks = await LinksAsync(baseUrl, hosts, robots, render, cancellationToken);
         var candidates = sitemapLinks.Concat(homeLinks).Distinct().Take(MaxCandidates).ToList();
         if (candidates.Count == 0)
         {
@@ -162,7 +183,7 @@ public sealed partial class ReaderMapDetector(
             }
             else
             {
-                listings = Matching(pattern, await LinksAsync(firstIndex, hosts, robots, cancellationToken));
+                listings = Matching(pattern, await LinksAsync(firstIndex, hosts, robots, render, cancellationToken));
             }
 
             if (indexUrl is null || listings.Count < 3)
@@ -175,7 +196,7 @@ public sealed partial class ReaderMapDetector(
         var samples = new List<(Uri Url, string Html)>();
         foreach (var url in listings.Where(u => robots.Allows(u.PathAndQuery)).Take(4))
         {
-            if (await TryFetchAsync(url, hosts, cancellationToken) is { } html)
+            if (await TryFetchAsync(url, hosts, render, cancellationToken) is { } html)
             {
                 samples.Add((url, html));
             }
@@ -224,6 +245,12 @@ public sealed partial class ReaderMapDetector(
                 .ToDictionary(g => g.Key, g => g.First().DealType)),
             [DetectedMarker] = JsonSerializer.SerializeToElement("ai"),
         };
+        config.Remove("render");
+        if (render)
+        {
+            config["render"] = JsonSerializer.SerializeToElement(true);
+        }
+
         config.Remove("sitemapUrl");
         config.Remove("indexUrls");
         if (indexUrl is null)
@@ -235,8 +262,8 @@ public sealed partial class ReaderMapDetector(
             config["indexUrls"] = JsonSerializer.SerializeToElement(new[] { indexUrl });
         }
 
-        logger.LogInformation("Reader map worked out for source {SourceId}: {Fields} fields, {Attributes} attributes",
-            source.Id, keptFields.Count, keptAttributes.Count);
+        logger.LogInformation("Reader map worked out for source {SourceId}: {Fields} fields, {Attributes} attributes, rendered: {Render}",
+            source.Id, keptFields.Count, keptAttributes.Count, render);
         return config;
     }
 
@@ -373,9 +400,9 @@ public sealed partial class ReaderMapDetector(
         return (null, []);
     }
 
-    private async Task<List<Uri>> LinksAsync(Uri page, List<string> hosts, RobotsRules robots, CancellationToken cancellationToken)
+    private async Task<List<Uri>> LinksAsync(Uri page, List<string> hosts, RobotsRules robots, bool render, CancellationToken cancellationToken)
     {
-        if (!robots.Allows(page.PathAndQuery) || await TryFetchAsync(page, hosts, cancellationToken) is not { } html)
+        if (!robots.Allows(page.PathAndQuery) || await TryFetchAsync(page, hosts, render, cancellationToken) is not { } html)
         {
             return [];
         }
@@ -390,12 +417,22 @@ public sealed partial class ReaderMapDetector(
             .ToList();
     }
 
-    private async Task<string?> TryFetchAsync(Uri url, List<string> hosts, CancellationToken cancellationToken)
+    private async Task<string?> TryFetchAsync(Uri url, List<string> hosts, CancellationToken cancellationToken) =>
+        await TryFetchAsync(url, hosts, render: false, cancellationToken);
+
+    /// <summary>A page's HTML, rendered in a browser when <paramref name="render"/>; null when it can't be read.</summary>
+    private async Task<string?> TryFetchAsync(Uri url, List<string> hosts, bool render, CancellationToken cancellationToken)
     {
         try
         {
-            var result = await fetcher.GetAsync(url, hosts, cancellationToken);
+            var result = render
+                ? await renderer.RenderAsync(url, hosts, cancellationToken)
+                : await fetcher.GetAsync(url, hosts, cancellationToken);
             return result.IsSuccess ? result.Text : null;
+        }
+        catch (FetchException ex) when (ex.Code == "render_unavailable")
+        {
+            throw new ReaderDetectionException("render_unavailable", "The site needs a browser, and none could be started.");
         }
         catch (FetchException)
         {

@@ -88,8 +88,14 @@ public sealed record WebsiteSourceConfig
     public string DefaultCurrency { get; init; } = "USD";
 
     /// <summary>
-    /// A website source starts with only its address (base URL and host); it reads nothing until
-    /// someone adds the reader map: where listing pages are and how to read them.
+    /// The site shows its listings only after JavaScript runs: index and listing pages are opened in a
+    /// headless browser (<see cref="IPageRenderer"/>). robots.txt and sitemaps are still fetched plainly.
+    /// </summary>
+    public bool Render { get; init; }
+
+    /// <summary>
+    /// A website source starts with only its address (base URL and host); its first sync works out the
+    /// reader map (where listing pages are and how to read them) with <see cref="ReaderMapDetector"/>.
     /// </summary>
     public static bool IsReaderSetUp(IReadOnlyDictionary<string, JsonElement> config) =>
         config.ContainsKey("listingUrlPattern");
@@ -131,9 +137,10 @@ public sealed record WebsiteSourceConfig
 /// <summary>
 /// The generic, config-driven website adapter: discovers listing pages from a sitemap or index
 /// pages, then reads each page with CSS selectors. Polite: one request at a time with a delay,
-/// robots.txt honoured, everything through <see cref="ISafeFetcher"/>.
+/// robots.txt honoured, everything through <see cref="ISafeFetcher"/> (or, for sites that need
+/// JavaScript, <see cref="IPageRenderer"/>).
 /// </summary>
-public sealed partial class WebsiteSource(ISafeFetcher fetcher, IOptions<FetcherOptions> fetcherOptions, TimeProvider time) : IListingSource
+public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer renderer, IOptions<FetcherOptions> fetcherOptions, TimeProvider time) : IListingSource
 {
     private static readonly HtmlParser Parser = new();
 
@@ -207,7 +214,7 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IOptions<Fetcher
             SourceRecord record;
             try
             {
-                page = await fetcher.GetAsync(url, config.AllowedHosts, cancellationToken);
+                page = await GetPageAsync(url, config, cancellationToken);
                 record = page.IsSuccess
                     ? new SourceItemRecord(new SourceItem(externalId, url.AbsoluteUri, Hash(page.Body), Map(page.Text, url, config)), page.Body)
                     : new SourceFailure(url.AbsoluteUri, $"http_{(int)page.Status}");
@@ -300,7 +307,7 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IOptions<Fetcher
                 }
 
                 await PauseAsync(config, cancellationToken);
-                var result = await FetchOrFatalAsync(url, config, cancellationToken);
+                var result = await FetchOrFatalAsync(url, config, cancellationToken, page: true);
                 var before = found.Count;
                 using var document = Parser.ParseDocument(result.Text);
                 foreach (var href in document.QuerySelectorAll("a[href]").Select(a => a.GetAttribute("href")))
@@ -321,11 +328,19 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IOptions<Fetcher
         return found.Select(kv => (kv.Key, kv.Value)).ToList();
     }
 
-    private async Task<FetchResult> FetchOrFatalAsync(Uri url, WebsiteSourceConfig config, CancellationToken cancellationToken)
+    /// <summary>An HTML page of the site: rendered in a browser when the site needs JavaScript.</summary>
+    private Task<FetchResult> GetPageAsync(Uri url, WebsiteSourceConfig config, CancellationToken cancellationToken) =>
+        config.Render
+            ? renderer.RenderAsync(url, config.AllowedHosts, cancellationToken)
+            : fetcher.GetAsync(url, config.AllowedHosts, cancellationToken);
+
+    private async Task<FetchResult> FetchOrFatalAsync(Uri url, WebsiteSourceConfig config, CancellationToken cancellationToken, bool page = false)
     {
         try
         {
-            var result = await fetcher.GetAsync(url, config.AllowedHosts, cancellationToken);
+            var result = page
+                ? await GetPageAsync(url, config, cancellationToken)
+                : await fetcher.GetAsync(url, config.AllowedHosts, cancellationToken);
             return result.IsSuccess
                 ? result
                 : throw new SourceFatalException("index_unavailable", $"{url.PathAndQuery} answered {(int)result.Status}.");

@@ -88,6 +88,7 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<FetcherOptions>().BindConfiguration(FetcherOptions.SectionName);
         services.AddOptions<SyncOptions>().BindConfiguration(SyncOptions.SectionName);
         services.TryAddSingleton<ISafeFetcher, SafeFetcher>();
+        services.TryAddSingleton<IPageRenderer, NoPageRenderer>(); // the worker adds a browser
         services.AddSingleton<IListingSource, WebsiteSource>();
         services.AddScoped<ReaderMapDetector>();
         services.AddOptions<FileSourceOptions>().BindConfiguration(FileSourceOptions.SectionName);
