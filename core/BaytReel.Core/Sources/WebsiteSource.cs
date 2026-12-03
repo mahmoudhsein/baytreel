@@ -144,6 +144,9 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
 {
     private static readonly HtmlParser Parser = new();
 
+    /// <summary>Sitemap files read per sync: enough for MaxListings at the usual few dozen listings each.</summary>
+    private const int MaxSitemapReads = 2000;
+
     public ListingSourceKind Kind => ListingSourceKind.Website;
 
     public IReadOnlyList<string> Validate(IReadOnlyDictionary<string, JsonElement> config)
@@ -262,22 +265,34 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
     private async Task<List<(string Id, Uri Url)>> FromSitemapAsync(Uri sitemap, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, CancellationToken cancellationToken)
     {
         var found = new Dictionary<string, Uri>();
-        var queue = new Queue<Uri>([sitemap]);
+        // Each entry says whether it was only guessed to be a sitemap (a "sitemap" link inside a plain sitemap):
+        // such a one that turns out not to be XML is skipped rather than failing the sync.
+        var queue = new Queue<(Uri Url, bool Guessed)>([(sitemap, false)]);
+        var seen = new HashSet<string>(StringComparer.Ordinal) { sitemap.AbsoluteUri };
         var read = 0;
-        while (found.Count < cap && queue.TryDequeue(out var next) && read++ < 50)
+        while (found.Count < cap && queue.TryDequeue(out var next) && read++ < MaxSitemapReads)
         {
             await PauseAsync(config, cancellationToken);
-            var result = await FetchOrFatalAsync(next, config, cancellationToken);
             XDocument xml;
             try
             {
+                var result = await FetchOrFatalAsync(next.Url, config, cancellationToken);
                 xml = XDocument.Parse(result.Text);
+            }
+            catch (System.Xml.XmlException) when (next.Guessed)
+            {
+                continue;
+            }
+            catch (SourceFatalException) when (next.Guessed)
+            {
+                continue;
             }
             catch (System.Xml.XmlException ex)
             {
                 throw new SourceFatalException("sitemap_invalid", "The sitemap isn't valid XML.", ex);
             }
 
+            var index = xml.Root?.Name.LocalName == "sitemapindex";
             foreach (var loc in xml.Descendants().Where(e => e.Name.LocalName == "loc").Select(e => e.Value.Trim()))
             {
                 if (!Uri.TryCreate(loc, UriKind.Absolute, out var url))
@@ -285,9 +300,13 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
                     continue;
                 }
 
-                if (xml.Root?.Name.LocalName == "sitemapindex")
+                if (index || (Sitemaps.IsNestedSitemap(url) && ExternalId(pattern, url) is null))
                 {
-                    queue.Enqueue(url);
+                    if (seen.Add(url.AbsoluteUri) && config.AllowedHosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase)
+                        && robots.Allows(url.PathAndQuery))
+                    {
+                        queue.Enqueue((url, !index));
+                    }
                 }
                 else if (ExternalId(pattern, url) is { } id)
                 {

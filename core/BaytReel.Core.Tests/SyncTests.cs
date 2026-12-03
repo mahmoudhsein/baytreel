@@ -414,6 +414,62 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Contains($"{Site}/robots.txt", _web.Requested);
     }
 
+    /// <summary>
+    /// Shaped like a real portal: its sitemap index leads to a plain sitemap of static pages that also lists a
+    /// "dynamic-sitemap", itself an index of many small listing sitemaps; no page links to listings plainly.
+    /// </summary>
+    [Fact]
+    public async Task ListingsOnlyInASitemapNestedInsideAPlainSitemap_AreFound()
+    {
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
+        var admin = await _factory.AdminClientAsync();
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "agency.example" }, JsonDefaults.Options))
+            .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        await NoDelayAsync(agency.Id, source.Id);
+
+        static string UrlSet(IEnumerable<string> urls) =>
+            $"""<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{string.Join("", urls.Select(u => $"<url><loc>{u}</loc></url>"))}</urlset>""";
+        static string Index(IEnumerable<string> urls) =>
+            $"""<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{string.Join("", urls.Select(u => $"<sitemap><loc>{u}</loc></sitemap>"))}</sitemapindex>""";
+
+        _web.Clear();
+        _web.Page($"{Site}/robots.txt", "User-agent: *\n");
+        _web.Page($"{Site}/", """<html><body><a href="/about">About</a><a href="/buy">Buy</a></body></html>""");
+        _web.Page($"{Site}/sitemap.xml", Index([$"{Site}/sitemap-0.xml"]));
+        _web.Page($"{Site}/sitemap-0.xml", UrlSet([$"{Site}/about", $"{Site}/buy", $"{Site}/rent", $"{Site}/dynamic-sitemap"]));
+        // 30 listing sitemaps of 2 listings each: the detector samples a few of them, the sync reads them all.
+        _web.Page($"{Site}/dynamic-sitemap", Index(Enumerable.Range(0, 30).Select(i => $"{Site}/dynamic-sitemap-{i}.xml")));
+        for (var i = 0; i < 30; i++)
+        {
+            _web.Page($"{Site}/dynamic-sitemap-{i}.xml", UrlSet([$"{Site}/property/{2 * i + 1}", $"{Site}/property/{2 * i + 2}"]));
+        }
+
+        foreach (var id in Enumerable.Range(1, 60))
+        {
+            _web.Page($"{Site}/property/{id}", Detail(id));
+        }
+
+        var asked = _factory.Ai.Requests.Count;
+        _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":true,"indexUrl":null}""");
+        _factory.Ai.Answer("""
+            {"fields":[
+              {"name":"title","selector":"h1","attribute":null,"pattern":null},
+              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"}],
+             "attributes":[],"dealTypeMap":[]}
+            """);
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal((SyncRunStatus.Complete, 60), (run.Status, run.Found));
+        var config = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.Equal($"{Site}/sitemap.xml", config["sitemapUrl"].GetString());
+        // The AI saw listings from across the nested sitemaps (first and last sections), and not the sitemaps themselves.
+        var pagesRequest = _factory.Ai.Requests.ElementAt(asked).User;
+        Assert.Contains($"{Site}/property/1\n", pagesRequest);
+        Assert.Contains($"{Site}/property/60", pagesRequest);
+        Assert.DoesNotContain("dynamic-sitemap", pagesRequest);
+    }
+
     [Fact]
     public async Task ASiteWithoutListingPages_FailsTheSyncWithAReason_AndKeepsOnlyTheAddress()
     {
