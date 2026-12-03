@@ -12,6 +12,7 @@ using BaytReel.Core.Features.Members;
 using BaytReel.Core.Features.Listings;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Security;
 using BaytReel.Core.Features.Sources;
 using BaytReel.Core.Sources;
 using BaytReel.Core.Verticals;
@@ -43,6 +44,7 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<PhoneOptions>().BindConfiguration(PhoneOptions.SectionName);
         services.AddCoreDatabase();
         services.AddScoped<AuditLog>();
+        services.AddCoreDataProtection();
         services.AddCoreJobs();
         services.AddCoreAi();
         services.AddCoreStorage();
@@ -91,6 +93,8 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<IPageRenderer, NoPageRenderer>(); // the worker adds a browser
         services.AddSingleton<IListingSource, WebsiteSource>();
         services.AddScoped<ReaderMapDetector>();
+        services.AddSingleton<IListingSource, ApiSource>();
+        services.AddScoped<ApiMapDetector>();
         services.AddOptions<FileSourceOptions>().BindConfiguration(FileSourceOptions.SectionName);
         services.AddScoped<IListingSource, FileSource>();
         services.AddJobHandler<SyncSource, SyncRunner>(SyncRunner.JobType, JobPriority.Bulk, maxAttempts: 3);

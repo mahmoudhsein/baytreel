@@ -274,9 +274,22 @@ options for agencies that prefer or need them:
   upload (a CRM or spreadsheet export) for an agency without a readable website or one that prefers
   to send its data: a column-mapping screen maps the agency's columns to the vertical schema once,
   the mapping is saved and reused, and the result goes through the same file source.
-- `api` (option, later): connection to the agency's CRM API or a feed URL (XML, JSON or CSV) fetched
-  on a schedule; one connector per CRM product. Gives fields the website doesn't show (internal
-  notes, owner-side status) and lets Studio push approved listings back.
+- `api`: the agency's own listings API. *Decided Dec 3:* the first choice when an agency gives one,
+  then the website, then a file. A platform admin enters only the API's address and key; the key is
+  stored encrypted (Data Protection, key ring in `core.data_protection_keys`, platform role only)
+  and never returned, logged or sent to the AI. On the first Sync now `ApiMapDetector` works out the
+  rest: it tries the key in the usual places (`apikey`, `x-api-key`, bearer, ... header or query) with
+  a GET, then a POST, until the answer is JSON with a list; the AI (`core.detect_api_map`) proposes
+  where the items and ids are, how pages are asked for (query parameter or body path) and which JSON
+  path holds each field, and, when items lack the description or photos, a per-listing record
+  address (`core.detect_api_detail_fields` then maps that record). Code checks each proposal against
+  real answers (page 2 must bring other ids; a path must read a value on the samples; paths through
+  agent, owner, user or contact properties are refused) and the answers go to the AI with those
+  properties removed and phone numbers and emails masked (`ApiRedaction`). `ApiSource` then pages
+  through the list politely (1 s between calls) and fetches each record. The pilot's API lists 50
+  listings per call: about 10 minutes for the list, plus one call per listing for its record.
+  A CRM product's connector (internal notes, owner-side status, Studio pushing listings back) and
+  XML/CSV feeds are later.
 - `manual`: listings created in Studio (new listings arrive through the agency's email inbox or
   notes, §6.1, not through a listing source).
 

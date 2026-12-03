@@ -1173,6 +1173,28 @@ namespace BaytReel.Core.Data.Migrations
                     b.ToTable("agency_products", "core");
                 });
 
+            modelBuilder.Entity("BaytReel.Core.Security.DataProtectionKeyRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("FriendlyName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("friendly_name");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("xml");
+
+                    b.HasKey("Id")
+                        .HasName("pk_data_protection_keys");
+
+                    b.ToTable("data_protection_keys", "core");
+                });
+
             modelBuilder.Entity("BaytReel.Core.Sources.SyncRun", b =>
                 {
                     b.Property<Guid>("Id")

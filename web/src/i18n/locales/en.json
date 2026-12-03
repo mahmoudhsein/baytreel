@@ -147,6 +147,7 @@
       "created": "Website added. Press Sync now: BaytReel works out how to read the site and reads its listings.",
       "kind": "Kind",
       "kinds": {
+        "api": "API",
         "website": "Website",
         "file": "File upload"
       },
@@ -162,7 +163,11 @@
       "fileTooLarge": "The file is too large.",
       "add": "Add source",
       "websiteUrl": "Website address",
-      "websiteHint": "Add only websites whose agency agreed to have them read; adding one records that. BaytReel reads it when you press Sync now."
+      "websiteHint": "Add only websites whose agency agreed to have them read; adding one records that. BaytReel reads it when you press Sync now.",
+      "apiUrl": "API address",
+      "apiKey": "API key (if it has one)",
+      "apiHint": "The address that lists the agency's listings, and the key the agency gave you. The key is stored encrypted. BaytReel works out the rest when you press Sync now.",
+      "createdApi": "API added. Press Sync now: BaytReel works out how to read the API and reads its listings."
     },
     "jobs": {
       "status": "Show",

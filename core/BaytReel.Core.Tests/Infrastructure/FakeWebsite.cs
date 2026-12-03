@@ -28,6 +28,23 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
 
     public void Rendered(string url, string body) => _rendered[url] = body;
 
+    /// <summary>Answers API calls (method, URL, headers, body) in place of an agency's listings API.</summary>
+    public Func<HttpMethod, Uri, IReadOnlyDictionary<string, string>, string?, (HttpStatusCode Status, string Body)>? Api { get; set; }
+
+    public Task<FetchResult> SendAsync(
+        HttpMethod method, Uri url, IReadOnlyCollection<string> allowedHosts, IReadOnlyDictionary<string, string> headers, byte[]? jsonBody,
+        CancellationToken cancellationToken)
+    {
+        if (!allowedHosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new FetchException("host_not_allowed", url.IdnHost);
+        }
+
+        Requested.Enqueue($"{method} {url.AbsoluteUri}");
+        var (status, body) = Api?.Invoke(method, url, headers, jsonBody is null ? null : Encoding.UTF8.GetString(jsonBody)) ?? (HttpStatusCode.NotFound, "");
+        return Task.FromResult(new FetchResult(url, status, "application/json", Encoding.UTF8.GetBytes(body)));
+    }
+
     public void Clear()
     {
         _pages.Clear();

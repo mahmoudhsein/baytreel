@@ -130,7 +130,13 @@ function fakeApi(calls: string[]) {
       return Promise.resolve(json(200, website ? [source, file, website] : [source, file]))
     }
     if (key === 'POST /api/admin/agencies/a1/sources') {
-      // Only the address goes to the API, trimmed.
+      // Only the address (and an API's key) goes to the API, trimmed.
+      const apiBody = JSON.stringify({
+        kind: 'api',
+        apiUrl: 'https://api.agency.example/listings',
+        apiKey: 'k-123',
+      })
+      if (init?.body === apiBody) return Promise.resolve(json(201, {}))
       if (init?.body !== JSON.stringify({ kind: 'website', websiteUrl: 'www.agency.example' }))
         return Promise.resolve(json(400, { errors: { websiteUrl: ['invalid_url'] } }))
       added = JSON.parse(String(init.body)) as { websiteUrl: string }
@@ -267,6 +273,7 @@ describe('AdminView', () => {
     expect(wrapper.find('#source-permission').exists()).toBe(false)
     expect(wrapper.find('#source-hour').exists()).toBe(false)
     expect(wrapper.find('#source-config').exists()).toBe(false)
+    await wrapper.find('[data-test=source-kind]').setValue('website')
     await wrapper.find('[data-test=source-url]').setValue(' www.agency.example ')
     await wrapper.find('[data-test=create-source]').trigger('submit')
     await flushPromises()
@@ -279,6 +286,25 @@ describe('AdminView', () => {
     await sync.trigger('click')
     await flushPromises()
     expect(calls).toContain('POST /api/admin/sources/s3/sync')
+  })
+
+  it('offers an API first: its address and key, nothing else', async () => {
+    const wrapper = mountView()
+    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test=open-create-source]').trigger('click')
+
+    const kinds = wrapper.findAll('[data-test=source-kind] option').map((o) => o.attributes('value'))
+    expect(kinds).toEqual(['api', 'website', 'file'])
+    expect(wrapper.find('[data-test=source-url]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=source-api-key]').attributes('type')).toBe('password')
+    await wrapper.find('[data-test=source-api-url]').setValue(' https://api.agency.example/listings ')
+    await wrapper.find('[data-test=source-api-key]').setValue(' k-123 ')
+    await wrapper.find('[data-test=create-source]').trigger('submit')
+    await flushPromises()
+
+    expect(calls).toContain('POST /api/admin/agencies/a1/sources')
+    expect(wrapper.find('[data-test=source-created]').text()).toContain('API added')
   })
 
   it('keeps the new-agency form closed until Add agency, and Cancel closes it', async () => {
