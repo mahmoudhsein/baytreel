@@ -488,11 +488,38 @@ public sealed class SyncTests : IAsyncLifetime
         var edited = await admin.PutAsJsonAsync($"/api/admin/sources/{source.Id}", new { name = source.Name, testLimit = 3 }, JsonDefaults.Options);
         Assert.Equal(3, (await edited.Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!.TestLimit);
 
+        _web.Requested.Clear();
         var limited = await SyncJobAsync(agency.Id, source.Id);
 
         Assert.Equal((SyncRunStatus.Incomplete, 3, 0), (limited.Status, limited.Found, limited.MarkedPossiblyRemoved));
         Assert.Equal("test_limit:3", limited.IncompleteReasons[0]);
+        // Discovery stopped once it had enough links: the second index page was never read.
+        Assert.DoesNotContain(_web.Requested, r => r.Contains("page=2"));
         Assert.Equal(10, await QueryAsync(agency.Id, db => db.Listings.CountAsync(l => l.Status == ListingStatus.Active)));
+    }
+
+    [Fact]
+    public async Task ARunCutOffByARestart_IsClosedByTheNextSync_AndAnOldQueuedLimitIsKept()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 10));
+        await QueryAsync(agency.Id, db =>
+        {
+            db.SyncRuns.Add(new SyncRun { AgencyId = agency.Id, Id = Guid.CreateVersion7(), SourceId = source.Id, StartedAt = _factory.Time.GetUtcNow().AddHours(-1) });
+            return db.SaveChangesAsync();
+        });
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            await scope.ServiceProvider.GetRequiredService<SyncRunner>()
+                .HandleAsync(new SyncSource(source.Id, Limit: 2), new JobContext(Guid.NewGuid(), SyncRunner.JobType, agency.Id, 1, 3), default);
+        }
+
+        var runs = await QueryAsync(agency.Id, db => db.SyncRuns.Where(r => r.SourceId == source.Id).OrderBy(r => r.StartedAt).ToListAsync());
+        Assert.Equal((SyncRunStatus.Incomplete, "interrupted"), (runs[0].Status, runs[0].IncompleteReasons.Single()));
+        Assert.Equal((2, "test_limit:2"), (runs[1].Found, runs[1].IncompleteReasons[0]));
+        Assert.Equal(2, (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).TestLimit);
     }
 
     [Fact]

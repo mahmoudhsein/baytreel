@@ -40,7 +40,8 @@ public sealed class SyncOptions
 }
 
 /// <summary>Payload of the sync job for one source; runs with the source's agency as tenant.</summary>
-public sealed record SyncSource(Guid SourceId);
+/// <param name="Limit">Only from jobs queued before the test limit became a source setting; it is copied onto the source.</param>
+public sealed record SyncSource(Guid SourceId, int? Limit = null);
 
 /// <summary>
 /// The shared part of every sync (architecture §4.5): reads the source, stores raw pages, upserts
@@ -69,6 +70,13 @@ public sealed class SyncRunner(
     {
         var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == payload.SourceId, cancellationToken)
             ?? throw new PermanentJobFailureException("The source no longer exists.");
+        if (payload.Limit is { } limit && source.TestLimit is null)
+        {
+            // A test sync queued by the earlier "?limit=" keeps its limit, now as the source's (shown and editable).
+            await db.ListingSources.Where(s => s.Id == source.Id).ExecuteUpdateAsync(u => u.SetProperty(s => s.TestLimit, limit), cancellationToken);
+            source.TestLimit = limit;
+        }
+
         await RunAsync(source, context.JobId, cancellationToken);
     }
 
@@ -77,6 +85,12 @@ public sealed class SyncRunner(
         var settings = options.Value;
         var agencyId = tenant.AgencyId ?? throw new InvalidOperationException("A sync runs for an agency.");
         var run = new SyncRun { Id = Guid.CreateVersion7(), SourceId = source.Id, JobId = jobId, StartedAt = time.GetUtcNow() };
+        // Only one sync of a source runs at a time, so a run still "running" was cut off (the worker restarted).
+        await db.SyncRuns.Where(r => r.SourceId == source.Id && r.Status == SyncRunStatus.Running)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(r => r.Status, SyncRunStatus.Incomplete)
+                .SetProperty(r => r.FinishedAt, run.StartedAt)
+                .SetProperty(r => r.IncompleteReasons, new List<string> { "interrupted" }), cancellationToken);
         db.Add(run);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -136,10 +150,15 @@ public sealed class SyncRunner(
                                 limited = true;
                             }
 
+                            if (run.Found % 10 == 0)
+                            {
+                                // Progress shows on the admin page as the run goes.
+                                await db.SaveChangesAsync(cancellationToken);
+                            }
+
                             if (run.Found % 200 == 0)
                             {
                                 // Keep the context small on an 8,000-listing run.
-                                await db.SaveChangesAsync(cancellationToken);
                                 db.ChangeTracker.Clear();
                                 db.Attach(run);
                             }
