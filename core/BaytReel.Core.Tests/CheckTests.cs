@@ -34,9 +34,15 @@ public sealed class CheckTests(ApiFixture fixture)
         string? title = "3-bedroom apartment for sale in Achrafieh",
         string location = "Achrafieh",
         string cover = "https://cdn.example/a/1.jpg",
-        string? listedOn = null)
+        string? listedOn = null,
+        long? floor = 4)
     {
         var attributes = new Dictionary<string, JsonElement> { ["property_type"] = JsonSerializer.SerializeToElement("apartment") };
+        if (floor is { } f)
+        {
+            attributes["floor"] = JsonSerializer.SerializeToElement(f);
+        }
+
         if (size is { } s)
         {
             attributes["size_sqm"] = JsonSerializer.SerializeToElement(s);
@@ -103,13 +109,34 @@ public sealed class CheckTests(ApiFixture fixture)
     [Fact]
     public void MissingFields_AreConfirmed()
     {
-        var listing = Apartment(size: null, bedrooms: null);
+        var listing = Apartment(size: null, bedrooms: null, floor: null);
         listing.Photos.Clear();
 
         var fields = Run(listing).Where(f => f.Code == "missing_field").Select(f => f.Draft).ToList();
 
         Assert.All(fields, f => Assert.Equal((FindingKind.Confirmed, FindingSeverity.Missing), (f.Kind, f.Severity)));
-        Assert.Equal(["attributes.bedrooms", "attributes.size_sqm", "photos"], fields.Select(f => f.Field).Order());
+        Assert.Equal(["attributes.bedrooms", "attributes.floor", "attributes.size_sqm", "photos"], fields.Select(f => f.Field).Order());
+    }
+
+    [Fact]
+    public void AMissingFloor_IsAskedOnlyWhereThereIsOne_AndTakenFromTheDescriptionWhenStated()
+    {
+        var stated = Apartment(floor: null);
+        stated.Description = "Spacious apartment on the 3rd floor with a sea view.";
+        var land = Apartment(floor: null, bedrooms: null);
+        land.Attributes["property_type"] = JsonSerializer.SerializeToElement("land");
+        land.Attributes["land_sqm"] = JsonSerializer.SerializeToElement(900);
+        var villa = Apartment(floor: null);
+        villa.Attributes["property_type"] = JsonSerializer.SerializeToElement("villa");
+
+        var floor = Assert.Single(Run(stated), f => f.Draft.Field == "attributes.floor").Draft;
+
+        Assert.Equal((FindingKind.Likely, "3"), (floor.Kind, floor.SuggestedValue));
+        Assert.DoesNotContain(Run(land), f => f.Draft.Field == "attributes.floor");
+        Assert.DoesNotContain(Run(villa), f => f.Draft.Field == "attributes.floor");
+        Assert.Equal("0", MissingFieldsRule.FloorIn("Shop on the ground floor"));
+        Assert.Equal("5", MissingFieldsRule.FloorIn("شقة في الطابق 5"));
+        Assert.Null(MissingFieldsRule.FloorIn("Building of 8 floors, apartments on the 2nd floor and 6th floor"));
     }
 
     [Fact]
@@ -121,6 +148,24 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Equal("3-bedroom apartment for sale in Achrafieh, 150 m²", keywords.SuggestedValue);
         Assert.Contains("keyword_list", keywords.Params["problems"]);
         Assert.Equal(FindingKind.Confirmed, Assert.Single(mismatch, f => f.Code == "ref_mismatch").Draft.Kind);
+    }
+
+    [Fact]
+    public void AWebsiteListingWithoutADealType_StillGetsATitleSuggestion()
+    {
+        var listing = Apartment(title: "Huge Lounge/living spaces/under construction/Batroun/البترون/REF#CD143145");
+        listing.DealType = null;
+        listing.Location = "Batroun Town, Batroun";
+        var forSale = Apartment(title: "Duplex for sale/Calm Neighborhood/Panoramic view/REF#FS143094");
+        forSale.DealType = null;
+        var shop = Apartment(title: "GROUND FLOOR SHOP/HIGH CEILING/PRIME LOCATION/REF#TO143084");
+        (shop.DealType, shop.Category, shop.Attributes) = (null, "Commercial", new() { ["size_sqm"] = JsonSerializer.SerializeToElement(120) });
+
+        static string? Suggested(Listing l) => Assert.Single(Run(l), f => f.Code == "title_format").Draft.SuggestedValue;
+
+        Assert.Equal("3-bedroom apartment in Batroun Town, 150 m²", Suggested(listing));
+        Assert.Equal("3-bedroom apartment for sale in Achrafieh, 150 m²", Suggested(forSale));
+        Assert.Equal("Commercial in Achrafieh, 120 m²", Suggested(shop));
     }
 
     [Fact]

@@ -199,14 +199,22 @@ public sealed class PriceOutlierRule : IListingRule
     }
 }
 
-/// <summary>Key fields missing for the category.</summary>
-public sealed class MissingFieldsRule : IListingRule
+/// <summary>
+/// Key fields missing for the category. The floor is asked for units inside a building (not land,
+/// villas or warehouses); when the description states it plainly ("3rd floor") it becomes a
+/// suggestion to check (likely), otherwise the agency is asked for it (confirmed, no suggestion).
+/// </summary>
+public sealed partial class MissingFieldsRule : IListingRule
 {
     public string Code => "missing_field";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
+
+    /// <summary>Types that sit on a floor of a building (the web app shows Floor for the same ones: listingFacts.ts).</summary>
+    public static readonly IReadOnlySet<string> OnAFloor =
+        new HashSet<string>(["apartment", "duplex", "triplex", "penthouse", "studio", "office", "shop", "showroom", "restaurant"]);
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
@@ -231,8 +239,55 @@ public sealed class MissingFieldsRule : IListingRule
             yield return Missing("photos");
         }
 
+        if (type is not null && OnAFloor.Contains(type) && Re.Int(l, "floor") is null)
+        {
+            yield return FromDescription("attributes.floor", FloorIn(l.Description));
+        }
+
         static FindingDraft Missing(string field) => new(FindingKind.Confirmed, FindingSeverity.Missing) { Field = field };
+
+        static FindingDraft FromDescription(string field, string? stated) => stated is null
+            ? Missing(field)
+            : new FindingDraft(FindingKind.Likely, FindingSeverity.Missing)
+            {
+                Field = field,
+                SuggestedValue = stated,
+                Params = new() { ["source"] = "description" },
+            };
     }
+
+    /// <summary>The floor the description states, when it states exactly one.</summary>
+    internal static string? FloorIn(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            return null;
+        }
+
+        var floors = new HashSet<int>();
+        foreach (Match m in FloorNumber().Matches(description))
+        {
+            var digits = m.Groups["n"].Success ? m.Groups["n"].Value : m.Groups["m"].Value;
+            if (int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n <= 100)
+            {
+                floors.Add(n);
+            }
+        }
+
+        if (GroundFloor().IsMatch(description))
+        {
+            floors.Add(0);
+        }
+
+        return floors.Count == 1 ? floors.Single().ToString(CultureInfo.InvariantCulture) : null;
+    }
+
+    // Listing text is data; these recognise how floors are written in English and Arabic.
+    [GeneratedRegex(@"\b(?<n>\d{1,2})(?:st|nd|rd|th)\s+floor\b|\bfloor\s*(?:no\.?|number|#|:)?\s*(?<m>\d{1,2})\b|الطابق\s*(?<m>\d{1,2})", RegexOptions.IgnoreCase)]
+    private static partial Regex FloorNumber();
+
+    [GeneratedRegex(@"\bground\s+floor\b|الطابق\s+الأرضي|الطابق\s+الارضي", RegexOptions.IgnoreCase)]
+    private static partial Regex GroundFloor();
 }
 
 /// <summary>Titles that read as keyword lists, shout, repeat words or carry the REF.</summary>
@@ -240,7 +295,7 @@ public sealed partial class TitleFormatRule : IListingRule
 {
     public string Code => "title_format";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
@@ -289,29 +344,58 @@ public sealed partial class TitleFormatRule : IListingRule
         };
     }
 
-    /// <summary>Built from facts only (architecture §4.7): "3-bedroom apartment for sale in Achrafieh, 180 m²".</summary>
+    /// <summary>
+    /// Built from facts only (architecture §4.7): "3-bedroom apartment for sale in Achrafieh, 180 m²".
+    /// Website listings often have no deal type or a site category outside the vertical's types; the
+    /// title then uses the category as written, and "for sale"/"for rent" only when the listing's own
+    /// title says one and not the other. Null when not even the kind of property is known.
+    /// </summary>
     internal static string? SuggestTitle(Listing l)
     {
         var type = Re.PropertyType(l);
-        if (type is null || l.DealType is null)
+        var kind = type ?? (string.IsNullOrWhiteSpace(l.Category) ? null : l.Category.Trim().ToLowerInvariant());
+        if (kind is null)
         {
             return null;
         }
 
+        var dealType = l.DealType ?? TitleDealType(l.Title);
         var bedrooms = Re.Int(l, "bedrooms");
         var size = Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
-        var head = bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {type}" : type;
-        var text = $"{char.ToUpperInvariant(head[0])}{head[1..]} for {l.DealType}";
-        if (l.Location is { } location)
+        var head = bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {kind}" : kind;
+        var text = $"{char.ToUpperInvariant(head[0])}{head[1..]}";
+        if (dealType is not null)
         {
-            text += $" in {location.Split(',')[0].Trim()}";
+            text += $" for {dealType}";
+        }
+
+        if (l.Location is { } location && location.Split(',')[0].Trim() is { Length: > 0 } area)
+        {
+            text += $" in {area}";
         }
 
         return size is { } s ? $"{text}, {s.ToString(CultureInfo.InvariantCulture)} m²" : text;
     }
 
+    private static string? TitleDealType(string? title) => title is null
+        ? null
+        : (ForSale().IsMatch(title), ForRent().IsMatch(title)) switch
+        {
+            (true, false) => "sale",
+            (false, true) => "rent",
+            _ => null,
+        };
+
     [GeneratedRegex(@"[\p{L}]+")]
     private static partial Regex Words();
+
+    // Stricter than Re.SaysRent (whose "location" also matches "prime location"): a suggested title
+    // states the deal only when the listing's own title says it in so many words.
+    [GeneratedRegex(@"\bfor\s+sale\b|للبيع", RegexOptions.IgnoreCase)]
+    private static partial Regex ForSale();
+
+    [GeneratedRegex(@"\bfor\s+rent\b|للإيجار|للايجار", RegexOptions.IgnoreCase)]
+    private static partial Regex ForRent();
 }
 
 /// <summary>The title's "REF #..." differs from the listing's REF.</summary>

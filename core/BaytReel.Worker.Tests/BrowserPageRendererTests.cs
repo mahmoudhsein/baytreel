@@ -78,6 +78,8 @@ public sealed class BrowserPageRendererTests : IAsyncLifetime
     {
         _routes["/"] = ("text/html", """<!doctype html><html><body><a href="/property/1">1</a><a href="/property/2">2</a></body></html>""");
 
+        // The first render starts the browser, which on a busy machine takes seconds of its own.
+        await _renderer.RenderAsync(new Uri(_base, "/"), [_base.IdnHost], CancellationToken.None);
         var started = DateTimeOffset.UtcNow;
         var result = await _renderer.RenderAsync(new Uri(_base, "/"), [_base.IdnHost], CancellationToken.None);
 

@@ -6,6 +6,7 @@ import { getProposals, getQueue, type Proposal } from '@/api/fix'
 import { getListing, getListingFindings, type Finding, type ListingDetail } from '@/api/listings'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import BackLink from '@/core/components/BackLink.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { fieldLabel, severityOrder } from '@/core/listings/findings'
 import { formatPrice } from '@/core/listings/price'
@@ -130,9 +131,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
   <p v-if="loading && !listing" class="muted">{{ t('admin.loading') }}</p>
   <p v-else-if="errorKey && !listing" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
   <div v-else-if="listing" class="stack">
-    <RouterLink :to="{ name: 'fix-queue' }" class="back small">
-      <AppIcon name="back" small flip />{{ t('fix.review.backToQueue') }}
-    </RouterLink>
+    <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
     <div class="layout">
       <div class="card stack listing" data-test="listing">
         <img
@@ -229,15 +228,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
 </template>
 
 <style scoped>
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: flex-start;
-  color: var(--sea);
-  text-decoration: none;
-}
-
 .layout {
   display: grid;
   gap: 14px;
