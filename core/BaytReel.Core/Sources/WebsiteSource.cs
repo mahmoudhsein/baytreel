@@ -398,6 +398,13 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IOptions<Fetcher
         };
     }
 
+    /// <summary>The values one selector reads on a page (used to check a proposed reader map).</summary>
+    public static List<string> ReadValues(string html, FieldSelector selector)
+    {
+        using var document = Parser.ParseDocument(html);
+        return Read(document, selector);
+    }
+
     private static List<string> Read(IDocument document, FieldSelector selector)
     {
         IEnumerable<IElement> elements;

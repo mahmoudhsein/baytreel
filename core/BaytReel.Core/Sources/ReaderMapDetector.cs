@@ -1,0 +1,453 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using AngleSharp.Html.Parser;
+using BaytReel.Core.Ai;
+using BaytReel.Core.Listings;
+using BaytReel.Core.Verticals;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Core.Sources;
+
+/// <summary>The site couldn't be mapped; <see cref="Code"/> goes on the sync run as "fatal:reader_{code}".</summary>
+public sealed class ReaderDetectionException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
+/// <summary>
+/// Works out a website's reader map (architecture §4.5) when a source was added with its address only:
+/// finds the listing pages from the sitemap or the home page, then asks the AI where each field sits
+/// on two sample listings. The AI only proposes; every pattern and selector is checked against the
+/// pages by code, and what reads nothing is dropped. Pages go to the AI as untrusted data, with phone
+/// numbers, emails and contact links removed first.
+/// </summary>
+public sealed partial class ReaderMapDetector(
+    ISafeFetcher fetcher,
+    IAiService ai,
+    VerticalRegistry verticals,
+    IOptions<FetcherOptions> fetcherOptions,
+    ILogger<ReaderMapDetector> logger)
+{
+    /// <summary>Marks a map the AI worked out, so a later sync that reads nothing can work it out again.</summary>
+    public const string DetectedMarker = "readerDetectedBy";
+
+    private const int MaxCandidates = 300;
+    private const int MaxPageChars = 40_000;
+    private static readonly HtmlParser Parser = new();
+
+    private static readonly string[] CoreFields = ["ref", "title", "dealType", "category", "price", "location", "description", "photos"];
+
+    internal static readonly AiTask<PagesAnswer> PagesTask = new()
+    {
+        Name = "core.detect_listing_pages",
+        PromptVersion = "v1",
+        Urgency = AiUrgency.Bulk,
+        MaxTokens = 1000,
+        Effort = AiEffort.Low,
+        Instructions = """
+            You look at links found on a real-estate agency's website and say which of them are pages of single
+            listings (one property each). Answer with a regular expression (.NET syntax) that matches the full URL of
+            every single-listing page and nothing else, with a named group "id" capturing the part that identifies the
+            listing. If the links came from a sitemap and it lists the listing pages, set useSitemap to true. Otherwise
+            give indexUrl: the path of a page that lists many listings, with "{page}" where the page number goes when
+            the list has numbered pages (for example "/properties?page={page}"); null if you can't tell.
+            """,
+        OutputSchema = Schema("""
+            {"type":"object","properties":{
+              "listingUrlPattern":{"type":"string"},
+              "useSitemap":{"type":"boolean"},
+              "indexUrl":{"type":["string","null"]}
+            },"required":["listingUrlPattern","useSitemap","indexUrl"],"additionalProperties":false}
+            """),
+    };
+
+    internal static readonly AiTask<FieldsAnswer> FieldsTask = new()
+    {
+        Name = "core.detect_listing_fields",
+        PromptVersion = "v1",
+        Urgency = AiUrgency.Bulk,
+        MaxTokens = 3000,
+        Effort = AiEffort.Medium,
+        Instructions = """
+            You get the HTML of two listing pages from the same real-estate website. For each field you can find, give
+            a CSS selector that finds it on both pages. Use stable selectors (classes, ids, itemprop, structure), not
+            text that changes between listings. Give "attribute" when the value is in an attribute (for example "src"
+            of an image or "content" of a meta tag), and "pattern" (a .NET regular expression whose group 1 is the
+            value) when the element holds more than the value, for example "(\d+)" for "3 Bedrooms".
+            Fields: ref (the listing's reference code), title, dealType (sale or rent wording), category (apartment,
+            villa, land...), price, location (area name), description, photos (the gallery images; use the attribute
+            holding the image URL). Attributes: the vertical attribute names listed in the "attributes" data block.
+            For dealTypeMap, give the site's wording for sale and for rent if you see it.
+            Never give selectors for agent, owner or contact details (names, phone numbers, emails). Leave out any field
+            you can't find; don't guess.
+            """,
+        OutputSchema = Schema("""
+            {"type":"object","properties":{
+              "fields":{"type":"array","items":{"$ref":"#/$defs/selector"}},
+              "attributes":{"type":"array","items":{"$ref":"#/$defs/selector"}},
+              "dealTypeMap":{"type":"array","items":{"type":"object","properties":{
+                "siteWord":{"type":"string"},"dealType":{"type":"string","enum":["sale","rent"]}},
+                "required":["siteWord","dealType"],"additionalProperties":false}}
+            },"required":["fields","attributes","dealTypeMap"],"additionalProperties":false,
+            "$defs":{"selector":{"type":"object","properties":{
+              "name":{"type":"string"},"selector":{"type":"string"},
+              "attribute":{"type":["string","null"]},"pattern":{"type":["string","null"]}},
+              "required":["name","selector","attribute","pattern"],"additionalProperties":false}}}
+            """),
+    };
+
+    internal sealed record PagesAnswer(string ListingUrlPattern, bool UseSitemap, string? IndexUrl);
+
+    internal sealed record SelectorAnswer(string Name, string Selector, string? Attribute, string? Pattern);
+
+    internal sealed record DealWord(string SiteWord, string DealType);
+
+    internal sealed record FieldsAnswer(List<SelectorAnswer> Fields, List<SelectorAnswer> Attributes, List<DealWord> DealTypeMap);
+
+    /// <returns>The source's settings with a working reader map added.</returns>
+    public async Task<Dictionary<string, JsonElement>> DetectAsync(ListingSource source, CancellationToken cancellationToken)
+    {
+        var baseUrl = new Uri(source.Config["baseUrl"].GetString()!);
+        var hosts = source.Config["allowedHosts"].EnumerateArray().Select(h => h.GetString()!).ToList();
+        var related = new AiRelated("listing_source", source.Id.ToString());
+        var (robots, sitemapHints) = await LoadRobotsAsync(baseUrl, hosts, cancellationToken);
+
+        // 1. Candidate links: the sitemap first, then the home page.
+        var (sitemapUrl, sitemapLinks) = await ReadSitemapAsync(baseUrl, hosts, robots, sitemapHints, cancellationToken);
+        var homeLinks = await LinksAsync(baseUrl, hosts, robots, cancellationToken);
+        var candidates = sitemapLinks.Concat(homeLinks).Distinct().Take(MaxCandidates).ToList();
+        if (candidates.Count == 0)
+        {
+            throw new ReaderDetectionException("no_links", "Neither a sitemap nor the home page gave any links.");
+        }
+
+        // 2. Which links are listings, and how to find them all.
+        var pages = (await ai.RunAsync(PagesTask, new AiRequest
+        {
+            Task = PagesTask.Name,
+            Related = related,
+            Data =
+            [
+                new AiData("sitemap_links", string.Join('\n', sitemapLinks.Take(MaxCandidates))),
+                new AiData("home_page_links", string.Join('\n', homeLinks.Take(MaxCandidates))),
+            ],
+        }, cancellationToken)).Output;
+
+        Regex pattern;
+        try
+        {
+            pattern = new Regex(pages.ListingUrlPattern, RegexOptions.None, TimeSpan.FromSeconds(1));
+        }
+        catch (ArgumentException)
+        {
+            throw new ReaderDetectionException("bad_pattern", "The proposed listing URL pattern isn't a valid expression.");
+        }
+
+        string? indexUrl = null;
+        List<Uri> listings;
+        if (pages.UseSitemap && sitemapUrl is not null && Matching(pattern, sitemapLinks).Count >= 3)
+        {
+            listings = Matching(pattern, sitemapLinks);
+        }
+        else
+        {
+            indexUrl = pages.IndexUrl?.Trim();
+            if (string.IsNullOrEmpty(indexUrl) || !Uri.TryCreate(baseUrl, indexUrl.Replace("{page}", "1", StringComparison.Ordinal), out var firstIndex)
+                || !hosts.Contains(firstIndex.IdnHost, StringComparer.OrdinalIgnoreCase))
+            {
+                listings = Matching(pattern, homeLinks);
+                indexUrl = listings.Count >= 3 ? "/" : null;
+            }
+            else
+            {
+                listings = Matching(pattern, await LinksAsync(firstIndex, hosts, robots, cancellationToken));
+            }
+
+            if (indexUrl is null || listings.Count < 3)
+            {
+                throw new ReaderDetectionException("no_listing_pages", "No page listing at least three listings was found.");
+            }
+        }
+
+        // 3. Where each field sits, from two sample listings.
+        var samples = new List<(Uri Url, string Html)>();
+        foreach (var url in listings.Where(u => robots.Allows(u.PathAndQuery)).Take(4))
+        {
+            if (await TryFetchAsync(url, hosts, cancellationToken) is { } html)
+            {
+                samples.Add((url, html));
+            }
+
+            if (samples.Count == 2)
+            {
+                break;
+            }
+        }
+
+        if (samples.Count == 0)
+        {
+            throw new ReaderDetectionException("no_sample_pages", "No listing page could be read.");
+        }
+
+        var vertical = verticals.Get(source.Vertical);
+        var attributeNames = vertical.Attributes.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
+        var fields = (await ai.RunAsync(FieldsTask, new AiRequest
+        {
+            Task = FieldsTask.Name,
+            Related = related,
+            Data =
+            [
+                new AiData("attributes", string.Join(", ", attributeNames)),
+                .. samples.Select((s, i) => new AiData($"listing_page_{i + 1}", Reduce(s.Html))),
+            ],
+        }, cancellationToken)).Output;
+
+        // 4. Keep only what reads a value on the sample pages.
+        var keptFields = Keep(fields.Fields.Where(f => CoreFields.Contains(f.Name)), samples, photos: true);
+        var keptAttributes = Keep(fields.Attributes.Where(a => attributeNames.Contains(a.Name)), samples, photos: false);
+        if (!keptFields.ContainsKey("title") && !keptFields.ContainsKey("ref"))
+        {
+            throw new ReaderDetectionException("fields_not_found", "Neither the title nor the REF could be read on the sample pages.");
+        }
+
+        var dealTypes = vertical.DealTypes.ToHashSet(StringComparer.Ordinal);
+        var config = new Dictionary<string, JsonElement>(source.Config)
+        {
+            ["listingUrlPattern"] = JsonSerializer.SerializeToElement(pages.ListingUrlPattern),
+            ["fields"] = JsonSerializer.SerializeToElement(keptFields, Common.JsonDefaults.Options),
+            ["attributes"] = JsonSerializer.SerializeToElement(keptAttributes, Common.JsonDefaults.Options),
+            ["dealTypeMap"] = JsonSerializer.SerializeToElement(fields.DealTypeMap
+                .Where(d => dealTypes.Contains(d.DealType) && d.SiteWord.Trim().Length is > 0 and <= 60)
+                .GroupBy(d => d.SiteWord.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().DealType)),
+            [DetectedMarker] = JsonSerializer.SerializeToElement("ai"),
+        };
+        config.Remove("sitemapUrl");
+        config.Remove("indexUrls");
+        if (indexUrl is null)
+        {
+            config["sitemapUrl"] = JsonSerializer.SerializeToElement(sitemapUrl!.AbsoluteUri);
+        }
+        else
+        {
+            config["indexUrls"] = JsonSerializer.SerializeToElement(new[] { indexUrl });
+        }
+
+        logger.LogInformation("Reader map worked out for source {SourceId}: {Fields} fields, {Attributes} attributes",
+            source.Id, keptFields.Count, keptAttributes.Count);
+        return config;
+    }
+
+    /// <summary>Removes an AI-made map (keeping the address), so the next sync works it out again.</summary>
+    public static Dictionary<string, JsonElement> ForgetMap(IReadOnlyDictionary<string, JsonElement> config) =>
+        config.Where(kv => kv.Key is "baseUrl" or "allowedHosts" or "delayMs").ToDictionary(kv => kv.Key, kv => kv.Value);
+
+    public static bool IsDetected(IReadOnlyDictionary<string, JsonElement> config) => config.ContainsKey(DetectedMarker);
+
+    private static Dictionary<string, FieldSelector> Keep(IEnumerable<SelectorAnswer> proposed, List<(Uri Url, string Html)> samples, bool photos)
+    {
+        var kept = new Dictionary<string, FieldSelector>(StringComparer.Ordinal);
+        foreach (var answer in proposed)
+        {
+            if (kept.ContainsKey(answer.Name) || answer.Selector.Length > 300 || answer.Pattern is { Length: > 200 })
+            {
+                continue;
+            }
+
+            if (answer.Pattern is not null)
+            {
+                try
+                {
+                    _ = new Regex(answer.Pattern, RegexOptions.None, TimeSpan.FromSeconds(1));
+                }
+                catch (ArgumentException)
+                {
+                    continue;
+                }
+            }
+
+            var selector = new FieldSelector
+            {
+                Selector = answer.Selector,
+                Attribute = string.IsNullOrWhiteSpace(answer.Attribute) ? null : answer.Attribute.Trim(),
+                Pattern = answer.Pattern,
+                All = photos && answer.Name == "photos",
+            };
+            if (samples.Any(s => WebsiteSource.ReadValues(s.Html, selector).Count > 0))
+            {
+                kept[answer.Name] = selector;
+            }
+        }
+
+        return kept;
+    }
+
+    private static List<Uri> Matching(Regex pattern, IEnumerable<Uri> links) =>
+        links.Where(u => pattern.IsMatch(u.AbsoluteUri)).DistinctBy(u => u.AbsoluteUri).ToList();
+
+    private async Task<(RobotsRules Rules, List<string> Sitemaps)> LoadRobotsAsync(Uri baseUrl, List<string> hosts, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await fetcher.GetAsync(new Uri(baseUrl, "/robots.txt"), hosts, cancellationToken);
+            if ((int)result.Status is 404 or 410)
+            {
+                return (RobotsRules.AllowAll, []);
+            }
+
+            if (!result.IsSuccess)
+            {
+                throw new ReaderDetectionException("robots_unavailable", $"robots.txt answered {(int)result.Status}.");
+            }
+
+            var sitemaps = result.Text.Split('\n')
+                .Select(l => l.Trim())
+                .Where(l => l.StartsWith("sitemap:", StringComparison.OrdinalIgnoreCase))
+                .Select(l => l[8..].Trim())
+                .ToList();
+            return (RobotsRules.Parse(result.Text, fetcherOptions.Value.UserAgent.Split('/')[0]), sitemaps);
+        }
+        catch (FetchException)
+        {
+            throw new ReaderDetectionException("robots_unavailable", "robots.txt couldn't be read.");
+        }
+    }
+
+    private async Task<(Uri? Url, List<Uri> Links)> ReadSitemapAsync(
+        Uri baseUrl, List<string> hosts, RobotsRules robots, List<string> hints, CancellationToken cancellationToken)
+    {
+        foreach (var hint in hints.Append("/sitemap.xml"))
+        {
+            if (!Uri.TryCreate(baseUrl, hint, out var url) || !hosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase) || !robots.Allows(url.PathAndQuery))
+            {
+                continue;
+            }
+
+            var links = new List<Uri>();
+            var queue = new Queue<Uri>([url]);
+            var read = 0;
+            while (queue.TryDequeue(out var next) && read++ < 4 && links.Count < 2000)
+            {
+                if (await TryFetchAsync(next, hosts, cancellationToken) is not { } text)
+                {
+                    continue;
+                }
+
+                XDocument xml;
+                try
+                {
+                    xml = XDocument.Parse(text);
+                }
+                catch (System.Xml.XmlException)
+                {
+                    continue;
+                }
+
+                var index = xml.Root?.Name.LocalName == "sitemapindex";
+                foreach (var loc in xml.Descendants().Where(e => e.Name.LocalName == "loc").Select(e => e.Value.Trim()))
+                {
+                    if (Uri.TryCreate(loc, UriKind.Absolute, out var found) && hosts.Contains(found.IdnHost, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (index)
+                        {
+                            queue.Enqueue(found);
+                        }
+                        else
+                        {
+                            links.Add(found);
+                        }
+                    }
+                }
+            }
+
+            if (links.Count > 0)
+            {
+                // Spread the sample over the whole sitemap rather than its first section.
+                var step = Math.Max(1, links.Count / MaxCandidates);
+                return (url, links.Where((_, i) => i % step == 0).ToList());
+            }
+        }
+
+        return (null, []);
+    }
+
+    private async Task<List<Uri>> LinksAsync(Uri page, List<string> hosts, RobotsRules robots, CancellationToken cancellationToken)
+    {
+        if (!robots.Allows(page.PathAndQuery) || await TryFetchAsync(page, hosts, cancellationToken) is not { } html)
+        {
+            return [];
+        }
+
+        using var document = Parser.ParseDocument(html);
+        return document.QuerySelectorAll("a[href]")
+            .Select(a => Uri.TryCreate(page, a.GetAttribute("href"), out var link) ? link : null)
+            .OfType<Uri>()
+            .Where(u => u.Scheme is "http" or "https" && hosts.Contains(u.IdnHost, StringComparer.OrdinalIgnoreCase))
+            .Select(u => new UriBuilder(u) { Fragment = "" }.Uri)
+            .DistinctBy(u => u.AbsoluteUri)
+            .ToList();
+    }
+
+    private async Task<string?> TryFetchAsync(Uri url, List<string> hosts, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await fetcher.GetAsync(url, hosts, cancellationToken);
+            return result.IsSuccess ? result.Text : null;
+        }
+        catch (FetchException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The page's body without scripts and styling, contact details removed, cut to a size the AI reads well.</summary>
+    internal static string Reduce(string html)
+    {
+        using var document = Parser.ParseDocument(html);
+        foreach (var element in document.QuerySelectorAll("script, style, noscript, svg, iframe, link, form, header nav, footer").ToList())
+        {
+            element.Remove();
+        }
+
+        foreach (var element in document.QuerySelectorAll("a[href^='tel:'], a[href^='mailto:'], a[href*='wa.me'], a[href*='whatsapp']").ToList())
+        {
+            element.Remove();
+        }
+
+        foreach (var element in document.All)
+        {
+            foreach (var attribute in element.Attributes.ToList())
+            {
+                if (attribute.Name is not ("class" or "id" or "itemprop" or "alt" or "src" or "data-src" or "content" or "property" or "name"))
+                {
+                    element.RemoveAttribute(attribute.Name);
+                }
+            }
+        }
+
+        var text = document.Body?.InnerHtml ?? "";
+        text = Email().Replace(text, "[email]");
+        text = Phone().Replace(text, "[phone]");
+        text = Whitespace().Replace(text, " ");
+        return text.Length > MaxPageChars ? text[..MaxPageChars] : text;
+    }
+
+    private static IReadOnlyDictionary<string, JsonElement> Schema(string json) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
+
+    [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")]
+    private static partial Regex Email();
+
+    /// <summary>
+    /// Phone-like numbers: starting with +, 00 or 0 and eight or more digits with the usual separators, or
+    /// any run of eight or more digits. Prices keep their thousands separators and stay readable.
+    /// </summary>
+    [GeneratedRegex(@"(?:\+|\b0)\d[\d\s().\-/]{6,}\d|\b\d{8,}\b")]
+    private static partial Regex Phone();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+}

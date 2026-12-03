@@ -52,8 +52,7 @@ public sealed record SourceHealthResponse(
     SyncRunResponse? LastRun,
     DateTimeOffset? LastCompleteRunAt,
     DateTimeOffset? FileUploadedAt = null,
-    string? FileName = null,
-    bool ReaderSetUp = true);
+    string? FileName = null);
 
 public sealed record SyncRunDetail(SyncRunResponse Run, IReadOnlyList<string> FailedUrls);
 
@@ -65,9 +64,6 @@ public sealed record CreateSourceRequest(
     string? PermissionNote,
     int? NightlyHourUtc,
     string? WebsiteUrl = null);
-
-/// <summary>A website source's reader map (architecture §4.5), set or replaced by a platform admin.</summary>
-public sealed record UpdateSourceConfigRequest(Dictionary<string, JsonElement>? Config);
 
 public static class SourceErrorCodes
 {
@@ -82,11 +78,6 @@ public static class SourceErrorCodes
     public const string FileFormat = "file_format";
 
     public const string NoFile = "no_file";
-
-    /// <summary>A website source added with its address only; its reader map isn't set yet.</summary>
-    public const string ReaderNotSetUp = "reader_not_set_up";
-
-    public const string NotAWebsiteSource = "not_a_website_source";
 
     /// <summary>
     /// Stored when a platform admin adds a website source: adding it is their confirmation that the
@@ -106,7 +97,6 @@ public static class SourceEndpoints
         group.MapPost("/{id:guid}/sync", SyncNow).RequireAgency(MemberRole.Manager).WithName("SyncSourceNow");
 
         app.MapPost("/api/admin/agencies/{agencyId:guid}/sources", Create).WithTags("Admin").RequirePlatformAdmin().WithName("AdminCreateSource");
-        app.MapPut("/api/admin/sources/{id:guid}/config", UpdateConfig).WithTags("Admin").RequirePlatformAdmin().WithName("AdminUpdateSourceConfig");
         return app;
     }
 
@@ -141,20 +131,14 @@ public static class SourceEndpoints
             last is null ? null : SyncRunResponse.From(last),
             lastComplete?.StartedAt,
             source.CurrentFileUploadedAt,
-            source.CurrentFileName,
-            ReaderSetUp(source));
+            source.CurrentFileName);
     }
 
-    private static bool ReaderSetUp(ListingSource source) =>
-        source.Kind != ListingSourceKind.Website || WebsiteSourceConfig.IsReaderSetUp(source.Config);
-
-    /// <summary>A file source syncs only once it has a file; a website source only once its reader is set up.</summary>
+    /// <summary>A file source syncs only once it has a file. A website without a reader map gets one on its first sync.</summary>
     internal static ProblemHttpResult? CheckCanSync(ListingSource source) =>
         source.Kind == ListingSourceKind.File && source.CurrentFileKey is null
             ? Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.NoFile, "Upload a file before syncing this source.")
-            : !ReaderSetUp(source)
-                ? Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.ReaderNotSetUp, "Set up this website's reader before syncing it.")
-                : null;
+            : null;
 
     /// <summary>Queued or running syncs of a source (the payload is jsonb, so plain SQL).</summary>
     internal static Task<int> PendingSyncsAsync(CoreDbContext db, Guid sourceId, CancellationToken cancellationToken) =>
@@ -224,7 +208,7 @@ public static class SourceEndpoints
         var fromAddress = false;
         if (kind == ListingSourceKind.Website && config.Count == 0)
         {
-            // The usual way: only the website's address; the reader map is added later.
+            // The usual way: only the website's address; the first sync works out how to read it.
             if (WebsiteSourceConfig.FromAddress(request.WebsiteUrl) is { } started)
             {
                 config = started;
@@ -337,50 +321,6 @@ public static class SourceEndpoints
         }
 
         return TypedResults.Created($"/api/sources/{source.Id}", new SourceHealthResponse(
-            source.Id, source.Name, source.Kind, source.Enabled, source.PermissionNote is not null, false, null, null, null,
-            ReaderSetUp: ReaderSetUp(source)));
-    }
-
-    /// <summary>Sets a website source's reader map. The address it was added with stays unless the map names another.</summary>
-    private static async Task<Results<Ok<SourceHealthResponse>, ValidationProblem, ProblemHttpResult>> UpdateConfig(
-        Guid id,
-        UpdateSourceConfigRequest request,
-        IPlatformDb platformDb,
-        IEnumerable<IListingSource> readers,
-        AuditLog audit,
-        TimeProvider time,
-        IOptions<SyncOptions> options,
-        CancellationToken cancellationToken)
-    {
-        await using var db = platformDb.Create();
-        var source = await db.ListingSources.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
-        if (source is null)
-        {
-            return Problems.NotFound();
-        }
-
-        if (source.Kind != ListingSourceKind.Website)
-        {
-            return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.NotAWebsiteSource, "Only website sources have reader settings.");
-        }
-
-        var config = new Dictionary<string, JsonElement>(source.Config);
-        foreach (var (key, value) in request.Config ?? [])
-        {
-            config[key] = value;
-        }
-
-        var reader = readers.Single(r => r.Kind == ListingSourceKind.Website);
-        if (reader.Validate(config) is { Count: > 0 } problems)
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["config"] = [.. problems] });
-        }
-
-        var before = source.Config;
-        source.Config = config;
-        audit.Record(db, "admin.source_config_updated", "listing_source", source.Id.ToString(),
-            before: before, after: config, agencyId: source.AgencyId, byPlatformAdmin: true);
-        await db.SaveChangesAsync(cancellationToken);
-        return TypedResults.Ok(await HealthAsync(db, source, time.GetUtcNow(), options.Value, cancellationToken));
+            source.Id, source.Name, source.Kind, source.Enabled, source.PermissionNote is not null, false, null, null, null));
     }
 }

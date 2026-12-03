@@ -99,9 +99,8 @@ const impersonation = {
 function fakeApi(calls: string[]) {
   /** The file name the last upload completed with; the file source lists it from then on. */
   let uploadedName: string | null = null
-  /** The website added through the form, until its reader is set up. */
+  /** The website added through the form. */
   let added: { websiteUrl: string } | null = null
-  let readerSet = false
   return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url, init) => {
     const key = `${init?.method ?? 'GET'} ${url}`
     calls.push(key)
@@ -126,7 +125,6 @@ function fakeApi(calls: string[]) {
           name: 'agency.example',
           lastRun: null,
           expectedListings: null,
-          readerSetUp: readerSet,
         },
       }
       return Promise.resolve(json(200, website ? [source, file, website] : [source, file]))
@@ -138,10 +136,7 @@ function fakeApi(calls: string[]) {
       added = JSON.parse(String(init.body)) as { websiteUrl: string }
       return Promise.resolve(json(201, {}))
     }
-    if (key === 'PUT /api/admin/sources/s3/config') {
-      readerSet = true
-      return Promise.resolve(json(200, {}))
-    }
+    if (key === 'POST /api/admin/sources/s3/sync') return Promise.resolve(json(202))
     if (key === 'POST /api/admin/sources/s2/file')
       return Promise.resolve(
         json(200, {
@@ -262,7 +257,7 @@ describe('AdminView', () => {
     expect(wrapper.text()).toContain('The file is too large.')
   })
 
-  it('adds a website by its address only, then sets up its reader before it can sync', async () => {
+  it('adds a website by its address only, and it can sync straight away', async () => {
     const wrapper = mountView()
     await wrapper.find('[data-test=tab-sources]').trigger('click')
     await flushPromises()
@@ -276,24 +271,14 @@ describe('AdminView', () => {
     await wrapper.find('[data-test=create-source]').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.find('[data-test=source-created]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=needs-reader-s3]').text()).toBe('Reader not set up yet')
-    expect(wrapper.find('[data-test=sync-s3]').attributes('disabled')).toBeDefined()
-
-    await wrapper.find('[data-test=reader-s3]').trigger('click')
-    await wrapper.find('[data-test=reader-config]').setValue('{ not json')
-    await wrapper.find('[data-test=save-reader]').trigger('click')
+    expect(wrapper.find('[data-test=source-created]').text()).toContain('Press Sync now')
+    // Nothing about readers: BaytReel works that out itself on the first sync.
+    expect(wrapper.find('[data-test=sources]').text()).not.toMatch(/reader/i)
+    const sync = wrapper.find('[data-test=sync-s3]')
+    expect(sync.attributes('disabled')).toBeUndefined()
+    await sync.trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test=config-error]').text()).toBe('The settings are not valid JSON.')
-    expect(calls).not.toContain('PUT /api/admin/sources/s3/config')
-
-    await wrapper.find('[data-test=reader-config]').setValue('{"sitemapUrl": "/sitemap.xml"}')
-    await wrapper.find('[data-test=save-reader]').trigger('click')
-    await flushPromises()
-    expect(calls).toContain('PUT /api/admin/sources/s3/config')
-    expect(wrapper.find('[data-test=reader-saved]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=needs-reader-s3]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=sync-s3]').attributes('disabled')).toBeUndefined()
+    expect(calls).toContain('POST /api/admin/sources/s3/sync')
   })
 
   it('keeps the new-agency form closed until Add agency, and Cancel closes it', async () => {
