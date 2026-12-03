@@ -292,6 +292,59 @@ public sealed class SyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Admin_AddsAWebsiteByItsAddressOnly_ItWaitsForItsReaderMap_ThenSyncs()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var admin = await _factory.AdminClientAsync();
+        var url = $"/api/admin/agencies/{agency.Id}/sources";
+
+        await (await admin.PostAsJsonAsync(url, new { kind = "website" }, JsonDefaults.Options))
+            .AssertValidationErrorAsync("websiteUrl", ValidationCodes.Required);
+        await (await admin.PostAsJsonAsync(url, new { kind = "website", websiteUrl = "not a site" }, JsonDefaults.Options))
+            .AssertValidationErrorAsync("websiteUrl", ValidationCodes.InvalidUrl);
+
+        var created = await admin.PostAsJsonAsync(url, new { kind = "website", websiteUrl = "www.agency.example/listings" }, JsonDefaults.Options);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var source = (await created.Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        Assert.Equal(("agency.example", true, false), (source.Name, source.PermissionOnFile, source.ReaderSetUp));
+        var stored = await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id));
+        Assert.Equal("https://www.agency.example", stored.Config["baseUrl"].GetString());
+        Assert.Equal(["www.agency.example", "agency.example"], stored.Config["allowedHosts"].EnumerateArray().Select(h => h.GetString()));
+        Assert.Equal(SourceErrorCodes.PermissionConfirmedOnCreate, stored.PermissionNote);
+        // Read only when an admin presses Sync now: no nightly schedule unless one is asked for.
+        Assert.False(await QueryAsync(agency.Id, db => db.Schedules.AnyAsync(s => s.AgencyId == agency.Id)));
+
+        // Nothing to read yet: Sync now explains why, and the nightly job skips it without a failed run.
+        await (await agency.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).AssertProblemAsync(HttpStatusCode.Conflict, SourceErrorCodes.ReaderNotSetUp);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            await scope.ServiceProvider.GetRequiredService<SyncRunner>()
+                .HandleAsync(new SyncSource(source.Id), new JobContext(Guid.NewGuid(), SyncRunner.JobType, agency.Id, 1, 3), default);
+        }
+
+        Assert.False(await QueryAsync(agency.Id, db => db.SyncRuns.AnyAsync(r => r.SourceId == source.Id)));
+
+        var configUrl = $"/api/admin/sources/{source.Id}/config";
+        await (await admin.PutAsJsonAsync(configUrl, new { config = new { listingUrlPattern = "/p/(\\d+)" } }, JsonDefaults.Options))
+            .AssertValidationErrorAsync("config", "no_discovery");
+        await (await agency.Owner.PutAsJsonAsync(configUrl, new { config = Config() }, JsonDefaults.Options)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+
+        var updated = await admin.PutAsJsonAsync(configUrl, new { config = Config(delayMs: 1500) }, JsonDefaults.Options);
+        Assert.True((await updated.Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!.ReaderSetUp);
+        Assert.Equal(HttpStatusCode.Accepted, (await agency.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
+
+        var file = (await (await admin.PostAsJsonAsync(url, new { kind = "file" }, JsonDefaults.Options)).Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        Assert.Equal(("File", false), (file.Name, file.PermissionOnFile));
+        await (await admin.PutAsJsonAsync($"/api/admin/sources/{file.Id}/config", new { config = Config() }, JsonDefaults.Options))
+            .AssertProblemAsync(HttpStatusCode.Conflict, SourceErrorCodes.NotAWebsiteSource);
+
+        await using var platform = _factory.Services.CreateAsyncScope();
+        await using var db = platform.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        Assert.True(await db.AuditLog.AnyAsync(a => a.AgencyId == agency.Id && a.Action == "admin.source_config_updated"));
+    }
+
+    [Fact]
     public async Task Admin_SeesEverySourceWithItsAgency_AndCanSyncNow_OthersGet404()
     {
         var (agency, source) = await SetUpAsync();

@@ -17,4 +17,5 @@ public static class ValidationCodes
     public const string OutOfRange = "out_of_range";
     /// <summary>A value was given where none is allowed.</summary>
     public const string NotAllowed = "not_allowed";
+    public const string InvalidUrl = "invalid_url";
 }

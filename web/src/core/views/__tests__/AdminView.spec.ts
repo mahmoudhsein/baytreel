@@ -99,6 +99,9 @@ const impersonation = {
 function fakeApi(calls: string[]) {
   /** The file name the last upload completed with; the file source lists it from then on. */
   let uploadedName: string | null = null
+  /** The website added through the form, until its reader is set up. */
+  let added: { websiteUrl: string } | null = null
+  let readerSet = false
   return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url, init) => {
     const key = `${init?.method ?? 'GET'} ${url}`
     calls.push(key)
@@ -114,7 +117,30 @@ function fakeApi(calls: string[]) {
             },
           }
         : fileSource
-      return Promise.resolve(json(200, [source, file]))
+      const website = added && {
+        agencyId: 'a1',
+        agencyName: 'Pilot agency',
+        source: {
+          ...source.source,
+          id: 's3',
+          name: 'agency.example',
+          lastRun: null,
+          expectedListings: null,
+          readerSetUp: readerSet,
+        },
+      }
+      return Promise.resolve(json(200, website ? [source, file, website] : [source, file]))
+    }
+    if (key === 'POST /api/admin/agencies/a1/sources') {
+      // Only the address goes to the API, trimmed.
+      if (init?.body !== JSON.stringify({ kind: 'website', websiteUrl: 'www.agency.example' }))
+        return Promise.resolve(json(400, { errors: { websiteUrl: ['invalid_url'] } }))
+      added = JSON.parse(String(init.body)) as { websiteUrl: string }
+      return Promise.resolve(json(201, {}))
+    }
+    if (key === 'PUT /api/admin/sources/s3/config') {
+      readerSet = true
+      return Promise.resolve(json(200, {}))
     }
     if (key === 'POST /api/admin/sources/s2/file')
       return Promise.resolve(
@@ -236,19 +262,38 @@ describe('AdminView', () => {
     expect(wrapper.text()).toContain('The file is too large.')
   })
 
-  it('refuses source settings that are not JSON before calling the API', async () => {
+  it('adds a website by its address only, then sets up its reader before it can sync', async () => {
     const wrapper = mountView()
     await wrapper.find('[data-test=tab-sources]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-test=create-source]').exists()).toBe(false)
     await wrapper.find('[data-test=open-create-source]').trigger('click')
-    await wrapper.find('#source-config').setValue('{ not json')
+    expect(wrapper.find('#source-permission').exists()).toBe(false)
+    expect(wrapper.find('#source-hour').exists()).toBe(false)
+    expect(wrapper.find('#source-config').exists()).toBe(false)
+    await wrapper.find('[data-test=source-url]').setValue(' www.agency.example ')
     await wrapper.find('[data-test=create-source]').trigger('submit')
     await flushPromises()
 
+    expect(wrapper.find('[data-test=source-created]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=needs-reader-s3]').text()).toBe('Reader not set up yet')
+    expect(wrapper.find('[data-test=sync-s3]').attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-test=reader-s3]').trigger('click')
+    await wrapper.find('[data-test=reader-config]').setValue('{ not json')
+    await wrapper.find('[data-test=save-reader]').trigger('click')
+    await flushPromises()
     expect(wrapper.find('[data-test=config-error]').text()).toBe('The settings are not valid JSON.')
-    expect(calls.some((c) => c.startsWith('POST /api/admin/agencies/'))).toBe(false)
+    expect(calls).not.toContain('PUT /api/admin/sources/s3/config')
+
+    await wrapper.find('[data-test=reader-config]').setValue('{"sitemapUrl": "/sitemap.xml"}')
+    await wrapper.find('[data-test=save-reader]').trigger('click')
+    await flushPromises()
+    expect(calls).toContain('PUT /api/admin/sources/s3/config')
+    expect(wrapper.find('[data-test=reader-saved]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=needs-reader-s3]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=sync-s3]').attributes('disabled')).toBeUndefined()
   })
 
   it('keeps the new-agency form closed until Add agency, and Cancel closes it', async () => {
