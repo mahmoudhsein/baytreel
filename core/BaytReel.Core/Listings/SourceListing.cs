@@ -38,6 +38,11 @@ public class ListingSource : ITenantOwned
 
     /// <summary>The current file's name on the uploader's computer, shown so the admin knows what Sync now will read.</summary>
     public string? CurrentFileName { get; set; }
+
+    /// <summary>Testing only: syncs read just the first this-many listings and count as incomplete. Null reads all.</summary>
+    public int? TestLimit { get; set; }
+
+    public const int MaxTestLimit = 20_000;
 }
 
 public enum ListingSourceKind

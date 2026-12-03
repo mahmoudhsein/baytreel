@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace BaytReel.Core.Features.Admin;
@@ -21,6 +22,11 @@ public sealed record FileUploadResponse(string Key, string UploadUrl, string Con
 
 public sealed record CompleteFileUploadRequest(string? Key, string? FileName = null);
 
+/// <summary>What an admin can change on a source. <c>TestLimit</c> null means syncs read every listing.</summary>
+public sealed record UpdateSourceRequest(string? Name, int? TestLimit);
+
+public sealed record DeleteSourceResponse(int ListingsDeleted);
+
 /// <summary>Platform admin: every agency's sources with their health, and "sync now" for the first sync.</summary>
 public static class AdminSourceEndpoints
 {
@@ -28,6 +34,8 @@ public static class AdminSourceEndpoints
     {
         var group = app.MapGroup("/api/admin/sources").WithTags("Admin").RequirePlatformAdmin();
         group.MapGet("", List).WithName("AdminListSources");
+        group.MapPut("/{id:guid}", Update).WithName("AdminUpdateSource");
+        group.MapDelete("/{id:guid}", Delete).WithName("AdminDeleteSource");
         group.MapPost("/{id:guid}/sync", SyncNow).WithName("AdminSyncSource");
         group.MapPost("/{id:guid}/file", StartFileUpload).WithName("AdminStartSourceFileUpload");
         group.MapPost("/{id:guid}/file/complete", CompleteFileUpload).WithName("AdminCompleteSourceFileUpload");
@@ -53,15 +61,9 @@ public static class AdminSourceEndpoints
         return TypedResults.Ok(result);
     }
 
-    private static async Task<Results<Accepted, ValidationProblem, ProblemHttpResult>> SyncNow(
-        Guid id, int? limit, IPlatformDb platformDb, IPlatformJobQueue queue, AuditLog audit, CancellationToken cancellationToken)
+    private static async Task<Results<Accepted, ProblemHttpResult>> SyncNow(
+        Guid id, IPlatformDb platformDb, IPlatformJobQueue queue, AuditLog audit, CancellationToken cancellationToken)
     {
-        // ?limit=N: for trying a source out, read only the first N listings (the run counts as incomplete). Temporary.
-        if (limit is < 1 or > SyncSource.MaxLimit)
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["limit"] = [ValidationCodes.OutOfRange] });
-        }
-
         await using var db = platformDb.Create();
         var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
         if (source is null)
@@ -79,10 +81,100 @@ public static class AdminSourceEndpoints
             return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.SyncAlreadyQueued, "A sync of this source is already queued or running.");
         }
 
-        await queue.EnqueueAsync(source.AgencyId, new SyncSource(id, limit), new EnqueueOptions { Priority = JobPriority.Normal }, cancellationToken);
+        await queue.EnqueueAsync(source.AgencyId, new SyncSource(id), new EnqueueOptions { Priority = JobPriority.Normal }, cancellationToken);
         audit.Record(db, "admin.source_sync_requested", "listing_source", id.ToString(), agencyId: source.AgencyId, byPlatformAdmin: true);
         await db.SaveChangesAsync(cancellationToken);
         return TypedResults.Accepted((string?)null);
+    }
+
+    private static async Task<Results<Ok<SourceHealthResponse>, ValidationProblem, ProblemHttpResult>> Update(
+        Guid id, UpdateSourceRequest request, IPlatformDb platformDb, AuditLog audit, TimeProvider time, IOptions<SyncOptions> options, CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var name = request.Name?.Trim() ?? "";
+        if (name.Length == 0) errors["name"] = [ValidationCodes.Required];
+        else if (name.Length > 120) errors["name"] = [ValidationCodes.TooLong];
+        if (request.TestLimit is < 1 or > ListingSource.MaxTestLimit) errors["testLimit"] = [ValidationCodes.OutOfRange];
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        await using var db = platformDb.Create();
+        var source = await db.ListingSources.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (source is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var before = new { source.Name, source.TestLimit };
+        source.Name = name;
+        source.TestLimit = request.TestLimit;
+        audit.Record(db, "admin.source_updated", "listing_source", id.ToString(), before, new { source.Name, source.TestLimit },
+            agencyId: source.AgencyId, byPlatformAdmin: true);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [ValidationCodes.NotAllowed] });
+        }
+
+        return TypedResults.Ok(await SourceEndpoints.HealthAsync(db, source, time.GetUtcNow(), options.Value, cancellationToken));
+    }
+
+    /// <summary>
+    /// Deletes a source with its sync runs, raw pages and import files, and the listings only it
+    /// brought in (their versions and findings go with them). Listings another source also reads stay.
+    /// Refused while a sync of it is queued or running.
+    /// </summary>
+    private static async Task<Results<Ok<DeleteSourceResponse>, ProblemHttpResult>> Delete(
+        Guid id, IPlatformDb platformDb, S3Store storage, AuditLog audit, ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var source = await db.ListingSources.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (source is null)
+        {
+            return Problems.NotFound();
+        }
+
+        if (await SourceEndpoints.PendingSyncsAsync(db, id, cancellationToken) > 0)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.SyncAlreadyQueued, "A sync of this source is queued or running; delete it once it has finished.");
+        }
+
+        var runIds = await db.SyncRuns.Where(r => r.SourceId == id).Select(r => r.Id).ToListAsync(cancellationToken);
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        var listings = await db.Database.ExecuteSqlAsync($"""
+            DELETE FROM core.listings l
+            WHERE l.agency_id = {source.AgencyId}
+              AND EXISTS (SELECT 1 FROM core.source_listings s WHERE s.agency_id = l.agency_id AND s.listing_id = l.id AND s.source_id = {id})
+              AND NOT EXISTS (SELECT 1 FROM core.source_listings o WHERE o.agency_id = l.agency_id AND o.listing_id = l.id AND o.source_id <> {id})
+            """, cancellationToken);
+        await db.Schedules.Where(s => s.AgencyId == source.AgencyId && s.Name == $"sync:{id:N}").ExecuteDeleteAsync(cancellationToken);
+        db.ListingSources.Remove(source);
+        audit.Record(db, "admin.source_deleted", "listing_source", id.ToString(),
+            before: new { source.Name, source.Kind, ListingsDeleted = listings }, agencyId: source.AgencyId, byPlatformAdmin: true);
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        // Files go after the rows: a failure here leaves only unreferenced objects, which never show.
+        try
+        {
+            foreach (var runId in runIds)
+            {
+                await storage.DeleteFolderAsync($"agencies/{source.AgencyId:D}/sync/{runId:N}/", CancellationToken.None);
+            }
+
+            await storage.DeleteFolderAsync(FolderOf(source), CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            loggers.CreateLogger(typeof(AdminSourceEndpoints)).LogWarning(ex, "Files of deleted source {SourceId} couldn't all be deleted", id);
+        }
+
+        return TypedResults.Ok(new DeleteSourceResponse(listings));
     }
 
     private const string ImportContentType = "application/x-ndjson";

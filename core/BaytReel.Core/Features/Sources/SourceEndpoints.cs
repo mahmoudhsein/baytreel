@@ -53,7 +53,9 @@ public sealed record SourceHealthResponse(
     SyncRunResponse? LastRun,
     DateTimeOffset? LastCompleteRunAt,
     DateTimeOffset? FileUploadedAt = null,
-    string? FileName = null);
+    string? FileName = null,
+    int? TestLimit = null,
+    bool Syncing = false);
 
 public sealed record SyncRunDetail(SyncRunResponse Run, IReadOnlyList<string> FailedUrls);
 
@@ -66,7 +68,8 @@ public sealed record CreateSourceRequest(
     int? NightlyHourUtc,
     string? WebsiteUrl = null,
     string? ApiUrl = null,
-    string? ApiKey = null);
+    string? ApiKey = null,
+    int? TestLimit = null);
 
 public static class SourceErrorCodes
 {
@@ -134,7 +137,9 @@ public static class SourceEndpoints
             last is null ? null : SyncRunResponse.From(last),
             lastComplete?.StartedAt,
             source.CurrentFileUploadedAt,
-            source.CurrentFileName);
+            source.CurrentFileName,
+            source.TestLimit,
+            Syncing: await PendingSyncsAsync(db, source.Id, cancellationToken) > 0);
     }
 
     /// <summary>A file source syncs only once it has a file. A website without a reader map gets one on its first sync.</summary>
@@ -283,6 +288,11 @@ public static class SourceEndpoints
             errors["nightlyHourUtc"] = [ValidationCodes.OutOfRange];
         }
 
+        if (request.TestLimit is < 1 or > ListingSource.MaxTestLimit)
+        {
+            errors["testLimit"] = [ValidationCodes.OutOfRange];
+        }
+
         if (request.PermissionNote?.Length > 500)
         {
             errors["permissionNote"] = [ValidationCodes.TooLong];
@@ -312,6 +322,7 @@ public static class SourceEndpoints
                 : kind is ListingSourceKind.Website or ListingSourceKind.Api ? SourceErrorCodes.PermissionConfirmedOnCreate
                 : null,
             CreatedAt = now,
+            TestLimit = request.TestLimit,
         };
         db.ListingSources.Add(source);
 
@@ -335,7 +346,7 @@ public static class SourceEndpoints
         }
 
         audit.Record(db, "admin.source_created", "listing_source", source.Id.ToString(),
-            after: new { source.Name, source.Kind, source.Vertical, PermissionOnFile = source.PermissionNote is not null },
+            after: new { source.Name, source.Kind, source.Vertical, source.TestLimit, PermissionOnFile = source.PermissionNote is not null },
             agencyId: agencyId, byPlatformAdmin: true);
         try
         {
@@ -347,6 +358,6 @@ public static class SourceEndpoints
         }
 
         return TypedResults.Created($"/api/sources/{source.Id}", new SourceHealthResponse(
-            source.Id, source.Name, source.Kind, source.Enabled, source.PermissionNote is not null, false, null, null, null));
+            source.Id, source.Name, source.Kind, source.Enabled, source.PermissionNote is not null, false, null, null, null, TestLimit: source.TestLimit));
     }
 }

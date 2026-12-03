@@ -169,6 +169,11 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   (or set `Render:ExecutablePath`); tests use `FakeWebsite.Rendered`. Reading is always: polite rate limits, honest
   User-Agent, robots.txt respected. All fetches go through the SSRF-safe fetcher (host allow-list,
   private ranges blocked, redirects re-checked).
+- Admins can edit a source (name, test limit) and delete it (`DELETE /api/admin/sources/{id}`: its runs, raw pages,
+  import files and the listings only it brought in; refused while it syncs). A source's test limit (`TestLimit`)
+  makes syncs read only the first N listings and marks the run incomplete (`test_limit:N`); it is temporary.
+  Deleting an agency (`DELETE /api/admin/agencies/{id}?confirmName=`, `AgencyDeletion`) removes every row with its
+  `agency_id` in every schema, then its files; the audit log is kept and users stay.
 - A failed or incomplete sync never removes listings: only complete runs (completeness checks in
   the architecture doc, §4.5) count toward `possibly_removed` / `removed`.
 - A `file` source reads the BaytReel import format (`docs/listing-import-format.md`, `FileSource`),
