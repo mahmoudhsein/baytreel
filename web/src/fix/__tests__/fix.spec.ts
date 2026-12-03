@@ -9,7 +9,10 @@ import { useAuthStore } from '@/core/stores/auth'
 import FixQueueView from '../FixQueueView.vue'
 import FixReviewView from '../FixReviewView.vue'
 import FixExportsView from '../FixExportsView.vue'
+import FixDuplicatesView from '../FixDuplicatesView.vue'
+import FindingCard from '../FindingCard.vue'
 import { openDownload } from '@/core/download'
+import type { Finding } from '@/api/listings'
 
 vi.mock('@/core/download', () => ({ openDownload: vi.fn<(url: string) => void>() }))
 
@@ -129,6 +132,7 @@ async function mountView(component: object, path: string) {
       { path: '/fix/review', name: 'fix-queue', component: FixQueueView },
       { path: '/fix/review/:id', name: 'fix-review', component: FixReviewView },
       { path: '/fix/exports', name: 'fix-exports', component: FixExportsView },
+      { path: '/fix/duplicates', name: 'fix-duplicates', component: FixDuplicatesView },
       { path: '/listings/:id', name: 'listing', component: { template: '<p />' } },
     ],
   })
@@ -477,5 +481,109 @@ describe('Fix review', () => {
     const card = wrapper.find('[data-test=finding-f1]')
     expect(card.find('[data-test=exported]').text()).toBe('Exported')
     expect(card.find('[data-test=undo]').exists()).toBe(false)
+  })
+
+  const dupListing = (id: string, ref: string, price: number, size: number) => ({
+    id,
+    findingId: 'f-' + id,
+    ref,
+    title: '3-bedroom apartment for sale in Achrafieh',
+    description: null,
+    priceAmount: price,
+    priceCurrency: 'USD',
+    pricePeriod: 'total',
+    location: 'Achrafieh',
+    category: 'apartment',
+    attributes: { property_type: 'apartment', bedrooms: 3, size_sqm: size },
+    photoUrls: [],
+    link: `https://agency.example/p/${ref}`,
+    firstSeenAt: '2026-11-01T00:00:00Z',
+    lastSeenAt: '2026-12-01T00:00:00Z',
+  })
+  const group = {
+    key: 'g1',
+    reasons: ['facts'],
+    status: 'open',
+    keptListingId: null,
+    exported: false,
+    listings: [dupListing('d1', 'DP1001', 250000, 180), dupListing('d2', 'DP1002', 240000, 178)],
+  }
+
+  it('shows possible duplicates side by side, keeps one, and undoes', async () => {
+    signIn('agent')
+    answers['GET /api/fix/duplicates'] = () => json(200, [group])
+    answers['POST /api/fix/duplicates/g1/decision'] = () =>
+      json(200, { ...group, status: 'kept', keptListingId: 'd1' })
+    answers['DELETE /api/fix/duplicates/g1/decision'] = () => json(204)
+
+    const { wrapper } = await mountView(FixDuplicatesView, '/fix/duplicates')
+
+    const tile = wrapper.find('[data-test=tile-d2]')
+    expect(tile.text()).toContain('DP1002')
+    expect(tile.text()).toContain('$240,000')
+    expect(tile.text()).toContain('178 m²')
+    expect(tile.find('.price').classes()).toContain('diff')
+    expect(wrapper.find('[data-test=group-g1]').text()).toContain('Same price, size and details')
+
+    await wrapper.find('[data-test=keep-d1]').trigger('click')
+    await flushPromises()
+    expect(last()).toEqual({
+      key: 'POST /api/fix/duplicates/g1/decision',
+      body: { action: 'keep', keep: 'd1' },
+    })
+    expect(wrapper.find('[data-test=tile-d2] [data-test=tile-status]').text()).toBe('Take down')
+    expect(wrapper.find('[data-test=decision]').text()).toContain('1 to take down')
+
+    await wrapper.find('[data-test=undo]').trigger('click')
+    await flushPromises()
+    expect(last()!.key).toBe('DELETE /api/fix/duplicates/g1/decision')
+    expect(wrapper.find('[data-test=keep-d1]').exists()).toBe(true)
+  })
+
+  it('marks a group as different properties, and viewers only compare', async () => {
+    signIn('agent')
+    answers['GET /api/fix/duplicates/g1'] = () => json(200, group)
+    answers['POST /api/fix/duplicates/g1/decision'] = () =>
+      json(200, { ...group, status: 'not_duplicates' })
+    const { wrapper } = await mountView(FixDuplicatesView, '/fix/duplicates?group=g1')
+
+    await wrapper.find('[data-test=not-duplicates]').trigger('click')
+    await flushPromises()
+    expect(last()!.body).toEqual({ action: 'not_duplicates' })
+    expect(wrapper.find('[data-test=decision]').text()).toContain('different properties')
+
+    setActivePinia(createPinia())
+    signIn('viewer')
+    const viewer = (await mountView(FixDuplicatesView, '/fix/duplicates?group=g1')).wrapper
+    expect(viewer.find('[data-test=keep-d1]').exists()).toBe(false)
+    expect(viewer.find('[data-test=not-duplicates]').exists()).toBe(false)
+  })
+
+  it('sends a near-duplicate finding to its group instead of approve or reject', async () => {
+    signIn('agent')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<p />' } },
+        { path: '/fix/duplicates', name: 'fix-duplicates', component: { template: '<p />' } },
+      ],
+    })
+    await router.push('/')
+    const finding = {
+      ...outdatedFinding,
+      checkCode: 'near_duplicate',
+      kind: 'likely',
+      params: { group: 'g1', count: '3', reasons: 'facts' },
+    } as Finding
+    const wrapper = mount(FindingCard, {
+      props: { finding, proposal: null, canDecide: true },
+      global: { plugins: [i18n, router] },
+    })
+
+    expect(wrapper.text()).toContain('Looks like the same property as 2 other listings.')
+    expect(wrapper.find('[data-test=open-duplicates]').attributes('href')).toBe(
+      '/fix/duplicates?group=g1',
+    )
+    expect(wrapper.find('[data-test=reject]').exists()).toBe(false)
   })
 })

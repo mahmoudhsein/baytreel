@@ -1,4 +1,5 @@
 using System.Text;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Fix.Proposals;
 
@@ -29,10 +30,10 @@ public static class ExportCsv
         [Languages.Arabic] = ["المرجع", "الرابط", "الحقل", "القيمة الحالية", "القيمة الجديدة", "الفحص", "القرار", "ملاحظة", "قرّره", "التاريخ"],
     };
 
-    private static readonly Dictionary<string, (string Approved, string Edited, string FollowUp)> Decisions = new()
+    private static readonly Dictionary<string, (string Approved, string Edited, string FollowUp, string DuplicateOf)> Decisions = new()
     {
-        [Languages.English] = ("Approved", "Edited", "Check and follow up"),
-        [Languages.Arabic] = ("موافَق عليه", "معدَّل", "للتحقّق والمتابعة"),
+        [Languages.English] = ("Approved", "Edited", "Check and follow up", "Duplicate of {0}; take this one down"),
+        [Languages.Arabic] = ("موافَق عليه", "معدَّل", "للتحقّق والمتابعة", "مكرَّر للإعلان {0}؛ يُرجى حذف هذا الإعلان"),
     };
 
     public static byte[] Write(IEnumerable<ExportRow> rows, string language)
@@ -46,8 +47,12 @@ public static class ExportCsv
             var decision = row.Status == ProposalStatus.Edited ? words.Edited
                 : row.Field is null && row.NewValue is null ? words.FollowUp
                 : words.Approved;
+            // A near-duplicate removal keeps the REF of the listing kept instead in its reason.
+            var note = row.CheckCode == NearDuplicateRule.RuleCode && row.Status != ProposalStatus.Rejected
+                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, words.DuplicateOf, row.Reason ?? "")
+                : row.Reason;
             Line(text, [
-                row.Ref, row.Link, row.Field, row.OldValue, row.NewValue, row.CheckCode.Replace('_', ' '), decision, row.Reason, row.DecidedBy,
+                row.Ref, row.Link, row.Field, row.OldValue, row.NewValue, row.CheckCode.Replace('_', ' '), decision, note, row.DecidedBy,
                 row.DecidedAt.UtcDateTime.ToString("yyyy-MM-dd"),
             ]);
         }

@@ -53,6 +53,12 @@ public abstract class VerticalDefinition
     /// <summary>The integer attribute prices are compared per unit of ("size_sqm"), if the vertical has one.</summary>
     public virtual string? SizeAttribute => null;
 
+    /// <summary>
+    /// Attributes two listings of the same item can't disagree on ("bedrooms", "floor"): near-duplicate
+    /// detection only pairs listings whose known values here are equal.
+    /// </summary>
+    public virtual IReadOnlyList<string> DuplicateMatchAttributes => [];
+
     public AttributeDefinition? Find(string name) =>
         (_byName ??= Attributes.ToFrozenDictionary(a => a.Name)).GetValueOrDefault(name);
 

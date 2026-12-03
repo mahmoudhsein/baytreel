@@ -1,6 +1,7 @@
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Fix.Data;
+using BaytReel.Fix.Duplicates;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
 using Microsoft.AspNetCore.Routing;
@@ -22,6 +23,7 @@ public static class FixModule
     {
         app.MapProposalEndpoints();
         app.MapExportEndpoints();
+        app.MapDuplicateEndpoints();
         return app;
     }
 }

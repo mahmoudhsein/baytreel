@@ -517,5 +517,6 @@ public static class RealEstateRules
     [
         new DealTypePriceRule(), new PricePerSqmRule(), new InstalmentPriceRule(), new PriceOutlierRule(), new MissingFieldsRule(),
         new TitleFormatRule(), new RefMismatchRule(), new DuplicateRefRule(), new SharedCoverPhotoRule(), new PossiblyOutdatedRule(),
+        new NearDuplicateRule(Re.Vertical),
     ];
 }

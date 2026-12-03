@@ -214,6 +214,63 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.DoesNotContain(Run(Apartment(listedOn: "01/10/2026")), f => f.Code == "possibly_outdated");
     }
 
+    [Fact]
+    public void NearDuplicates_GroupTheSameItem_ByFactsPhotosOrText_AndNeverAcrossDisagreeingFacts()
+    {
+        // The same flat listed twice with a new REF and a rounded price and size.
+        var a = Apartment(@ref: "CD500001", price: 300_000, size: 150, cover: "https://cdn.example/a.jpg");
+        var b = Apartment(@ref: "CD500002", price: 295_000, size: 148, cover: "https://cdn.example/b.jpg");
+        // Same price and size but another floor: a different unit in the building.
+        var otherFloor = Apartment(@ref: "CD500003", price: 300_000, size: 150, floor: 7, cover: "https://cdn.example/c.jpg");
+        // Two photos in common, though its listed price moved more than the tolerance.
+        var c = Apartment(@ref: "CD500004", price: 500_000, size: null, bedrooms: null, floor: null, location: "Beirut", cover: "https://cdn.example/p/1.jpg");
+        var d = Apartment(@ref: "CD500005", price: 380_000, size: null, bedrooms: null, floor: null, location: "Achrafieh, Beirut", cover: "https://cdn.example/p/1.jpg?w=800");
+        c.Photos.Add(new ListingPhoto { ListingId = c.Id, Position = 1, SourceUrl = "https://cdn.example/p/2.jpg" });
+        d.Photos.Add(new ListingPhoto { ListingId = d.Id, Position = 1, SourceUrl = "https://cdn.example/p/2.jpg" });
+        // The same description, in other words of case and punctuation; one is a rent, so it stays apart.
+        const string text = "Bright apartment with an open sea view, three bedrooms, two parking spaces and a large terrace on a quiet street.";
+        var e = Apartment(@ref: "CD500006", price: 900_000, size: null, location: "Jounieh", cover: "https://cdn.example/e.jpg");
+        var f = Apartment(@ref: "CD500007", price: 1_000_000, size: null, location: "Kaslik", cover: "https://cdn.example/f.jpg");
+        var rent = Apartment(@ref: "CD500008", dealType: "rent", price: 2_000, size: null, location: "Jounieh", cover: "https://cdn.example/g.jpg");
+        e.Description = text;
+        f.Description = text.ToUpperInvariant().Replace(",", " -");
+        rent.Description = text;
+        List<Listing> all = [a, b, otherFloor, c, d, e, f, rent];
+
+        var groups = NearDuplicates.Find(all, Verticals, new CheckOptions());
+
+        Assert.Equal(new[] { a.Id, b.Id }.Order(), groups[a.Id].ListingIds);
+        Assert.Equal(["facts"], groups[a.Id].Reasons);
+        Assert.False(groups.ContainsKey(otherFloor.Id));
+        Assert.Equal(new[] { c.Id, d.Id }.Order(), groups[c.Id].ListingIds);
+        Assert.Equal(["photos"], groups[c.Id].Reasons);
+        Assert.Equal(new[] { e.Id, f.Id }.Order(), groups[e.Id].ListingIds);
+        Assert.Equal(["text"], groups[e.Id].Reasons);
+        Assert.False(groups.ContainsKey(rent.Id));
+
+        var finding = Assert.Single(Run(all, a), x => x.Code == NearDuplicateRule.RuleCode).Draft;
+        Assert.Equal((FindingKind.Likely, null, groups[a.Id].Key), (finding.Kind, finding.Field, finding.Params["group"]));
+        Assert.Equal([b.Id], finding.Evidence["listings"].Deserialize<List<Guid>>());
+    }
+
+    [Fact]
+    public void NearDuplicates_SkipSameRefs_TemplatePhotos_AndLargeGroups()
+    {
+        // Same REF is the duplicate REF check's job.
+        var sameRef = new[] { Apartment(), Apartment() };
+        // Two photos shared by many listings are the agency's logo and banner, not the property.
+        var template = Enumerable.Range(0, 6).Select(i =>
+        {
+            var l = Apartment(@ref: $"CD6{i:00000}", price: 100_000 * (i + 1), size: null, location: $"Town {i}", cover: "https://cdn.example/logo.png");
+            l.Photos.Add(new ListingPhoto { ListingId = l.Id, Position = 1, SourceUrl = "https://cdn.example/banner.png" });
+            return l;
+        });
+        // Twelve identical units of a project are a pattern, not duplicates.
+        var project = Enumerable.Range(0, 12).Select(i => Apartment(@ref: $"CD7{i:00000}", location: "Dbayeh", cover: $"https://cdn.example/u{i}.jpg"));
+
+        Assert.Empty(NearDuplicates.Find([.. sameRef, .. template, .. project], Verticals, new CheckOptions()));
+    }
+
     private async Task<(AsyncServiceScope Scope, CoreDbContext Db, CheckRunner Runner)> ForAgencyAsync(Guid agencyId)
     {
         var scope = _factory.Services.CreateAsyncScope();

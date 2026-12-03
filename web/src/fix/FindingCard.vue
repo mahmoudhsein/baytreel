@@ -35,6 +35,7 @@ const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
 const isVerify = computed(() => props.finding.kind === 'verify')
+const isDuplicate = computed(() => props.finding.checkCode === 'near_duplicate')
 const resolved = computed(() => props.finding.status === 'resolved')
 // A photo can't be typed in: its findings are approved or rejected, never edited.
 const canEdit = computed(() => !!props.finding.field && props.finding.field !== 'photos')
@@ -179,7 +180,17 @@ const decidedLine = computed(() => {
 
     <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
 
-    <div v-if="canDecide && !resolved && !proposal?.exported" class="row wrap actions">
+    <!-- A near-duplicate is decided for its whole group, side by side. -->
+    <div v-if="isDuplicate" class="row wrap actions">
+      <RouterLink
+        :to="{ name: 'fix-duplicates', query: { group: finding.params?.group } }"
+        class="btn btn-small"
+        data-test="open-duplicates"
+      >
+        {{ t('fix.review.openDuplicates') }}
+      </RouterLink>
+    </div>
+    <div v-else-if="canDecide && !resolved && !proposal?.exported" class="row wrap actions">
       <template v-if="proposal">
         <button
           type="button"

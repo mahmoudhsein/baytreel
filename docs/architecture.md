@@ -517,11 +517,24 @@ Two kinds of checks, run in this order:
 - Candidates that are genuinely different units in the same building (same photos of the lobby,
   different floors) are why this is never automatic.
 
+*Built in Phase 1 (`Checks/NearDuplicates.cs`, rule `near_duplicate`, `likely`):* generic for any
+vertical, which names the attributes two listings of the same item can't disagree on
+(`DuplicateMatchAttributes`; real estate: type, bedrooms, bathrooms, floor) and its size attribute.
+Two active listings pair up when nothing both state disagrees (deal type, those attributes, size
+within 5%), their REFs differ (same REF is the exact-duplicate rule), and either their facts agree
+(same area, category and deal type, price within 10%, size known on both, at least one match
+attribute known on both), or they share two or more photo files that fewer than 5 listings use, or
+their descriptions are the same once case and punctuation are ignored (80+ characters). Pairs join
+into groups (union-find); groups over 10 listings are a project's identical units, not raised. Each
+listing in a group gets a finding whose fingerprint includes the group key (a hash of its members),
+so a changed group is a new finding and a decided group is not raised again. Photo perceptual
+hashes and title trigrams are later candidate sources. Thresholds are `Checks:*` options.
+
 Each check has a version; changing a rule creates new findings on the next run, never rewrites old
 ones.
 
 *Built in Phase 0 (`core/BaytReel.Core/Checks`, real-estate rules in `Verticals/RealEstate/Rules`):*
-the rules above except near-duplicates, plus two the pilot sample asked for: *REF mismatch* (the
+the rules above (near-duplicates came in Phase 1, see above), plus two the pilot sample asked for: *REF mismatch* (the
 title's "REF #…" differs from the listing's REF, `confirmed`) and *shared cover photo* (a first photo
 used by 5+ active listings is a template image such as a portal banner, `likely`). `CheckRunner`
 (job `core.check_listings`, enqueued after every sync that read listings) builds the agency-wide
@@ -595,7 +608,14 @@ website or CRM; the output is an export the agency applies, which the next night
    (`POST /api/fix/bulk-approve`, managers and up) takes one check's open confirmed rule findings
    only when their count still matches what the reviewer saw (409 `count_changed` otherwise); the
    batch can be undone as a whole. Every decision, bulk approval and undo goes to the audit log.
-   Assignment, comments, area/agent filters, duplicate groups and live updates are still to come.
+   *Duplicate groups built in Phase 1* (`fix/BaytReel.Fix/Duplicates`, web `/fix/duplicates`): the
+   group's listings side by side (photo, REF, price, facts with differences highlighted, link to
+   the site). "Keep this one" (`POST /api/fix/duplicates/{key}/decision`, agents and up) gives each
+   other listing an approved proposal `status → removed` whose reason is the kept listing's REF (the
+   export says "duplicate of …, take this one down") and rejects the kept one's finding; "Different
+   properties" rejects them all. Nothing on a listing changes; the decision is audited and can be
+   undone until exported. A near-duplicate finding in the listing review links to its group.
+   Assignment, comments, area/agent filters and live updates are still to come.
    *Export built in Phase 1:* `POST /api/fix/exports` (managers and up) claims every approved or
    edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
    writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to

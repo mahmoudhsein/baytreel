@@ -17,6 +17,9 @@ public sealed record FindingDraft(FindingKind Kind, FindingSeverity Severity)
     public Dictionary<string, JsonElement> Evidence { get; init; } = [];
 
     public decimal? Confidence { get; init; }
+
+    /// <summary>Tells apart findings with the same field and suggestion (a near-duplicate's group); part of the fingerprint.</summary>
+    public string? Key { get; init; }
 }
 
 /// <summary>
@@ -59,6 +62,15 @@ public sealed class CheckOptions
 
     /// <summary>Groups smaller than this give no statistics.</summary>
     public int MinGroupSize { get; set; } = 8;
+
+    /// <summary>Two listings can be the same item when their prices differ by at most this share.</summary>
+    public double DuplicatePriceTolerance { get; set; } = 0.10;
+
+    /// <summary>... and their sizes by at most this share.</summary>
+    public double DuplicateSizeTolerance { get; set; } = 0.05;
+
+    /// <summary>Larger groups are a pattern (a project's identical units), not duplicates; they are not raised.</summary>
+    public int DuplicateMaxGroupSize { get; set; } = 10;
 }
 
 /// <summary>Agency-wide facts the rules need, computed once per run from all the agency's listings.</summary>
@@ -83,14 +95,20 @@ public sealed class CheckContext
     /// <summary>Price median per group key, for rules without a size.</summary>
     public required IReadOnlyDictionary<string, (double Median, int Count)> Prices { get; init; }
 
+    /// <summary>Near-duplicate group of each listing that is in one (see <see cref="NearDuplicates"/>).</summary>
+    public IReadOnlyDictionary<Guid, DuplicateGroup> DuplicateGroups { get; init; } = new Dictionary<Guid, DuplicateGroup>();
+
     /// <summary>Location, category and deal type: the comparison group of a listing.</summary>
     public static string GroupKey(Listing listing) =>
         $"{listing.Location?.ToLowerInvariant()}|{listing.Category?.ToLowerInvariant()}|{listing.DealType}";
 
     /// <summary>The photo's file name without query or a trailing upload stamp ("cover-01_1712345.jpg" → "cover-01").</summary>
-    public static string? CoverKey(Listing listing)
+    public static string? CoverKey(Listing listing) =>
+        PhotoKey(listing.Photos.OrderBy(p => p.Position).FirstOrDefault()?.SourceUrl);
+
+    /// <summary>A photo's file name without query or a trailing upload stamp ("cover-01_1712345.jpg" → "cover-01").</summary>
+    public static string? PhotoKey(string? url)
     {
-        var url = listing.Photos.OrderBy(p => p.Position).FirstOrDefault()?.SourceUrl;
         if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
             return null;
