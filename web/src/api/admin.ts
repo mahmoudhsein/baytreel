@@ -1,5 +1,5 @@
 import type { Impersonation } from './auth'
-import { ApiError, getJson, postJson, putJson, request } from './client'
+import { ApiError, deleteJson, getJson, postJson, putJson, request } from './client'
 
 export type Product = 'fix' | 'studio' | 'assistant'
 export const PRODUCTS: readonly Product[] = ['fix', 'studio', 'assistant']
@@ -56,6 +56,10 @@ export interface SourceHealth {
   fileUploadedAt?: string | null
   /** The current file's name on the uploader's computer (files uploaded before names were kept have none). */
   fileName?: string | null
+  /** Testing only: syncs read just the first this-many listings (null reads all). */
+  testLimit?: number | null
+  /** A sync of this source is queued or running. */
+  syncing?: boolean
 }
 
 export interface AdminSource {
@@ -72,6 +76,12 @@ export interface CreateSourceInput {
   websiteUrl?: string
   apiUrl?: string
   apiKey?: string
+  testLimit?: number | null
+}
+
+export interface UpdateSourceInput {
+  name: string
+  testLimit: number | null
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead'
@@ -116,11 +126,19 @@ export const listSources = () => getJson<AdminSource[]>('/api/admin/sources')
 export const createSource = (agencyId: string, input: CreateSourceInput) =>
   postJson<SourceHealth>(`/api/admin/agencies/${agencyId}/sources`, input)
 
-/** `limit` (testing only) reads just the first listings; that run counts as incomplete. */
-export async function syncSource(sourceId: string, limit?: number): Promise<void> {
-  const query = limit ? `?limit=${limit}` : ''
-  await request(`/api/admin/sources/${sourceId}/sync${query}`, { method: 'POST' })
+export async function syncSource(sourceId: string): Promise<void> {
+  await request(`/api/admin/sources/${sourceId}/sync`, { method: 'POST' })
 }
+
+export const updateSource = (sourceId: string, input: UpdateSourceInput) =>
+  putJson<SourceHealth>(`/api/admin/sources/${sourceId}`, input)
+
+/** Deletes the source with its runs and the listings only it brought in. */
+export const deleteSource = (sourceId: string) => deleteJson(`/api/admin/sources/${sourceId}`)
+
+/** Deletes the agency and everything it owns; the server checks the typed name too. */
+export const deleteAgency = (agencyId: string, confirmName: string) =>
+  deleteJson(`/api/admin/agencies/${agencyId}?confirmName=${encodeURIComponent(confirmName)}`)
 
 export const listJobs = (status: 'failed' | 'dead') =>
   getJson<AdminJob[]>(`/api/admin/jobs?status=${status}`)

@@ -217,6 +217,15 @@ internal sealed partial class S3Store : IDisposable
             throw new ArgumentException("Only a folder inside an agency's module can be deleted.", nameof(prefix));
         }
 
+        return await DeletePrefixAsync(prefix, cancellationToken);
+    }
+
+    /// <summary>Deletes every file of an agency (<c>agencies/{id}/</c>), for deleting the agency itself.</summary>
+    public Task<int> DeleteAgencyFolderAsync(Guid agencyId, CancellationToken cancellationToken) =>
+        DeletePrefixAsync($"agencies/{agencyId:D}/", cancellationToken);
+
+    private async Task<int> DeletePrefixAsync(string prefix, CancellationToken cancellationToken)
+    {
         var deleted = 0;
         string? token = null;
         do

@@ -101,6 +101,10 @@ function fakeApi(calls: string[]) {
   let uploadedName: string | null = null
   /** The website added through the form. */
   let added: { websiteUrl: string } | null = null
+  /** The server's state after Sync now on the file source: queued until the list says otherwise. */
+  let s2Syncing = false
+  /** What the edit form saved for the website source. */
+  let s1Edit: { name: string; testLimit: number | null } | null = null
   return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url, init) => {
     const key = `${init?.method ?? 'GET'} ${url}`
     calls.push(key)
@@ -116,6 +120,8 @@ function fakeApi(calls: string[]) {
             },
           }
         : fileSource
+      const fileRow = { ...file, source: { ...file.source, syncing: s2Syncing } }
+      const site = s1Edit ? { ...source, source: { ...source.source, ...s1Edit } } : source
       const website = added && {
         agencyId: 'a1',
         agencyName: 'Pilot agency',
@@ -127,7 +133,7 @@ function fakeApi(calls: string[]) {
           expectedListings: null,
         },
       }
-      return Promise.resolve(json(200, website ? [source, file, website] : [source, file]))
+      return Promise.resolve(json(200, website ? [site, fileRow, website] : [site, fileRow]))
     }
     if (key === 'POST /api/admin/agencies/a1/sources') {
       // Only the address (and an API's key) goes to the API, trimmed.
@@ -157,8 +163,17 @@ function fakeApi(calls: string[]) {
       uploadedName = (JSON.parse(String(init?.body)) as { fileName: string }).fileName
       return Promise.resolve(json(202))
     }
-    if (key === 'POST /api/admin/sources/s2/sync') return Promise.resolve(json(202))
-    if (key === 'POST /api/admin/sources/s1/sync?limit=100') return Promise.resolve(json(202))
+    if (key === 'POST /api/admin/sources/s2/sync') {
+      s2Syncing = true
+      return Promise.resolve(json(202))
+    }
+    if (key === 'PUT /api/admin/sources/s1') {
+      s1Edit = JSON.parse(String(init?.body)) as { name: string; testLimit: number | null }
+      return Promise.resolve(json(200, {}))
+    }
+    if (key === 'DELETE /api/admin/sources/s1') return Promise.resolve(json(200, { listingsDeleted: 7000 }))
+    if (key === 'DELETE /api/admin/agencies/a1?confirmName=Pilot%20agency')
+      return Promise.resolve(json(204))
     if (key === 'GET /api/admin/jobs?status=dead') return Promise.resolve(json(200, [deadJob]))
     if (key === 'POST /api/admin/jobs/j1/retry') return Promise.resolve(json(204))
     if (key === 'POST /api/admin/sources/s1/sync')
@@ -216,17 +231,54 @@ describe('AdminView', () => {
     expect(wrapper.text()).toContain('A sync of this source is already queued or running.')
   })
 
-  it('reads only the first listings when a test limit is set', async () => {
+  it('edits a source: its name and how many listings a test sync reads', async () => {
     const wrapper = mountView()
     await wrapper.find('[data-test=tab-sources]').trigger('click')
     await flushPromises()
 
-    await wrapper.find('[data-test=sync-limit]').setValue('100')
-    await wrapper.find('[data-test=sync-s1]').trigger('click')
+    await wrapper.find('[data-test=edit-s1]').trigger('click')
+    await wrapper.find('[data-test=edit-source-name]').setValue('Agency website')
+    await wrapper.find('[data-test=edit-source-limit]').setValue('100')
+    await wrapper.find('[data-test=edit-source]').trigger('submit')
     await flushPromises()
 
-    expect(calls).toContain('POST /api/admin/sources/s1/sync?limit=100')
-    expect(wrapper.text()).toContain('Sync of')
+    expect(calls).toContain('PUT /api/admin/sources/s1')
+    expect(wrapper.find('[data-test=edit-source]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=limit-s1]').text()).toBe('First 100 only')
+    expect(wrapper.find('[data-test=sources]').text()).toContain('Agency website')
+  })
+
+  it('deletes a source only after confirming', async () => {
+    const wrapper = mountView()
+    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test=delete-s1]').trigger('click')
+    expect(calls).not.toContain('DELETE /api/admin/sources/s1')
+    expect(wrapper.find('[data-test=delete-source]').text()).toContain('7,000')
+
+    await wrapper.find('[data-test=confirm-delete-source]').trigger('click')
+    await flushPromises()
+    expect(calls).toContain('DELETE /api/admin/sources/s1')
+    expect(wrapper.find('[data-test=delete-source]').exists()).toBe(false)
+  })
+
+  it('deletes an agency only once its name is typed', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test=delete-agency-a1]').trigger('click')
+    const confirm = wrapper.find('[data-test=confirm-delete-agency]')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test=delete-agency-name]').setValue('Pilot')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test=delete-agency-name]').setValue('Pilot agency')
+    expect(confirm.attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('[data-test=delete-agency]').trigger('submit')
+    await flushPromises()
+    expect(calls).toContain('DELETE /api/admin/agencies/a1?confirmName=Pilot%20agency')
+    expect(wrapper.find('[data-test=agency-deleted]').text()).toContain('Pilot agency')
   })
 
   it('uploads an import file to a file source, and syncs it only on Sync now', async () => {
@@ -259,6 +311,10 @@ describe('AdminView', () => {
     await sync.trigger('click')
     await flushPromises()
     expect(calls).toContain('POST /api/admin/sources/s2/sync')
+    // Stays off, from the server's state, until the sync has finished.
+    expect(wrapper.find('[data-test=sync-s2]').text()).toBe('Syncing…')
+    expect(wrapper.find('[data-test=sync-s2]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
   })
 
   it('refuses a file over the size limit before uploading', async () => {

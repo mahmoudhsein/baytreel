@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   createAgency,
+  deleteAgency,
   listAgencies,
   PRODUCTS,
   setProduct,
@@ -62,6 +63,35 @@ async function submitSupport(agency: AdminAgency) {
     supportError.value = fieldErrorKeys(error).reason ?? errorMessageKey(error)
   } finally {
     supportBusy.value = false
+  }
+}
+
+/** Deleting an agency removes everything it owns, so the admin types its name first. */
+const deletingId = ref<string | null>(null)
+const deleteName = ref('')
+const deleteBusy = ref(false)
+const deletedNotice = ref<string | null>(null)
+const deletingAgency = computed(() => agencies.value.find((a) => a.id === deletingId.value) ?? null)
+
+function openDelete(agency: AdminAgency) {
+  supportFor.value = null
+  deletingId.value = agency.id
+  deleteName.value = ''
+  deletedNotice.value = null
+}
+
+async function confirmDelete(agency: AdminAgency) {
+  deleteBusy.value = true
+  errorKey.value = null
+  try {
+    await deleteAgency(agency.id, deleteName.value.trim())
+    deletingId.value = null
+    deletedNotice.value = agency.name
+    await load()
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  } finally {
+    deleteBusy.value = false
   }
 }
 
@@ -181,6 +211,15 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
               >
                 <AppIcon name="eye" small />{{ t('admin.impersonation.start') }}
               </button>
+              <button
+                type="button"
+                class="btn btn-small"
+                :aria-expanded="deletingId === agency.id"
+                :data-test="`delete-agency-${agency.id}`"
+                @click="openDelete(agency)"
+              >
+                {{ t('admin.agencies.delete') }}
+              </button>
             </td>
           </tr>
         </tbody>
@@ -218,6 +257,46 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
         </button>
       </div>
     </form>
+
+    <form
+      v-if="deletingAgency"
+      class="card stack"
+      role="alertdialog"
+      novalidate
+      data-test="delete-agency"
+      @submit.prevent="confirmDelete(deletingAgency)"
+    >
+      <h2>{{ t('admin.agencies.deleteTitle', { name: deletingAgency.name }) }}</h2>
+      <p>{{ t('admin.agencies.deleteWarning') }}</p>
+      <div class="field">
+        <label for="delete-agency-name">{{
+          t('admin.agencies.deleteConfirm', { name: deletingAgency.name })
+        }}</label>
+        <input
+          id="delete-agency-name"
+          v-model="deleteName"
+          class="input"
+          autocomplete="off"
+          data-test="delete-agency-name"
+        />
+      </div>
+      <div class="row wrap">
+        <button
+          class="btn btn-danger"
+          type="submit"
+          :disabled="deleteBusy || deleteName.trim() !== deletingAgency.name"
+          data-test="confirm-delete-agency"
+        >
+          {{ t('admin.agencies.deleteButton') }}
+        </button>
+        <button type="button" class="btn" @click="deletingId = null">
+          {{ t('admin.cancel') }}
+        </button>
+      </div>
+    </form>
+    <p v-if="deletedNotice" class="banner banner-ok" data-test="agency-deleted">
+      {{ t('admin.agencies.deleted', { name: deletedNotice }) }}
+    </p>
 
     <p v-if="createdNotice" class="banner banner-ok" data-test="agency-created">
       {{ t('admin.agencies.created') }}

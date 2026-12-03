@@ -45,7 +45,9 @@
     "finding_closed": "A later sync resolved this finding, so it no longer needs a decision.",
     "count_changed": "The findings changed while you were looking. Check the new count and try again.",
     "already_exported": "This decision was already exported to the agency, so it can no longer be changed here.",
-    "nothing_to_export": "No approved fix is waiting for an export."
+    "nothing_to_export": "No approved fix is waiting for an export.",
+    "confirm_name_mismatch": "Type the agency's name exactly to delete it.",
+    "agency_busy": "A job of this agency is running. Try again when it has finished."
   },
   "validation": {
     "required": "Required.",
@@ -118,7 +120,13 @@
       "products": "Products",
       "createButton": "Create agency",
       "created": "Agency created. The owner can sign in with their number.",
-      "add": "Add agency"
+      "add": "Add agency",
+      "delete": "Delete",
+      "deleteTitle": "Delete {name}?",
+      "deleteWarning": "This deletes the agency and everything it owns: sources, listings, findings, members' access, jobs and files. The audit log is kept. This can't be undone.",
+      "deleteConfirm": "Type “{name}” to confirm",
+      "deleteButton": "Delete agency",
+      "deleted": "{name} was deleted."
     },
     "sources": {
       "empty": "No sources yet.",
@@ -168,9 +176,19 @@
       "apiKey": "API key (if it has one)",
       "apiHint": "The address that lists the agency's listings, and the key the agency gave you. The key is stored encrypted. BaytReel works out the rest when you press Sync now.",
       "createdApi": "API added. Press Sync now: BaytReel works out how to read the API and reads its listings.",
-      "testLimit": "Sync now reads only the first … listings",
+      "testLimit": "Read only the first … listings (testing)",
       "testLimitAll": "All",
-      "testLimitHint": "For trying a source out. A limited sync counts as incomplete, so nothing is marked removed."
+      "testLimitHint": "Leave empty to read every listing. A limited sync counts as incomplete, so nothing is marked removed.",
+      "testLimitBadge": "First {n} only",
+      "syncing": "Syncing…",
+      "edit": "Edit",
+      "delete": "Delete",
+      "editTitle": "Edit {name}",
+      "name": "Name",
+      "save": "Save",
+      "deleteTitle": "Delete {name}?",
+      "deleteWarning": "This deletes the source of {agency}, its sync history and the listings only it brought in (about {n}), with their findings. Listings another source also reads stay. This can't be undone.",
+      "deleteButton": "Delete source"
     },
     "jobs": {
       "status": "Show",

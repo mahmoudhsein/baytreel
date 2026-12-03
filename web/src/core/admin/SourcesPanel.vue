@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   createSource,
+  deleteSource,
   listAgencies,
   listSources,
   FileTooLargeError,
   syncSource,
+  updateSource,
   uploadSourceFile,
   type AdminAgency,
   type AdminSource,
@@ -27,8 +29,6 @@ const agencies = ref<AdminAgency[]>([])
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const syncNotice = ref<string | null>(null)
-/** Testing only (may be removed): Sync now reads just the first N listings when set. */
-const testLimit = ref<number | ''>('')
 
 /** A website is added by its address alone; BaytReel works out how to read it on the first sync. */
 const form = reactive({
@@ -37,7 +37,12 @@ const form = reactive({
   websiteUrl: '',
   apiUrl: '',
   apiKey: '',
+  /** Testing only: read just the first N listings on each sync (empty reads all). */
+  testLimit: '' as number | '',
 })
+
+/** An empty or zero box means "every listing". */
+const limitOf = (value: number | '') => (typeof value === 'number' && value > 0 ? value : null)
 const formErrors = ref<Record<string, string>>({})
 const saving = ref(false)
 const createdNotice = ref<SourceKind | null>(null)
@@ -85,7 +90,87 @@ async function load() {
   }
 }
 
-onMounted(load)
+/** Sync now stays off while the server says a sync is queued or running; the list refreshes until it ends. */
+const pressed = ref(new Set<string>())
+const isSyncing = (row: AdminSource) => !!row.source.syncing || pressed.value.has(row.source.id)
+let poll: ReturnType<typeof setTimeout> | undefined
+
+function schedulePoll() {
+  clearTimeout(poll)
+  if (sources.value.some((row) => row.source.syncing)) poll = setTimeout(refresh, 5000)
+}
+
+async function refresh() {
+  try {
+    sources.value = await listSources()
+  } catch {
+    // The next press or reload shows the error; polling just stops.
+  }
+  pressed.value = new Set()
+  schedulePoll()
+}
+
+onMounted(async () => {
+  await load()
+  schedulePoll()
+})
+onUnmounted(() => clearTimeout(poll))
+
+const editingId = ref<string | null>(null)
+const editForm = reactive({ name: '', testLimit: '' as number | '' })
+const editErrors = ref<Record<string, string>>({})
+const editSaving = ref(false)
+const editing = computed(() => sources.value.find((r) => r.source.id === editingId.value) ?? null)
+
+function openEdit(row: AdminSource) {
+  deletingId.value = null
+  editingId.value = row.source.id
+  editForm.name = row.source.name
+  editForm.testLimit = row.source.testLimit ?? ''
+  editErrors.value = {}
+}
+
+async function saveEdit(row: AdminSource) {
+  editSaving.value = true
+  editErrors.value = {}
+  errorKey.value = null
+  try {
+    await updateSource(row.source.id, {
+      name: editForm.name.trim(),
+      testLimit: limitOf(editForm.testLimit),
+    })
+    editingId.value = null
+    await refresh()
+  } catch (error) {
+    editErrors.value = fieldErrorKeys(error)
+    if (Object.keys(editErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+  } finally {
+    editSaving.value = false
+  }
+}
+
+const deletingId = ref<string | null>(null)
+const deleteBusy = ref(false)
+const deleting = computed(() => sources.value.find((r) => r.source.id === deletingId.value) ?? null)
+
+function openDelete(row: AdminSource) {
+  editingId.value = null
+  deletingId.value = row.source.id
+}
+
+async function confirmDelete(row: AdminSource) {
+  deleteBusy.value = true
+  errorKey.value = null
+  try {
+    await deleteSource(row.source.id)
+    deletingId.value = null
+    await refresh()
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  } finally {
+    deleteBusy.value = false
+  }
+}
 
 /** A file source syncs only once it has a file; uploading alone never syncs. */
 const needsFile = (row: AdminSource) => row.source.kind === 'file' && !row.source.fileUploadedAt
@@ -94,11 +179,14 @@ async function sync(row: AdminSource) {
   errorKey.value = null
   syncNotice.value = null
   try {
-    const limit = typeof testLimit.value === 'number' && testLimit.value > 0 ? testLimit.value : undefined
-    await syncSource(row.source.id, limit)
+    pressed.value = new Set([...pressed.value, row.source.id])
+    await syncSource(row.source.id)
     syncNotice.value = row.source.name
+    await refresh()
   } catch (error) {
     errorKey.value = errorMessageKey(error)
+    // Already queued or running elsewhere: show the server's state.
+    await refresh()
   }
 }
 
@@ -115,12 +203,14 @@ async function submit() {
       websiteUrl: website ? form.websiteUrl.trim() : undefined,
       apiUrl: api ? form.apiUrl.trim() : undefined,
       apiKey: api && form.apiKey.trim() ? form.apiKey.trim() : undefined,
+      testLimit: limitOf(form.testLimit) ?? undefined,
     })
     createdNotice.value = form.kind
     creating.value = false
     form.websiteUrl = ''
     form.apiUrl = ''
     form.apiKey = ''
+    form.testLimit = ''
     await load()
   } catch (error) {
     formErrors.value = fieldErrorKeys(error)
@@ -134,19 +224,6 @@ async function submit() {
 <template>
   <div class="stack">
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
-    <label class="field test-limit">
-      <span>{{ t('admin.sources.testLimit') }}</span>
-      <input
-        v-model.number="testLimit"
-        type="number"
-        min="1"
-        max="20000"
-        inputmode="numeric"
-        :placeholder="t('admin.sources.testLimitAll')"
-        data-test="sync-limit"
-      />
-      <small class="muted">{{ t('admin.sources.testLimitHint') }}</small>
-    </label>
     <p v-if="syncNotice" class="banner banner-ok">
       {{ t('admin.sources.syncQueued', { name: syncNotice }) }}
     </p>
@@ -195,6 +272,12 @@ async function submit() {
                 v-if="row.source.kind === 'website' && !row.source.permissionOnFile"
                 class="badge badge-bad"
                 >{{ t('admin.sources.noPermission') }}</span
+              >
+              <span
+                v-if="row.source.testLimit"
+                class="badge badge-amber"
+                :data-test="`limit-${row.source.id}`"
+                >{{ t('admin.sources.testLimitBadge', { n: formatNumber(row.source.testLimit, locale) }) }}</span
               >
               <span v-if="!row.source.enabled" class="badge">{{
                 t('admin.sources.disabled')
@@ -261,16 +344,112 @@ async function submit() {
                 type="button"
                 class="btn btn-small"
                 :data-test="`sync-${row.source.id}`"
-                :disabled="needsFile(row)"
+                :disabled="needsFile(row) || isSyncing(row)"
                 :title="needsFile(row) ? t('admin.sources.syncNeedsFile') : undefined"
                 @click="sync(row)"
               >
-                <AppIcon name="refresh" small />{{ t('admin.sources.syncNow') }}
+                <AppIcon name="refresh" small />{{
+                  isSyncing(row) ? t('admin.sources.syncing') : t('admin.sources.syncNow')
+                }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-small"
+                :aria-expanded="editingId === row.source.id"
+                :data-test="`edit-${row.source.id}`"
+                @click="openEdit(row)"
+              >
+                {{ t('admin.sources.edit') }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-small"
+                :disabled="isSyncing(row)"
+                :aria-expanded="deletingId === row.source.id"
+                :data-test="`delete-${row.source.id}`"
+                @click="openDelete(row)"
+              >
+                {{ t('admin.sources.delete') }}
               </button>
             </td>
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <form
+      v-if="editing"
+      class="card stack"
+      novalidate
+      data-test="edit-source"
+      @submit.prevent="saveEdit(editing)"
+    >
+      <h2>{{ t('admin.sources.editTitle', { name: editing.source.name }) }}</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="edit-source-name">{{ t('admin.sources.name') }}</label>
+          <input
+            id="edit-source-name"
+            v-model="editForm.name"
+            class="input"
+            maxlength="120"
+            :aria-invalid="!!editErrors.name"
+            data-test="edit-source-name"
+          />
+          <p v-if="editErrors.name" class="error-text">{{ t(editErrors.name) }}</p>
+        </div>
+        <div class="field">
+          <label for="edit-source-limit">{{ t('admin.sources.testLimit') }}</label>
+          <input
+            id="edit-source-limit"
+            v-model.number="editForm.testLimit"
+            class="input"
+            type="number"
+            min="1"
+            max="20000"
+            inputmode="numeric"
+            :placeholder="t('admin.sources.testLimitAll')"
+            :aria-invalid="!!editErrors.testLimit"
+            data-test="edit-source-limit"
+          />
+          <p class="hint">{{ t('admin.sources.testLimitHint') }}</p>
+          <p v-if="editErrors.testLimit" class="error-text">{{ t(editErrors.testLimit) }}</p>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn btn-primary" type="submit" :disabled="editSaving">
+          {{ t('admin.sources.save') }}
+        </button>
+        <button type="button" class="btn" @click="editingId = null">
+          {{ t('admin.cancel') }}
+        </button>
+      </div>
+    </form>
+
+    <div v-if="deleting" class="card stack" role="alertdialog" data-test="delete-source">
+      <h2>{{ t('admin.sources.deleteTitle', { name: deleting.source.name }) }}</h2>
+      <p>
+        {{
+          t('admin.sources.deleteWarning', {
+            agency: deleting.agencyName,
+            n: formatNumber(deleting.source.lastRun?.found ?? 0, locale),
+          })
+        }}
+      </p>
+      <div class="row">
+        <button
+          type="button"
+          class="btn btn-danger"
+          :disabled="deleteBusy"
+          data-test="confirm-delete-source"
+          @click="confirmDelete(deleting)"
+        >
+          {{ t('admin.sources.deleteButton') }}
+        </button>
+        <button type="button" class="btn" @click="deletingId = null">
+          {{ t('admin.cancel') }}
+        </button>
+      </div>
     </div>
 
     <p v-if="createdNotice" class="banner banner-ok" data-test="source-created">
@@ -362,6 +541,23 @@ async function submit() {
           />
           <p v-if="formErrors.websiteUrl" class="error-text">{{ t(formErrors.websiteUrl) }}</p>
         </div>
+        <div class="field">
+          <label for="source-limit">{{ t('admin.sources.testLimit') }}</label>
+          <input
+            id="source-limit"
+            v-model.number="form.testLimit"
+            class="input"
+            type="number"
+            min="1"
+            max="20000"
+            inputmode="numeric"
+            :placeholder="t('admin.sources.testLimitAll')"
+            :aria-invalid="!!formErrors.testLimit"
+            data-test="source-limit"
+          />
+          <p class="hint">{{ t('admin.sources.testLimitHint') }}</p>
+          <p v-if="formErrors.testLimit" class="error-text">{{ t(formErrors.testLimit) }}</p>
+        </div>
       </div>
       <p class="hint">
         {{
@@ -390,10 +586,6 @@ async function submit() {
 </template>
 
 <style scoped>
-.test-limit {
-  max-inline-size: 22rem;
-}
-
 .actions {
   display: flex;
   gap: 0.5rem;

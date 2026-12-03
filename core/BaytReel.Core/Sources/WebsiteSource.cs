@@ -196,12 +196,14 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         var baseUrl = new Uri(config.BaseUrl);
         var pattern = new Regex(config.ListingUrlPattern, RegexOptions.None, TimeSpan.FromSeconds(1));
         var robots = await LoadRobotsAsync(baseUrl, config, cancellationToken);
+        // A test limit also stops discovery early: a big site has hundreds of index pages to walk first.
+        var cap = Math.Min(config.MaxListings, source.TestLimit ?? int.MaxValue);
 
         var urls = config.SitemapUrl is not null
-            ? await FromSitemapAsync(new Uri(baseUrl, config.SitemapUrl), config, robots, pattern, cancellationToken)
-            : await FromIndexAsync(baseUrl, config, robots, pattern, cancellationToken);
+            ? await FromSitemapAsync(new Uri(baseUrl, config.SitemapUrl), config, robots, pattern, cap, cancellationToken)
+            : await FromIndexAsync(baseUrl, config, robots, pattern, cap, cancellationToken);
 
-        foreach (var (externalId, url) in urls.Take(config.MaxListings))
+        foreach (var (externalId, url) in urls.Take(cap))
         {
             if (!robots.Allows(url.PathAndQuery))
             {
@@ -252,12 +254,12 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         }
     }
 
-    private async Task<List<(string Id, Uri Url)>> FromSitemapAsync(Uri sitemap, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, CancellationToken cancellationToken)
+    private async Task<List<(string Id, Uri Url)>> FromSitemapAsync(Uri sitemap, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, CancellationToken cancellationToken)
     {
         var found = new Dictionary<string, Uri>();
         var queue = new Queue<Uri>([sitemap]);
         var read = 0;
-        while (queue.TryDequeue(out var next) && read++ < 50)
+        while (found.Count < cap && queue.TryDequeue(out var next) && read++ < 50)
         {
             await PauseAsync(config, cancellationToken);
             var result = await FetchOrFatalAsync(next, config, cancellationToken);
@@ -292,13 +294,13 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         return found.Select(kv => (kv.Key, kv.Value)).ToList();
     }
 
-    private async Task<List<(string Id, Uri Url)>> FromIndexAsync(Uri baseUrl, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, CancellationToken cancellationToken)
+    private async Task<List<(string Id, Uri Url)>> FromIndexAsync(Uri baseUrl, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, CancellationToken cancellationToken)
     {
         var found = new Dictionary<string, Uri>();
         foreach (var template in config.IndexUrls)
         {
             var paged = template.Contains("{page}", StringComparison.Ordinal);
-            for (var page = 1; page <= (paged ? config.MaxIndexPages : 1); page++)
+            for (var page = 1; page <= (paged ? config.MaxIndexPages : 1) && found.Count < cap; page++)
             {
                 var url = new Uri(baseUrl, template.Replace("{page}", page.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
                 if (!robots.Allows(url.PathAndQuery))

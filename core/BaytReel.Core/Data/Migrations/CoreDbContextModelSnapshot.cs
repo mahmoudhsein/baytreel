@@ -994,6 +994,10 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("permission_note");
 
+                    b.Property<int?>("TestLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("test_limit");
+
                     b.Property<string>("Vertical")
                         .IsRequired()
                         .HasMaxLength(40)

@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using BaytReel.Core.Storage;
 using Microsoft.Extensions.Options;
 
 namespace BaytReel.Core.Features.Admin;
@@ -32,6 +34,8 @@ public static class AdminErrorCodes
 {
     public const string SlugTaken = "slug_taken";
     public const string JobNotRetryable = "job_not_retryable";
+    public const string ConfirmNameMismatch = "confirm_name_mismatch";
+    public const string AgencyBusy = "agency_busy";
 }
 
 /// <summary>Platform admin: set up agencies and their products. Every change is in the agency's audit log.</summary>
@@ -43,6 +47,7 @@ public static partial class AdminEndpoints
         group.MapGet("/agencies", ListAgencies).WithName("AdminListAgencies");
         group.MapPost("/agencies", CreateAgency).WithName("AdminCreateAgency");
         group.MapPut("/agencies/{id:guid}/products/{product}", SetProduct).WithName("AdminSetProduct");
+        group.MapDelete("/agencies/{id:guid}", DeleteAgency).WithName("AdminDeleteAgency");
         return app;
     }
 
@@ -125,6 +130,56 @@ public static partial class AdminEndpoints
 
         return TypedResults.Created($"/api/admin/agencies/{agency.Id}",
             new AdminAgencyResponse(agency.Id, agency.Name, agency.Slug, agency.Status, 1, products, agency.CreatedAt));
+    }
+
+    /// <summary>
+    /// Deletes an agency and everything it owns (listings, sources, findings, members, jobs, files).
+    /// The admin types the agency's name to confirm (<c>?confirmName=</c>); refused while one of its jobs runs.
+    /// </summary>
+    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAgency(
+        Guid id, string? confirmName, IPlatformDb platformDb, S3Store storage, AuditLog audit, ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var agency = await db.Agencies.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+        if (agency is null)
+        {
+            return Problems.NotFound();
+        }
+
+        if (!string.Equals(confirmName?.Trim(), agency.Name, StringComparison.Ordinal))
+        {
+            return Problems.WithCode(StatusCodes.Status400BadRequest, AdminErrorCodes.ConfirmNameMismatch, "Type the agency's name exactly to delete it.");
+        }
+
+        var running = await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM core.jobs WHERE agency_id = {id} AND status = 'Running'
+            """).SingleAsync(cancellationToken);
+        if (running > 0)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, AdminErrorCodes.AgencyBusy, "A job of this agency is running; try again when it has finished.");
+        }
+
+        await using (var tx = await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            var rows = await AgencyDeletion.DeleteRowsAsync(db, id, cancellationToken);
+            await db.Agencies.Where(a => a.Id == id).ExecuteDeleteAsync(cancellationToken);
+            // Kept with the platform's entries (no agency), so the deletion stays on record.
+            audit.Record(db, "admin.agency_deleted", "agency", id.ToString(),
+                before: new { agency.Name, agency.Slug, RowsDeleted = rows }, agencyId: Guid.Empty, byPlatformAdmin: true);
+            await db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+        }
+
+        try
+        {
+            await AgencyDeletion.DeleteFilesAsync(storage, id, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            loggers.CreateLogger(typeof(AdminEndpoints)).LogWarning(ex, "Files of deleted agency {AgencyId} couldn't all be deleted", id);
+        }
+
+        return TypedResults.NoContent();
     }
 
     private static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> SetProduct(
