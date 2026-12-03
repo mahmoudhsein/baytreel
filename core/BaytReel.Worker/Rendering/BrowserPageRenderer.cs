@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using BaytReel.Core.Sources;
 using Microsoft.Extensions.Options;
@@ -41,6 +42,8 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
 
     private const int MaxPostBytes = 16 * 1024;
 
+    private static readonly TimeSpan LinkWait = TimeSpan.FromSeconds(10);
+
     private readonly SemaphoreSlim _start = new(1, 1);
     private readonly SemaphoreSlim _pages = new(Math.Max(1, options.Value.MaxPages));
     private IPlaywright? _playwright;
@@ -66,7 +69,9 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
                 AcceptDownloads = false,
                 Locale = "en-US",
             });
-            await context.RouteAsync("**/*", route => HandleAsync(route, allowedHosts, cancellationToken));
+            var stats = new RenderStats();
+            await context.RouteAsync("**/*", route => HandleAsync(route, allowedHosts, stats, cancellationToken));
+            var started = Stopwatch.GetTimestamp();
             var page = await context.NewPageAsync();
             var timeout = (float)options.Value.Timeout.TotalMilliseconds;
             IResponse? response;
@@ -76,10 +81,13 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
             }
             catch (TimeoutException)
             {
+                logger.LogWarning("Rendering {Host}{Path} timed out after {Seconds:0} s ({Stats})",
+                    url.IdnHost, url.AbsolutePath, options.Value.Timeout.TotalSeconds, stats);
                 throw new FetchException("timeout", $"The page didn't settle within {options.Value.Timeout.TotalSeconds:0} s.");
             }
             catch (PlaywrightException ex)
             {
+                logger.LogWarning(ex, "Rendering {Host}{Path} failed ({Stats})", url.IdnHost, url.AbsolutePath, stats);
                 throw new FetchException("render_failed", "The page couldn't be opened in the browser.", ex);
             }
 
@@ -93,7 +101,26 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
                 // A page that keeps polling never goes quiet; read what it shows by now.
             }
 
+            // Single-page apps can draw their links a moment after the network goes quiet.
+            if (await page.Locator("a[href]").CountAsync() == 0)
+            {
+                try
+                {
+                    await page.WaitForSelectorAsync("a[href]", new PageWaitForSelectorOptions
+                    {
+                        State = WaitForSelectorState.Attached,
+                        Timeout = (float)Math.Min(timeout, LinkWait.TotalMilliseconds),
+                    });
+                }
+                catch (TimeoutException)
+                {
+                    // A page without links (a listing, say) is fine; it is read as it is.
+                }
+            }
+
             var html = await page.ContentAsync();
+            logger.LogInformation("Rendered {Host}{Path} in {Ms} ms: {Stats}",
+                url.IdnHost, url.AbsolutePath, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, stats);
             var status = (System.Net.HttpStatusCode)(response?.Status ?? 200);
             return new FetchResult(new Uri(page.Url), status, "text/html", Encoding.UTF8.GetBytes(html));
         }
@@ -103,7 +130,7 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
         }
     }
 
-    private async Task HandleAsync(IRoute route, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
+    private async Task HandleAsync(IRoute route, IReadOnlyCollection<string> allowedHosts, RenderStats stats, CancellationToken cancellationToken)
     {
         var request = route.Request;
         try
@@ -119,6 +146,7 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
                 case "document" when request.IsNavigationRequest && request.Frame.ParentFrame is null:
                     // The page itself: only the agency's own hosts.
                     var page = await fetcher.GetAsync(url, allowedHosts, cancellationToken);
+                    stats.Served();
                     await route.FulfillAsync(new RouteFulfillOptions
                     {
                         Status = (int)page.Status,
@@ -144,6 +172,7 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
 
                     var result = await fetcher.SendForPageAsync(
                         post ? HttpMethod.Post : HttpMethod.Get, url, request.Headers, post ? request.PostDataBuffer ?? [] : null, cancellationToken);
+                    stats.Served();
                     await route.FulfillAsync(new RouteFulfillOptions
                     {
                         Status = (int)result.Status,
@@ -160,11 +189,41 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
         catch (FetchException ex)
         {
             logger.LogDebug("Rendered page request to {Host} refused: {Code}", SafeHost(request.Url), ex.Code);
+            stats.Refused(request.ResourceType, ex.Code);
             await TryAbortAsync(route);
         }
         catch (OperationCanceledException)
         {
             await TryAbortAsync(route);
+        }
+    }
+
+    /// <summary>What a rendered page asked for, for the log: a blank page with refused scripts says why it is blank.</summary>
+    private sealed class RenderStats
+    {
+        private readonly Lock _lock = new();
+        private readonly Dictionary<string, int> _refused = new(StringComparer.Ordinal);
+        private int _served;
+
+        public void Served() => Interlocked.Increment(ref _served);
+
+        public void Refused(string resourceType, string code)
+        {
+            lock (_lock)
+            {
+                var key = $"{resourceType}:{code}";
+                _refused[key] = _refused.GetValueOrDefault(key) + 1;
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_lock)
+            {
+                return _refused.Count == 0
+                    ? $"{_served} requests served"
+                    : $"{_served} requests served, refused {string.Join(", ", _refused.Select(r => $"{r.Key} x{r.Value}"))}";
+            }
         }
     }
 

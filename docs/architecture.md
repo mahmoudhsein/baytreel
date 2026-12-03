@@ -331,7 +331,10 @@ and with phone numbers, emails and WhatsApp links redacted, to `core.detect_list
 selectors. Code keeps only field names BaytReel knows and selectors that read a value on a sample, and
 needs a title or REF. The map is saved on the source (`readerDetectedBy: "ai"`) and the same run reads
 the listings. If it can't be worked out, the run is incomplete with `fatal:reader_<reason>` (or
-`fatal:ai_budget_exceeded` / `fatal:ai_unavailable`). A detected map whose index or sitemap is gone,
+`fatal:ai_budget_exceeded` / `fatal:ai_unavailable`). A home page that can't be read is told apart from
+one without links: `reader_home_unreadable` (read plainly) or `reader_render_<code>` (in the browser, for
+example `reader_render_timeout`), against `reader_no_links`; the admin page shows each reason as a
+sentence. A detected map whose index or sitemap is gone,
 or that reads no listings, is dropped so the next sync works it out again. Sites that render listings
 only with JavaScript are read in a headless browser (see "Sites that need JavaScript" below). Sources are
 read when an admin presses Sync now; a nightly schedule is created only when one is asked for
