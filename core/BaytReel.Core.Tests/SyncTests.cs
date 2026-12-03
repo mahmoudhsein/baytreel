@@ -441,13 +441,13 @@ public sealed class SyncTests : IAsyncLifetime
         return await db.SaveChangesAsync();
     });
 
-    private async Task<SyncRun> SyncJobAsync(Guid agencyId, Guid sourceId)
+    private async Task<SyncRun> SyncJobAsync(Guid agencyId, Guid sourceId, int? limit = null)
     {
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
             await scope.ServiceProvider.GetRequiredService<SyncRunner>()
-                .HandleAsync(new SyncSource(sourceId), new JobContext(Guid.NewGuid(), SyncRunner.JobType, agencyId, 1, 3), default);
+                .HandleAsync(new SyncSource(sourceId, limit), new JobContext(Guid.NewGuid(), SyncRunner.JobType, agencyId, 1, 3), default);
         }
 
         return await QueryAsync(agencyId, db => db.SyncRuns.Where(r => r.SourceId == sourceId).OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).FirstAsync());
@@ -467,11 +467,26 @@ public sealed class SyncTests : IAsyncLifetime
         var agencies = await admin.GetFromJsonAsync<List<AdminAgencyResponse>>("/api/admin/agencies", JsonDefaults.Options);
         Assert.Equal(3, agencies!.Single(a => a.Id == agency.Id).ActiveListings);
 
-        Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsync($"/api/admin/sources/{source.Id}/sync", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"/api/admin/sources/{source.Id}/sync?limit=0", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsync($"/api/admin/sources/{source.Id}/sync?limit=100", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/admin/sources/{source.Id}/sync", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/admin/sources/{Guid.NewGuid()}/sync", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync("/api/admin/sources")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.PostAsync($"/api/admin/sources/{source.Id}/sync", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ATestSync_ReadsOnlyTheFirstListings_AndRemovesNothing()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 10));
+        Assert.Equal(SyncRunStatus.Complete, (await SyncJobAsync(agency.Id, source.Id)).Status);
+
+        var limited = await SyncJobAsync(agency.Id, source.Id, limit: 3);
+
+        Assert.Equal((SyncRunStatus.Incomplete, 3, 0), (limited.Status, limited.Found, limited.MarkedPossiblyRemoved));
+        Assert.Equal("test_limit:3", limited.IncompleteReasons[0]);
+        Assert.Equal(10, await QueryAsync(agency.Id, db => db.Listings.CountAsync(l => l.Status == ListingStatus.Active)));
     }
 
     [Theory]

@@ -167,7 +167,10 @@
       "apiUrl": "API address",
       "apiKey": "API key (if it has one)",
       "apiHint": "The address that lists the agency's listings, and the key the agency gave you. The key is stored encrypted. BaytReel works out the rest when you press Sync now.",
-      "createdApi": "API added. Press Sync now: BaytReel works out how to read the API and reads its listings."
+      "createdApi": "API added. Press Sync now: BaytReel works out how to read the API and reads its listings.",
+      "testLimit": "Sync now reads only the first … listings",
+      "testLimitAll": "All",
+      "testLimitHint": "For trying a source out. A limited sync counts as incomplete, so nothing is marked removed."
     },
     "jobs": {
       "status": "Show",

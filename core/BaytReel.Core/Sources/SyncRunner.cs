@@ -40,7 +40,11 @@ public sealed class SyncOptions
 }
 
 /// <summary>Payload of the sync job for one source; runs with the source's agency as tenant.</summary>
-public sealed record SyncSource(Guid SourceId);
+/// <param name="Limit">Testing only: stop after this many listings; the run is incomplete, so nothing is marked removed.</param>
+public sealed record SyncSource(Guid SourceId, int? Limit = null)
+{
+    public const int MaxLimit = 20_000;
+}
 
 /// <summary>
 /// The shared part of every sync (architecture §4.5): reads the source, stores raw pages, upserts
@@ -69,10 +73,10 @@ public sealed class SyncRunner(
     {
         var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == payload.SourceId, cancellationToken)
             ?? throw new PermanentJobFailureException("The source no longer exists.");
-        await RunAsync(source, context.JobId, cancellationToken);
+        await RunAsync(source, context.JobId, cancellationToken, payload.Limit);
     }
 
-    public async Task<SyncRun> RunAsync(ListingSource source, Guid? jobId, CancellationToken cancellationToken)
+    public async Task<SyncRun> RunAsync(ListingSource source, Guid? jobId, CancellationToken cancellationToken, int? limit = null)
     {
         var settings = options.Value;
         var agencyId = tenant.AgencyId ?? throw new InvalidOperationException("A sync runs for an agency.");
@@ -82,6 +86,7 @@ public sealed class SyncRunner(
 
         var missing = KeyFields.ToDictionary(f => f, _ => 0);
         string? fatal = null;
+        var limited = false;
         try
         {
             if (!source.Enabled)
@@ -128,6 +133,11 @@ public sealed class SyncRunner(
                             }
 
                             CountMissing(item.Item.Content, missing);
+                            if (run.Found >= limit)
+                            {
+                                limited = true;
+                            }
+
                             if (run.Found % 200 == 0)
                             {
                                 // Keep the context small on an 8,000-listing run.
@@ -137,6 +147,11 @@ public sealed class SyncRunner(
                             }
 
                             break;
+                    }
+
+                    if (limited)
+                    {
+                        break;
                     }
                 }
             }
@@ -181,6 +196,12 @@ public sealed class SyncRunner(
             .OrderByDescending(r => r.StartedAt)
             .FirstOrDefaultAsync(cancellationToken);
         run.IncompleteReasons = Completeness(run, previous, fatal, settings);
+        if (limited)
+        {
+            // A test run read only part of the source: it must never count toward removals.
+            run.IncompleteReasons.Insert(0, $"test_limit:{limit}");
+        }
+
         run.LayoutChanged = run.IncompleteReasons.Contains("layout_changed");
         run.Status = run.IncompleteReasons.Count == 0 ? SyncRunStatus.Complete : SyncRunStatus.Incomplete;
 
