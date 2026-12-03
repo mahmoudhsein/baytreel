@@ -40,6 +40,8 @@ const form = reactive({
   apiKey: '',
   /** Testing only: read just the first N listings on each sync (empty reads all). */
   testLimit: '' as number | '',
+  /** A file source's first import file, uploaded right after the source is created. */
+  file: null as File | null,
 })
 
 /** An empty or zero box means "every listing". */
@@ -58,24 +60,26 @@ function openCreate() {
 const uploadingId = ref<string | null>(null)
 const uploadNotice = ref<string | null>(null)
 
-async function upload(row: AdminSource, event: Event) {
+/** The file chosen in a file input, or null. */
+function pickedFile(event: Event): File | null {
   const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  errorKey.value = null
+  return input.files?.[0] ?? null
+}
+
+/** Uploads an import file to a file source; nothing syncs until Sync now. */
+async function uploadFile(sourceId: string, name: string, file: File) {
   uploadNotice.value = null
-  uploadingId.value = row.source.id
+  uploadingId.value = sourceId
   try {
-    await uploadSourceFile(row.source.id, file)
-    uploadNotice.value = row.source.name
-    await load()
-  } catch (error) {
-    errorKey.value =
-      error instanceof FileTooLargeError ? 'admin.sources.fileTooLarge' : errorMessageKey(error)
+    await uploadSourceFile(sourceId, file)
+    uploadNotice.value = name
   } finally {
     uploadingId.value = null
   }
+}
+
+function fileErrorKey(error: unknown) {
+  return error instanceof FileTooLargeError ? 'admin.sources.fileTooLarge' : errorMessageKey(error)
 }
 
 async function load() {
@@ -133,7 +137,7 @@ async function stop(row: AdminSource) {
 }
 
 const editingId = ref<string | null>(null)
-const editForm = reactive({ name: '', testLimit: '' as number | '' })
+const editForm = reactive({ name: '', testLimit: '' as number | '', file: null as File | null })
 const editErrors = ref<Record<string, string>>({})
 const editSaving = ref(false)
 const editing = computed(() => sources.value.find((r) => r.source.id === editingId.value) ?? null)
@@ -143,6 +147,7 @@ function openEdit(row: AdminSource) {
   editingId.value = row.source.id
   editForm.name = row.source.name
   editForm.testLimit = row.source.testLimit ?? ''
+  editForm.file = null
   editErrors.value = {}
 }
 
@@ -155,11 +160,12 @@ async function saveEdit(row: AdminSource) {
       name: editForm.name.trim(),
       testLimit: limitOf(editForm.testLimit),
     })
+    if (editForm.file) await uploadFile(row.source.id, editForm.name.trim(), editForm.file)
     editingId.value = null
     await refresh()
   } catch (error) {
     editErrors.value = fieldErrorKeys(error)
-    if (Object.keys(editErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+    if (Object.keys(editErrors.value).length === 0) errorKey.value = fileErrorKey(error)
   } finally {
     editSaving.value = false
   }
@@ -214,7 +220,11 @@ async function submit() {
   try {
     const website = form.kind === 'website'
     const api = form.kind === 'api'
-    await createSource(form.agencyId, {
+    if (form.kind === 'file' && !form.file) {
+      formErrors.value = { file: 'validation.required' }
+      return
+    }
+    const created = await createSource(form.agencyId, {
       kind: form.kind,
       websiteUrl: website ? form.websiteUrl.trim() : undefined,
       apiUrl: api ? form.apiUrl.trim() : undefined,
@@ -222,11 +232,20 @@ async function submit() {
       testLimit: limitOf(form.testLimit) ?? undefined,
     })
     createdNotice.value = form.kind
+    if (form.kind === 'file' && form.file) {
+      try {
+        await uploadFile(created.id, created.name, form.file)
+      } catch (error) {
+        // The source exists; its file can be uploaded again from Edit.
+        errorKey.value = fileErrorKey(error)
+      }
+    }
     creating.value = false
     form.websiteUrl = ''
     form.apiUrl = ''
     form.apiKey = ''
     form.testLimit = ''
+    form.file = null
     await load()
   } catch (error) {
     formErrors.value = fieldErrorKeys(error)
@@ -341,22 +360,19 @@ async function submit() {
               {{ row.source.lastRun ? formatNumber(row.source.lastRun.failedPages, locale) : '' }}
             </td>
             <td class="actions">
-              <label v-if="row.source.kind === 'file'" class="btn btn-small">
-                <AppIcon name="upload" small />{{
-                  uploadingId === row.source.id
-                    ? t('admin.sources.uploading')
-                    : t('admin.sources.upload')
-                }}
-                <input
-                  type="file"
-                  accept=".jsonl,application/x-ndjson"
-                  class="visually-hidden"
-                  :disabled="uploadingId !== null"
-                  :data-test="`upload-${row.source.id}`"
-                  @change="upload(row, $event)"
-                />
-              </label>
+              <!-- Sync now turns into Stop, in the same place, while the server has a sync queued or running. -->
               <button
+                v-if="row.source.syncing"
+                type="button"
+                class="btn btn-small"
+                :disabled="stoppingId === row.source.id"
+                :data-test="`stop-${row.source.id}`"
+                @click="stop(row)"
+              >
+                {{ t('admin.sources.stop') }}
+              </button>
+              <button
+                v-else
                 type="button"
                 class="btn btn-small"
                 :data-test="`sync-${row.source.id}`"
@@ -369,16 +385,6 @@ async function submit() {
                 }}
               </button>
               <button
-                v-if="row.source.syncing"
-                type="button"
-                class="btn btn-small"
-                :disabled="stoppingId === row.source.id"
-                :data-test="`stop-${row.source.id}`"
-                @click="stop(row)"
-              >
-                {{ t('admin.sources.stop') }}
-              </button>
-              <button
                 type="button"
                 class="btn btn-small"
                 :aria-expanded="editingId === row.source.id"
@@ -389,7 +395,7 @@ async function submit() {
               </button>
               <button
                 type="button"
-                class="btn btn-small"
+                class="btn btn-small btn-danger"
                 :disabled="isSyncing(row)"
                 :aria-expanded="deletingId === row.source.id"
                 :data-test="`delete-${row.source.id}`"
@@ -440,6 +446,18 @@ async function submit() {
           />
           <p class="hint">{{ t('admin.sources.testLimitHint') }}</p>
           <p v-if="editErrors.testLimit" class="error-text">{{ t(editErrors.testLimit) }}</p>
+        </div>
+        <div v-if="editing.source.kind === 'file'" class="field">
+          <label for="edit-source-file">{{ t('admin.sources.replaceFile') }}</label>
+          <input
+            id="edit-source-file"
+            class="input"
+            type="file"
+            accept=".jsonl,application/x-ndjson"
+            data-test="edit-source-file"
+            @change="editForm.file = pickedFile($event)"
+          />
+          <p class="hint">{{ t('admin.sources.replaceFileHint') }}</p>
         </div>
       </div>
       <div class="row">
@@ -567,6 +585,19 @@ async function submit() {
           />
           <p v-if="formErrors.websiteUrl" class="error-text">{{ t(formErrors.websiteUrl) }}</p>
         </div>
+        <div v-if="form.kind === 'file'" class="field">
+          <label for="source-file">{{ t('admin.sources.file') }}</label>
+          <input
+            id="source-file"
+            class="input"
+            type="file"
+            accept=".jsonl,application/x-ndjson"
+            :aria-invalid="!!formErrors.file"
+            data-test="source-file"
+            @change="form.file = pickedFile($event)"
+          />
+          <p v-if="formErrors.file" class="error-text">{{ t(formErrors.file) }}</p>
+        </div>
         <div class="field">
           <label for="source-limit">{{ t('admin.sources.testLimit') }}</label>
           <input
@@ -595,8 +626,10 @@ async function submit() {
         }}
       </p>
       <div class="row">
-        <button class="btn btn-primary" type="submit" :disabled="saving">
-          {{ t('admin.sources.createButton') }}
+        <button class="btn btn-primary" type="submit" :disabled="saving || uploadingId !== null">
+          {{
+            uploadingId !== null ? t('admin.sources.uploading') : t('admin.sources.createButton')
+          }}
         </button>
         <button
           type="button"

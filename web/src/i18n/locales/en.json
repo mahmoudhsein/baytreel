@@ -159,8 +159,7 @@
         "website": "Website",
         "file": "File upload"
       },
-      "fileHint": "Listings come from an import file (for example the render reader's export). Upload a file, then press Sync now to read it.",
-      "upload": "Upload file",
+      "fileHint": "Listings come from an import file (for example the render reader's export). Choose it here; nothing is read until you press Sync now.",
       "uploading": "Uploading…",
       "uploaded": "File for {name} uploaded. Press Sync now to read it.",
       "fileUploadedAt": "File uploaded",
@@ -189,7 +188,10 @@
       "deleteTitle": "Delete {name}?",
       "deleteWarning": "This deletes the source of {agency}, its sync history and the listings only it brought in (about {n}), with their findings. Listings another source also reads stay. This can't be undone.",
       "deleteButton": "Delete source",
-      "stop": "Stop"
+      "stop": "Stop",
+      "file": "Listings file (.jsonl)",
+      "replaceFile": "Replace the listings file",
+      "replaceFileHint": "Optional. The new file is read on the next Sync now."
     },
     "jobs": {
       "status": "Show",
