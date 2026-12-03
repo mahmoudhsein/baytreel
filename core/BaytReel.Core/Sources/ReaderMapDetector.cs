@@ -16,6 +16,12 @@ public sealed class ReaderDetectionException(string code, string message) : Exce
     public string Code { get; } = code;
 }
 
+/// <summary>Why a page the detector asked for gave nothing: a fetch code ("timeout", "render_failed") or an HTTP status.</summary>
+internal sealed class FetchFailures
+{
+    public string? Home { get; set; }
+}
+
 /// <summary>
 /// Works out a website's reader map (architecture §4.5) when a source was added with its address only:
 /// finds the listing pages from the sitemap or the home page, then asks the AI where each field sits
@@ -108,7 +114,7 @@ public sealed partial class ReaderMapDetector(
     internal sealed record FieldsAnswer(List<SelectorAnswer> Fields, List<SelectorAnswer> Attributes, List<DealWord> DealTypeMap);
 
     /// <summary>Failures that a site showing its listings only through JavaScript gives when read plainly.</summary>
-    private static readonly string[] RenderMayHelp = ["no_links", "no_listing_pages", "no_sample_pages", "fields_not_found"];
+    private static readonly string[] RenderMayHelp = ["no_links", "home_unreadable", "no_listing_pages", "no_sample_pages", "fields_not_found"];
 
     /// <returns>The source's settings with a working reader map added.</returns>
     /// <remarks>
@@ -137,10 +143,20 @@ public sealed partial class ReaderMapDetector(
 
         // 1. Candidate links: the sitemap first, then the home page.
         var (sitemapUrl, sitemapLinks) = await ReadSitemapAsync(baseUrl, hosts, robots, sitemapHints, cancellationToken);
-        var homeLinks = await LinksAsync(baseUrl, hosts, robots, render, cancellationToken);
+        var failures = new FetchFailures();
+        var homeLinks = await LinksAsync(baseUrl, hosts, robots, render, cancellationToken, failures);
         var candidates = sitemapLinks.Concat(homeLinks).Distinct().Take(MaxCandidates).ToList();
         if (candidates.Count == 0)
         {
+            // Say which: a home page that couldn't be read (or rendered) is a different problem from one without links.
+            if (failures.Home is { } why)
+            {
+                logger.LogWarning("Source {SourceId}: the home page couldn't be read (rendered: {Render}): {Why}", source.Id, render, why);
+                throw new ReaderDetectionException(render ? "render_" + why.Replace("render_", "", StringComparison.Ordinal) : "home_unreadable",
+                    $"The home page couldn't be {(render ? "rendered" : "read")}: {why}.");
+            }
+
+            logger.LogWarning("Source {SourceId}: no sitemap and no links on the home page (rendered: {Render})", source.Id, render);
             throw new ReaderDetectionException("no_links", "Neither a sitemap nor the home page gave any links.");
         }
 
@@ -400,9 +416,15 @@ public sealed partial class ReaderMapDetector(
         return (null, []);
     }
 
-    private async Task<List<Uri>> LinksAsync(Uri page, List<string> hosts, RobotsRules robots, bool render, CancellationToken cancellationToken)
+    private async Task<List<Uri>> LinksAsync(
+        Uri page, List<string> hosts, RobotsRules robots, bool render, CancellationToken cancellationToken, FetchFailures? failures = null)
     {
-        if (!robots.Allows(page.PathAndQuery) || await TryFetchAsync(page, hosts, render, cancellationToken) is not { } html)
+        if (!robots.Allows(page.PathAndQuery))
+        {
+            return [];
+        }
+
+        if (await TryFetchAsync(page, hosts, render, cancellationToken, why => failures?.Home = why) is not { } html)
         {
             return [];
         }
@@ -421,21 +443,29 @@ public sealed partial class ReaderMapDetector(
         await TryFetchAsync(url, hosts, render: false, cancellationToken);
 
     /// <summary>A page's HTML, rendered in a browser when <paramref name="render"/>; null when it can't be read.</summary>
-    private async Task<string?> TryFetchAsync(Uri url, List<string> hosts, bool render, CancellationToken cancellationToken)
+    private async Task<string?> TryFetchAsync(Uri url, List<string> hosts, bool render, CancellationToken cancellationToken, Action<string>? failed = null)
     {
         try
         {
             var result = render
                 ? await renderer.RenderAsync(url, hosts, cancellationToken)
                 : await fetcher.GetAsync(url, hosts, cancellationToken);
-            return result.IsSuccess ? result.Text : null;
+            if (!result.IsSuccess)
+            {
+                failed?.Invoke($"http_{(int)result.Status}");
+                return null;
+            }
+
+            return result.Text;
         }
         catch (FetchException ex) when (ex.Code == "render_unavailable")
         {
             throw new ReaderDetectionException("render_unavailable", "The site needs a browser, and none could be started.");
         }
-        catch (FetchException)
+        catch (FetchException ex)
         {
+            logger.LogInformation("Reading {Host}{Path} (rendered: {Render}) failed: {Code}", url.IdnHost, url.AbsolutePath, render, ex.Code);
+            failed?.Invoke(ex.Code);
             return null;
         }
     }

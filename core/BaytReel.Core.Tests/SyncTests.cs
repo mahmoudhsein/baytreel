@@ -433,6 +433,42 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.False(WebsiteSourceConfig.IsReaderSetUp(config));
     }
 
+    [Fact]
+    public async Task AHomePageTheBrowserCanNotOpen_SaysSo_InsteadOfNoLinks()
+    {
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
+        var admin = await _factory.AdminClientAsync();
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "https://agency.example" }, JsonDefaults.Options))
+            .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        _web.Clear();
+        _web.CanRender = true;
+        _web.Page($"{Site}/robots.txt", "User-agent: *\n");
+        _web.Page($"{Site}/", """<html><body><div id="root"></div></body></html>""");
+        _web.RenderFails($"{Site}/", "timeout");
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal(["fatal:reader_render_timeout"], run.IncompleteReasons);
+        Assert.Contains($"render:{Site}/", _web.Requested);
+    }
+
+    [Fact]
+    public async Task AHomePageThatAnswersAnError_IsReportedAsUnreadable()
+    {
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
+        var admin = await _factory.AdminClientAsync();
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "https://agency.example" }, JsonDefaults.Options))
+            .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        _web.Clear();
+        _web.CanRender = false;
+        _web.Page($"{Site}/robots.txt", "User-agent: *\n");
+        _web.Page($"{Site}/", "Forbidden", System.Net.HttpStatusCode.Forbidden);
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal(["fatal:reader_home_unreadable"], run.IncompleteReasons);
+    }
+
     /// <summary>The reader's polite delay waits on the test clock; these tests read without it.</summary>
     private Task NoDelayAsync(Guid agencyId, Guid sourceId) => QueryAsync(agencyId, async db =>
     {

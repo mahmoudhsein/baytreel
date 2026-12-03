@@ -14,6 +14,7 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
 {
     private readonly ConcurrentDictionary<string, (HttpStatusCode Status, string Body)> _pages = new();
     private readonly ConcurrentDictionary<string, string> _rendered = new();
+    private readonly ConcurrentDictionary<string, string> _renderFailures = new();
 
     /// <summary>Whether this fake "has a browser"; off, like the API host.</summary>
     public bool CanRender { get; set; }
@@ -27,6 +28,9 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
     public void Remove(string url) => _pages.TryRemove(url, out _);
 
     public void Rendered(string url, string body) => _rendered[url] = body;
+
+    /// <summary>Opening this page in the browser fails with the given fetch code (for example "timeout").</summary>
+    public void RenderFails(string url, string code) => _renderFailures[url] = code;
 
     /// <summary>Answers API calls (method, URL, headers, body) in place of an agency's listings API.</summary>
     public Func<HttpMethod, Uri, IReadOnlyDictionary<string, string>, string?, (HttpStatusCode Status, string Body)>? Api { get; set; }
@@ -49,6 +53,7 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
     {
         _pages.Clear();
         _rendered.Clear();
+        _renderFailures.Clear();
     }
 
     public Task<FetchResult> RenderAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
@@ -64,6 +69,11 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
         }
 
         Requested.Enqueue("render:" + url.AbsoluteUri);
+        if (_renderFailures.TryGetValue(url.AbsoluteUri, out var code))
+        {
+            throw new FetchException(code, "The page couldn't be rendered.");
+        }
+
         return Task.FromResult(_rendered.TryGetValue(url.AbsoluteUri, out var body)
             ? new FetchResult(url, HttpStatusCode.OK, "text/html", Encoding.UTF8.GetBytes(body))
             : new FetchResult(url, HttpStatusCode.NotFound, "text/html", []));

@@ -18,13 +18,14 @@ import {
 import AppIcon from '@/core/components/AppIcon.vue'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { formatDateTime, formatNumber } from '@/core/format'
+import { syncReasonText } from './syncReasons'
 
 /** Complete runs are routine; incomplete ones need a look. */
 function runBadge(status: string) {
   return status === 'incomplete' ? 'badge-amber' : status === 'running' ? 'badge-sea' : ''
 }
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const sources = ref<AdminSource[]>([])
 const agencies = ref<AdminAgency[]>([])
 const loading = ref(true)
@@ -339,11 +340,11 @@ async function submit() {
                   t('admin.sources.layoutChanged')
                 }}</span>
                 <div
-                  v-if="row.source.lastRun.incompleteReasons.length"
+                  v-for="reason in row.source.lastRun.incompleteReasons"
+                  :key="reason"
                   class="muted small"
-                  dir="ltr"
                 >
-                  {{ row.source.lastRun.incompleteReasons.join(', ') }}
+                  {{ syncReasonText(reason, t, te) }}
                 </div>
               </template>
               <span v-else class="muted">{{ t('admin.sources.never') }}</span>
