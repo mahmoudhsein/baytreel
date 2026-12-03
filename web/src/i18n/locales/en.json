@@ -41,7 +41,11 @@
     "file_too_large": "The file is too large.",
     "file_format": "This isn't a BaytReel import file.",
     "no_file": "Upload a file before syncing this source.",
-    "upload_failed": "The upload failed. Try again."
+    "upload_failed": "The upload failed. Try again.",
+    "finding_closed": "A later sync resolved this finding, so it no longer needs a decision.",
+    "count_changed": "The findings changed while you were looking. Check the new count and try again.",
+    "already_exported": "This decision was already exported to the agency, so it can no longer be changed here.",
+    "nothing_to_export": "No approved fix is waiting for an export."
   },
   "validation": {
     "required": "Required.",
@@ -65,7 +69,8 @@
     "staff": "BaytReel staff",
     "settings": "Settings",
     "profile": "Agency profile",
-    "listings": "Listings"
+    "listings": "Listings",
+    "review": "Review"
   },
   "notFound": {
     "title": "Page not found",
@@ -405,6 +410,116 @@
       "shared_cover_photo": "The cover photo is also used on {count} listings.",
       "possibly_outdated": "Listed {days} days ago ({listedOn}). Is it still available?",
       "other": "Check {field}."
+    }
+  },
+  "fix": {
+    "checks": {
+      "deal_type_price": "Deal type vs price",
+      "duplicate_ref": "Same REF twice",
+      "instalment_price": "Price is an instalment",
+      "missing_field": "Missing details",
+      "possibly_outdated": "Possibly outdated",
+      "price_outlier": "Unusual price",
+      "price_per_sqm": "Price per m²",
+      "ref_mismatch": "REF in title differs",
+      "shared_cover_photo": "Shared cover photo",
+      "title_format": "Title format"
+    },
+    "queue": {
+      "title": "Review",
+      "toReview": "To review",
+      "listings": "listings",
+      "openFindings": "Open findings",
+      "hint": "Worst first: listings with serious problems come before missing details and polish. Nothing changes on the website until the agency applies the export.",
+      "kind": "Kind",
+      "severity": "Severity",
+      "check": "Check",
+      "allSeverities": "All severities",
+      "allChecks": "All checks",
+      "range": "{from}–{to} of {total} listings",
+      "empty": "Nothing left to review. Every finding has a decision.",
+      "emptyFiltered": "No listings match these filters.",
+      "clearFilters": "Clear filters",
+      "countSerious": "{n} serious",
+      "countMissing": "{n} missing",
+      "countPolish": "{n} polish",
+      "kindHint": {
+        "confirmed": "A rule proves these, so the suggestion can usually be approved as is.",
+        "likely": "The checks suspect these. Look at each one before deciding.",
+        "verify": "The system can't know the answer. Someone has to check, for example with the owner."
+      },
+      "bulk": {
+        "title": "{n} confirmed “{check}” fixes match",
+        "body": "A rule proves each one. Approving them all records the suggested values for the export; nothing changes on the website yet.",
+        "approveAll": "Approve all {n}",
+        "confirm": "Approve {n} fixes?",
+        "confirmYes": "Yes, approve {n}",
+        "done": "{n} fixes approved.",
+        "undo": "Undo",
+        "undone": "Bulk approval undone."
+      }
+    },
+    "review": {
+      "title": "Listing review",
+      "backToQueue": "Review queue",
+      "findings": "Findings",
+      "openCount": "Nothing left to decide | 1 left to decide | {n} left to decide",
+      "kindWhy": {
+        "confirmed": "A rule proves this.",
+        "likely": "Suspected. Check before approving.",
+        "verify": "Someone needs to check this. BaytReel never marks a listing sold or removed."
+      },
+      "now": "Now",
+      "proposed": "Proposed",
+      "edited": "Your edit",
+      "noSuggestion": "No suggestion",
+      "newValue": "New value for {field}",
+      "approve": "Approve",
+      "edit": "Edit",
+      "reject": "Reject",
+      "saveApprove": "Save and approve",
+      "reason": "Reason (optional)",
+      "undo": "Undo",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "dismissed": "Dismissed",
+      "followUp": "Needs follow-up",
+      "resolved": "No longer found",
+      "stillOk": "Still correct",
+      "stillOkReason": "Checked: still correct",
+      "needsFollowUp": "Needs follow-up",
+      "editField": "Edit the field",
+      "dismiss": "Dismiss",
+      "decidedBy": "{name} · {when}",
+      "allDone": "Every finding on this listing has a decision.",
+      "nextListing": "Next listing",
+      "readOnly": "You can see the review, but only agents, managers and owners can decide.",
+      "fullListing": "Full listing and history",
+      "hint": "Decisions go to the audit log. Approved changes go into the export for the agency to apply; the next sync checks that they are live.",
+      "exported": "Exported"
+    },
+    "exports": {
+      "title": "Export",
+      "open": "Export approved fixes",
+      "waitingLabel": "Ready to export",
+      "fixes": "approved fixes | approved fix | approved fixes",
+      "hint": "The file lists each fix with the listing REF, link, current and new value. The agency applies it on its website or CRM; the next sync checks what went live. Exported decisions are final here.",
+      "language": "File language",
+      "languages": {
+        "en": "English",
+        "ar": "Arabic"
+      },
+      "create": "Nothing to export | Export 1 fix | Export {n} fixes",
+      "managersOnly": "Owners and managers create exports. You can download the ones below.",
+      "history": "Exports",
+      "none": "No exports yet.",
+      "rows": "No fixes | 1 fix | {n} fixes",
+      "status": {
+        "pending": "Preparing",
+        "ready": "Ready",
+        "failed": "Failed"
+      },
+      "download": "Download CSV"
     }
   }
 }

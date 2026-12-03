@@ -11,6 +11,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY nuget.config Directory.Build.props BaytReel.slnx ./
 COPY core/ core/
+COPY fix/ fix/
 RUN dotnet publish core/BaytReel.Api -c Release -o /out
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

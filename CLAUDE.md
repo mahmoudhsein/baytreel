@@ -23,7 +23,7 @@ and conventions; when in doubt, do it the way homereel does.
   secrets scripts; `main` deploys to staging through the CI `deploy` job)
 - `docs/` – architecture and design notes
 
-(`core/` and `web/` exist; the product folders arrive with their phases.)
+(`core/`, `fix/` and `web/` exist; `studio/` and `assistant/` arrive with their phases.)
 
 ## Commands
 
@@ -38,8 +38,9 @@ cd web && npm install && npm run dev          # web on http://localhost:5173
 cd web && npm run lint && npm test && npm run build
 ```
 
-`dotnet ef` comes from the local tool manifest (`dotnet tool restore`). Shared build settings
-(net10.0, nullable, warnings as errors) are in `Directory.Build.props`. Enums go on the wire through
+`dotnet ef` comes from the local tool manifest (`dotnet tool restore`); a module's migrations live in
+its own project (`dotnet ef migrations add <Name> --project fix/BaytReel.Fix --output-dir
+Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors) are in `Directory.Build.props`. Enums go on the wire through
 `JsonDefaults` (snake_case lowercase strings).
 
 ## Conventions
@@ -64,7 +65,10 @@ cd web && npm run lint && npm test && npm run build
   hosts only compose modules. Product endpoints are behind `RequireProduct(...)`; a disabled product
   answers 404.
 - Each module owns its tables in its own Postgres schema (`core`, `fix`, `studio`, `assistant`) with
-  its own migrations history.
+  its own migrations history. Its context derives from `TenantDbContext` and is registered with
+  `AddModuleDbContext<T>` (it shares the request's connection and tenant); writes that touch core
+  rows too use `core.BeginSharedTransactionAsync(module)`. RLS and cross-schema foreign keys are
+  added by hand at the end of the module's migration; the hosts migrate modules after the core.
 
 ### Tenancy and security
 - Every tenant-owned table has `agency_id` and a Postgres RLS policy on `app.agency_id`; the app

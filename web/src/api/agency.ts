@@ -1,4 +1,18 @@
+import type { MemberRole } from './auth'
 import { getJson, putJson } from './client'
+
+export type ProductName = 'fix' | 'studio' | 'assistant'
+
+/** The current agency (X-Agency-Id) with the products it has now. */
+export interface AgencyInfo {
+  id: string
+  name: string
+  slug: string
+  role: MemberRole
+  products: ProductName[]
+}
+
+export const getAgency = () => getJson<AgencyInfo>('/api/agency')
 
 /** Brand, contacts and rules every product reads (architecture §4.3a); empty fields are null. */
 export interface AgencyProfile {

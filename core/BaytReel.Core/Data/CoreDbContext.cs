@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Checks;
@@ -20,12 +19,9 @@ namespace BaytReel.Core.Data;
 /// or, through <see cref="IPlatformDb"/>, as the platform role for work that spans agencies
 /// (sign-in, admin pages, the scheduler).
 /// </summary>
-public sealed class CoreDbContext : DbContext
+public sealed class CoreDbContext : TenantDbContext
 {
     public const string Schema = "core";
-
-    private readonly ITenantContext _tenant;
-    private readonly bool _platform;
 
     public CoreDbContext(DbContextOptions<CoreDbContext> options, ITenantContext tenant)
         : this(options, tenant, platform: false)
@@ -33,17 +29,9 @@ public sealed class CoreDbContext : DbContext
     }
 
     internal CoreDbContext(DbContextOptions<CoreDbContext> options, ITenantContext tenant, bool platform)
-        : base(options)
+        : base(options, tenant, platform)
     {
-        _tenant = tenant;
-        _platform = platform;
     }
-
-    /// <summary>True when this context connects as the platform role (no tenant filters).</summary>
-    public bool IsPlatform => _platform;
-
-    // Read by the query filters; EF evaluates them per context instance.
-    private Guid? CurrentAgencyId => _tenant.AgencyId;
 
     public DbSet<Agency> Agencies => Set<Agency>();
     public DbSet<AgencyProfile> AgencyProfiles => Set<AgencyProfile>();
@@ -69,70 +57,9 @@ public sealed class CoreDbContext : DbContext
     {
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CoreDbContext).Assembly);
-
-        foreach (var entity in modelBuilder.Model.GetEntityTypes())
-        {
-            if (typeof(ITenantOwned).IsAssignableFrom(entity.ClrType))
-            {
-                modelBuilder.Entity(entity.ClrType).HasQueryFilter(TenantFilter(entity.ClrType));
-            }
-        }
+        ApplyTenantFilters(modelBuilder);
     }
 
-    private LambdaExpression TenantFilter(Type type)
-    {
-        // e => this._platform || e.AgencyId == this.CurrentAgencyId
-        var e = Expression.Parameter(type, "e");
-        var self = Expression.Constant(this);
-        var platform = Expression.Field(self, nameof(_platform));
-        var agencyId = Expression.Convert(Expression.Property(e, nameof(ITenantOwned.AgencyId)), typeof(Guid?));
-        var current = Expression.Property(self, nameof(CurrentAgencyId));
-        return Expression.Lambda(Expression.OrElse(platform, Expression.Equal(agencyId, current)), e);
-    }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        StampTenant();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-    {
-        StampTenant();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
-
-    /// <summary>New tenant rows get the current agency; a row for another agency is refused.</summary>
-    private void StampTenant()
-    {
-        foreach (var entry in ChangeTracker.Entries<ITenantOwned>())
-        {
-            if (entry.State is not (EntityState.Added or EntityState.Modified))
-            {
-                continue;
-            }
-
-            if (_platform)
-            {
-                // Platform-wide audit entries (sign-ins, admin actions on users) belong to no agency.
-                if (entry.Entity.AgencyId == Guid.Empty && entry.Entity is not AuditEntry)
-                {
-                    throw new InvalidOperationException($"{entry.Metadata.ClrType.Name} saved by platform code needs an explicit AgencyId.");
-                }
-
-                continue;
-            }
-
-            var current = _tenant.AgencyId
-                ?? throw new InvalidOperationException($"Cannot save {entry.Metadata.ClrType.Name} without a tenant.");
-            if (entry.Entity.AgencyId == Guid.Empty)
-            {
-                entry.Entity.AgencyId = current;
-            }
-            else if (entry.Entity.AgencyId != current)
-            {
-                throw new InvalidOperationException($"Cannot save {entry.Metadata.ClrType.Name} for another agency.");
-            }
-        }
-    }
+    // Platform-wide audit entries (sign-ins, admin actions on users) belong to no agency.
+    protected override bool AllowsPlatformRowWithoutAgency(object entity) => entity is AuditEntry;
 }

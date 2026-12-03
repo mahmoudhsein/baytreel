@@ -1,0 +1,481 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { i18n } from '@/i18n'
+import { configureAuth } from '@/api/client'
+import type { Me, MemberRole } from '@/api/auth'
+import { useAuthStore } from '@/core/stores/auth'
+import FixQueueView from '../FixQueueView.vue'
+import FixReviewView from '../FixReviewView.vue'
+import FixExportsView from '../FixExportsView.vue'
+import { openDownload } from '@/core/download'
+
+vi.mock('@/core/download', () => ({ openDownload: vi.fn<(url: string) => void>() }))
+
+function json(status: number, body: unknown = {}) {
+  return new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function signIn(role: MemberRole, extra: Partial<Me> = {}) {
+  const auth = useAuthStore()
+  auth.signIn({
+    accessToken: 't',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    me: {
+      id: 'u1',
+      phoneNumber: '+96170000101',
+      name: 'Rana Khoury',
+      language: 'en',
+      isPlatformAdmin: false,
+      agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role }],
+      ...extra,
+    },
+  })
+  configureAuth({
+    getToken: () => auth.accessToken,
+    getAgencyId: () => auth.currentAgency?.id ?? null,
+    onUnauthorized: () => auth.signOut(),
+  })
+}
+
+const listing = {
+  id: 'l1',
+  vertical: 'real_estate',
+  ref: 'RH19950',
+  status: 'active',
+  dealType: 'sale',
+  category: 'apartment',
+  title: 'APARTMENT/SALE/MAR MIKHAEL',
+  description: null,
+  priceAmount: 1450,
+  priceCurrency: 'USD',
+  pricePeriod: 'total',
+  location: 'Mar Mikhael',
+  attributes: { bedrooms: 2 },
+  photoUrls: [],
+  sources: [
+    {
+      sourceId: 's1',
+      sourceName: 'Website',
+      kind: 'website',
+      url: 'https://agency.example/p/1',
+      lastSeenAt: '2026-12-01T00:00:00Z',
+    },
+  ],
+  firstSeenAt: '2026-11-01T00:00:00Z',
+  lastSeenAt: '2026-12-01T00:00:00Z',
+  updatedAt: '2026-12-01T00:00:00Z',
+}
+
+const titleFinding = {
+  id: 'f1',
+  listingId: 'l1',
+  listingRef: 'RH19950',
+  listingTitle: listing.title,
+  checkCode: 'title_format',
+  checkVersion: 1,
+  kind: 'confirmed',
+  severity: 'polish',
+  source: 'rule',
+  field: 'title',
+  currentValue: listing.title,
+  suggestedValue: 'Apartment for sale in Mar Mikhael',
+  params: { problems: 'all_caps' },
+  confidence: null,
+  status: 'open',
+  createdAt: '2026-12-01T00:00:00Z',
+}
+
+const outdatedFinding = {
+  ...titleFinding,
+  id: 'f2',
+  checkCode: 'possibly_outdated',
+  kind: 'verify',
+  severity: 'serious',
+  field: null,
+  currentValue: null,
+  suggestedValue: null,
+  params: { days: '420' },
+}
+
+const proposal = (
+  findingId: string,
+  status: string,
+  newValue: string | null,
+  reason: string | null = null,
+) => ({
+  id: 'p-' + findingId,
+  findingId,
+  listingId: 'l1',
+  field: findingId === 'f1' ? 'title' : null,
+  oldValue: findingId === 'f1' ? listing.title : null,
+  newValue,
+  status,
+  reason,
+  decidedByUserId: 'u1',
+  decidedByName: 'Rana Khoury',
+  decidedAt: '2026-12-02T10:00:00Z',
+  exported: false,
+})
+
+async function mountView(component: object, path: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/fix/review', name: 'fix-queue', component: FixQueueView },
+      { path: '/fix/review/:id', name: 'fix-review', component: FixReviewView },
+      { path: '/fix/exports', name: 'fix-exports', component: FixExportsView },
+      { path: '/listings/:id', name: 'listing', component: { template: '<p />' } },
+    ],
+  })
+  await router.push(path)
+  const wrapper = mount(component, { global: { plugins: [i18n, router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+describe('Fix review', () => {
+  let calls: { key: string; body: unknown }[]
+  let answers: Record<string, () => Response>
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+    calls = []
+    answers = {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        const key = `${init?.method ?? 'GET'} ${url}`
+        calls.push({ key, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+        const answer = answers[key]
+        return Promise.resolve(answer ? answer() : json(404, { errorCode: 'not_found' }))
+      }),
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  const last = () => calls[calls.length - 1]
+
+  it('lists listings worst first and filters by kind and check', async () => {
+    signIn('agent')
+    answers['GET /api/findings/summary'] = () =>
+      json(200, {
+        counts: [
+          { checkCode: 'title_format', kind: 'confirmed', severity: 'polish', count: 312 },
+          { checkCode: 'possibly_outdated', kind: 'verify', severity: 'serious', count: 40 },
+        ],
+        listings: 320,
+      })
+    const page = {
+      items: [
+        {
+          listingId: 'l1',
+          ref: 'RH19950',
+          title: listing.title,
+          openFindings: 2,
+          serious: 1,
+          missing: 0,
+          polish: 1,
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 50,
+    }
+    answers['GET /api/fix/queue?page=1'] = () => json(200, page)
+    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
+      json(200, { ...page, items: [], total: 0 })
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+
+    expect(wrapper.find('[data-test=summary]').text()).toContain('320')
+    const row = wrapper.find('[data-test=queue-l1]')
+    expect(row.text()).toContain('RH19950')
+    expect(row.text()).toContain('1 serious')
+    expect(row.attributes('href')).toBe('/fix/review/l1')
+    expect(wrapper.find('[data-test=kind-confirmed]').text()).toContain('312')
+
+    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
+    await wrapper.find('[data-test=check]').setValue('title_format')
+    await flushPromises()
+
+    expect(calls.map((c) => c.key)).toContain(
+      'GET /api/fix/queue?kind=confirmed&code=title_format&page=1',
+    )
+    expect(wrapper.find('[data-test=empty]').text()).toContain('No listings match')
+  })
+
+  it('bulk-approves one confirmed check for managers, sends the count seen, and undoes', async () => {
+    signIn('manager')
+    let open = 312
+    answers['GET /api/findings/summary'] = () =>
+      json(200, {
+        counts: open
+          ? [{ checkCode: 'title_format', kind: 'confirmed', severity: 'polish', count: open }]
+          : [],
+        listings: open ? 300 : 0,
+      })
+    const empty = { items: [], total: 0, page: 1, pageSize: 50 }
+    answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
+      json(200, empty)
+    answers['POST /api/fix/bulk-approve'] = () => {
+      open = 0
+      return json(200, { batchId: 'b1', approved: 312 })
+    }
+    answers['DELETE /api/fix/bulk/b1'] = () => {
+      open = 312
+      return json(204)
+    }
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=check]').setValue('title_format')
+    await flushPromises()
+    expect(wrapper.find('[data-test=bulk]').text()).toContain('312 confirmed')
+
+    await wrapper.find('[data-test=bulk-approve]').trigger('click')
+    await wrapper.find('[data-test=bulk-confirm]').trigger('click')
+    await flushPromises()
+
+    const post = calls.find((c) => c.key === 'POST /api/fix/bulk-approve')
+    expect(post?.body).toEqual({ code: 'title_format', expectedCount: 312 })
+    expect(wrapper.find('[data-test=bulk-done]').text()).toContain('312 fixes approved')
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=bulk-undo]').trigger('click')
+    await flushPromises()
+    expect(calls.map((c) => c.key)).toContain('DELETE /api/fix/bulk/b1')
+    expect(wrapper.find('[data-test=bulk-note]').text()).toContain('undone')
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(true)
+  })
+
+  it('does not offer bulk approval to agents', async () => {
+    signIn('agent')
+    answers['GET /api/findings/summary'] = () =>
+      json(200, {
+        counts: [{ checkCode: 'title_format', kind: 'confirmed', severity: 'polish', count: 5 }],
+        listings: 5,
+      })
+    const empty = { items: [], total: 0, page: 1, pageSize: 50 }
+    answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
+      json(200, empty)
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
+    await wrapper.find('[data-test=check]').setValue('title_format')
+    await flushPromises()
+    expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
+  })
+
+  it('approves a suggestion, edits another value, undoes, and dismisses a verify finding with a reason', async () => {
+    signIn('agent')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () =>
+      json(200, [titleFinding, outdatedFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    answers['POST /api/fix/findings/f1/decision'] = () =>
+      json(200, proposal('f1', 'approved', 'Apartment for sale in Mar Mikhael'))
+    answers['DELETE /api/fix/findings/f1/decision'] = () => json(204)
+    answers['POST /api/fix/findings/f2/decision'] = () =>
+      json(200, proposal('f2', 'rejected', null, 'Owner confirmed'))
+
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+
+    expect(wrapper.find('[data-test=ref]').text()).toBe('RH19950')
+    expect(wrapper.find('[data-test=open-count]').text()).toBe('2 left to decide')
+    // The verify finding is serious, so it comes first; it has no suggestion and no Approve.
+    const cards = wrapper.findAll('[data-test^=finding-]')
+    expect(cards[0]!.attributes('data-test')).toBe('finding-f2')
+    expect(cards[0]!.find('[data-test=approve]').exists()).toBe(false)
+
+    const title = () => wrapper.find('[data-test=finding-f1]')
+    await title().find('[data-test=approve]').trigger('click')
+    await flushPromises()
+    expect(last()).toEqual({
+      key: 'POST /api/fix/findings/f1/decision',
+      body: { action: 'approve' },
+    })
+    expect(title().find('[data-test=status]').text()).toBe('Approved')
+    expect(title().find('[data-test=decided]').text()).toContain('Rana Khoury')
+
+    await title().find('[data-test=undo]').trigger('click')
+    await flushPromises()
+    expect(title().find('[data-test=status]').exists()).toBe(false)
+
+    answers['POST /api/fix/findings/f1/decision'] = () =>
+      json(200, proposal('f1', 'edited', 'Sea-view apartment in Mar Mikhael'))
+    await title().find('[data-test=edit]').trigger('click')
+    expect((title().find('[data-test=edit-value]').element as HTMLTextAreaElement).value).toBe(
+      'Apartment for sale in Mar Mikhael',
+    )
+    await title().find('[data-test=edit-value]').setValue('Sea-view apartment in Mar Mikhael')
+    await title().find('[data-test=save-edit]').trigger('click')
+    await flushPromises()
+    expect(last()!.body).toEqual({
+      action: 'edit',
+      value: 'Sea-view apartment in Mar Mikhael',
+    })
+    expect(title().text()).toContain('Your edit')
+
+    const outdated = () => wrapper.find('[data-test=finding-f2]')
+    await outdated().find('[data-test=reject]').trigger('click')
+    await outdated().find('[data-test=reject-reason]').setValue('Owner confirmed')
+    await outdated().find('[data-test=confirm-reject]').trigger('click')
+    await flushPromises()
+    expect(last()!.body).toEqual({ action: 'reject', reason: 'Owner confirmed' })
+    expect(outdated().find('[data-test=status]').text()).toBe('Dismissed')
+
+    expect(wrapper.find('[data-test=all-done]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=open-count]').text()).toBe('Nothing left to decide')
+  })
+
+  it('shows the API field error when an edit is empty', async () => {
+    signIn('manager')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    answers['POST /api/fix/findings/f1/decision'] = () =>
+      json(400, { status: 400, errors: { value: ['required'] } })
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+
+    await wrapper.find('[data-test=edit]').trigger('click')
+    await wrapper.find('[data-test=edit-value]').setValue('')
+    await wrapper.find('[data-test=save-edit]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=finding-f1] .error-text').exists()).toBe(true)
+    expect(wrapper.find('[data-test=status]').exists()).toBe(false)
+  })
+
+  it('lets viewers read the review without deciding', async () => {
+    signIn('viewer')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () =>
+      json(200, [proposal('f1', 'approved', 'Apartment for sale in Mar Mikhael')])
+
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+
+    expect(wrapper.find('[data-test=read-only]').text()).toContain('only agents')
+    expect(wrapper.find('[data-test=undo]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=approve]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=status]').text()).toBe('Approved')
+  })
+
+  it('opens the next listing in the queue once everything is decided', async () => {
+    signIn('agent')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () =>
+      json(200, [{ ...titleFinding, status: 'accepted' }])
+    answers['GET /api/fix/listings/l1/proposals'] = () =>
+      json(200, [proposal('f1', 'approved', 'x')])
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, {
+        items: [
+          {
+            listingId: 'l2',
+            ref: 'X',
+            title: 'x',
+            openFindings: 1,
+            serious: 0,
+            missing: 0,
+            polish: 1,
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+      })
+    answers['GET /api/listings/l2'] = () => json(200, { ...listing, id: 'l2' })
+    answers['GET /api/listings/l2/findings?status=all'] = () => json(200, [])
+    answers['GET /api/fix/listings/l2/proposals'] = () => json(200, [])
+
+    const { wrapper, router } = await mountView(FixReviewView, '/fix/review/l1')
+    await wrapper.find('[data-test=next-listing]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/fix/review/l2')
+  })
+  it('exports approved fixes, waits for the file, and downloads it', async () => {
+    vi.useFakeTimers()
+    try {
+      signIn('manager')
+      const pending = {
+        id: 'e1',
+        status: 'pending',
+        language: 'ar',
+        rows: 3,
+        requestedByName: 'Rana Khoury',
+        requestedAt: '2026-12-02T20:00:00Z',
+        completedAt: null,
+      }
+      let overview: unknown = { waiting: 3, items: [] }
+      answers['GET /api/fix/exports'] = () => json(200, overview)
+      answers['POST /api/fix/exports'] = () => {
+        overview = { waiting: 0, items: [pending] }
+        return json(200, pending)
+      }
+      answers['GET /api/fix/exports/e1/download'] = () =>
+        json(200, { url: 'https://files.example/e1.csv?X-Amz-Signature=x', fileName: 'f.csv' })
+
+      const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+      expect(wrapper.find('[data-test=waiting]').text()).toContain('3')
+      expect(wrapper.find('[data-test=none]').exists()).toBe(true)
+
+      await wrapper.find('[data-test=language]').setValue('ar')
+      expect(wrapper.find('[data-test=create]').text()).toContain('Export 3 fixes')
+      await wrapper.find('[data-test=create]').trigger('click')
+      await flushPromises()
+
+      expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({ language: 'ar' })
+      expect(wrapper.find('[data-test=export-e1] [data-test=status]').text()).toBe('Preparing')
+      expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-test=download]').exists()).toBe(false)
+
+      overview = { waiting: 0, items: [{ ...pending, status: 'ready' }] }
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(wrapper.find('[data-test=export-e1] [data-test=status]').text()).toBe('Ready')
+
+      await wrapper.find('[data-test=download]').trigger('click')
+      await flushPromises()
+      expect(openDownload).toHaveBeenCalledWith('https://files.example/e1.csv?X-Amz-Signature=x')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets agents download exports but not create them', async () => {
+    signIn('agent')
+    answers['GET /api/fix/exports'] = () => json(200, { waiting: 2, items: [] })
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    expect(wrapper.find('[data-test=create]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=managers-only]').exists()).toBe(true)
+  })
+
+  it('shows exported decisions as final', async () => {
+    signIn('agent')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () =>
+      json(200, [{ ...proposal('f1', 'approved', titleFinding.suggestedValue), exported: true }])
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    const card = wrapper.find('[data-test=finding-f1]')
+    expect(card.find('[data-test=exported]').text()).toBe('Exported')
+    expect(card.find('[data-test=undo]').exists()).toBe(false)
+  })
+})

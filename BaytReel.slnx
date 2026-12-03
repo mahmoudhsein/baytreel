@@ -5,4 +5,8 @@
     <Project Path="core/BaytReel.Worker/BaytReel.Worker.csproj" />
     <Project Path="core/BaytReel.Core.Tests/BaytReel.Core.Tests.csproj" />
   </Folder>
+  <Folder Name="/fix/">
+    <Project Path="fix/BaytReel.Fix/BaytReel.Fix.csproj" />
+    <Project Path="fix/BaytReel.Fix.Tests/BaytReel.Fix.Tests.csproj" />
+  </Folder>
 </Solution>

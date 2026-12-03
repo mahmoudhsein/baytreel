@@ -39,6 +39,24 @@ const router = createRouter({
       meta: { requiresAuth: true, titleKey: 'listings.detailTitle', section: 'listings' },
     },
     {
+      path: '/fix/review',
+      name: 'fix-queue',
+      component: () => import('@/fix/FixQueueView.vue'),
+      meta: { requiresAuth: true, titleKey: 'fix.queue.title' },
+    },
+    {
+      path: '/fix/review/:id',
+      name: 'fix-review',
+      component: () => import('@/fix/FixReviewView.vue'),
+      meta: { requiresAuth: true, titleKey: 'fix.review.title', section: 'fix-queue' },
+    },
+    {
+      path: '/fix/exports',
+      name: 'fix-exports',
+      component: () => import('@/fix/FixExportsView.vue'),
+      meta: { requiresAuth: true, titleKey: 'fix.exports.title', section: 'fix-queue' },
+    },
+    {
       path: '/settings/profile',
       name: 'settings-profile',
       component: () => import('@/core/views/settings/AgencyProfileView.vue'),

@@ -75,7 +75,8 @@ public interface IObjectStorage
     string PresignPut(string key, string contentType);
 
     /// <summary>A short-lived download URL. Issue it only after an access check.</summary>
-    string PresignGet(string key);
+    /// <param name="downloadName">When set, the browser saves the file under this name (plain ASCII) instead of showing it.</param>
+    string PresignGet(string key, string? downloadName = null);
 
     /// <summary>For the worker (scraped photos, exports); small files only.</summary>
     Task PutAsync(string key, Stream content, string contentType, CancellationToken cancellationToken);
@@ -94,7 +95,7 @@ internal sealed class TenantObjectStorage(S3Store store, ITenantContext tenant) 
 {
     public string PresignPut(string key, string contentType) => store.PresignPut(Check(key), contentType);
 
-    public string PresignGet(string key) => store.PresignGet(Check(key));
+    public string PresignGet(string key, string? downloadName = null) => store.PresignGet(Check(key), downloadName);
 
     public Task PutAsync(string key, Stream content, string contentType, CancellationToken cancellationToken) =>
         store.PutAsync(Check(key), content, contentType, cancellationToken);
@@ -122,7 +123,7 @@ internal sealed class TenantObjectStorage(S3Store store, ITenantContext tenant) 
 }
 
 /// <summary>The S3 client (as homereel's S3VideoStorage). Singleton; no tenant checks of its own.</summary>
-internal sealed class S3Store : IDisposable
+internal sealed partial class S3Store : IDisposable
 {
     private readonly StorageOptions _options;
     private readonly AmazonS3Client _client;
@@ -152,8 +153,24 @@ internal sealed class S3Store : IDisposable
     public string PresignPut(string key, string contentType) =>
         Presign(new GetPreSignedUrlRequest { BucketName = _options.Bucket, Key = key, Verb = HttpVerb.PUT, ContentType = contentType });
 
-    public string PresignGet(string key) =>
-        Presign(new GetPreSignedUrlRequest { BucketName = _options.Bucket, Key = key, Verb = HttpVerb.GET });
+    public string PresignGet(string key, string? downloadName = null)
+    {
+        var request = new GetPreSignedUrlRequest { BucketName = _options.Bucket, Key = key, Verb = HttpVerb.GET };
+        if (downloadName is not null)
+        {
+            if (!SafeDownloadName().IsMatch(downloadName))
+            {
+                throw new ArgumentException("Download names are letters, digits, '.', '_' and '-' only.", nameof(downloadName));
+            }
+
+            request.ResponseHeaderOverrides.ContentDisposition = $"attachment; filename=\"{downloadName}\"";
+        }
+
+        return Presign(request);
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")]
+    private static partial Regex SafeDownloadName();
 
     public async Task PutAsync(string key, Stream content, string contentType, CancellationToken cancellationToken) =>
         await _client.PutObjectAsync(

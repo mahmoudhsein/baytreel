@@ -4,6 +4,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY nuget.config Directory.Build.props BaytReel.slnx ./
 COPY core/ core/
+COPY fix/ fix/
 RUN dotnet publish core/BaytReel.Worker -c Release -o /out
 
 # aspnet, not runtime: Core references the ASP.NET Core shared framework (endpoints, options,

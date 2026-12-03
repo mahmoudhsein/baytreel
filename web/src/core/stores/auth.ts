@@ -101,6 +101,14 @@ export const useAuthStore = defineStore('auth', () => {
       (currentAgency.value.role === 'owner' || currentAgency.value.role === 'manager'),
   )
 
+  /** Agents and up decide on findings (Fix review); viewers and support views only read. */
+  const canReview = computed(
+    () =>
+      !!currentAgency.value &&
+      !currentAgency.value.readOnly &&
+      currentAgency.value.role !== 'viewer',
+  )
+
   /** Shows this agency's support view. */
   function selectAgency(agencyId: string) {
     selectedAgencyId.value = agencyId
@@ -167,6 +175,7 @@ export const useAuthStore = defineStore('auth', () => {
     impersonation,
     currentAgency,
     canManageAgency,
+    canReview,
     selectAgency,
     addImpersonation,
     removeImpersonation,

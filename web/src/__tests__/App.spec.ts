@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '@/i18n'
@@ -17,6 +17,7 @@ async function mountApp(me: Me | null, path = '/') {
       { path: '/sign-in', name: 'sign-in', component: page, meta: { bare: true } },
       { path: '/more', name: 'more', component: page },
       { path: '/listings', name: 'listings', component: page },
+      { path: '/fix/review', name: 'fix-queue', component: page },
       {
         path: '/settings/profile',
         name: 'settings-profile',
@@ -49,6 +50,8 @@ describe('App shell', () => {
     setActivePinia(createPinia())
   })
 
+  afterEach(() => vi.unstubAllGlobals())
+
   it('shows no app chrome while signed out', async () => {
     const wrapper = await mountApp(null, '/sign-in')
 
@@ -70,6 +73,34 @@ describe('App shell', () => {
 
     expect(wrapper.find('[data-test=nav-settings-profile]').classes()).toContain('on')
     expect(wrapper.find('.tabbar a.on').text()).toBe('More')
+  })
+
+  it('shows Review only to an agency that has BaytReel Fix', async () => {
+    const products = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'a1',
+            name: 'Demo Realty',
+            slug: 'demo',
+            role: 'manager',
+            products: ['fix'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    vi.stubGlobal('fetch', products)
+    const wrapper = await mountApp(agent)
+    await flushPromises()
+
+    expect(products.mock.calls[0]![0]).toBe('/api/agency')
+    expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual([
+      'Today',
+      'Review',
+      'Listings',
+      'More',
+    ])
   })
 
   it('adds Admin for BaytReel staff', async () => {
