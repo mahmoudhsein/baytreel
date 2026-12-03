@@ -45,9 +45,7 @@
     "finding_closed": "A later sync resolved this finding, so it no longer needs a decision.",
     "count_changed": "The findings changed while you were looking. Check the new count and try again.",
     "already_exported": "This decision was already exported to the agency, so it can no longer be changed here.",
-    "nothing_to_export": "No approved fix is waiting for an export.",
-    "reader_not_set_up": "This website's reader isn't set up yet.",
-    "not_a_website_source": "Only website sources have reader settings."
+    "nothing_to_export": "No approved fix is waiting for an export."
   },
   "validation": {
     "required": "Required.",
@@ -145,17 +143,8 @@
       },
       "create": "New source",
       "agency": "Agency",
-      "configHint": "Base URL, allowed hosts, sitemap or index pages, listing URL pattern and field selectors, as in the architecture document §4.5.",
       "createButton": "Add source",
-      "created": "Website added. Its reader still needs setting up before it can be read.",
-      "config": {
-        "invalid_config": "The settings are not valid JSON.",
-        "invalid_base_url": "The base URL must be an http or https address.",
-        "base_host_not_allowed": "The base URL's host must be in the allowed hosts.",
-        "no_discovery": "Give a sitemap URL or at least one index page.",
-        "invalid_listing_url_pattern": "The listing URL pattern is not a valid regular expression.",
-        "delay_too_short": "Wait at least 500 ms between pages."
-      },
+      "created": "Website added. Press Sync now: BaytReel works out how to read the site and reads its listings.",
       "kind": "Kind",
       "kinds": {
         "website": "Website",
@@ -173,13 +162,7 @@
       "fileTooLarge": "The file is too large.",
       "add": "Add source",
       "websiteUrl": "Website address",
-      "websiteHint": "Add only websites whose agency agreed to have them read; adding one records that. BaytReel reads it when you press Sync now, once its reader is set up.",
-      "readerNotSetUp": "Reader not set up yet",
-      "readerSettings": "Reader settings",
-      "readerSettingsFor": "Reader settings for {name} (JSON)",
-      "syncNeedsReader": "Set up the reader before syncing this website.",
-      "saveReader": "Save reader settings",
-      "readerSaved": "Reader settings saved for {name}. Press Sync now to read the site."
+      "websiteHint": "Add only websites whose agency agreed to have them read; adding one records that. BaytReel reads it when you press Sync now."
     },
     "jobs": {
       "status": "Show",

@@ -7,14 +7,12 @@ import {
   listSources,
   FileTooLargeError,
   syncSource,
-  updateSourceConfig,
   uploadSourceFile,
   type AdminAgency,
   type AdminSource,
   type SourceKind,
 } from '@/api/admin'
 import AppIcon from '@/core/components/AppIcon.vue'
-import { ApiError } from '@/api/client'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { formatDateTime, formatNumber } from '@/core/format'
 
@@ -23,14 +21,14 @@ function runBadge(status: string) {
   return status === 'incomplete' ? 'badge-amber' : status === 'running' ? 'badge-sea' : ''
 }
 
-const { t, te, locale } = useI18n()
+const { t, locale } = useI18n()
 const sources = ref<AdminSource[]>([])
 const agencies = ref<AdminAgency[]>([])
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const syncNotice = ref<string | null>(null)
 
-/** A website is added by its address alone; its reader map is set later from the source's row. */
+/** A website is added by its address alone; BaytReel works out how to read it on the first sync. */
 const form = reactive({
   agencyId: '',
   kind: 'website' as SourceKind,
@@ -88,17 +86,6 @@ onMounted(load)
 /** A file source syncs only once it has a file; uploading alone never syncs. */
 const needsFile = (row: AdminSource) => row.source.kind === 'file' && !row.source.fileUploadedAt
 
-/** A website added by its address reads nothing until its reader map is set. */
-const needsReader = (row: AdminSource) =>
-  row.source.kind === 'website' && row.source.readerSetUp === false
-
-const cannotSyncReason = (row: AdminSource) =>
-  needsFile(row)
-    ? t('admin.sources.syncNeedsFile')
-    : needsReader(row)
-      ? t('admin.sources.syncNeedsReader')
-      : undefined
-
 async function sync(row: AdminSource) {
   errorKey.value = null
   syncNotice.value = null
@@ -107,50 +94,6 @@ async function sync(row: AdminSource) {
     syncNotice.value = row.source.name
   } catch (error) {
     errorKey.value = errorMessageKey(error)
-  }
-}
-
-const configKey = (code: string) =>
-  te(`admin.sources.config.${code}`) ? `admin.sources.config.${code}` : 'validation.unsupported'
-
-/** The reader settings editor, opened from a website source's row (for whoever sets up readers). */
-const editingId = ref<string | null>(null)
-const configText = ref('')
-const configErrors = ref<string[]>([])
-const savingConfig = ref(false)
-const configNotice = ref<string | null>(null)
-
-function editReader(row: AdminSource) {
-  configNotice.value = null
-  configErrors.value = []
-  configText.value = ''
-  editingId.value = editingId.value === row.source.id ? null : row.source.id
-}
-
-async function saveReader(row: AdminSource) {
-  configErrors.value = []
-  let config: unknown
-  try {
-    config = JSON.parse(configText.value)
-  } catch {
-    config = null
-  }
-  if (!config || typeof config !== 'object' || Array.isArray(config)) {
-    configErrors.value = ['invalid_config']
-    return
-  }
-  savingConfig.value = true
-  try {
-    await updateSourceConfig(row.source.id, config as Record<string, unknown>)
-    configNotice.value = row.source.name
-    editingId.value = null
-    await load()
-  } catch (error) {
-    if (error instanceof ApiError && error.fieldErrors.config)
-      configErrors.value = error.fieldErrors.config
-    else errorKey.value = errorMessageKey(error)
-  } finally {
-    savingConfig.value = false
   }
 }
 
@@ -181,9 +124,6 @@ async function submit() {
 <template>
   <div class="stack">
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
-    <p v-if="configNotice" class="banner banner-ok" data-test="reader-saved">
-      {{ t('admin.sources.readerSaved', { name: configNotice }) }}
-    </p>
     <p v-if="syncNotice" class="banner banner-ok">
       {{ t('admin.sources.syncQueued', { name: syncNotice }) }}
     </p>
@@ -232,12 +172,6 @@ async function submit() {
                 v-if="row.source.kind === 'website' && !row.source.permissionOnFile"
                 class="badge badge-bad"
                 >{{ t('admin.sources.noPermission') }}</span
-              >
-              <span
-                v-if="needsReader(row)"
-                class="badge badge-amber"
-                :data-test="`needs-reader-${row.source.id}`"
-                >{{ t('admin.sources.readerNotSetUp') }}</span
               >
               <span v-if="!row.source.enabled" class="badge">{{
                 t('admin.sources.disabled')
@@ -301,66 +235,15 @@ async function submit() {
                 />
               </label>
               <button
-                v-if="row.source.kind === 'website'"
-                type="button"
-                class="btn btn-small btn-ghost"
-                :data-test="`reader-${row.source.id}`"
-                @click="editReader(row)"
-              >
-                {{ t('admin.sources.readerSettings') }}
-              </button>
-              <button
                 type="button"
                 class="btn btn-small"
                 :data-test="`sync-${row.source.id}`"
-                :disabled="!!cannotSyncReason(row)"
-                :title="cannotSyncReason(row)"
+                :disabled="needsFile(row)"
+                :title="needsFile(row) ? t('admin.sources.syncNeedsFile') : undefined"
                 @click="sync(row)"
               >
                 <AppIcon name="refresh" small />{{ t('admin.sources.syncNow') }}
               </button>
-            </td>
-          </tr>
-          <tr v-if="editingId" class="reader-row" data-test="reader-editor">
-            <td colspan="6">
-              <template v-for="row in sources" :key="row.source.id">
-                <div v-if="row.source.id === editingId" class="stack">
-                  <label :for="`reader-${row.source.id}-config`">{{
-                    t('admin.sources.readerSettingsFor', { name: row.source.name })
-                  }}</label>
-                  <textarea
-                    :id="`reader-${row.source.id}-config`"
-                    v-model="configText"
-                    class="input code"
-                    dir="ltr"
-                    spellcheck="false"
-                    data-test="reader-config"
-                  />
-                  <p class="hint">{{ t('admin.sources.configHint') }}</p>
-                  <p
-                    v-for="code in configErrors"
-                    :key="code"
-                    class="error-text"
-                    data-test="config-error"
-                  >
-                    {{ t(configKey(code)) }}
-                  </p>
-                  <div class="row">
-                    <button
-                      type="button"
-                      class="btn btn-small btn-primary"
-                      :disabled="savingConfig"
-                      data-test="save-reader"
-                      @click="saveReader(row)"
-                    >
-                      {{ t('admin.sources.saveReader') }}
-                    </button>
-                    <button type="button" class="btn btn-small" @click="editingId = null">
-                      {{ t('admin.cancel') }}
-                    </button>
-                  </div>
-                </div>
-              </template>
             </td>
           </tr>
         </tbody>

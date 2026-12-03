@@ -89,6 +89,7 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<SyncOptions>().BindConfiguration(SyncOptions.SectionName);
         services.TryAddSingleton<ISafeFetcher, SafeFetcher>();
         services.AddSingleton<IListingSource, WebsiteSource>();
+        services.AddScoped<ReaderMapDetector>();
         services.AddOptions<FileSourceOptions>().BindConfiguration(FileSourceOptions.SectionName);
         services.AddScoped<IListingSource, FileSource>();
         services.AddJobHandler<SyncSource, SyncRunner>(SyncRunner.JobType, JobPriority.Bulk, maxAttempts: 3);
