@@ -42,7 +42,13 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
 
     private const int MaxPostBytes = 16 * 1024;
 
-    private static readonly TimeSpan LinkWait = TimeSpan.FromSeconds(10);
+    /// <summary>How long a page's links and requests must stay unchanged before it counts as drawn.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(2.5);
+
+    /// <summary>The longest a page is waited for after the network first goes quiet.</summary>
+    private static readonly TimeSpan SettleMax = TimeSpan.FromSeconds(15);
+
+    private static readonly TimeSpan SettlePoll = TimeSpan.FromMilliseconds(250);
 
     private readonly SemaphoreSlim _start = new(1, 1);
     private readonly SemaphoreSlim _pages = new(Math.Max(1, options.Value.MaxPages));
@@ -101,22 +107,7 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
                 // A page that keeps polling never goes quiet; read what it shows by now.
             }
 
-            // Single-page apps can draw their links a moment after the network goes quiet.
-            if (await page.Locator("a[href]").CountAsync() == 0)
-            {
-                try
-                {
-                    await page.WaitForSelectorAsync("a[href]", new PageWaitForSelectorOptions
-                    {
-                        State = WaitForSelectorState.Attached,
-                        Timeout = (float)Math.Min(timeout, LinkWait.TotalMilliseconds),
-                    });
-                }
-                catch (TimeoutException)
-                {
-                    // A page without links (a listing, say) is fine; it is read as it is.
-                }
-            }
+            await SettleAsync(page, stats, timeout, cancellationToken);
 
             var html = await page.ContentAsync();
             logger.LogInformation("Rendered {Host}{Path} in {Ms} ms: {Stats}",
@@ -127,6 +118,36 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
         finally
         {
             _pages.Release();
+        }
+    }
+
+    /// <summary>
+    /// Waits until the page is drawn: no request of its own in flight and the same number of links for
+    /// <see cref="Quiet"/>. "Network idle" alone isn't enough: single-page apps often load their filters
+    /// first and only then ask for the listings, and on a slow machine that gap passes for idle.
+    /// A page with no links at all is waited for up to <see cref="SettleMax"/>.
+    /// </summary>
+    private static async Task SettleAsync(IPage page, RenderStats stats, float timeoutMs, CancellationToken cancellationToken)
+    {
+        var limit = TimeSpan.FromMilliseconds(Math.Min(timeoutMs, SettleMax.TotalMilliseconds));
+        var started = Stopwatch.GetTimestamp();
+        var stableSince = started;
+        var lastCount = -1;
+        var lastRequests = -1;
+        while (Stopwatch.GetElapsedTime(started) < limit)
+        {
+            var count = await page.Locator("a[href]").CountAsync();
+            var requests = stats.Started;
+            if (count != lastCount || requests != lastRequests || stats.InFlight > 0)
+            {
+                (lastCount, lastRequests, stableSince) = (count, requests, Stopwatch.GetTimestamp());
+            }
+            else if (count > 0 && Stopwatch.GetElapsedTime(stableSince) >= Quiet)
+            {
+                return;
+            }
+
+            await Task.Delay(SettlePoll, cancellationToken);
         }
     }
 
@@ -145,7 +166,12 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
             {
                 case "document" when request.IsNavigationRequest && request.Frame.ParentFrame is null:
                     // The page itself: only the agency's own hosts.
-                    var page = await fetcher.GetAsync(url, allowedHosts, cancellationToken);
+                    FetchResult page;
+                    using (stats.Begin())
+                    {
+                        page = await fetcher.GetAsync(url, allowedHosts, cancellationToken);
+                    }
+
                     stats.Served();
                     await route.FulfillAsync(new RouteFulfillOptions
                     {
@@ -170,8 +196,13 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
                         return;
                     }
 
-                    var result = await fetcher.SendForPageAsync(
-                        post ? HttpMethod.Post : HttpMethod.Get, url, request.Headers, post ? request.PostDataBuffer ?? [] : null, cancellationToken);
+                    FetchResult result;
+                    using (stats.Begin())
+                    {
+                        result = await fetcher.SendForPageAsync(
+                            post ? HttpMethod.Post : HttpMethod.Get, url, request.Headers, post ? request.PostDataBuffer ?? [] : null, cancellationToken);
+                    }
+
                     stats.Served();
                     await route.FulfillAsync(new RouteFulfillOptions
                     {
@@ -204,8 +235,35 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
         private readonly Lock _lock = new();
         private readonly Dictionary<string, int> _refused = new(StringComparer.Ordinal);
         private int _served;
+        private int _started;
+        private int _inFlight;
+
+        public int Started => Volatile.Read(ref _started);
+
+        public int InFlight => Volatile.Read(ref _inFlight);
+
+        /// <summary>A request is being fetched; disposing the result marks it done.</summary>
+        public IDisposable Begin()
+        {
+            Interlocked.Increment(ref _started);
+            Interlocked.Increment(ref _inFlight);
+            return new Done(this);
+        }
 
         public void Served() => Interlocked.Increment(ref _served);
+
+        private sealed class Done(RenderStats stats) : IDisposable
+        {
+            private int _disposed;
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                {
+                    Interlocked.Decrement(ref stats._inFlight);
+                }
+            }
+        }
 
         public void Refused(string resourceType, string code)
         {

@@ -377,7 +377,11 @@ connection of its own: every request a page makes is intercepted and fetched by 
 the source's allowed hosts; its scripts, styles and data calls (GET, or a POST of search filters up
 to 16 KB) may go to any public host, since such sites load listings from their own API or CDN, with
 the page's headers passed on and no cookies. Images, fonts, media, frames and known trackers are
-never fetched. One page renders at a time (`Render:MaxPages`); the staging worker has 0.5 CPU and
+never fetched. A page counts as drawn when no request of its own is in flight and its links have
+stayed the same for 2.5 s (at most 15 s after the network first goes quiet): single-page apps often
+load their filters first and ask for the listings a second or more later, which on a slow worker
+passes for "network idle" (the pilot site's first rendered sync on staging read only its menu that way).
+One page renders at a time (`Render:MaxPages`); the staging worker has 0.5 CPU and
 1 GiB for it. A rendered read is slow (a few seconds per page on top of the polite delay; the
 pilot's ~8,600 listings take most of a day).
 

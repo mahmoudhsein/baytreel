@@ -16,6 +16,9 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet restore
       - run: dotnet build --no-restore --configuration Release
+      # The worker's renderer tests open pages in the real headless Chromium.
+      - name: Install the headless browser
+        run: pwsh core/BaytReel.Worker.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps --only-shell chromium
       # Integration tests start PostgreSQL (pgvector) and SeaweedFS with Testcontainers.
       - run: dotnet test --no-build --configuration Release --verbosity normal
 
