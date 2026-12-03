@@ -143,6 +143,8 @@ function fakeApi(calls: string[]) {
         apiKey: 'k-123',
       })
       if (init?.body === apiBody) return Promise.resolve(json(201, {}))
+      if (init?.body === JSON.stringify({ kind: 'file' }))
+        return Promise.resolve(json(201, { id: 's2', name: 'Listings file' }))
       if (init?.body !== JSON.stringify({ kind: 'website', websiteUrl: 'www.agency.example' }))
         return Promise.resolve(json(400, { errors: { websiteUrl: ['invalid_url'] } }))
       added = JSON.parse(String(init.body)) as { websiteUrl: string }
@@ -171,6 +173,7 @@ function fakeApi(calls: string[]) {
       s2Syncing = false
       return Promise.resolve(json(204))
     }
+    if (key === 'PUT /api/admin/sources/s2') return Promise.resolve(json(200, {}))
     if (key === 'PUT /api/admin/sources/s1') {
       s1Edit = JSON.parse(String(init?.body)) as { name: string; testLimit: number | null }
       return Promise.resolve(json(200, {}))
@@ -285,18 +288,22 @@ describe('AdminView', () => {
     expect(wrapper.find('[data-test=agency-deleted]').text()).toContain('Pilot agency')
   })
 
-  it('uploads an import file to a file source, and syncs it only on Sync now', async () => {
+  it('uploads the file of a file source from Edit, and syncs it only on Sync now; Sync now becomes Stop', async () => {
     const wrapper = mountView()
     await wrapper.find('[data-test=tab-sources]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test=upload-s1]').exists()).toBe(false)
     expect(wrapper.find('[data-test=file-s2]').text()).toBe('No file uploaded yet')
     expect(wrapper.find('[data-test=sync-s2]').attributes('disabled')).toBeDefined()
+    // A row has only Sync now, Edit and Delete.
+    expect(wrapper.findAll('[data-test=sources] tbody tr')[1]!.findAll('button')).toHaveLength(3)
+    expect(wrapper.find('[data-test=delete-s2]').classes()).toContain('btn-danger')
 
-    const input = wrapper.find('[data-test=upload-s2]')
+    await wrapper.find('[data-test=edit-s2]').trigger('click')
+    const input = wrapper.find('[data-test=edit-source-file]')
     const file = new File(['{"format":"baytreel.listings.v1"}\n'], 'import.jsonl')
     Object.defineProperty(input.element, 'files', { value: [file] })
     await input.trigger('change')
+    await wrapper.find('[data-test=edit-source]').trigger('submit')
     await flushPromises()
 
     expect(calls).toEqual(
@@ -315,9 +322,8 @@ describe('AdminView', () => {
     await sync.trigger('click')
     await flushPromises()
     expect(calls).toContain('POST /api/admin/sources/s2/sync')
-    // Stays off, from the server's state, until the sync has finished.
-    expect(wrapper.find('[data-test=sync-s2]').text()).toBe('Syncing…')
-    expect(wrapper.find('[data-test=sync-s2]').attributes('disabled')).toBeDefined()
+    // While the server has the sync, Stop stands where Sync now was.
+    expect(wrapper.find('[data-test=sync-s2]').exists()).toBe(false)
 
     await wrapper.find('[data-test=stop-s2]').trigger('click')
     await flushPromises()
@@ -327,16 +333,48 @@ describe('AdminView', () => {
     wrapper.unmount()
   })
 
+  it('adds a file source with its file in one step', async () => {
+    const wrapper = mountView()
+    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test=open-create-source]').trigger('click')
+    await wrapper.find('[data-test=source-kind]').setValue('file')
+    await wrapper.find('[data-test=create-source]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test=create-source]').text()).toContain('Required.')
+    expect(calls).not.toContain('POST /api/admin/agencies/a1/sources')
+
+    const input = wrapper.find('[data-test=source-file]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['{"format":"baytreel.listings.v1"}\n'], 'import.jsonl')],
+    })
+    await input.trigger('change')
+    await wrapper.find('[data-test=create-source]').trigger('submit')
+    await flushPromises()
+
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        'POST /api/admin/agencies/a1/sources',
+        'POST /api/admin/sources/s2/file',
+        'POST /api/admin/sources/s2/file/complete',
+      ]),
+    )
+    expect(wrapper.find('[data-test=file-s2]').text()).toContain('import.jsonl')
+  })
+
   it('refuses a file over the size limit before uploading', async () => {
     const wrapper = mountView()
     await wrapper.find('[data-test=tab-sources]').trigger('click')
     await flushPromises()
 
-    const input = wrapper.find('[data-test=upload-s2]')
+    await wrapper.find('[data-test=edit-s2]').trigger('click')
+    const input = wrapper.find('[data-test=edit-source-file]')
     Object.defineProperty(input.element, 'files', {
       value: [new File(['x'.repeat(2000)], 'big.jsonl')],
     })
     await input.trigger('change')
+    await wrapper.find('[data-test=edit-source]').trigger('submit')
     await flushPromises()
 
     expect(calls).not.toContain('PUT https://storage.test/put')
