@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
-import SupportViewsNav from '@/core/components/SupportViewsNav.vue'
+import AgencyContext from '@/core/components/AgencyContext.vue'
+import { resolveNavigation } from '@/router/guard'
 import { useAuthStore } from '@/core/stores/auth'
 import { useAgencyStore } from '@/core/stores/agency'
 import { signOutSession } from '@/api/auth'
@@ -21,6 +22,39 @@ watch(
 )
 const route = useRoute()
 const router = useRouter()
+
+// Leaving the agency (ending the last support view) moves off pages that need one.
+watch(
+  () => auth.currentAgency?.id ?? null,
+  () => {
+    if (!auth.isAuthenticated || !auth.me) return
+    const target = resolveNavigation(route, {
+      isAuthenticated: true,
+      isPlatformAdmin: auth.isPlatformAdmin,
+      hasAgency: auth.currentAgency !== null,
+    })
+    if (target !== true) void router.replace(target)
+  },
+)
+
+const COLLAPSED_KEY = 'baytreel.sideCollapsed'
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+/** The wide-screen side menu can shrink to icons; each browser remembers the choice. */
+const collapsed = ref(readCollapsed())
+function toggleCollapsed() {
+  collapsed.value = !collapsed.value
+  try {
+    localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0')
+  } catch {
+    // Storage can be unavailable (private mode); the choice then lasts until reload.
+  }
+}
 
 interface NavItem {
   name: string
@@ -85,46 +119,60 @@ async function signOut() {
 
 <template>
   <RouterView v-if="bare" />
-  <div v-else class="app">
+  <div v-else class="app" :class="{ collapsed }">
     <aside class="side">
-      <RouterLink :to="{ name: 'home' }" class="brand">
-        <span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}
-      </RouterLink>
-      <div v-if="agency" class="agency" data-test="agency">
-        <span class="agency-mark" aria-hidden="true">{{ agency.name.charAt(0) }}</span>
-        <span class="agency-text">
-          {{ agency.name }}
-          <small class="muted">{{ t(`roles.${agency.role}`) }}</small>
-        </span>
+      <div class="side-top">
+        <RouterLink :to="{ name: 'home' }" class="brand" :aria-label="t('app.name')">
+          <span class="brand-mark" aria-hidden="true">B</span
+          ><span class="label">{{ t('app.name') }}</span>
+        </RouterLink>
+        <button
+          type="button"
+          class="btn btn-ghost btn-small collapse"
+          :aria-label="collapsed ? t('nav.expand') : t('nav.collapse')"
+          :title="collapsed ? t('nav.expand') : t('nav.collapse')"
+          :aria-expanded="!collapsed"
+          data-test="collapse"
+          @click="toggleCollapsed"
+        >
+          <AppIcon name="sidebar" small />
+        </button>
       </div>
+      <AgencyContext :compact="collapsed" />
       <nav class="nav" :aria-label="t('nav.main')">
         <RouterLink
           v-for="item in sideNav"
           :key="item.name"
           :to="{ name: item.name }"
           :class="{ on: isActive(item.name) }"
+          :title="collapsed ? t(item.labelKey) : undefined"
           :data-test="`nav-${item.name}`"
         >
-          <AppIcon :name="item.icon" />{{ t(item.labelKey) }}
+          <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
         </RouterLink>
       </nav>
       <template v-if="auth.isPlatformAdmin">
-        <SupportViewsNav />
-        <p class="nav-heading">{{ t('nav.staff') }}</p>
-        <nav class="nav" :aria-label="t('nav.staff')">
+        <p class="nav-heading label">{{ t('nav.staff') }}</p>
+        <nav class="nav staff" :aria-label="t('nav.staff')">
           <RouterLink
             :to="{ name: staffNav.name }"
             :class="{ on: isActive(staffNav.name) }"
+            :title="collapsed ? t(staffNav.labelKey) : undefined"
             data-test="admin-link"
           >
-            <AppIcon :name="staffNav.icon" />{{ t(staffNav.labelKey) }}
+            <AppIcon :name="staffNav.icon" /><span class="label">{{ t(staffNav.labelKey) }}</span>
           </RouterLink>
         </nav>
       </template>
       <div class="me">
         <div class="row">
-          <span class="avatar" aria-hidden="true">{{ initials }}</span>
-          <span class="me-text">
+          <span
+            class="avatar"
+            aria-hidden="true"
+            :title="collapsed ? auth.me?.phoneNumber : undefined"
+            >{{ initials }}</span
+          >
+          <span class="me-text label">
             <span v-if="auth.me?.name">{{ auth.me.name }}</span>
             <small class="muted"
               ><bdi dir="ltr">{{ auth.me?.phoneNumber }}</bdi></small
@@ -132,14 +180,15 @@ async function signOut() {
           </span>
         </div>
         <div class="row wrap me-actions">
-          <LanguageSwitch />
+          <LanguageSwitch class="label" />
           <button
             type="button"
             class="btn btn-ghost btn-small"
+            :title="collapsed ? t('nav.signOut') : undefined"
             data-test="sign-out"
             @click="signOut"
           >
-            <AppIcon name="logout" small flip />{{ t('nav.signOut') }}
+            <AppIcon name="logout" small flip /><span class="label">{{ t('nav.signOut') }}</span>
           </button>
         </div>
       </div>
@@ -252,31 +301,18 @@ async function signOut() {
   font-weight: 600;
 }
 
-.agency {
+.side-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  font-size: 14px;
+  justify-content: space-between;
+  gap: 6px;
 }
 
-.agency-mark {
-  display: grid;
-  place-items: center;
+.collapse {
   flex: none;
-  inline-size: 26px;
-  block-size: 26px;
-  border-radius: 6px;
-  background: var(--sea-tint);
-  color: var(--sea);
-  font-size: 12px;
-  font-weight: 700;
+  color: var(--soft);
 }
 
-.agency-text,
 .me-text {
   display: flex;
   flex-direction: column;
@@ -346,6 +382,38 @@ async function signOut() {
   .app {
     display: grid;
     grid-template-columns: 232px minmax(0, 1fr);
+  }
+
+  /* Collapsed: icons only, names as tooltips. */
+  .app.collapsed {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  .collapsed .label {
+    display: none;
+  }
+
+  .collapsed .side {
+    padding-inline: 10px;
+  }
+
+  .collapsed .side-top {
+    flex-direction: column;
+  }
+
+  .collapsed .nav a {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .collapsed .staff {
+    margin-block-start: 8px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--line);
+  }
+
+  .collapsed .me .row {
+    justify-content: center;
   }
 
   .side {

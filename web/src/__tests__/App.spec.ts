@@ -17,7 +17,12 @@ async function mountApp(me: Me | null, path = '/') {
       { path: '/sign-in', name: 'sign-in', component: page, meta: { bare: true } },
       { path: '/more', name: 'more', component: page },
       { path: '/listings', name: 'listings', component: page },
-      { path: '/fix/review', name: 'fix-queue', component: page },
+      {
+        path: '/fix/review',
+        name: 'fix-queue',
+        component: page,
+        meta: { requiresAgency: true },
+      },
       {
         path: '/settings/profile',
         name: 'settings-profile',
@@ -109,5 +114,45 @@ describe('App shell', () => {
     expect(wrapper.find('[data-test=admin-link]').classes()).toContain('on')
     expect(wrapper.find('[data-test=nav-settings-profile]').exists()).toBe(false)
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'Admin', 'More'])
+  })
+
+  it('leaves an agency page for Admin when staff end their last support view', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 }))),
+    )
+    const staff: Me = {
+      ...agent,
+      isPlatformAdmin: true,
+      agencies: [],
+      impersonations: [
+        {
+          id: 'i1',
+          agencyId: 'a9',
+          agencyName: 'Test Confidence',
+          reason: 'Checking the first sync',
+          startedAt: '2026-12-03T10:00:00Z',
+          expiresAt: '2026-12-03T11:00:00Z',
+        },
+      ],
+    }
+    const wrapper = await mountApp(staff, '/fix/review')
+    expect(wrapper.find('[data-test=agency]').text()).toContain('Test Confidence')
+
+    await wrapper.find('[data-test=end-support-view-a9]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=page-title]').text()).toBe('Admin')
+    expect(wrapper.find('[data-test=agency]').exists()).toBe(false)
+  })
+
+  it('collapses the side menu to icons and remembers it', async () => {
+    const wrapper = await mountApp(agent)
+
+    await wrapper.find('[data-test=collapse]').trigger('click')
+
+    expect(wrapper.find('.app').classes()).toContain('collapsed')
+    expect(wrapper.find('[data-test=nav-home]').attributes('title')).toBe('Today')
+    expect(localStorage.getItem('baytreel.sideCollapsed')).toBe('1')
   })
 })

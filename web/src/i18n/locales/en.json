@@ -47,7 +47,8 @@
     "already_exported": "This decision was already exported to the agency, so it can no longer be changed here.",
     "nothing_to_export": "No approved fix is waiting for an export.",
     "confirm_name_mismatch": "Type the agency's name exactly to delete it.",
-    "agency_busy": "A job of this agency is running. Try again when it has finished."
+    "agency_busy": "A job of this agency is running. Try again when it has finished.",
+    "agency_required": "Open an agency first: this page belongs to an agency."
   },
   "validation": {
     "required": "Required.",
@@ -73,7 +74,9 @@
     "settings": "Settings",
     "profile": "Agency profile",
     "listings": "Listings",
-    "review": "Review"
+    "review": "Review",
+    "collapse": "Collapse menu",
+    "expand": "Expand menu"
   },
   "notFound": {
     "title": "Page not found",
@@ -270,7 +273,9 @@
       "views": "Support views",
       "end": "End",
       "endNamed": "End the support view of {agency}",
-      "switch": "Switch support view"
+      "switch": "Switch support view",
+      "readOnly": "read only",
+      "otherViews": "Other support views"
     },
     "cancel": "Cancel"
   },
