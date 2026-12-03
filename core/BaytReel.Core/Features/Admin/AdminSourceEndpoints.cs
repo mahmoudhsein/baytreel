@@ -37,6 +37,7 @@ public static class AdminSourceEndpoints
         group.MapPut("/{id:guid}", Update).WithName("AdminUpdateSource");
         group.MapDelete("/{id:guid}", Delete).WithName("AdminDeleteSource");
         group.MapPost("/{id:guid}/sync", SyncNow).WithName("AdminSyncSource");
+        group.MapPost("/{id:guid}/stop", Stop).WithName("AdminStopSourceSync");
         group.MapPost("/{id:guid}/file", StartFileUpload).WithName("AdminStartSourceFileUpload");
         group.MapPost("/{id:guid}/file/complete", CompleteFileUpload).WithName("AdminCompleteSourceFileUpload");
         return app;
@@ -175,6 +176,35 @@ public static class AdminSourceEndpoints
         }
 
         return TypedResults.Ok(new DeleteSourceResponse(listings));
+    }
+
+    /// <summary>
+    /// Stops a queued or running sync: the job is marked failed ("stopped"), and a running sync sees
+    /// that within seconds and ends its run as incomplete. Nothing it already read is undone.
+    /// </summary>
+    private static async Task<Results<NoContent, ProblemHttpResult>> Stop(
+        Guid id, IPlatformDb platformDb, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (source is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var now = time.GetUtcNow();
+        var stopped = await db.Database.ExecuteSqlAsync($"""
+            UPDATE core.jobs
+            SET status = 'Failed', last_error = {SyncRunner.StoppedByAdmin}, locked_by = NULL, locked_until = NULL, finished_at = {now}, updated_at = {now}
+            WHERE type = {SyncRunner.JobType} AND status IN ('Queued', 'Running') AND payload->>'sourceId' = {id.ToString()}
+            """, cancellationToken);
+        if (stopped > 0)
+        {
+            audit.Record(db, "admin.source_sync_stopped", "listing_source", id.ToString(), agencyId: source.AgencyId, byPlatformAdmin: true);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return TypedResults.NoContent();
     }
 
     private const string ImportContentType = "application/x-ndjson";

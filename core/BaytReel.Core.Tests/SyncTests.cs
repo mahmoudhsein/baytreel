@@ -523,6 +523,39 @@ public sealed class SyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Admin_StopsASync_TheRunEndsAsStopped_OthersGet404()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 4));
+        var admin = await _factory.AdminClientAsync();
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsync($"/api/admin/sources/{source.Id}/sync", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.PostAsync($"/api/admin/sources/{source.Id}/stop", null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/admin/sources/{source.Id}/stop", null)).StatusCode);
+
+        var sources = await admin.GetFromJsonAsync<List<AdminSourceResponse>>("/api/admin/sources", JsonDefaults.Options);
+        Assert.False(sources!.Single(s => s.Source.Id == source.Id).Source.Syncing);
+        Guid jobId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        await using (var platform = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create())
+        {
+            jobId = await platform.Database.SqlQuery<Guid>($"""SELECT id AS "Value" FROM core.jobs WHERE agency_id = {agency.Id} AND type = {SyncRunner.JobType}""").SingleAsync();
+        }
+
+        // A worker that had already started this job sees the stop and ends the run without reading on.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            await scope.ServiceProvider.GetRequiredService<SyncRunner>()
+                .HandleAsync(new SyncSource(source.Id), new JobContext(jobId, SyncRunner.JobType, agency.Id, 1, 3), default);
+        }
+
+        var run = await QueryAsync(agency.Id, db => db.SyncRuns.SingleAsync(r => r.SourceId == source.Id));
+        Assert.Equal((SyncRunStatus.Incomplete, 0, "stopped"), (run.Status, run.Found, run.IncompleteReasons[0]));
+        Assert.True(await QueryAsync(agency.Id, db => db.AuditLog.AnyAsync(a => a.Action == "admin.source_sync_stopped")));
+    }
+
+    [Fact]
     public async Task Admin_EditsASource_OthersGet404()
     {
         var (agency, source) = await SetUpAsync();

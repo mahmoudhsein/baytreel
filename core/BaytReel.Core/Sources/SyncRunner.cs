@@ -57,11 +57,18 @@ public sealed class SyncRunner(
     ReaderMapDetector detector,
     ApiMapDetector apiDetector,
     ITenantContext tenant,
+    IPlatformDb platformDb,
     TimeProvider time,
     IOptions<SyncOptions> options,
     ILogger<SyncRunner> logger) : IJobHandler<SyncSource>
 {
     public const string JobType = "core.sync_source";
+
+    /// <summary>How often a running sync checks whether an admin pressed Stop.</summary>
+    internal static readonly TimeSpan StopCheckInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>The job's last error when an admin stops a sync.</summary>
+    public const string StoppedByAdmin = "Stopped by a platform admin.";
 
     /// <summary>Fields whose extraction rate signals a layout change.</summary>
     internal static readonly string[] KeyFields = ["ref", "title", "price", "location", "photos"];
@@ -94,6 +101,12 @@ public sealed class SyncRunner(
         db.Add(run);
         await db.SaveChangesAsync(cancellationToken);
 
+        // Stop (admin) marks the job finished; the watcher then cancels the reading, wherever it is.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var watching = new CancellationTokenSource();
+        var stopped = jobId is { } stopJob && await StopRequestedAsync(stopJob, cancellationToken);
+        var watcher = jobId is { } watchJob && !stopped ? WatchForStopAsync(watchJob, stop, watching.Token) : Task.CompletedTask;
+
         var missing = KeyFields.ToDictionary(f => f, _ => 0);
         string? fatal = null;
         // Testing only (the source's test limit): stop after this many listings; the run then counts as incomplete.
@@ -101,7 +114,11 @@ public sealed class SyncRunner(
         var limited = false;
         try
         {
-            if (!source.Enabled)
+            if (stopped)
+            {
+                // Stopped before it began.
+            }
+            else if (!source.Enabled)
             {
                 fatal = "source_disabled";
             }
@@ -115,12 +132,12 @@ public sealed class SyncRunner(
                     || (source.Kind == ListingSourceKind.Api && !ApiSourceConfig.IsReaderSetUp(source.Config)))
                 {
                     // Added with its address only: work out where the listings are first.
-                    source = await DetectReaderAsync(source, cancellationToken);
+                    source = await DetectReaderAsync(source, stop.Token);
                 }
 
                 var reader = sources.SingleOrDefault(s => s.Kind == source.Kind)
                     ?? throw new SourceFatalException("no_reader", $"No reader for {source.Kind} sources.");
-                await foreach (var record in reader.ReadAsync(source, cancellationToken))
+                await foreach (var record in reader.ReadAsync(source, stop.Token))
                 {
                     switch (record)
                     {
@@ -134,8 +151,8 @@ public sealed class SyncRunner(
                             break;
                         case SourceItemRecord item:
                             run.Found++;
-                            await StoreRawAsync(agencyId, run, item, cancellationToken);
-                            var result = await store.UpsertFromSourceAsync(source, item.Item, cancellationToken);
+                            await StoreRawAsync(agencyId, run, item, stop.Token);
+                            var result = await store.UpsertFromSourceAsync(source, item.Item, stop.Token);
                             run.MappingProblems += result.Problems.Count;
                             switch (result.Outcome)
                             {
@@ -153,7 +170,7 @@ public sealed class SyncRunner(
                             if (run.Found % 10 == 0)
                             {
                                 // Progress shows on the admin page as the run goes.
-                                await db.SaveChangesAsync(cancellationToken);
+                                await db.SaveChangesAsync(stop.Token);
                             }
 
                             if (run.Found % 200 == 0)
@@ -172,6 +189,11 @@ public sealed class SyncRunner(
                     }
                 }
             }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            stopped = true;
+            logger.LogInformation("Sync of source {SourceId} stopped by an admin", source.Id);
         }
         catch (SourceFatalException ex)
         {
@@ -198,9 +220,12 @@ public sealed class SyncRunner(
             logger.LogWarning(ex, "Reader map for source {SourceId}: the AI gave no usable answer ({Code})", source.Id, ex.Code);
         }
 
+        await watching.CancelAsync();
+        await watcher;
+
         // A map the AI worked out that now reads nothing is worked out again on the next sync.
         if (source.Kind is ListingSourceKind.Website or ListingSourceKind.Api && ReaderMapDetector.IsDetected(source.Config)
-            && (fatal is "index_unavailable" or "sitemap_invalid" || (fatal is null && run.Found == 0)))
+            && !stopped && (fatal is "index_unavailable" or "sitemap_invalid" || (fatal is null && run.Found == 0)))
         {
             var stale = await db.ListingSources.SingleAsync(s => s.Id == source.Id, CancellationToken.None);
             stale.Config = source.Kind == ListingSourceKind.Api ? ApiMapDetector.ForgetMap(stale.Config) : ReaderMapDetector.ForgetMap(stale.Config);
@@ -213,6 +238,11 @@ public sealed class SyncRunner(
             .OrderByDescending(r => r.StartedAt)
             .FirstOrDefaultAsync(cancellationToken);
         run.IncompleteReasons = Completeness(run, previous, fatal, settings);
+        if (stopped)
+        {
+            run.IncompleteReasons.Insert(0, "stopped");
+        }
+
         if (limited)
         {
             // A test run read only part of the source: it must never count toward removals.
@@ -242,6 +272,38 @@ public sealed class SyncRunner(
         }
 
         return run;
+    }
+
+    private async Task<bool> StopRequestedAsync(Guid jobId, CancellationToken cancellationToken)
+    {
+        await using var platform = platformDb.Create();
+        var status = await platform.Database.SqlQuery<string>($"""SELECT status AS "Value" FROM core.jobs WHERE id = {jobId}""")
+            .SingleOrDefaultAsync(cancellationToken);
+        return status is not null && status != JobSql.Status(JobStatus.Running);
+    }
+
+    private async Task WatchForStopAsync(Guid jobId, CancellationTokenSource stop, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(StopCheckInterval, time, cancellationToken);
+                if (await StopRequestedAsync(jobId, cancellationToken))
+                {
+                    await stop.CancelAsync();
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The run finished first.
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Checking whether sync job {JobId} was stopped failed", jobId);
+        }
     }
 
     private async Task<ListingSource> DetectReaderAsync(ListingSource source, CancellationToken cancellationToken)

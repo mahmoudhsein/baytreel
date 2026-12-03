@@ -7,6 +7,7 @@ import {
   listAgencies,
   listSources,
   FileTooLargeError,
+  stopSync,
   syncSource,
   updateSource,
   uploadSourceFile,
@@ -115,6 +116,21 @@ onMounted(async () => {
   schedulePoll()
 })
 onUnmounted(() => clearTimeout(poll))
+
+const stoppingId = ref<string | null>(null)
+
+async function stop(row: AdminSource) {
+  errorKey.value = null
+  stoppingId.value = row.source.id
+  try {
+    await stopSync(row.source.id)
+    await refresh()
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  } finally {
+    stoppingId.value = null
+  }
+}
 
 const editingId = ref<string | null>(null)
 const editForm = reactive({ name: '', testLimit: '' as number | '' })
@@ -351,6 +367,16 @@ async function submit() {
                 <AppIcon name="refresh" small />{{
                   isSyncing(row) ? t('admin.sources.syncing') : t('admin.sources.syncNow')
                 }}
+              </button>
+              <button
+                v-if="row.source.syncing"
+                type="button"
+                class="btn btn-small"
+                :disabled="stoppingId === row.source.id"
+                :data-test="`stop-${row.source.id}`"
+                @click="stop(row)"
+              >
+                {{ t('admin.sources.stop') }}
               </button>
               <button
                 type="button"

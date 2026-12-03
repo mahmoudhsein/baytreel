@@ -188,7 +188,8 @@
       "save": "Save",
       "deleteTitle": "Delete {name}?",
       "deleteWarning": "This deletes the source of {agency}, its sync history and the listings only it brought in (about {n}), with their findings. Listings another source also reads stay. This can't be undone.",
-      "deleteButton": "Delete source"
+      "deleteButton": "Delete source",
+      "stop": "Stop"
     },
     "jobs": {
       "status": "Show",
