@@ -1,5 +1,6 @@
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
+using BaytReel.Fix.AiReview;
 using BaytReel.Fix.Data;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
@@ -15,6 +16,8 @@ public static class FixModule
     {
         services.AddModuleDbContext<FixDbContext>(FixDbContext.Schema, (options, tenant, platform) => new FixDbContext(options, tenant, platform));
         services.AddJobHandler<BuildFixExport, BuildExportHandler>(BuildExportHandler.JobType, JobPriority.Interactive);
+        services.AddJobHandler<SubmitAiReview, SubmitAiReviewHandler>(SubmitAiReviewHandler.JobType, JobPriority.Bulk);
+        services.AddJobHandler<CollectAiReview, CollectAiReviewHandler>(CollectAiReviewHandler.JobType, JobPriority.Bulk);
         return services;
     }
 
@@ -22,6 +25,7 @@ public static class FixModule
     {
         app.MapProposalEndpoints();
         app.MapExportEndpoints();
+        app.MapAiReviewEndpoints();
         return app;
     }
 }

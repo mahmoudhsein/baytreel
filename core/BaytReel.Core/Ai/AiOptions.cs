@@ -21,6 +21,9 @@ public sealed class AiOptions
 
     /// <summary>Interactive work keeps running past the budget up to this share of it.</summary>
     public decimal EmergencyRatio { get; set; } = 1.2m;
+
+    /// <summary>What a batch request costs compared with the same request answered at once.</summary>
+    public decimal BatchPriceRatio { get; set; } = 0.5m;
 }
 
 public sealed class AiTaskSettings

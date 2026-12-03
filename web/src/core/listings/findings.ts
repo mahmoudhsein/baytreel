@@ -51,6 +51,13 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
         problems: problems.join(t('findings.listSeparator')),
       })
     }
+    case 'ai_mismatch':
+    case 'ai_missing_detail':
+      return t(`findings.checks.${finding.checkCode}`, {
+        ...p,
+        field,
+        current: finding.currentValue ?? '',
+      })
     case 'price_outlier':
       return t(
         p.direction === 'high'

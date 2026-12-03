@@ -14,7 +14,23 @@ public interface IAiProvider
 
     /// <exception cref="AiUnavailableException">The provider failed or isn't configured.</exception>
     Task<AiProviderResponse> CompleteAsync(AiProviderRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Sends many requests as one batch (half price, answered within hours); returns the provider's batch id.</summary>
+    /// <exception cref="AiUnavailableException">The provider failed or isn't configured.</exception>
+    Task<string> SubmitBatchAsync(IReadOnlyList<AiProviderBatchItem> items, CancellationToken cancellationToken);
+
+    /// <summary>Whether every request of the batch has an answer (or failed, or expired).</summary>
+    Task<bool> IsBatchEndedAsync(string batchId, CancellationToken cancellationToken);
+
+    /// <summary>The answers of an ended batch, one per request.</summary>
+    IAsyncEnumerable<AiProviderBatchResult> BatchResultsAsync(string batchId, CancellationToken cancellationToken);
 }
+
+/// <param name="CustomId">Identifies the request in the results (letters, digits, '-' and '_', at most 64).</param>
+public sealed record AiProviderBatchItem(string CustomId, AiProviderRequest Request);
+
+/// <summary>A batch request's answer, or why there is none ("errored", "expired", "canceled").</summary>
+public sealed record AiProviderBatchResult(string CustomId, AiProviderResponse? Response, string? ErrorCode);
 
 public sealed record AiProviderRequest(
     string Model,
@@ -57,17 +73,10 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
 
     public async Task<AiProviderResponse> CompleteAsync(AiProviderRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(options.Value.ApiKey))
-        {
-            throw new AiUnavailableException("not_configured", "Claude isn't configured (Anthropic:ApiKey).");
-        }
-
-        _client ??= new AnthropicClient { ApiKey = options.Value.ApiKey };
-
         BetaMessage message;
         try
         {
-            message = await _client.Beta.Messages.Create(new MessageCreateParams
+            message = await Client.Beta.Messages.Create(new MessageCreateParams
             {
                 Model = request.Model,
                 MaxTokens = request.MaxTokens,
@@ -79,16 +88,7 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
                 {
                     new() { Text = request.System, CacheControl = new BetaCacheControlEphemeral() },
                 },
-                OutputConfig = new BetaOutputConfig
-                {
-                    Effort = request.Effort switch
-                    {
-                        AiEffort.Low => Effort.Low,
-                        AiEffort.High => Effort.High,
-                        _ => Effort.Medium,
-                    },
-                    Format = new BetaJsonOutputFormat { Schema = request.OutputSchema },
-                },
+                OutputConfig = OutputConfig(request),
                 Messages = [new BetaUserMessageParam { Content = request.User }],
             }, cancellationToken);
         }
@@ -101,6 +101,83 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
             throw new AiUnavailableException("provider_error", "Claude unreachable.", ex);
         }
 
+        return Response(message, request.Model);
+    }
+
+    public async Task<string> SubmitBatchAsync(IReadOnlyList<AiProviderBatchItem> items, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var batch = await Client.Beta.Messages.Batches.Create(new Anthropic.Models.Beta.Messages.Batches.BatchCreateParams
+            {
+                Requests = items.Select(item => new Anthropic.Models.Beta.Messages.Batches.Request
+                {
+                    CustomID = item.CustomId,
+                    Params = new Anthropic.Models.Beta.Messages.Batches.Params
+                    {
+                        Model = item.Request.Model,
+                        MaxTokens = item.Request.MaxTokens,
+                        System = new List<BetaTextBlockParam>
+                        {
+                            new() { Text = item.Request.System, CacheControl = new BetaCacheControlEphemeral() },
+                        },
+                        OutputConfig = OutputConfig(item.Request),
+                        Messages = [new BetaUserMessageParam { Content = item.Request.User }],
+                    },
+                }).ToList(),
+            }, cancellationToken);
+            return batch.ID;
+        }
+        catch (AnthropicApiException ex)
+        {
+            throw new AiUnavailableException("provider_error", "Claude batch request failed.", ex);
+        }
+        catch (AnthropicIOException ex)
+        {
+            throw new AiUnavailableException("provider_error", "Claude unreachable.", ex);
+        }
+    }
+
+    public async Task<bool> IsBatchEndedAsync(string batchId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var batch = await Client.Beta.Messages.Batches.Retrieve(batchId, new Anthropic.Models.Beta.Messages.Batches.BatchRetrieveParams(), cancellationToken);
+            return batch.ProcessingStatus.Value() == Anthropic.Models.Beta.Messages.Batches.ProcessingStatus.Ended;
+        }
+        catch (Exception ex) when (ex is AnthropicApiException or AnthropicIOException)
+        {
+            throw new AiUnavailableException("provider_error", "Claude batch status couldn't be read.", ex);
+        }
+    }
+
+    public async IAsyncEnumerable<AiProviderBatchResult> BatchResultsAsync(string batchId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var item in Client.Beta.Messages.Batches.ResultsStreaming(batchId, new Anthropic.Models.Beta.Messages.Batches.BatchResultsParams(), cancellationToken))
+        {
+            yield return item.Result.TryPickSucceeded(out var succeeded)
+                ? new AiProviderBatchResult(item.CustomID, Response(succeeded.Message, succeeded.Message.Model.Raw() ?? ""), null)
+                : new AiProviderBatchResult(item.CustomID, null, item.Result.TryPickErrored(out _) ? "errored" : item.Result.TryPickExpired(out _) ? "expired" : "canceled");
+        }
+    }
+
+    private AnthropicClient Client => string.IsNullOrWhiteSpace(options.Value.ApiKey)
+        ? throw new AiUnavailableException("not_configured", "Claude isn't configured (Anthropic:ApiKey).")
+        : _client ??= new AnthropicClient { ApiKey = options.Value.ApiKey };
+
+    private static BetaOutputConfig OutputConfig(AiProviderRequest request) => new()
+    {
+        Effort = request.Effort switch
+        {
+            AiEffort.Low => Effort.Low,
+            AiEffort.High => Effort.High,
+            _ => Effort.Medium,
+        },
+        Format = new BetaJsonOutputFormat { Schema = request.OutputSchema },
+    };
+
+    private static AiProviderResponse Response(BetaMessage message, string requestedModel)
+    {
         var stop = message.StopReason?.Value() switch
         {
             BetaStopReason.EndTurn => AiStop.EndTurn,
@@ -114,6 +191,6 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
             message.Usage.OutputTokens,
             message.Usage.CacheReadInputTokens ?? 0,
             message.Usage.CacheCreationInputTokens ?? 0);
-        return new AiProviderResponse(stop, text, message.Model.Raw() ?? request.Model, usage);
+        return new AiProviderResponse(stop, text, message.Model.Raw() ?? requestedModel, usage);
     }
 }
