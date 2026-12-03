@@ -167,6 +167,10 @@ function fakeApi(calls: string[]) {
       s2Syncing = true
       return Promise.resolve(json(202))
     }
+    if (key === 'POST /api/admin/sources/s2/stop') {
+      s2Syncing = false
+      return Promise.resolve(json(204))
+    }
     if (key === 'PUT /api/admin/sources/s1') {
       s1Edit = JSON.parse(String(init?.body)) as { name: string; testLimit: number | null }
       return Promise.resolve(json(200, {}))
@@ -314,6 +318,12 @@ describe('AdminView', () => {
     // Stays off, from the server's state, until the sync has finished.
     expect(wrapper.find('[data-test=sync-s2]').text()).toBe('Syncing…')
     expect(wrapper.find('[data-test=sync-s2]').attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-test=stop-s2]').trigger('click')
+    await flushPromises()
+    expect(calls).toContain('POST /api/admin/sources/s2/stop')
+    expect(wrapper.find('[data-test=sync-s2]').text()).toBe('Sync now')
+    expect(wrapper.find('[data-test=stop-s2]').exists()).toBe(false)
     wrapper.unmount()
   })
 
