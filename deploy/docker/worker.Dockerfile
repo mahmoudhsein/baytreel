@@ -18,6 +18,9 @@ COPY --from=build /out ./
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN /app/.playwright/node/linux-x64/node /app/.playwright/package/cli.js install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/* \
-    && chmod -R a+rX /ms-playwright
+    && chmod -R a+rX /ms-playwright \
+    && chmod -R a+rX /app/.playwright
+# dotnet publish keeps the driver's node as rwxr--r-- (root only). Docker's default capabilities hid
+# that; Azure runs without them, so the app user couldn't start it. a+rX above makes it executable.
 USER $APP_UID
 ENTRYPOINT ["dotnet", "BaytReel.Worker.dll"]

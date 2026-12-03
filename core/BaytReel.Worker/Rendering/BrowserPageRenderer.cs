@@ -226,8 +226,10 @@ public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOpti
             logger.LogInformation("Headless browser started for rendering pages");
             return _browser;
         }
-        catch (PlaywrightException ex)
+        catch (Exception ex) when (ex is PlaywrightException or System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
+            // Win32Exception: the driver itself couldn't start (for example not executable). The sync
+            // then stops with render_unavailable instead of failing the job without a reason.
             logger.LogError(ex, "The headless browser couldn't be started");
             throw new FetchException("render_unavailable", "The headless browser couldn't be started.", ex);
         }

@@ -556,6 +556,26 @@ public sealed class SyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARenderedSite_WithoutABrowser_StopsWithTheReason_AndKeepsItsMap()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 4));
+        await QueryAsync(agency.Id, async db =>
+        {
+            var tracked = await db.ListingSources.SingleAsync(s => s.Id == source.Id);
+            tracked.Config = new Dictionary<string, JsonElement>(tracked.Config) { ["render"] = JsonSerializer.SerializeToElement(true) };
+            return await db.SaveChangesAsync();
+        });
+        _web.CanRender = false;
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal(["fatal:render_unavailable"], run.IncompleteReasons);
+        var config = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.True(config.ContainsKey("listingUrlPattern"));
+    }
+
+    [Fact]
     public async Task Admin_EditsASource_OthersGet404()
     {
         var (agency, source) = await SetUpAsync();

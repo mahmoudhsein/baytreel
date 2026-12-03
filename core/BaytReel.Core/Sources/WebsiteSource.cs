@@ -221,6 +221,11 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
                     ? new SourceItemRecord(new SourceItem(externalId, url.AbsoluteUri, Hash(page.Body), Map(page.Text, url, config)), page.Body)
                     : new SourceFailure(url.AbsoluteUri, $"http_{(int)page.Status}");
             }
+            catch (FetchException ex) when (ex.Code == "render_unavailable")
+            {
+                // No browser on this worker: every page would fail the same way, so stop with the reason.
+                throw new SourceFatalException("render_unavailable", "The headless browser couldn't be started.", ex);
+            }
             catch (FetchException ex)
             {
                 record = new SourceFailure(url.AbsoluteUri, ex.Code);
@@ -346,6 +351,11 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
             return result.IsSuccess
                 ? result
                 : throw new SourceFatalException("index_unavailable", $"{url.PathAndQuery} answered {(int)result.Status}.");
+        }
+        catch (FetchException ex) when (ex.Code == "render_unavailable")
+        {
+            // Not the site's fault: keep the reader map, report the missing browser.
+            throw new SourceFatalException("render_unavailable", "The headless browser couldn't be started.", ex);
         }
         catch (FetchException ex)
         {
