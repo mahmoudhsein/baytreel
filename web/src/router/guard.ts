@@ -4,6 +4,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Only for signed-in users. */
     requiresAuth?: boolean
+    /** Only while working in an agency (own or support view); the API answers agency_required otherwise. */
+    requiresAgency?: boolean
     /** Only for platform admins; everyone else sees "not found", like the API's 404. */
     requiresAdmin?: boolean
     /** Only for signed-out visitors (sign-in screen). */
@@ -20,6 +22,8 @@ declare module 'vue-router' {
 export interface SessionState {
   isAuthenticated: boolean
   isPlatformAdmin: boolean
+  /** Whether there is an agency to work in; when unknown, agency pages are allowed. */
+  hasAgency?: boolean
 }
 
 /** Where a navigation should go given the session: `true` to continue, or a redirect. */
@@ -35,6 +39,10 @@ export function resolveNavigation(
   }
   if (to.meta.guestOnly && session.isAuthenticated) {
     return { name: 'home' }
+  }
+  // Staff without an agency (for example right after ending a support view) go to Admin.
+  if (to.meta.requiresAgency && session.isAuthenticated && session.hasAgency === false) {
+    return { name: session.isPlatformAdmin ? 'admin' : 'home' }
   }
   return true
 }

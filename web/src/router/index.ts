@@ -32,37 +32,57 @@ const router = createRouter({
       path: '/listings',
       name: 'listings',
       component: () => import('@/core/listings/ListingsView.vue'),
-      meta: { requiresAuth: true, titleKey: 'listings.title' },
+      meta: { requiresAuth: true, requiresAgency: true, titleKey: 'listings.title' },
     },
     {
       path: '/listings/:id',
       name: 'listing',
       component: () => import('@/core/listings/ListingView.vue'),
-      meta: { requiresAuth: true, titleKey: 'listings.detailTitle', section: 'listings' },
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'listings.detailTitle',
+        section: 'listings',
+      },
     },
     {
       path: '/fix/review',
       name: 'fix-queue',
       component: () => import('@/fix/FixQueueView.vue'),
-      meta: { requiresAuth: true, titleKey: 'fix.queue.title' },
+      meta: { requiresAuth: true, requiresAgency: true, titleKey: 'fix.queue.title' },
     },
     {
       path: '/fix/review/:id',
       name: 'fix-review',
       component: () => import('@/fix/FixReviewView.vue'),
-      meta: { requiresAuth: true, titleKey: 'fix.review.title', section: 'fix-queue' },
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'fix.review.title',
+        section: 'fix-queue',
+      },
     },
     {
       path: '/fix/exports',
       name: 'fix-exports',
       component: () => import('@/fix/FixExportsView.vue'),
-      meta: { requiresAuth: true, titleKey: 'fix.exports.title', section: 'fix-queue' },
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'fix.exports.title',
+        section: 'fix-queue',
+      },
     },
     {
       path: '/settings/profile',
       name: 'settings-profile',
       component: () => import('@/core/views/settings/AgencyProfileView.vue'),
-      meta: { requiresAuth: true, titleKey: 'settings.profile.title', section: 'settings' },
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'settings.profile.title',
+        section: 'settings',
+      },
     },
     {
       path: '/admin',
@@ -85,6 +105,7 @@ router.beforeEach(async (to) => {
   return resolveNavigation(to, {
     isAuthenticated: auth.isAuthenticated,
     isPlatformAdmin: auth.isPlatformAdmin,
+    hasAgency: auth.me ? auth.currentAgency !== null : undefined,
   })
 })
 

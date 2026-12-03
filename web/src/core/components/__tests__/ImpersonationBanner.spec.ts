@@ -5,7 +5,7 @@ import { i18n } from '@/i18n'
 import type { Impersonation } from '@/api/auth'
 import { useAuthStore } from '@/core/stores/auth'
 import ImpersonationBanner from '../ImpersonationBanner.vue'
-import SupportViewsNav from '../SupportViewsNav.vue'
+import AgencyContext from '../AgencyContext.vue'
 
 const view = (id: string, agencyId: string, agencyName: string): Impersonation => ({
   id,
@@ -49,8 +49,8 @@ describe('support views', () => {
   it('shows nothing without a support view', () => {
     expect(mountBanner().find('[data-test=impersonation-banner]').exists()).toBe(false)
     expect(
-      mount(SupportViewsNav, { global: { plugins: [i18n] } })
-        .find('[data-test=support-views]')
+      mount(AgencyContext, { global: { plugins: [i18n] } })
+        .find('[data-test=support-label]')
         .exists(),
     ).toBe(false)
   })
@@ -70,27 +70,30 @@ describe('support views', () => {
     expect(wrapper.find('[data-test=impersonation-banner]').exists()).toBe(false)
   })
 
-  it('lists every open view in the side menu, switches between them and ends one', async () => {
+  it('shows the support view at the top of the side menu, switches to another and ends one', async () => {
     const auth = signInAdmin([view('i1', 'a1', 'Pilot agency'), view('i2', 'a2', 'Cedar Homes')])
     // The last one opened is shown first.
     expect(auth.currentAgency).toMatchObject({ id: 'a2', readOnly: true })
 
-    const nav = mount(SupportViewsNav, { global: { plugins: [i18n] } })
-    expect(nav.findAll('[data-test=support-views] li').map((li) => li.text())).toEqual([
+    const card = mount(AgencyContext, { global: { plugins: [i18n] } })
+    expect(card.find('[data-test=support-label]').text()).toContain('Support view · read only')
+    expect(card.find('[data-test=agency]').text()).toContain('Cedar Homes')
+    // Not a role: a support view isn't a membership.
+    expect(card.text()).not.toContain('Viewer')
+    expect(card.findAll('[data-test=support-views] li').map((li) => li.text())).toEqual([
       'Pilot agencyEnd',
-      'Cedar HomesEnd',
     ])
 
-    await nav.find('[data-test=support-view-a1]').trigger('click')
+    await card.find('[data-test=support-view-a1]').trigger('click')
     expect(auth.currentAgency?.id).toBe('a1')
     expect(localStorage.getItem('baytreel.agency')).toBe('a1')
-    expect(nav.find('[data-test=support-view-a1]').attributes('aria-current')).toBe('true')
 
-    await nav.find('[data-test=end-support-view-a1]').trigger('click')
+    await card.find('[data-test=end-support-view-a1]').trigger('click')
     await flushPromises()
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/admin/impersonation/i1')
     expect(auth.impersonations.map((v) => v.agencyId)).toEqual(['a2'])
     expect(auth.currentAgency?.id).toBe('a2')
+    expect(card.find('[data-test=support-views]').exists()).toBe(false)
   })
 
   it('switches views from the banner on a phone', async () => {
