@@ -91,7 +91,7 @@ describe('listings', () => {
 
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/listings?page=1')
     expect(wrapper.find('[data-test=listing-l1]').text()).toContain('CD143282')
-    expect(wrapper.find('[data-test=finding-count]').text()).toBe('3')
+    expect(wrapper.find('[data-test=finding-count]').text()).toBe('3 findings')
     expect(wrapper.find('[data-test=range]').text()).toBe('Showing 1–50 of 120')
 
     fetchMock.mockResolvedValueOnce(

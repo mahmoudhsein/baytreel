@@ -6,7 +6,8 @@ import type { Finding } from '@/api/listings'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingMessage, kindBadge } from '@/core/listings/findings'
+import { fieldLabel, findingMessage } from '@/core/listings/findings'
+import FindingTags from '@/core/listings/FindingTags.vue'
 
 /**
  * One finding with what to do about it (architecture §5): approve the suggestion, edit then
@@ -35,7 +36,14 @@ const fieldErrors = ref<Record<string, string>>({})
 
 const isVerify = computed(() => props.finding.kind === 'verify')
 const resolved = computed(() => props.finding.status === 'resolved')
-const canEdit = computed(() => !!props.finding.field)
+// A photo can't be typed in: its findings are approved or rejected, never edited.
+const canEdit = computed(() => !!props.finding.field && props.finding.field !== 'photos')
+// Now/Proposed only when there is something to compare: a suggestion, a decision or an edit.
+const showDiff = computed(
+  () =>
+    !!props.finding.field &&
+    (mode.value === 'edit' || !!props.finding.suggestedValue || !!props.proposal?.newValue),
+)
 const field = computed(() => fieldLabel(props.finding.field, t, te))
 
 function startEdit() {
@@ -101,10 +109,7 @@ const decidedLine = computed(() => {
 <template>
   <div :class="['finding', { done: !!proposal || resolved }]" :data-test="`finding-${finding.id}`">
     <div class="row wrap head">
-      <span :class="['badge', kindBadge[finding.kind]]">{{
-        t(`findings.kinds.${finding.kind}`)
-      }}</span>
-      <span class="badge">{{ t(`findings.severities.${finding.severity}`) }}</span>
+      <FindingTags :kind="finding.kind" :severity="finding.severity" />
       <span v-if="field" class="muted small">· {{ field }}</span>
       <span class="spacer"></span>
       <span v-if="statusBadge" :class="['badge', statusBadge.cls]" data-test="status">
@@ -121,7 +126,7 @@ const decidedLine = computed(() => {
     <p class="muted small why">{{ t(`fix.review.kindWhy.${finding.kind}`) }}</p>
 
     <div
-      v-if="finding.field && (finding.currentValue || finding.suggestedValue || proposal?.newValue)"
+      v-if="showDiff"
       class="diff"
     >
       <div class="old">

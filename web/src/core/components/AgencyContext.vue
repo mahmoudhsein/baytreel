@@ -9,7 +9,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
 /**
  * Top of the side menu: the agency the app is working in. In a support view it says so (read
  * only) with End, and lists the other open support views to switch to. `compact` is the collapsed
- * menu: the agency's initial only.
+ * menu: the agency's initial only. The default slot holds the agency's pages, shown inside the box.
  */
 defineProps<{ compact?: boolean }>()
 const { t } = useI18n()
@@ -91,6 +91,9 @@ async function stop(id: string) {
       </ul>
     </template>
     <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
+    <div class="pages">
+      <slot />
+    </div>
   </div>
 </template>
 
@@ -111,8 +114,25 @@ async function stop(id: string) {
 }
 
 .context.compact {
-  justify-items: center;
   padding: 6px;
+}
+
+.context.compact .current {
+  justify-content: center;
+}
+
+.pages {
+  margin-inline: -4px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--line);
+}
+
+.support .pages {
+  border-block-start-color: color-mix(in srgb, var(--amber) 35%, var(--line));
+}
+
+.compact .pages {
+  margin-inline: 0;
 }
 
 .label {

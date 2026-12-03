@@ -7,9 +7,9 @@ type Te = (key: string) => boolean
 
 /** Badge class per finding kind: confirmed is proven, likely is suspected, verify needs a person. */
 export const kindBadge: Record<FindingKind, string> = {
-  confirmed: 'badge-bad',
+  confirmed: 'badge-sea',
   likely: 'badge-amber',
-  verify: 'badge-sea',
+  verify: '',
 }
 
 export const severityOrder: Record<FindingSeverity, number> = { serious: 0, missing: 1, polish: 2 }
@@ -37,7 +37,9 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
         p,
       )
     case 'missing_field':
-      return t('findings.checks.missing_field', { field })
+      return finding.field === 'photos'
+        ? t('findings.checks.missing_photos')
+        : t('findings.checks.missing_field', { field })
     case 'title_format': {
       const problems = (p.problems ?? '')
         .split(',')

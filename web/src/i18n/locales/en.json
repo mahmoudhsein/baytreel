@@ -9,9 +9,26 @@
     "ar": "العربية"
   },
   "home": {
-    "hello": "Welcome to BaytReel",
-    "helloName": "Welcome, {name}",
-    "yourAgencies": "Your agency",
+    "greeting": {
+      "morning": "Good morning",
+      "afternoon": "Good afternoon",
+      "evening": "Good evening"
+    },
+    "greetingName": {
+      "morning": "Good morning, {name}",
+      "afternoon": "Good afternoon, {name}",
+      "evening": "Good evening, {name}"
+    },
+    "waiting": "Waiting for you",
+    "nothingWaiting": "Nothing is waiting for you right now.",
+    "tasks": {
+      "review": "{n} findings to review | {n} finding to review | {n} findings to review",
+      "reviewDetail": "On {listings} listings · {confirmed} confirmed",
+      "export": "{n} approved fixes to export | {n} approved fix to export | {n} approved fixes to export",
+      "exportDetail": "Download the file and apply it on the website."
+    },
+    "listingsDetail": "Active on the agency's sources",
+    "otherAgencies": "Your other agencies",
     "noAgency": "Your agency isn't set up on BaytReel yet. We'll let you know on WhatsApp when it is.",
     "adminHint": "Agencies, listing sources, jobs and AI usage"
   },
@@ -69,6 +86,7 @@
     "signOut": "Sign out",
     "today": "Today",
     "more": "More",
+    "agency": "Agency",
     "main": "Main",
     "staff": "BaytReel staff",
     "settings": "Settings",
@@ -336,6 +354,7 @@
     "previous": "Previous",
     "next": "Next",
     "untitled": "Untitled listing",
+    "findingsCount": "{n} findings | {n} finding | {n} findings",
     "openFindingsCount": "{n} open findings",
     "deal": {
       "sale": "Sale",
@@ -358,6 +377,7 @@
     "descriptionSource": "Source text, as published.",
     "openFindings": "Open findings",
     "noFindings": "No open findings.",
+    "reviewInFix": "Review in BaytReel Fix",
     "findingsHint": "Checks only suggest. Nothing changes on the listing until a person approves it in Fix.",
     "history": {
       "title": "History",
@@ -372,7 +392,6 @@
       "ai_draft_approved": "Approved draft"
     },
     "sources": "Sources",
-    "openPage": "Open page",
     "lastSeen": "Last seen",
     "viewOnWebsite": "View on the website",
     "fields": {
@@ -444,7 +463,7 @@
     "kinds": {
       "confirmed": "Confirmed",
       "likely": "Likely",
-      "verify": "Check"
+      "verify": "Verify"
     },
     "severities": {
       "serious": "Serious",
@@ -467,6 +486,7 @@
       "price_outlier_high": "${perSqm} per m² is much higher than similar listings (median ${median}).",
       "price_outlier_low": "${perSqm} per m² is much lower than similar listings (median ${median}).",
       "missing_field": "{field} is empty.",
+      "missing_photos": "No photos.",
       "title_format": "The title needs work: {problems}.",
       "ref_mismatch": "The title mentions {titleRef} but the REF is {ref}.",
       "duplicate_ref": "{count} listings share this REF.",

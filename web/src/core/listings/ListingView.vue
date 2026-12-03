@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   getListing,
@@ -13,9 +13,12 @@ import {
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import BackLink from '@/core/components/BackLink.vue'
-import { factNames } from './listingFacts'
+import { factRows } from './listingFacts'
 import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingMessage, kindBadge } from './findings'
+import { fieldLabel, findingMessage } from './findings'
+import FindingTags from './FindingTags.vue'
+import ListingThumb from './ListingThumb.vue'
+import { useAgencyStore } from '@/core/stores/agency'
 import { formatPrice } from './price'
 
 const { t, te, locale } = useI18n()
@@ -52,23 +55,11 @@ watch(
   { immediate: true },
 )
 
-function valueText(name: string, value: unknown): string {
-  if (value === null || value === undefined || value === '') return ''
-  const key = `listings.values.${name}.${String(value)}`
-  if (te(key)) return t(key)
-  if (name === 'size_sqm' || name === 'land_sqm') return t('listings.sqm', { n: value })
-  return String(value)
-}
+const agencyStore = useAgencyStore()
 
-const facts = computed(() => {
-  const attributes = listing.value?.attributes ?? {}
-  const names = factNames(attributes, listing.value?.category ?? null)
-  return names.map((name) => ({
-    name,
-    label: fieldLabel(name, t, te),
-    value: valueText(name, attributes[name]),
-  }))
-})
+const facts = computed(() =>
+  factRows(listing.value?.attributes ?? {}, listing.value?.category ?? null, t, te),
+)
 
 const price = computed(() =>
   listing.value
@@ -105,13 +96,11 @@ function versionText(version: ListingVersion): string {
     <div class="layout">
       <div class="stack">
         <div v-if="listing.photoUrls.length" class="photos" data-test="photos">
-          <img
-            v-for="(url, i) in listing.photoUrls.slice(0, MAX_PHOTOS)"
+          <ListingThumb
+            v-for="url in listing.photoUrls.slice(0, MAX_PHOTOS)"
             :key="url"
             :src="url"
-            :alt="t('listings.photoN', { n: i + 1 })"
-            loading="lazy"
-            referrerpolicy="no-referrer"
+            large
           />
         </div>
 
@@ -127,10 +116,10 @@ function versionText(version: ListingVersion): string {
             >
             <bdi v-if="listing.ref" class="ref ltr" data-test="ref">{{ listing.ref }}</bdi>
             <span class="spacer"></span>
-            <bdi v-if="price" class="price num" data-test="price">{{ price }}</bdi>
+            <bdi v-if="price" class="price num" dir="auto" data-test="price">{{ price }}</bdi>
           </div>
-          <h2 class="title" dir="auto">{{ listing.title || t('listings.untitled') }}</h2>
-          <p v-if="listing.location" class="muted small location">{{ listing.location }}</p>
+          <h2 class="title"><bdi>{{ listing.title || t('listings.untitled') }}</bdi></h2>
+          <p v-if="listing.location" class="muted small location"><bdi>{{ listing.location }}</bdi></p>
           <dl class="facts" data-test="facts">
             <div v-for="fact in facts" :key="fact.name" :class="{ 'is-empty': !fact.value }">
               <dt>{{ fact.label }}</dt>
@@ -158,18 +147,20 @@ function versionText(version: ListingVersion): string {
           <ul v-else class="plain-list">
             <li v-for="finding in findings" :key="finding.id" class="finding">
               <span>{{ findingMessage(finding, t, te) }}</span>
-              <span class="row wrap tags">
-                <span :class="['badge', kindBadge[finding.kind]]">{{
-                  t(`findings.kinds.${finding.kind}`)
-                }}</span>
-                <span class="badge">{{ t(`findings.severities.${finding.severity}`) }}</span>
-              </span>
+              <FindingTags :kind="finding.kind" :severity="finding.severity" />
               <span v-if="finding.suggestedValue" class="small suggestion">
                 {{ t('findings.suggested') }}:
                 <bdi dir="auto">{{ finding.suggestedValue }}</bdi>
               </span>
             </li>
           </ul>
+          <RouterLink
+            v-if="findings.length && agencyStore.has('fix')"
+            :to="{ name: 'fix-review', params: { id: listing.id } }"
+            class="btn btn-primary btn-block"
+            data-test="review-in-fix"
+            >{{ t('listings.reviewInFix') }}</RouterLink
+          >
           <p class="hint">{{ t('listings.findingsHint') }}</p>
         </div>
 
@@ -190,12 +181,7 @@ function versionText(version: ListingVersion): string {
           <h2><AppIcon name="link" />{{ t('listings.sources') }}</h2>
           <ul class="plain-list">
             <li v-for="source in listing.sources" :key="source.sourceId" class="source">
-              <span class="row">
-                <span class="spacer">{{ source.sourceName }}</span>
-                <a v-if="source.url" :href="source.url" target="_blank" rel="noopener noreferrer">{{
-                  t('listings.openPage')
-                }}</a>
-              </span>
+              <span>{{ source.sourceName }}</span>
               <span class="muted small"
                 >{{ t('listings.lastSeen') }}: {{ formatDateTime(source.lastSeenAt, locale) }}</span
               >
@@ -240,16 +226,11 @@ function versionText(version: ListingVersion): string {
 
 @media (min-width: 620px) {
   .photos {
-    grid-auto-columns: minmax(32%, 1fr);
+    grid-auto-columns: calc((100% - 16px) / 3);
   }
 }
 
-.photos img {
-  inline-size: 100%;
-  aspect-ratio: 4 / 3;
-  border-radius: var(--radius-sm);
-  background: var(--line2);
-  object-fit: cover;
+.photos > * {
   scroll-snap-align: start;
 }
 
@@ -264,7 +245,9 @@ function versionText(version: ListingVersion): string {
   font-weight: 600;
 }
 
+/* A block, not the card heading's flex row, so a long title lines up with the page's direction. */
 .title {
+  display: block;
   font-size: 18px;
 }
 
@@ -272,32 +255,6 @@ function versionText(version: ListingVersion): string {
   margin: -8px 0 0;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-  gap: 10px 14px;
-  margin: 0;
-}
-
-.facts div {
-  display: flex;
-  flex-direction: column;
-}
-
-.facts dt {
-  color: var(--soft);
-  font-size: 13px;
-}
-
-.facts dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.facts .is-empty dd {
-  color: var(--coral);
-  font-weight: 500;
-}
 
 .description {
   margin: 0;

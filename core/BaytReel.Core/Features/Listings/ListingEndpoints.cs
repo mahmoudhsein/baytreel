@@ -23,7 +23,8 @@ public sealed record ListingSummary(
     string? PriceCurrency,
     string? Location,
     DateTimeOffset LastSeenAt,
-    int OpenFindings);
+    int OpenFindings,
+    string? PhotoUrl = null);
 
 public sealed record ListingDetail(
     Guid Id,
@@ -133,7 +134,8 @@ public static class ListingEndpoints
             .OrderByDescending(l => l.UpdatedAt).ThenBy(l => l.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(l => new ListingSummary(l.Id, l.Ref, l.Status, l.DealType, l.Category, l.Title, l.PriceAmount, l.PriceCurrency, l.Location, l.LastSeenAt,
-                db.Findings.Count(f => f.ListingId == l.Id && f.Status == FindingStatus.Open)))
+                db.Findings.Count(f => f.ListingId == l.Id && f.Status == FindingStatus.Open),
+                l.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).FirstOrDefault()))
             .ToListAsync(cancellationToken);
         return TypedResults.Ok(new ListingPage(items, total, page, pageSize));
     }

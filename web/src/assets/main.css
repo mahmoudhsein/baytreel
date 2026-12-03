@@ -266,6 +266,11 @@ textarea.input.code {
   text-decoration: none;
 }
 
+.btn:focus-visible {
+  outline: 2px solid var(--sea);
+  outline-offset: 2px;
+}
+
 .btn:hover:not(:disabled) {
   border-color: var(--soft);
 }
@@ -362,6 +367,57 @@ textarea.input.code {
   border-block-end-color: var(--sea);
   color: var(--ink);
   font-weight: 600;
+}
+
+/* Listing facts as small tiles; an empty fact is hatched so it stands out (product design). */
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.facts > div {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.facts dt {
+  color: var(--soft);
+  font-size: 12.5px;
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.facts .is-empty {
+  outline: 1px dashed var(--amber);
+  outline-offset: -1px;
+  background: repeating-linear-gradient(-45deg, var(--amber-tint) 0 6px, transparent 6px 12px);
+}
+
+/* Table cell with a row's buttons: one line, same height, aligned. */
+
+.row-actions .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (min-width: 620px) {
+  td.row-actions {
+    white-space: nowrap;
+  }
+
+  .row-actions .actions {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
 }
 
 /* Tables: stacked label/value rows on a phone (cells carry data-label). */
@@ -497,6 +553,10 @@ textarea.input.code {
   padding: 28px 14px;
   color: var(--soft);
   text-align: center;
+}
+
+.empty p {
+  margin: 0;
 }
 
 /* Brand mark */

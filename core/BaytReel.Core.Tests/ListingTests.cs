@@ -222,6 +222,7 @@ public sealed class ListingTests(ApiFixture fixture) : IAsyncLifetime
         Assert.Equal([rent], await Ids("hasFindings=false"));
         var page = await owner.GetFromJsonAsync<ListingPage>("/api/listings", JsonDefaults.Options);
         Assert.Equal(1, page!.Items.Single(i => i.Id == sale).OpenFindings);
+        Assert.Equal("https://cdn.example.com/1.jpg", page.Items.Single(i => i.Id == sale).PhotoUrl);
         Assert.Equal(0, page.Items.Single(i => i.Id == rent).OpenFindings);
 
         var detail = await owner.GetFromJsonAsync<ListingDetail>($"/api/listings/{sale}", JsonDefaults.Options);

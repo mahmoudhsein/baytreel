@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import EmptyState from '@/core/components/EmptyState.vue'
+import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { bulkApprove, getQueue, undoBulk, type BulkApproveResult, type QueuePage } from '@/api/fix'
@@ -187,7 +189,11 @@ function clearFilters() {
         <div class="muted small">{{ t('fix.queue.openFindings') }}</div>
         <strong class="big num">{{ formatNumber(openTotal, locale) }}</strong>
       </div>
-      <RouterLink :to="{ name: 'fix-exports' }" class="btn btn-small export" data-test="exports-link">
+      <RouterLink
+        :to="{ name: 'fix-exports' }"
+        class="btn btn-small export"
+        data-test="exports-link"
+      >
         <AppIcon name="download" small />{{ t('fix.exports.open') }}
       </RouterLink>
       <p class="hint">{{ t('fix.queue.hint') }}</p>
@@ -297,13 +303,17 @@ function clearFilters() {
 
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-else-if="loading && !queue" class="muted">{{ t('admin.loading') }}</p>
-    <div v-else-if="queue && queue.items.length === 0" class="empty" data-test="empty">
-      <AppIcon name="check" />
-      <p>{{ filtered ? t('fix.queue.emptyFiltered') : t('fix.queue.empty') }}</p>
+    <EmptyState
+      v-else-if="queue && queue.items.length === 0"
+      class="card"
+      icon="check"
+      :text="filtered ? t('fix.queue.emptyFiltered') : t('fix.queue.empty')"
+      data-test="empty"
+    >
       <button v-if="filtered" type="button" class="btn btn-small" @click="clearFilters">
         {{ t('fix.queue.clearFilters') }}
       </button>
-    </div>
+    </EmptyState>
     <ul v-else-if="queue" class="card list" data-test="queue">
       <li v-for="item in queue.items" :key="item.listingId">
         <RouterLink
@@ -311,8 +321,11 @@ function clearFilters() {
           class="item"
           :data-test="`queue-${item.listingId}`"
         >
+          <ListingThumb :src="item.photoUrl" />
           <span class="text">
-            <strong dir="auto">{{ item.title || t('listings.untitled') }}</strong>
+            <strong
+              ><bdi>{{ item.title || t('listings.untitled') }}</bdi></strong
+            >
             <span class="row wrap tags">
               <bdi v-if="item.ref" class="ref ltr">{{ item.ref }}</bdi>
               <span v-if="item.serious" class="badge badge-bad">
@@ -423,10 +436,12 @@ function clearFilters() {
 }
 
 .text strong {
+  display: -webkit-box;
   overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .tags {

@@ -8,7 +8,8 @@ import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import BackLink from '@/core/components/BackLink.vue'
 import { useAuthStore } from '@/core/stores/auth'
-import { fieldLabel, severityOrder } from '@/core/listings/findings'
+import { severityOrder } from '@/core/listings/findings'
+import { factRows } from '@/core/listings/listingFacts'
 import { formatPrice } from '@/core/listings/price'
 import FindingCard from './FindingCard.vue'
 
@@ -21,7 +22,6 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const facts = ['property_type', 'bedrooms', 'bathrooms', 'size_sqm', 'floor']
 
 const listing = ref<ListingDetail | null>(null)
 const findings = ref<Finding[]>([])
@@ -108,20 +108,8 @@ const price = computed(() =>
     : '',
 )
 
-const factRows = computed(() =>
-  facts.map((name) => {
-    const raw = listing.value?.attributes[name]
-    const key = `listings.values.${name}.${String(raw)}`
-    const value =
-      raw === null || raw === undefined || raw === ''
-        ? ''
-        : te(key)
-          ? t(key)
-          : name === 'size_sqm'
-            ? t('listings.sqm', { n: raw })
-            : String(raw)
-    return { name, label: fieldLabel(name, t, te), value }
-  }),
+const facts = computed(() =>
+  listing.value ? factRows(listing.value.attributes, listing.value.category, t, te) : [],
 )
 
 const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url ?? null)
@@ -147,12 +135,12 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           }}</span>
           <bdi v-if="listing.ref" class="ref ltr" data-test="ref">{{ listing.ref }}</bdi>
           <span class="spacer"></span>
-          <bdi v-if="price" class="price num">{{ price }}</bdi>
+          <bdi v-if="price" class="price num" dir="auto">{{ price }}</bdi>
         </div>
-        <h2 class="title" dir="auto">{{ listing.title || t('listings.untitled') }}</h2>
-        <p v-if="listing.location" class="muted small location">{{ listing.location }}</p>
+        <h2 class="title"><bdi>{{ listing.title || t('listings.untitled') }}</bdi></h2>
+        <p v-if="listing.location" class="muted small location"><bdi>{{ listing.location }}</bdi></p>
         <dl class="facts">
-          <div v-for="fact in factRows" :key="fact.name" :class="{ 'is-empty': !fact.value }">
+          <div v-for="fact in facts" :key="fact.name" :class="{ 'is-empty': !fact.value }">
             <dt>{{ fact.label }}</dt>
             <dd>{{ fact.value || t('listings.emptyValue') }}</dd>
           </div>
@@ -264,7 +252,9 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
   font-weight: 600;
 }
 
+/* A block, not the card heading's flex row, so a long title lines up with the page's direction. */
 .title {
+  display: block;
   font-size: 17px;
 }
 
@@ -272,32 +262,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
   margin: -8px 0 0;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
-  gap: 8px 12px;
-  margin: 0;
-}
-
-.facts div {
-  display: flex;
-  flex-direction: column;
-}
-
-.facts dt {
-  color: var(--soft);
-  font-size: 12px;
-}
-
-.facts dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.facts .is-empty dd {
-  color: var(--soft);
-  font-weight: 400;
-}
 
 .description {
   display: -webkit-box;

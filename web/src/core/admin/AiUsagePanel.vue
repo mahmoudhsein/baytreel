@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/core/components/EmptyState.vue'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { aiUsage, type AiUsage } from '@/api/admin'
@@ -26,7 +27,7 @@ onMounted(async () => {
     <p class="hint">{{ t('admin.aiUsage.hint') }}</p>
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <p v-else-if="rows.length === 0" class="empty">{{ t('admin.aiUsage.empty') }}</p>
+    <EmptyState v-else-if="rows.length === 0" icon="chart" :text="t('admin.aiUsage.empty')" />
     <div v-else class="table-wrap card">
       <table class="table stack-on-phone" data-test="ai-usage">
         <thead>

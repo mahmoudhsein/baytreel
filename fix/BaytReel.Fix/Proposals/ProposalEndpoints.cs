@@ -32,7 +32,7 @@ public sealed record ProposalResponse(
     bool Exported);
 
 /// <summary>A listing with open findings, for the review queue.</summary>
-public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish);
+public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish, string? PhotoUrl = null);
 
 public sealed record QueuePage(IReadOnlyList<QueueItem> Items, int Total, int Page, int PageSize);
 
@@ -138,7 +138,8 @@ public static class ProposalEndpoints
         var rows = await (from g in grouped
                           join l in db.Listings.AsNoTracking() on g.ListingId equals l.Id
                           orderby g.Serious descending, g.Missing descending, g.Count descending, l.Ref, l.Id
-                          select new QueueItem(l.Id, l.Ref, l.Title, g.Count, g.Serious, g.Missing, g.Polish))
+                          select new QueueItem(l.Id, l.Ref, l.Title, g.Count, g.Serious, g.Missing, g.Polish,
+                              l.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).FirstOrDefault()))
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
         return TypedResults.Ok(new QueuePage(rows, total, page, pageSize));
     }
