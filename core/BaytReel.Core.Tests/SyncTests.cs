@@ -433,6 +433,72 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.False(WebsiteSourceConfig.IsReaderSetUp(config));
     }
 
+    /// <summary>
+    /// Saved rendered pages of a real agency website (a single-page app: no sitemap, an empty shell
+    /// when read plainly, a paged "all properties" list, listing pages with their fields in styled
+    /// blocks). The AI's answers are scripted, but links, paging, matching and field reading run
+    /// against the real site's markup.
+    /// </summary>
+    [Fact]
+    public async Task ARealSinglePageAppSite_IsWorkedOut_AndItsListingsRead()
+    {
+        const string site = "https://confidencerealestate.com";
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
+        var admin = await _factory.AdminClientAsync();
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "confidencerealestate.com", testLimit = 2 }, JsonDefaults.Options))
+            .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        await NoDelayAsync(agency.Id, source.Id);
+
+        _web.Clear();
+        _web.CanRender = true;
+        _web.Page($"{site}/robots.txt", "User-agent: *\nDisallow: /login\nDisallow: /add-property\nAllow: /home\n");
+        // Plainly, every path answers the same app shell, the sitemap address too.
+        const string shell = """<!doctype html><html><head><title>Real Estate</title></head><body><div id="root"></div><script src="/static/js/main.js"></script></body></html>""";
+        foreach (var path in new[] { "/", "/sitemap.xml", "/all-properties?page=1", "/property/52265", "/property/52102" })
+        {
+            _web.Page(site + path, shell);
+        }
+
+        _web.Rendered($"{site}/", RealPage("home"));
+        _web.Rendered($"{site}/all-properties?page=1", RealPage("all-properties-page-1"));
+        _web.Rendered($"{site}/property/52265", RealPage("property-52265"));
+        _web.Rendered($"{site}/property/52102", RealPage("property-52102"));
+
+        var asked = _factory.Ai.Requests.Count;
+        _factory.Ai.Answer("""{"listingUrlPattern":"^https://(www\\.)?confidencerealestate\\.com/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/all-properties?page={page}"}""");
+        _factory.Ai.Answer("""
+            {"fields":[
+              {"name":"title","selector":".detailed-info .info-title","attribute":null,"pattern":null},
+              {"name":"ref","selector":".detailed-info .ltr-force","attribute":null,"pattern":null},
+              {"name":"price","selector":".basic-info .price","attribute":null,"pattern":null},
+              {"name":"location","selector":".basic-info #location-feature","attribute":null,"pattern":null},
+              {"name":"category","selector":".detailed-info .first-specification .text-600","attribute":null,"pattern":null},
+              {"name":"description","selector":".m-0.details-section .col-md-12 > div","attribute":null,"pattern":null},
+              {"name":"photos","selector":".slider .swiper-slide img","attribute":"src","pattern":null}],
+             "attributes":[
+              {"name":"bedrooms","selector":".basic-info .feature:nth-child(1) .text-red","attribute":null,"pattern":"(\\d+)"},
+              {"name":"size_sqm","selector":".basic-info .feature:nth-child(3) .text-red","attribute":null,"pattern":"(\\d+)"}],
+             "dealTypeMap":[]}
+            """);
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal((SyncRunStatus.Incomplete, 2), (run.Status, run.Found));
+        Assert.Equal(["test_limit:2"], run.IncompleteReasons);
+        // The AI saw the listing links of the rendered home page, and the listing pages without contact details.
+        Assert.Contains($"{site}/property/52265", _factory.Ai.Requests.ElementAt(asked).User);
+        Assert.DoesNotContain("wa.me", _factory.Ai.Requests.ElementAt(asked + 1).User);
+        var listing = await QueryAsync(agency.Id, db => db.Listings.Include(l => l.Photos).SingleAsync(l => l.Ref == "CD143282"));
+        Assert.Equal(("Apartment", 260_000L, "Batroun Town, Batroun"), (listing.Category, listing.PriceAmount, listing.Location));
+        Assert.StartsWith("Flexible Payment Plan", listing.Title);
+        Assert.Equal(6, listing.Photos.Count);
+        Assert.Equal((3, 175), (listing.Attributes["bedrooms"].GetInt32(), listing.Attributes["size_sqm"].GetInt32()));
+        Assert.Equal(2, await QueryAsync(agency.Id, db => db.Listings.CountAsync()));
+    }
+
+    private static string RealPage(string name) =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "RealSites", "confidencerealestate.com", name + ".html"));
+
     [Fact]
     public async Task AHomePageTheBrowserCanNotOpen_SaysSo_InsteadOfNoLinks()
     {

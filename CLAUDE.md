@@ -166,7 +166,7 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   map `render: true`): every request the page makes goes through `SafeFetcher.SendForPageAsync`,
   images/fonts/trackers are never fetched. Locally install the browser once with
   `pwsh core/BaytReel.Worker/bin/Debug/net10.0/playwright.ps1 install chromium` after a build
-  (or set `Render:ExecutablePath`); tests use `FakeWebsite.Rendered`. Reading is always: polite rate limits, honest
+  (or set `Render:ExecutablePath`); tests use `FakeWebsite.Rendered`, and `BaytReel.Worker.Tests` renders pages from a local server in the real browser (`BAYTREEL_CHROMIUM` points it at another Chromium). A rendered page counts as drawn only when its requests and links have stayed unchanged for 2.5 s, since single-page apps often ask for their listings well after the network first goes quiet. `SyncTests` also reads saved snapshots of a real site (`Fixtures/RealSites`). Reading is always: polite rate limits, honest
   User-Agent, robots.txt respected. All fetches go through the SSRF-safe fetcher (host allow-list,
   private ranges blocked, redirects re-checked).
 - Admins can edit a source (name, test limit) and delete it (`DELETE /api/admin/sources/{id}`: its runs, raw pages,

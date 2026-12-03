@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="BaytReel.Core.Tests" />
+    <InternalsVisibleTo Include="BaytReel.Worker.Tests" />
   </ItemGroup>
 
 </Project>
