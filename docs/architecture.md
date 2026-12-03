@@ -377,7 +377,9 @@ connection of its own: every request a page makes is intercepted and fetched by 
 the source's allowed hosts; its scripts, styles and data calls (GET, or a POST of search filters up
 to 16 KB) may go to any public host, since such sites load listings from their own API or CDN, with
 the page's headers passed on and no cookies. Images, fonts, media, frames and known trackers are
-never fetched. A page counts as drawn when no request of its own is in flight and its links have
+never fetched. An index address without "{page}" whose site pages with buttons (no links to
+follow) is tried as `?page=2` (or `&page=2`, `/page/2`); the first form that shows new listings is
+used for the following pages. A page counts as drawn when no request of its own is in flight and its links have
 stayed the same for 2.5 s (at most 15 s after the network first goes quiet): single-page apps often
 load their filters first and ask for the listings a second or more later, which on a slow worker
 passes for "network idle" (the pilot site's first rendered sync on staging read only its menu that way).
@@ -486,10 +488,15 @@ Two kinds of checks, run in this order:
      Arabizi keyword lists).
    - *Price outlier*: price per m² outside a robust range (median ± k·MAD) for area × category ×
      deal type, computed nightly from the agency's listings.
-   - *Missing key fields* for the category (size, bedrooms for apartments, price).
+   - *Missing key fields* for the category (size, bedrooms for apartments, price, and the floor for
+     units inside a building: apartments, offices, shops and similar, never land or villas). A floor
+     the description states plainly ("3rd floor", "الطابق 5") becomes a `likely` suggestion;
+     otherwise the agency is asked. Condition is not checked or shown.
    - *Title format*: slash-separated keyword lists, all caps, repeated words, REF inside the title,
      mixed scripts; the suggested title is built from facts by the vertical's title template (as in
-     the listing-writer demo).
+     the listing-writer demo). Without a deal type (common for website listings) it leaves out
+     "for sale/rent" unless the title itself says one, and a category outside the vertical's types is
+     used as written, so such listings still get a suggestion.
    - *Possibly outdated* (`verify`): not updated for N days (default 180) while still active, or
      the description mentions a past date or "available from" in the past.
    - *Exact duplicate*: same normalised REF twice.

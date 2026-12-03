@@ -302,37 +302,97 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
     private async Task<List<(string Id, Uri Url)>> FromIndexAsync(Uri baseUrl, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, CancellationToken cancellationToken)
     {
         var found = new Dictionary<string, Uri>();
-        foreach (var template in config.IndexUrls)
+        foreach (var configured in config.IndexUrls)
         {
+            var template = configured;
             var paged = template.Contains("{page}", StringComparison.Ordinal);
             for (var page = 1; page <= (paged ? config.MaxIndexPages : 1) && found.Count < cap; page++)
             {
-                var url = new Uri(baseUrl, template.Replace("{page}", page.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+                var url = PageUrl(baseUrl, template, page);
                 if (!robots.Allows(url.PathAndQuery))
                 {
                     throw new SourceFatalException("robots_disallowed", "robots.txt disallows the listing index.");
                 }
 
-                await PauseAsync(config, cancellationToken);
-                var result = await FetchOrFatalAsync(url, config, cancellationToken, page: true);
-                var before = found.Count;
-                using var document = Parser.ParseDocument(result.Text);
-                foreach (var href in document.QuerySelectorAll("a[href]").Select(a => a.GetAttribute("href")))
-                {
-                    if (Uri.TryCreate(url, href, out var link) && ExternalId(pattern, link) is { } id)
-                    {
-                        found.TryAdd(id, link);
-                    }
-                }
-
-                if (found.Count == before)
+                if (await ReadIndexPageAsync(url, config, pattern, found, cancellationToken) == 0)
                 {
                     break;
+                }
+
+                if (!paged && found.Count < cap && await FindPagingAsync(baseUrl, template, config, robots, pattern, found, cancellationToken) is { } pagedTemplate)
+                {
+                    // The index has more pages than the map said (page 2 is read already): go on from page 3.
+                    (template, paged) = (pagedTemplate, true);
+                    page = 2;
                 }
             }
         }
 
         return found.Select(kv => (kv.Key, kv.Value)).ToList();
+    }
+
+    /// <summary>
+    /// An index without "{page}" in its address may still have numbered pages that the site moves
+    /// through with buttons (no links to follow). The usual address forms are tried for page 2, and
+    /// the first that shows listings not seen on page 1 is used for the rest.
+    /// </summary>
+    private async Task<string?> FindPagingAsync(
+        Uri baseUrl, string template, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, Dictionary<string, Uri> found, CancellationToken cancellationToken)
+    {
+        foreach (var candidate in PagedTemplates(template))
+        {
+            var url = PageUrl(baseUrl, candidate, 2);
+            if (!config.AllowedHosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase) || !robots.Allows(url.PathAndQuery))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (await ReadIndexPageAsync(url, config, pattern, found, cancellationToken) > 0)
+                {
+                    return candidate;
+                }
+            }
+            catch (SourceFatalException ex) when (ex.Code == "index_unavailable")
+            {
+                // That form isn't how this site pages; try the next.
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>"/properties" → "/properties?page={page}", "/properties/page/{page}"; a query gets "&amp;page={page}".</summary>
+    internal static IEnumerable<string> PagedTemplates(string template)
+    {
+        var (path, query) = template.IndexOf('?', StringComparison.Ordinal) is var q and >= 0 ? (template[..q], template[q..]) : (template, "");
+        yield return query.Length > 0 ? $"{template}&page={{page}}" : $"{template}?page={{page}}";
+        if (path.Length > 1)
+        {
+            yield return $"{path.TrimEnd('/')}/page/{{page}}{query}";
+        }
+    }
+
+    private static Uri PageUrl(Uri baseUrl, string template, int page) =>
+        new(baseUrl, template.Replace("{page}", page.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+
+    /// <returns>How many listings the page added that weren't found before.</returns>
+    private async Task<int> ReadIndexPageAsync(Uri url, WebsiteSourceConfig config, Regex pattern, Dictionary<string, Uri> found, CancellationToken cancellationToken)
+    {
+        await PauseAsync(config, cancellationToken);
+        var result = await FetchOrFatalAsync(url, config, cancellationToken, page: true);
+        var before = found.Count;
+        using var document = Parser.ParseDocument(result.Text);
+        foreach (var href in document.QuerySelectorAll("a[href]").Select(a => a.GetAttribute("href")))
+        {
+            if (Uri.TryCreate(url, href, out var link) && ExternalId(pattern, link) is { } id)
+            {
+                found.TryAdd(id, link);
+            }
+        }
+
+        return found.Count - before;
     }
 
     /// <summary>An HTML page of the site: rendered in a browser when the site needs JavaScript.</summary>

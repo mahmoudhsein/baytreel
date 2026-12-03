@@ -7,6 +7,8 @@ import { resolveNavigation } from './guard'
 // agency without a product never downloads its code.
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  // Going back (browser or a "← Listings" link) returns to where the list was scrolled.
+  scrollBehavior: (_to, _from, savedPosition) => savedPosition ?? { top: 0 },
   routes: [
     {
       path: '/',

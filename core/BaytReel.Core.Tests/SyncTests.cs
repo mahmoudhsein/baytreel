@@ -436,8 +436,10 @@ public sealed class SyncTests : IAsyncLifetime
     /// <summary>
     /// Saved rendered pages of a real agency website (a single-page app: no sitemap, an empty shell
     /// when read plainly, a paged "all properties" list, listing pages with their fields in styled
-    /// blocks). The AI's answers are scripted, but links, paging, matching and field reading run
-    /// against the real site's markup.
+    /// blocks). The AI's answers are scripted (an index address without a page number, as the real
+    /// model gave on staging), but links, paging, matching and field reading run against the real
+    /// site's markup. Its list moves through pages with buttons, not links, so the reader finds the
+    /// "?page=" form itself.
     /// </summary>
     [Fact]
     public async Task ARealSinglePageAppSite_IsWorkedOut_AndItsListingsRead()
@@ -445,7 +447,7 @@ public sealed class SyncTests : IAsyncLifetime
         const string site = "https://confidencerealestate.com";
         var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
         var admin = await _factory.AdminClientAsync();
-        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "confidencerealestate.com", testLimit = 2 }, JsonDefaults.Options))
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "confidencerealestate.com", testLimit = 11 }, JsonDefaults.Options))
             .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
         await NoDelayAsync(agency.Id, source.Id);
 
@@ -454,18 +456,23 @@ public sealed class SyncTests : IAsyncLifetime
         _web.Page($"{site}/robots.txt", "User-agent: *\nDisallow: /login\nDisallow: /add-property\nAllow: /home\n");
         // Plainly, every path answers the same app shell, the sitemap address too.
         const string shell = """<!doctype html><html><head><title>Real Estate</title></head><body><div id="root"></div><script src="/static/js/main.js"></script></body></html>""";
-        foreach (var path in new[] { "/", "/sitemap.xml", "/all-properties?page=1", "/property/52265", "/property/52102" })
+        foreach (var path in new[] { "/", "/sitemap.xml", "/all-properties" })
         {
             _web.Page(site + path, shell);
         }
 
         _web.Rendered($"{site}/", RealPage("home"));
-        _web.Rendered($"{site}/all-properties?page=1", RealPage("all-properties-page-1"));
-        _web.Rendered($"{site}/property/52265", RealPage("property-52265"));
-        _web.Rendered($"{site}/property/52102", RealPage("property-52102"));
+        _web.Rendered($"{site}/all-properties", RealPage("all-properties-page-1"));
+        _web.Rendered($"{site}/all-properties?page=2", RealPage("all-properties-page-2"));
+        // Two listing pages are saved; the other listings found on the index show the same markup.
+        string[] ids = ["52265", "52102", "52101", "52071", "52049", "52035", "52033", "51935", "51931", "51852", "51762", "51753"];
+        foreach (var id in ids)
+        {
+            _web.Rendered($"{site}/property/{id}", RealPage(id == "52102" ? "property-52102" : "property-52265"));
+        }
 
         var asked = _factory.Ai.Requests.Count;
-        _factory.Ai.Answer("""{"listingUrlPattern":"^https://(www\\.)?confidencerealestate\\.com/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/all-properties?page={page}"}""");
+        _factory.Ai.Answer("""{"listingUrlPattern":"^https://(www\\.)?confidencerealestate\\.com/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/all-properties"}""");
         _factory.Ai.Answer("""
             {"fields":[
               {"name":"title","selector":".detailed-info .info-title","attribute":null,"pattern":null},
@@ -483,17 +490,19 @@ public sealed class SyncTests : IAsyncLifetime
 
         var run = await SyncJobAsync(agency.Id, source.Id);
 
-        Assert.Equal((SyncRunStatus.Incomplete, 2), (run.Status, run.Found));
-        Assert.Equal(["test_limit:2"], run.IncompleteReasons);
+        // 9 listings on the first page, the rest from page 2.
+        Assert.Equal((SyncRunStatus.Incomplete, 11, 0), (run.Status, run.Found, run.FailedPages));
+        Assert.Equal(["test_limit:11"], run.IncompleteReasons);
+        Assert.Contains($"render:{site}/all-properties?page=2", _web.Requested);
         // The AI saw the listing links of the rendered home page, and the listing pages without contact details.
         Assert.Contains($"{site}/property/52265", _factory.Ai.Requests.ElementAt(asked).User);
         Assert.DoesNotContain("wa.me", _factory.Ai.Requests.ElementAt(asked + 1).User);
-        var listing = await QueryAsync(agency.Id, db => db.Listings.Include(l => l.Photos).SingleAsync(l => l.Ref == "CD143282"));
+        var listing = await QueryAsync(agency.Id, db => db.Listings.Include(l => l.Photos).FirstAsync(l => l.Ref == "CD143282"));
         Assert.Equal(("Apartment", 260_000L, "Batroun Town, Batroun"), (listing.Category, listing.PriceAmount, listing.Location));
         Assert.StartsWith("Flexible Payment Plan", listing.Title);
         Assert.Equal(6, listing.Photos.Count);
         Assert.Equal((3, 175), (listing.Attributes["bedrooms"].GetInt32(), listing.Attributes["size_sqm"].GetInt32()));
-        Assert.Equal(2, await QueryAsync(agency.Id, db => db.Listings.CountAsync()));
+        Assert.Equal(11, await QueryAsync(agency.Id, db => db.Listings.CountAsync()));
     }
 
     private static string RealPage(string name) =>
