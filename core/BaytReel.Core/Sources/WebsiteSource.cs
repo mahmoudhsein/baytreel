@@ -87,6 +87,42 @@ public sealed record WebsiteSourceConfig
     /// <summary>Used when a price shows no currency.</summary>
     public string DefaultCurrency { get; init; } = "USD";
 
+    /// <summary>
+    /// A website source starts with only its address (base URL and host); it reads nothing until
+    /// someone adds the reader map: where listing pages are and how to read them.
+    /// </summary>
+    public static bool IsReaderSetUp(IReadOnlyDictionary<string, JsonElement> config) =>
+        config.ContainsKey("listingUrlPattern");
+
+    /// <summary>The settings a website source starts with, from the address an admin typed.</summary>
+    public static Dictionary<string, JsonElement>? FromAddress(string? address)
+    {
+        var text = address?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        if (!text.Contains("://", StringComparison.Ordinal))
+        {
+            text = "https://" + text;
+        }
+
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var url) || url.Scheme is not ("https" or "http")
+            || !url.IdnHost.Contains('.', StringComparison.Ordinal) || !string.IsNullOrEmpty(url.UserInfo) || !url.IsDefaultPort)
+        {
+            return null;
+        }
+
+        var host = url.IdnHost.ToLowerInvariant();
+        var other = host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : "www." + host;
+        return new Dictionary<string, JsonElement>
+        {
+            ["baseUrl"] = JsonSerializer.SerializeToElement($"{url.Scheme}://{host}"),
+            ["allowedHosts"] = JsonSerializer.SerializeToElement(new[] { host, other }),
+        };
+    }
+
     public static WebsiteSourceConfig From(IReadOnlyDictionary<string, JsonElement> config) =>
         JsonSerializer.Deserialize<WebsiteSourceConfig>(JsonSerializer.Serialize(config, JsonDefaults.Options), JsonDefaults.Options)
         ?? throw new JsonException("Empty website source configuration.");

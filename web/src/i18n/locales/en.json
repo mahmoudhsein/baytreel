@@ -45,7 +45,9 @@
     "finding_closed": "A later sync resolved this finding, so it no longer needs a decision.",
     "count_changed": "The findings changed while you were looking. Check the new count and try again.",
     "already_exported": "This decision was already exported to the agency, so it can no longer be changed here.",
-    "nothing_to_export": "No approved fix is waiting for an export."
+    "nothing_to_export": "No approved fix is waiting for an export.",
+    "reader_not_set_up": "This website's reader isn't set up yet.",
+    "not_a_website_source": "Only website sources have reader settings."
   },
   "validation": {
     "required": "Required.",
@@ -57,7 +59,8 @@
     "invalid_code": "The code is not valid.",
     "unsupported": "Not supported.",
     "out_of_range": "Out of range.",
-    "not_allowed": "Not allowed here."
+    "not_allowed": "Not allowed here.",
+    "invalid_url": "Enter a website address such as www.agency.com."
   },
   "nav": {
     "admin": "Admin",
@@ -142,15 +145,9 @@
       },
       "create": "New source",
       "agency": "Agency",
-      "name": "Name",
-      "nightlyHour": "Nightly sync hour (UTC)",
-      "nightlyHourHint": "0 is 2 AM in Beirut in winter, 3 AM in summer.",
-      "permissionNote": "Written permission",
-      "permissionHint": "Where the agency's written permission to read its website is filed. Without it the sync refuses to run.",
-      "configLabel": "Reader settings (JSON)",
       "configHint": "Base URL, allowed hosts, sitemap or index pages, listing URL pattern and field selectors, as in the architecture document §4.5.",
       "createButton": "Add source",
-      "created": "Source added with a nightly sync.",
+      "created": "Website added. Its reader still needs setting up before it can be read.",
       "config": {
         "invalid_config": "The settings are not valid JSON.",
         "invalid_base_url": "The base URL must be an http or https address.",
@@ -164,7 +161,7 @@
         "website": "Website",
         "file": "File upload"
       },
-      "fileHint": "Listings come from an import file (for example the render reader's export). A file source has no nightly sync: upload a file, then press Sync now to read it.",
+      "fileHint": "Listings come from an import file (for example the render reader's export). Upload a file, then press Sync now to read it.",
       "upload": "Upload file",
       "uploading": "Uploading…",
       "uploaded": "File for {name} uploaded. Press Sync now to read it.",
@@ -174,7 +171,15 @@
       "syncNeedsFile": "Upload a file first",
       "createdFile": "Source added. Upload a file to sync it.",
       "fileTooLarge": "The file is too large.",
-      "add": "Add source"
+      "add": "Add source",
+      "websiteUrl": "Website address",
+      "websiteHint": "Add only websites whose agency agreed to have them read; adding one records that. BaytReel reads it when you press Sync now, once its reader is set up.",
+      "readerNotSetUp": "Reader not set up yet",
+      "readerSettings": "Reader settings",
+      "readerSettingsFor": "Reader settings for {name} (JSON)",
+      "syncNeedsReader": "Set up the reader before syncing this website.",
+      "saveReader": "Save reader settings",
+      "readerSaved": "Reader settings saved for {name}. Press Sync now to read the site."
     },
     "jobs": {
       "status": "Show",

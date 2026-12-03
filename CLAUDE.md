@@ -152,7 +152,10 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
 ### Scraping and WhatsApp
 - The agency's website is the default listing source; CSV/XLSX upload and CRM API/feed are options.
   All go through `IListingSource`; everything after fetching is shared.
-- Read an agency's website only with its written permission on file: polite rate limits, honest
+- Read an agency's website only with its permission: a platform admin adds a website source (by its
+  address only) only for an agency that agreed, and adding it records that. Sources are read when an
+  admin presses Sync now (no nightly schedule unless asked for); a website reads nothing until its
+  reader map is set in Reader settings. Reading is always: polite rate limits, honest
   User-Agent, robots.txt respected. All fetches go through the SSRF-safe fetcher (host allow-list,
   private ranges blocked, redirects re-checked).
 - A failed or incomplete sync never removes listings: only complete runs (completeness checks in

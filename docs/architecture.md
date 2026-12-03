@@ -306,8 +306,16 @@ Sync job (nightly per scheduled source, on each upload for `file`, plus on deman
    tagging and embeddings for products that use them (§4.9). Unchanged listings cost nothing.
 7. Record a `sync_runs` row.
 
-A website source records where the agency's written permission is filed (`permission_note`); without
-it the sync refuses to read the site. Removal counts a run as missing a listing only when every
+A website source records the agency's permission (`permission_note`); without it the sync refuses to
+read the site. *Since Dec 3:* a platform admin adds a website by its address alone. Adding it is the
+admin's confirmation that the agency agreed to have it read, and that is what is recorded. The source
+starts with only its base URL and hosts, and reads nothing until its reader map (discovery, listing URL
+pattern, field selectors) is set from the source's "Reader settings" (`PUT
+/api/admin/sources/{id}/config`); until then Sync now answers 409 `reader_not_set_up`. Sources are
+read when an admin presses Sync now; a nightly schedule is created only when one is asked for
+(`nightlyHourUtc` on the API, no longer in the form), since a Fix cleanup reads the site once.
+Verification by later syncs (§5, step 6) then means pressing Sync now again after the agency applies
+the export. Removal counts a run as missing a listing only when every
 source of that listing missed it.
 
 **Source health.** Each source shows on the agency's settings page and the admin page: last

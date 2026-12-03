@@ -52,6 +52,8 @@ export interface SourceHealth {
   expectedListings: number | null
   lastRun: SyncRun | null
   lastCompleteRunAt: string | null
+  /** False for a website source added with its address only, until its reader map is set. */
+  readerSetUp?: boolean
   /** A file source's current import file, when one was uploaded. */
   fileUploadedAt?: string | null
   /** The current file's name on the uploader's computer (files uploaded before names were kept have none). */
@@ -66,12 +68,10 @@ export interface AdminSource {
 
 export type SourceKind = 'website' | 'file'
 
+/** A website source starts with its address only; a file source with nothing. */
 export interface CreateSourceInput {
-  name: string
   kind: SourceKind
-  config: Record<string, unknown>
-  permissionNote?: string
-  nightlyHourUtc?: number
+  websiteUrl?: string
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead'
@@ -115,6 +115,10 @@ export const listSources = () => getJson<AdminSource[]>('/api/admin/sources')
 
 export const createSource = (agencyId: string, input: CreateSourceInput) =>
   postJson<SourceHealth>(`/api/admin/agencies/${agencyId}/sources`, input)
+
+/** Sets a website source's reader map (where listing pages are and how to read them). */
+export const updateSourceConfig = (sourceId: string, config: Record<string, unknown>) =>
+  putJson<SourceHealth>(`/api/admin/sources/${sourceId}/config`, { config })
 
 export async function syncSource(sourceId: string): Promise<void> {
   await request(`/api/admin/sources/${sourceId}/sync`, { method: 'POST' })

@@ -66,6 +66,14 @@ public sealed class SyncRunner(
     {
         var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == payload.SourceId, cancellationToken)
             ?? throw new PermanentJobFailureException("The source no longer exists.");
+        if (source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
+        {
+            // Added with its address only: nothing to read until its reader map is set, so the
+            // nightly run doesn't record a failure every night.
+            logger.LogInformation("Skipping sync of source {SourceId}: its reader isn't set up yet.", source.Id);
+            return;
+        }
+
         await RunAsync(source, context.JobId, cancellationToken);
     }
 
@@ -88,6 +96,10 @@ public sealed class SyncRunner(
             else if (source.Kind == ListingSourceKind.Website && string.IsNullOrWhiteSpace(source.PermissionNote))
             {
                 fatal = "no_permission_on_file";
+            }
+            else if (source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
+            {
+                fatal = "reader_not_set_up";
             }
             else
             {
