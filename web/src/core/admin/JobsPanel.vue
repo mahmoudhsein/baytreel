@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/core/components/EmptyState.vue'
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { listJobs, retryJob, type AdminJob } from '@/api/admin'
@@ -61,9 +62,12 @@ async function retry(job: AdminJob) {
     </div>
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <p v-else-if="jobs.length === 0" class="empty" data-test="no-jobs">
-      {{ t('admin.jobs.empty') }}
-    </p>
+    <EmptyState
+      v-else-if="jobs.length === 0"
+      icon="check"
+      :text="t('admin.jobs.empty')"
+      data-test="no-jobs"
+    />
     <div v-else class="table-wrap card">
       <table class="table stack-on-phone" data-test="jobs">
         <thead>

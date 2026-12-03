@@ -10,6 +10,7 @@ export interface QueueItem {
   serious: number
   missing: number
   polish: number
+  photoUrl?: string | null
 }
 
 export interface QueuePage {

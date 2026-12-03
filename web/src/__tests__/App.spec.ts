@@ -73,6 +73,15 @@ describe('App shell', () => {
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'Listings', 'More'])
   })
 
+  it('puts the agency pages inside the agency box, Today above it', async () => {
+    const wrapper = await mountApp(agent)
+    const box = wrapper.find('[data-test=agency]')
+
+    expect(box.findAll('a').map((a) => a.text())).toEqual(['Listings', 'Settings'])
+    expect(box.find('[data-test=nav-home]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=nav-home]').exists()).toBe(true)
+  })
+
   it('links agency settings in the sidebar and keeps More lit on a phone', async () => {
     const wrapper = await mountApp(agent, '/settings/profile')
 
@@ -102,8 +111,8 @@ describe('App shell', () => {
     expect(products.mock.calls[0]![0]).toBe('/api/agency')
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual([
       'Today',
-      'Review',
       'Listings',
+      'Review',
       'More',
     ])
   })

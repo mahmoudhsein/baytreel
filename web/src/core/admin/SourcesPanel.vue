@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -267,7 +268,7 @@ async function submit() {
       {{ t('admin.sources.uploaded', { name: uploadNotice }) }}
     </p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <p v-else-if="sources.length === 0" class="empty">{{ t('admin.sources.empty') }}</p>
+    <EmptyState v-else-if="sources.length === 0" icon="link" :text="t('admin.sources.empty')" />
     <div v-else class="table-wrap card">
       <table class="table stack-on-phone" data-test="sources">
         <thead>
@@ -360,50 +361,52 @@ async function submit() {
             <td class="num" :data-label="t('admin.sources.failedPages')">
               {{ row.source.lastRun ? formatNumber(row.source.lastRun.failedPages, locale) : '' }}
             </td>
-            <td class="actions">
-              <!-- Sync now turns into Stop, in the same place, while the server has a sync queued or running. -->
-              <button
-                v-if="row.source.syncing"
-                type="button"
-                class="btn btn-small"
-                :disabled="stoppingId === row.source.id"
-                :data-test="`stop-${row.source.id}`"
-                @click="stop(row)"
-              >
-                {{ t('admin.sources.stop') }}
-              </button>
-              <button
-                v-else
-                type="button"
-                class="btn btn-small"
-                :data-test="`sync-${row.source.id}`"
-                :disabled="needsFile(row) || isSyncing(row)"
-                :title="needsFile(row) ? t('admin.sources.syncNeedsFile') : undefined"
-                @click="sync(row)"
-              >
-                <AppIcon name="refresh" small />{{
-                  isSyncing(row) ? t('admin.sources.syncing') : t('admin.sources.syncNow')
-                }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-small"
-                :aria-expanded="editingId === row.source.id"
-                :data-test="`edit-${row.source.id}`"
-                @click="openEdit(row)"
-              >
-                {{ t('admin.sources.edit') }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-small btn-danger"
-                :disabled="isSyncing(row)"
-                :aria-expanded="deletingId === row.source.id"
-                :data-test="`delete-${row.source.id}`"
-                @click="openDelete(row)"
-              >
-                {{ t('admin.sources.delete') }}
-              </button>
+            <td class="row-actions">
+              <div class="actions">
+                <!-- Sync now turns into Stop, in the same place, while the server has a sync queued or running. -->
+                <button
+                  v-if="row.source.syncing"
+                  type="button"
+                  class="btn btn-small"
+                  :disabled="stoppingId === row.source.id"
+                  :data-test="`stop-${row.source.id}`"
+                  @click="stop(row)"
+                >
+                  {{ t('admin.sources.stop') }}
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="btn btn-small"
+                  :data-test="`sync-${row.source.id}`"
+                  :disabled="needsFile(row) || isSyncing(row)"
+                  :title="needsFile(row) ? t('admin.sources.syncNeedsFile') : undefined"
+                  @click="sync(row)"
+                >
+                  <AppIcon name="refresh" small />{{
+                    isSyncing(row) ? t('admin.sources.syncing') : t('admin.sources.syncNow')
+                  }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-small"
+                  :aria-expanded="editingId === row.source.id"
+                  :data-test="`edit-${row.source.id}`"
+                  @click="openEdit(row)"
+                >
+                  {{ t('admin.sources.edit') }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-small btn-danger"
+                  :disabled="isSyncing(row)"
+                  :aria-expanded="deletingId === row.source.id"
+                  :data-test="`delete-${row.source.id}`"
+                  @click="openDelete(row)"
+                >
+                  {{ t('admin.sources.delete') }}
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -646,12 +649,6 @@ async function submit() {
 </template>
 
 <style scoped>
-.actions {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
 .source-cell {
   min-width: 12rem;
 }

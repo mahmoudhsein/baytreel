@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -157,7 +158,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
       }}
     </p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <p v-else-if="agencies.length === 0" class="empty">{{ t('admin.agencies.empty') }}</p>
+    <EmptyState v-else-if="agencies.length === 0" icon="users" :text="t('admin.agencies.empty')" />
     <div v-else class="table-wrap card">
       <table class="table stack-on-phone" data-test="agencies">
         <thead>
@@ -200,26 +201,28 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 @change="toggle(agency, product, ($event.target as HTMLInputElement).checked)"
               />
             </td>
-            <td>
-              <button
-                v-if="agency.status === 'active'"
-                type="button"
-                class="btn btn-small"
-                :aria-expanded="supportFor === agency.id"
-                :data-test="`support-${agency.id}`"
-                @click="openSupport(agency)"
-              >
-                <AppIcon name="eye" small />{{ t('admin.impersonation.start') }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-small"
-                :aria-expanded="deletingId === agency.id"
-                :data-test="`delete-agency-${agency.id}`"
-                @click="openDelete(agency)"
-              >
-                {{ t('admin.agencies.delete') }}
-              </button>
+            <td class="row-actions">
+              <div class="actions">
+                <button
+                  v-if="agency.status === 'active'"
+                  type="button"
+                  class="btn btn-small"
+                  :aria-expanded="supportFor === agency.id"
+                  :data-test="`support-${agency.id}`"
+                  @click="openSupport(agency)"
+                >
+                  <AppIcon name="eye" small />{{ t('admin.impersonation.start') }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-small btn-danger"
+                  :aria-expanded="deletingId === agency.id"
+                  :data-test="`delete-agency-${agency.id}`"
+                  @click="openDelete(agency)"
+                >
+                  {{ t('admin.agencies.delete') }}
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>

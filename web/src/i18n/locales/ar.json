@@ -9,9 +9,26 @@
     "ar": "العربية"
   },
   "home": {
-    "hello": "أهلًا بك في BaytReel",
-    "helloName": "أهلًا {name}",
-    "yourAgencies": "وكالتك",
+    "greeting": {
+      "morning": "صباح الخير",
+      "afternoon": "مساء الخير",
+      "evening": "مساء الخير"
+    },
+    "greetingName": {
+      "morning": "صباح الخير، {name}",
+      "afternoon": "مساء الخير، {name}",
+      "evening": "مساء الخير، {name}"
+    },
+    "waiting": "بانتظارك",
+    "nothingWaiting": "لا شيء بانتظارك الآن.",
+    "tasks": {
+      "review": "ملاحظات للمراجعة: {n} | ملاحظة واحدة للمراجعة | ملاحظات للمراجعة: {n}",
+      "reviewDetail": "في {listings} عقار · {confirmed} مؤكَّدة",
+      "export": "تصحيحات موافَق عليها للتصدير: {n} | تصحيح واحد موافَق عليه للتصدير | تصحيحات موافَق عليها للتصدير: {n}",
+      "exportDetail": "نزّل الملف وطبّقه على الموقع."
+    },
+    "listingsDetail": "النشطة في مصادر الوكالة",
+    "otherAgencies": "وكالاتك الأخرى",
     "noAgency": "لم تُجهَّز وكالتك على BaytReel بعد. سنُعلمك على واتساب عندما تصبح جاهزة.",
     "adminHint": "الوكالات ومصادر العقارات والمهام واستخدام الذكاء الاصطناعي"
   },
@@ -69,6 +86,7 @@
     "signOut": "تسجيل الخروج",
     "today": "اليوم",
     "more": "المزيد",
+    "agency": "الوكالة",
     "main": "القائمة الرئيسية",
     "staff": "فريق BaytReel",
     "settings": "الإعدادات",
@@ -336,6 +354,7 @@
     "previous": "السابق",
     "next": "التالي",
     "untitled": "عقار بلا عنوان",
+    "findingsCount": "ملاحظات: {n} | ملاحظة واحدة | ملاحظات: {n}",
     "openFindingsCount": "{n} ملاحظات مفتوحة",
     "deal": {
       "sale": "بيع",
@@ -358,6 +377,7 @@
     "descriptionSource": "النص الأصلي كما نُشر.",
     "openFindings": "ملاحظات مفتوحة",
     "noFindings": "لا توجد ملاحظات مفتوحة.",
+    "reviewInFix": "راجِع في BaytReel Fix",
     "findingsHint": "الفحوصات تقترح فقط. لا يتغيّر شيء في العقار قبل أن يوافق عليه شخص في Fix.",
     "history": {
       "title": "السجل",
@@ -372,7 +392,6 @@
       "ai_draft_approved": "مسودّة موافق عليها"
     },
     "sources": "المصادر",
-    "openPage": "فتح الصفحة",
     "lastSeen": "آخر ظهور",
     "viewOnWebsite": "عرض على الموقع",
     "fields": {
@@ -467,6 +486,7 @@
       "price_outlier_high": "سعر المتر ⁨${perSqm}⁩ أعلى بكثير من عقارات مشابهة (الوسيط ⁨${median}⁩).",
       "price_outlier_low": "سعر المتر ⁨${perSqm}⁩ أقل بكثير من عقارات مشابهة (الوسيط ⁨${median}⁩).",
       "missing_field": "الحقل «{field}» فارغ.",
+      "missing_photos": "لا توجد صور.",
       "title_format": "العنوان بحاجة إلى تحسين: {problems}.",
       "ref_mismatch": "العنوان يذكر ⁨{titleRef}⁩ لكن الرمز المرجعي ⁨{ref}⁩.",
       "duplicate_ref": "{count} عقارات تحمل هذا الرمز المرجعي.",

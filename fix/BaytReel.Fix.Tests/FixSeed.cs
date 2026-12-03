@@ -31,6 +31,7 @@ public static class FixSeed
             PricePeriod = PricePeriod.Total,
             Location = "Achrafieh",
             Attributes = new() { ["size_sqm"] = JsonSerializer.SerializeToElement(180) },
+            PhotoUrls = [$"https://agency.example/p/{reference}/1.jpg"],
         };
         var listing = (await scope.ServiceProvider.GetRequiredService<ListingStore>()
             .UpsertFromSourceAsync(source, new SourceItem(reference, $"https://agency.example/p/{reference}", null, content), default)).ListingId;

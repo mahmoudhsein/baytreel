@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { createExport, getExportDownload, getExports, type ExportsOverview } from '@/api/fix'
@@ -117,7 +118,12 @@ const statusBadge = (status: string) =>
       <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
 
       <h2>{{ t('fix.exports.history') }}</h2>
-      <p v-if="!overview?.items.length" class="muted" data-test="none">{{ t('fix.exports.none') }}</p>
+      <EmptyState
+        v-if="!overview?.items.length"
+        icon="download"
+        :text="t('fix.exports.none')"
+        data-test="none"
+      />
       <ul v-else class="card list" data-test="exports">
         <li v-for="item in overview.items" :key="item.id" :data-test="`export-${item.id}`">
           <span class="text">
@@ -175,7 +181,7 @@ const statusBadge = (status: string) =>
 
 .select {
   inline-size: auto;
-  min-height: 38px;
+  min-height: 44px;
   padding-block: 6px;
   font-size: 15px;
 }

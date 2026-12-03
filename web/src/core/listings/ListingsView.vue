@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -110,9 +111,13 @@ const hasNext = computed(
 
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-else-if="loading && !result" class="muted">{{ t('admin.loading') }}</p>
-    <div v-else-if="result && result.items.length === 0" class="card empty" data-test="empty">
-      {{ refQuery || filter !== 'all' ? t('listings.noMatch') : t('listings.empty') }}
-    </div>
+    <EmptyState
+      v-else-if="result && result.items.length === 0"
+      class="card"
+      :icon="refQuery || filter !== 'all' ? 'search' : 'list'"
+      :text="refQuery || filter !== 'all' ? t('listings.noMatch') : t('listings.empty')"
+      data-test="empty"
+    />
     <template v-else-if="result">
       <div class="card list" :aria-busy="loading" data-test="listings">
         <ListingRow v-for="listing in result.items" :key="listing.id" :listing="listing" />

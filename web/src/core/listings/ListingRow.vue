@@ -2,6 +2,7 @@
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { ListingSummary } from '@/api/listings'
+import ListingThumb from './ListingThumb.vue'
 import { formatPrice } from './price'
 
 defineProps<{ listing: ListingSummary }>()
@@ -14,9 +15,18 @@ const { t, locale } = useI18n()
     class="listing-row"
     :data-test="`listing-${listing.id}`"
   >
+    <ListingThumb :src="listing.photoUrl" />
     <span class="main">
-      <span class="row wrap top">
-        <bdi v-if="listing.ref" class="ref ltr">{{ listing.ref }}</bdi>
+      <!-- bdi keeps a title in its own direction while it lines up with the page (RTL in Arabic). -->
+      <span class="title"
+        ><bdi>{{ listing.title || t('listings.untitled') }}</bdi></span
+      >
+      <span class="muted small meta">
+        <bdi v-if="listing.location">{{ listing.location }}</bdi>
+        <template v-if="listing.location && listing.ref"> · </template>
+        <bdi v-if="listing.ref" class="ref" dir="ltr">{{ listing.ref }}</bdi>
+      </span>
+      <span v-if="listing.dealType || listing.status !== 'active'" class="row wrap badges">
         <span v-if="listing.dealType" class="badge badge-sea">{{
           t(`listings.deal.${listing.dealType}`)
         }}</span>
@@ -24,22 +34,19 @@ const { t, locale } = useI18n()
           t(`listings.status.${listing.status}`)
         }}</span>
       </span>
-      <span class="title">{{ listing.title || t('listings.untitled') }}</span>
-      <span class="muted small">
-        <template v-if="listing.location">{{ listing.location }}</template>
-        <template v-if="listing.location && listing.priceAmount !== null"> · </template>
-        <bdi v-if="listing.priceAmount !== null" class="num">{{
-          formatPrice(listing.priceAmount, listing.priceCurrency, null, locale, t)
-        }}</bdi>
-      </span>
     </span>
-    <span
-      v-if="listing.openFindings"
-      class="badge badge-bad"
-      data-test="finding-count"
-      :aria-label="t('listings.openFindingsCount', { n: listing.openFindings })"
-      >{{ listing.openFindings }}</span
-    >
+    <span class="end">
+      <bdi v-if="listing.priceAmount !== null" class="price num" dir="auto">{{
+        formatPrice(listing.priceAmount, listing.priceCurrency, null, locale, t)
+      }}</bdi>
+      <span
+        v-if="listing.openFindings"
+        class="badge badge-bad"
+        data-test="finding-count"
+        :aria-label="t('listings.openFindingsCount', { n: listing.openFindings })"
+        >{{ t('listings.findingsCount', { n: listing.openFindings }, listing.openFindings) }}</span
+      >
+    </span>
   </RouterLink>
 </template>
 
@@ -47,7 +54,7 @@ const { t, locale } = useI18n()
 .listing-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 10px 2px;
   border-block-end: 1px solid var(--line2);
   color: var(--ink);
@@ -63,23 +70,42 @@ const { t, locale } = useI18n()
   flex: 1;
   flex-direction: column;
   gap: 2px;
-}
-
-.top {
-  gap: 6px;
-}
-
-.ref {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--soft);
-  font-variant-numeric: tabular-nums;
+  min-inline-size: 0;
 }
 
 .title {
+  display: -webkit-box;
   overflow: hidden;
   font-weight: 500;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.meta {
+  overflow-wrap: anywhere;
+}
+
+.ref {
+  font-variant-numeric: tabular-nums;
+}
+
+.badges {
+  gap: 6px;
+  margin-block-start: 2px;
+}
+
+.end {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-inline-size: 40%;
+}
+
+.price {
+  font-weight: 700;
   white-space: nowrap;
 }
 </style>

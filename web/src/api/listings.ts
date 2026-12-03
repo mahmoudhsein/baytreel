@@ -16,6 +16,8 @@ export interface ListingSummary {
   location: string | null
   lastSeenAt: string
   openFindings: number
+  /** The first photo, shown as a thumbnail. */
+  photoUrl?: string | null
 }
 
 export interface ListingPage {

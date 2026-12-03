@@ -66,23 +66,24 @@ interface NavItem {
 const homeNav: NavItem = { name: 'home', icon: 'home', labelKey: 'nav.today' }
 const listingsNav: NavItem = { name: 'listings', icon: 'list', labelKey: 'nav.listings' }
 const reviewNav: NavItem = { name: 'fix-queue', icon: 'check', labelKey: 'nav.review' }
-const agencyNav = computed<NavItem[]>(() => [
-  homeNav,
-  ...(auth.currentAgency && agencyStore.has('fix') ? [reviewNav] : []),
-  ...(auth.currentAgency ? [listingsNav] : []),
-])
+/** The agency's own pages, in menu order. */
+const agencyPages = computed<NavItem[]>(() =>
+  auth.currentAgency
+    ? [listingsNav, ...(agencyStore.has('fix') ? [reviewNav] : [])]
+    : [],
+)
 const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
 const settingsNav: NavItem = { name: 'settings-profile', icon: 'gear', labelKey: 'nav.settings' }
 
-/** Sidebar: the agency's sections, then its settings when the user belongs to an agency. */
-const sideNav = computed<NavItem[]>(() => [
-  ...agencyNav.value,
-  ...(auth.currentAgency ? [settingsNav] : []),
-])
+/** Sidebar: the agency's pages and its settings sit inside the agency's box. */
+const sideAgencyNav = computed<NavItem[]>(() =>
+  auth.currentAgency ? [...agencyPages.value, settingsNav] : [],
+)
 
-/** Phone tab bar: the agency's sections, Admin for BaytReel staff, and More. */
+/** Phone tab bar: Today, the agency's pages, Admin for BaytReel staff, and More. */
 const tabs = computed<NavItem[]>(() => [
-  ...agencyNav.value,
+  homeNav,
+  ...agencyPages.value,
   ...(auth.isPlatformAdmin ? [staffNav] : []),
   { name: 'more', icon: 'more', labelKey: 'nav.more' },
 ])
@@ -93,7 +94,7 @@ const title = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : '')
 const agency = computed(() => auth.currentAgency)
 const initials = computed(() => {
   const name = auth.me?.name?.trim()
-  if (!name) return '·'
+  if (!name) return ''
   return name
     .split(/\s+/)
     .slice(0, 2)
@@ -138,10 +139,9 @@ async function signOut() {
           <AppIcon name="sidebar" small />
         </button>
       </div>
-      <AgencyContext :compact="collapsed" />
       <nav class="nav" :aria-label="t('nav.main')">
         <RouterLink
-          v-for="item in sideNav"
+          v-for="item in [homeNav]"
           :key="item.name"
           :to="{ name: item.name }"
           :class="{ on: isActive(item.name) }"
@@ -151,6 +151,21 @@ async function signOut() {
           <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
         </RouterLink>
       </nav>
+      <!-- The agency's pages live inside its box, so it's clear whose pages they are. -->
+      <AgencyContext :compact="collapsed">
+        <nav class="nav" :aria-label="t('nav.agency')">
+          <RouterLink
+            v-for="item in sideAgencyNav"
+            :key="item.name"
+            :to="{ name: item.name }"
+            :class="{ on: isActive(item.name) }"
+            :title="collapsed ? t(item.labelKey) : undefined"
+            :data-test="`nav-${item.name}`"
+          >
+            <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
+          </RouterLink>
+        </nav>
+      </AgencyContext>
       <template v-if="auth.isPlatformAdmin">
         <p class="nav-heading label">{{ t('nav.staff') }}</p>
         <nav class="nav staff" :aria-label="t('nav.staff')">
@@ -170,8 +185,9 @@ async function signOut() {
             class="avatar"
             aria-hidden="true"
             :title="collapsed ? auth.me?.phoneNumber : undefined"
-            >{{ initials }}</span
-          >
+            ><template v-if="initials">{{ initials }}</template
+            ><AppIcon v-else name="user" small
+          /></span>
           <span class="me-text label">
             <span v-if="auth.me?.name">{{ auth.me.name }}</span>
             <small class="muted"

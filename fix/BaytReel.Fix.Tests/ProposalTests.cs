@@ -40,6 +40,7 @@ public sealed class ProposalTests(ApiFixture fixture)
         Assert.Equal(2, queue!.Total);
         Assert.Equal([first, second], queue.Items.Select(i => i.ListingId));
         Assert.Equal((2, 1, 1), (queue.Items[0].OpenFindings, queue.Items[0].Serious, queue.Items[0].Polish));
+        Assert.Equal("https://agency.example/p/CD2001/1.jpg", queue.Items[0].PhotoUrl);
         var polish = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue?severity=serious", JsonDefaults.Options);
         Assert.Equal([first], polish!.Items.Select(i => i.ListingId));
         await (await agency.Owner.GetAsync("/api/fix/queue?kind=maybe")).AssertValidationErrorAsync("kind", ValidationCodes.Unsupported);
