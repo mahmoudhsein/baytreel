@@ -130,6 +130,11 @@ export async function syncSource(sourceId: string): Promise<void> {
   await request(`/api/admin/sources/${sourceId}/sync`, { method: 'POST' })
 }
 
+/** Stops a queued or running sync; the run ends as incomplete within seconds. */
+export async function stopSync(sourceId: string): Promise<void> {
+  await request(`/api/admin/sources/${sourceId}/stop`, { method: 'POST' })
+}
+
 export const updateSource = (sourceId: string, input: UpdateSourceInput) =>
   putJson<SourceHealth>(`/api/admin/sources/${sourceId}`, input)
 

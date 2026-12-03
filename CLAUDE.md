@@ -170,7 +170,8 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   User-Agent, robots.txt respected. All fetches go through the SSRF-safe fetcher (host allow-list,
   private ranges blocked, redirects re-checked).
 - Admins can edit a source (name, test limit) and delete it (`DELETE /api/admin/sources/{id}`: its runs, raw pages,
-  import files and the listings only it brought in; refused while it syncs). A source's test limit (`TestLimit`)
+  import files and the listings only it brought in; refused while it syncs). Stop (`POST .../stop`) marks a queued or
+  running sync job failed; a running sync checks every 5 s and ends its run as `stopped`. A source's test limit (`TestLimit`)
   makes syncs read only the first N listings and marks the run incomplete (`test_limit:N`); it is temporary.
   Deleting an agency (`DELETE /api/admin/agencies/{id}?confirmName=`, `AgencyDeletion`) removes every row with its
   `agency_id` in every schema, then its files; the audit log is kept and users stay.
