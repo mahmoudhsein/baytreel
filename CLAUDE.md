@@ -32,7 +32,7 @@ Run from the repo root.
 ```bash
 docker compose up -d                          # PostgreSQL 17 + pgvector, SeaweedFS
 dotnet run --project core/BaytReel.Api        # API on http://localhost:5080
-dotnet run --project core/BaytReel.Worker     # worker
+dotnet run --project core/BaytReel.Worker     # worker (first: install its Chromium, see below)
 dotnet test                                   # .NET tests (Docker must be running for Testcontainers)
 cd web && npm install && npm run dev          # web on http://localhost:5173
 cd web && npm run lint && npm test && npm run build
@@ -157,15 +157,21 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   admin presses Sync now (no nightly schedule unless asked for). There is no reader setup in the UI:
   when a website has no reader map, the sync first works it out with the AI (`ReaderMapDetector`:
   links from the sitemap or home page, then two sample pages with contact details redacted), and a
-  map the AI made that later reads nothing is worked out again. Reading is always: polite rate limits, honest
+  map the AI made that later reads nothing is worked out again. Sites that show listings only with
+  JavaScript are read in the worker's headless Chromium (`IPageRenderer`, `BrowserPageRenderer`;
+  map `render: true`): every request the page makes goes through `SafeFetcher.SendForPageAsync`,
+  images/fonts/trackers are never fetched. Locally install the browser once with
+  `pwsh core/BaytReel.Worker/bin/Debug/net10.0/playwright.ps1 install chromium` after a build
+  (or set `Render:ExecutablePath`); tests use `FakeWebsite.Rendered`. Reading is always: polite rate limits, honest
   User-Agent, robots.txt respected. All fetches go through the SSRF-safe fetcher (host allow-list,
   private ranges blocked, redirects re-checked).
 - A failed or incomplete sync never removes listings: only complete runs (completeness checks in
   the architecture doc, §4.5) count toward `possibly_removed` / `removed`.
 - A `file` source reads the BaytReel import format (`docs/listing-import-format.md`, `FileSource`),
   uploaded by a platform admin (pre-signed PUT, then `POST /api/admin/sources/{id}/file/complete`)
-  and synced only when an admin presses Sync now (uploading only stores it). The pilot is fed by `tools/render-reader` (`--all`, then `export.mjs`)
-  until its vendor API is available.
+  and synced only when an admin presses Sync now (uploading only stores it). It is the fallback for sites
+  that can't be read; `tools/render-reader` (`--all`, then `export.mjs`) made the pilot's files before
+  website syncs could render JavaScript.
 - Raw pages a sync stores live under `agencies/{id}/sync/{run}/`; the daily `core.delete_raw_pages`
   job (`RawPageCleanup`) deletes them 30 days after the run (`Retention:RawPages`).
 - Sources implement `IListingSource` (fetch and map only); `SyncRunner` does the rest. Every outbound

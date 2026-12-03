@@ -1,16 +1,23 @@
-# Worker image: job queue, scheduler and sync.
+# Worker image: job queue, scheduler and sync, with a headless Chromium for website syncs of sites
+# that only show their listings after JavaScript runs (BrowserPageRenderer).
 # Build from the repo root: docker build -f deploy/docker/worker.Dockerfile -t baytreel-worker .
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY nuget.config Directory.Build.props BaytReel.slnx ./
 COPY core/ core/
 COPY fix/ fix/
-RUN dotnet publish core/BaytReel.Worker -c Release -o /out
+RUN dotnet publish core/BaytReel.Worker -c Release -r linux-x64 --self-contained false -o /out
 
 # aspnet, not runtime: Core references the ASP.NET Core shared framework (endpoints, options,
 # health checks), so the worker needs it even though it serves no HTTP.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /out ./
+# Chromium (headless shell) and its system libraries, installed by the Playwright driver that ships
+# with the app, so the browser always matches the Microsoft.Playwright package version.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN /app/.playwright/node/linux-x64/node /app/.playwright/package/cli.js install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    && chmod -R a+rX /ms-playwright
 USER $APP_UID
 ENTRYPOINT ["dotnet", "BaytReel.Worker.dll"]

@@ -18,7 +18,8 @@ public sealed class FetcherOptions
     public int MaxRedirects { get; set; } = 5;
 }
 
-public sealed record FetchResult(Uri Url, HttpStatusCode Status, string? ContentType, byte[] Body)
+/// <param name="Headers">The response headers, only for <see cref="SafeFetcher.GetForPageAsync"/> (a rendered page's own requests).</param>
+public sealed record FetchResult(Uri Url, HttpStatusCode Status, string? ContentType, byte[] Body, IReadOnlyList<KeyValuePair<string, string>>? Headers = null)
 {
     public bool IsSuccess => (int)Status is >= 200 and < 300;
 
@@ -97,7 +98,28 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
         _client = new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     }
 
-    public async Task<FetchResult> GetAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
+    public Task<FetchResult> GetAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken) =>
+        FetchAsync(url, u => CheckUrl(u, allowedHosts), null, cancellationToken);
+
+    /// <summary>
+    /// A request a page makes while it is being rendered (its scripts, styles and data calls, which
+    /// may be a POST of search filters). Any public host may be asked, since sites load their listings
+    /// from an API or CDN of their own, but the same address, port, size and time limits apply, and
+    /// the page's headers (such as an API key the site's own script sends) are passed on. The response
+    /// headers come back for the browser.
+    /// </summary>
+    public Task<FetchResult> SendForPageAsync(
+        HttpMethod method, Uri url, IReadOnlyDictionary<string, string> headers, byte[]? body, CancellationToken cancellationToken) =>
+        FetchAsync(url, CheckPublicUrl, headers, cancellationToken, method, body);
+
+    private static readonly HashSet<string> PassedHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "accept", "accept-language", "authorization", "content-type", "origin", "referer", "apikey", "api-key",
+    };
+
+    private async Task<FetchResult> FetchAsync(
+        Uri url, Action<Uri> check, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken,
+        HttpMethod? method = null, byte[]? body = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_options.Timeout);
@@ -106,11 +128,39 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
         {
             for (var redirects = 0; ; redirects++)
             {
-                CheckUrl(current, allowedHosts);
-                using var request = new HttpRequestMessage(HttpMethod.Get, current);
+                check(current);
+                using var request = new HttpRequestMessage(method ?? HttpMethod.Get, current);
                 request.Headers.UserAgent.ParseAdd(_options.UserAgent);
-                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
-                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*", 0.8));
+                if (headers is null)
+                {
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*", 0.8));
+                }
+                else
+                {
+                    foreach (var (name, value) in headers)
+                    {
+                        if (name.Equals("content-type", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        if (PassedHeaders.Contains(name) || name.StartsWith("x-", StringComparison.OrdinalIgnoreCase))
+                        {
+                            request.Headers.TryAddWithoutValidation(name, value);
+                        }
+                    }
+
+                    if (body is not null)
+                    {
+                        request.Content = new ByteArrayContent(body);
+                        if (headers.FirstOrDefault(h => h.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase)).Value is { } contentType)
+                        {
+                            request.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+                        }
+                    }
+                }
+
                 using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
 
                 if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
@@ -121,6 +171,8 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
                     }
 
                     current = location.IsAbsoluteUri ? location : new Uri(current, location);
+                    method = null; // a redirect is followed with a GET
+                    body = null;
                     continue;
                 }
 
@@ -129,8 +181,14 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
                     throw new FetchException("too_large", "The response is larger than the limit.");
                 }
 
-                var body = await ReadLimitedAsync(response.Content, timeout.Token);
-                return new FetchResult(current, response.StatusCode, response.Content.Headers.ContentType?.MediaType, body);
+                var received = await ReadLimitedAsync(response.Content, timeout.Token);
+                var responseHeaders = headers is null
+                    ? null
+                    : response.Headers.Concat(response.Content.Headers)
+                        .Where(h => h.Key is not ("Content-Length" or "Content-Encoding" or "Transfer-Encoding" or "Set-Cookie" or "Connection"))
+                        .Select(h => KeyValuePair.Create(h.Key, string.Join(", ", h.Value)))
+                        .ToList();
+                return new FetchResult(current, response.StatusCode, response.Content.Headers.ContentType?.MediaType, received, responseHeaders);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -149,6 +207,16 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
 
     private void CheckUrl(Uri url, IReadOnlyCollection<string> allowedHosts)
     {
+        CheckPublicUrl(url);
+        if (!allowedHosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new FetchException("host_not_allowed", $"{url.IdnHost} isn't on the source's allow-list.");
+        }
+    }
+
+    /// <summary>Plain http(s) on the usual ports; private addresses are refused when connecting.</summary>
+    private void CheckPublicUrl(Uri url)
+    {
         if (!url.IsAbsoluteUri || (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp) || !string.IsNullOrEmpty(url.UserInfo))
         {
             throw new FetchException("bad_url", "Only plain http(s) URLs may be fetched.");
@@ -157,11 +225,6 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
         if (!_anyPort && !url.IsDefaultPort && url.Port is not (80 or 443))
         {
             throw new FetchException("bad_url", "Only ports 80 and 443 may be fetched.");
-        }
-
-        if (!allowedHosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase))
-        {
-            throw new FetchException("host_not_allowed", $"{url.IdnHost} isn't on the source's allow-list.");
         }
     }
 

@@ -23,6 +23,12 @@ public sealed class SafeFetcherTests : IAsyncLifetime
         _server.MapGet("/to-ok", (HttpContext c) => Results.Redirect($"http://localhost:{c.Connection.LocalPort}/ok"));
         _server.MapGet("/to-metadata", () => Results.Redirect("http://169.254.169.254/latest/meta-data/"));
         _server.MapGet("/loop", () => Results.Redirect("/loop"));
+        _server.MapPost("/search", async (HttpContext c) =>
+        {
+            using var reader = new StreamReader(c.Request.Body);
+            c.Response.Headers["Access-Control-Allow-Origin"] = "https://agency.example";
+            return $"{c.Request.ContentType}|{c.Request.Headers["apikey"]}|{c.Request.Headers.Cookie}|{c.Request.Headers.UserAgent}|{await reader.ReadToEndAsync()}";
+        });
         await _server.StartAsync();
         _port = new Uri(_server.Urls.First()).Port;
     }
@@ -58,6 +64,25 @@ public sealed class SafeFetcherTests : IAsyncLifetime
         Assert.Equal("too_many_redirects", (await Assert.ThrowsAsync<FetchException>(() => fetcher.GetAsync(Local("/loop"), ["localhost"], default))).Code);
         Assert.Equal("too_large", (await Assert.ThrowsAsync<FetchException>(() => fetcher.GetAsync(Local("/big"), ["localhost"], default))).Code);
         Assert.Equal("bad_url", (await Assert.ThrowsAsync<FetchException>(() => fetcher.GetAsync(new Uri("file:///etc/passwd"), ["localhost"], default))).Code);
+    }
+
+    [Fact]
+    public async Task ARenderedPagesDataCall_GoesToAnyPublicHost_WithItsHeadersAndBody_ButNoCookies()
+    {
+        using var fetcher = Fetcher();
+        var headers = new Dictionary<string, string>
+        {
+            ["content-type"] = "application/json", ["apikey"] = "site-key", ["cookie"] = "session=1", ["user-agent"] = "Chrome",
+        };
+
+        var result = await fetcher.SendForPageAsync(HttpMethod.Post, Local("/search", "127.0.0.1"), headers, "{\"page\":2}"u8.ToArray(), default);
+
+        // Not on any allow-list, but public (here: the test server): the site's own API call goes through.
+        Assert.Equal("application/json|site-key||BaytReelBot/1.0 (+https://baytreel.com/bot)|{\"page\":2}", result.Text);
+        Assert.Contains(result.Headers!, h => h.Key == "Access-Control-Allow-Origin" && h.Value == "https://agency.example");
+        using var production = new SafeFetcher(Options.Create(new FetcherOptions()));
+        Assert.Equal("blocked_address", (await Assert.ThrowsAsync<FetchException>(() =>
+            production.SendForPageAsync(HttpMethod.Get, new Uri("http://169.254.169.254/"), headers, null, default))).Code);
     }
 
     [Fact]

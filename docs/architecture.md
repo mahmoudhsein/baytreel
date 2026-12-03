@@ -268,9 +268,9 @@ options for agencies that prefer or need them:
 - `file`: an uploaded file of the agency's listings. *Built in Phase 0:* the BaytReel import format
   ([listing-import-format.md](listing-import-format.md), JSON Lines with a header saying whether the
   file holds the whole source), uploaded by a platform admin on `/admin` through a pre-signed URL
-  and synced when the admin presses Sync now (uploading only stores it; no nightly schedule). The pilot agency is fed this way until its vendor
-  API or feed is available: the pilot render reader (`tools/render-reader`, outside the platform)
-  reads the site with `--all` and `export.mjs` writes the import file. Phase 1 adds CSV or XLSX
+  and synced when the admin presses Sync now (uploading only stores it; no nightly schedule). The pilot agency was fed this way
+  (the pilot render reader, `tools/render-reader`, outside the platform, read the site and `export.mjs`
+  wrote the import file) until website syncs could render JavaScript sites (Dec 3). Phase 1 adds CSV or XLSX
   upload (a CRM or spreadsheet export) for an agency without a readable website or one that prefers
   to send its data: a column-mapping screen maps the agency's columns to the vertical schema once,
   the mapping is saved and reused, and the result goes through the same file source.
@@ -320,7 +320,7 @@ needs a title or REF. The map is saved on the source (`readerDetectedBy: "ai"`) 
 the listings. If it can't be worked out, the run is incomplete with `fatal:reader_<reason>` (or
 `fatal:ai_budget_exceeded` / `fatal:ai_unavailable`). A detected map whose index or sitemap is gone,
 or that reads no listings, is dropped so the next sync works it out again. Sites that render listings
-only with JavaScript still need the file source. Sources are
+only with JavaScript are read in a headless browser (see "Sites that need JavaScript" below). Sources are
 read when an admin presses Sync now; a nightly schedule is created only when one is asked for
 (`nightlyHourUtc` on the API, no longer in the form), since a Fix cleanup reads the site once.
 Verification by later syncs (§5, step 6) then means pressing Sync now again after the agency applies
@@ -347,9 +347,23 @@ between or end each one.
 SSRF: only `http(s)` on ports 80/443, only hosts on the source's allow-list (the agency's domains and
 its image CDN), DNS resolved and checked against private, loopback, link-local and metadata ranges
 before connecting (and again on every redirect, max 5), response size and time limits, no cookies or
-credentials sent. Agency-provided feed URLs go through the same fetcher. Sites that need JavaScript
-rendering or block automated reading are handled per case (ask the agency for a CSV or feed), not by
-adding a headless browser by default.
+credentials sent. Agency-provided feed URLs go through the same fetcher. Sites that block automated
+reading are handled per case (ask the agency for a CSV or feed).
+
+**Sites that need JavaScript.** *Decided Dec 3:* website syncs read them directly, so an admin only
+enters the address and presses Sync now (no file export or upload). The worker runs a headless
+Chromium (`BrowserPageRenderer`, Microsoft.Playwright; the API host has none, `NoPageRenderer`).
+When reading a site plainly finds no listings, `ReaderMapDetector` reads it again with its pages
+rendered and saves `render: true` in the map; `WebsiteSource` then opens index and listing pages in
+the browser, while robots.txt and sitemaps are still fetched plainly. The browser makes no
+connection of its own: every request a page makes is intercepted and fetched by `SafeFetcher`
+(`SendForPageAsync`), so the address checks, size and time limits apply. The page itself must be on
+the source's allowed hosts; its scripts, styles and data calls (GET, or a POST of search filters up
+to 16 KB) may go to any public host, since such sites load listings from their own API or CDN, with
+the page's headers passed on and no cookies. Images, fonts, media, frames and known trackers are
+never fetched. One page renders at a time (`Render:MaxPages`); the staging worker has 0.5 CPU and
+1 GiB for it. A rendered read is slow (a few seconds per page on top of the polite delay; the
+pilot's ~8,600 listings take most of a day).
 
 The first full sync of ~8,600 listings with photos is a backfill job, rate-limited so it spreads over
 a night or two.
@@ -866,6 +880,8 @@ embeddings.
     that platform), with a CSV/XLSX export as the fallback.
     Decided on Dec 1 for the pilot: the render reader reads the site and its export is uploaded to
     a `file` source; the source is swapped for the vendor's API or feed once the agency provides it.
+    *Dec 3:* replaced by a website source whose sync renders the site in the worker's headless
+    browser (§4.5, "Sites that need JavaScript"); the file source stays as a fallback.
 
 ## 13. Reuse from homereel
 

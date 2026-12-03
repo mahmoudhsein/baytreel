@@ -1,0 +1,251 @@
+using System.Text;
+using BaytReel.Core.Sources;
+using Microsoft.Extensions.Options;
+using Microsoft.Playwright;
+
+namespace BaytReel.Worker.Rendering;
+
+public sealed class RenderOptions
+{
+    public const string SectionName = "Render";
+
+    /// <summary>Off: website syncs can't read sites that need JavaScript.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Chromium to use instead of Playwright's own download (for example a system install).</summary>
+    public string? ExecutablePath { get; set; }
+
+    /// <summary>How long one page may take to load and settle.</summary>
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(45);
+
+    /// <summary>Pages open at once across all syncs on this worker (memory: the staging worker has 1 GiB).</summary>
+    public int MaxPages { get; set; } = 1;
+}
+
+/// <summary>
+/// Renders pages in a headless Chromium (architecture §4.5). The browser makes no connection of its
+/// own: every request the page makes is intercepted and fetched by <see cref="SafeFetcher"/>, so the
+/// same address checks, size and time limits apply. The page itself must be on the source's allowed
+/// hosts; its scripts and data calls may come from any public host (sites load listings from their
+/// own API or CDN), with their headers passed on. Images, fonts, styles, media, frames and known
+/// trackers are never fetched.
+/// </summary>
+public sealed class BrowserPageRenderer(SafeFetcher fetcher, IOptions<RenderOptions> options, IOptions<FetcherOptions> fetcherOptions, ILogger<BrowserPageRenderer> logger)
+    : IPageRenderer, IAsyncDisposable
+{
+    private static readonly string[] Trackers =
+    [
+        "google-analytics.com", "googletagmanager.com", "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "facebook.net", "facebook.com", "hotjar.com", "clarity.ms", "tiktok.com", "snapchat.com", "linkedin.com",
+    ];
+
+    private const int MaxPostBytes = 16 * 1024;
+
+    private readonly SemaphoreSlim _start = new(1, 1);
+    private readonly SemaphoreSlim _pages = new(Math.Max(1, options.Value.MaxPages));
+    private IPlaywright? _playwright;
+    private IBrowser? _browser;
+
+    public bool IsAvailable => options.Value.Enabled;
+
+    public async Task<FetchResult> RenderAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
+    {
+        if (!allowedHosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new FetchException("host_not_allowed", $"{url.IdnHost} isn't on the source's allow-list.");
+        }
+
+        var browser = await BrowserAsync(cancellationToken);
+        await _pages.WaitAsync(cancellationToken);
+        try
+        {
+            await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+            {
+                UserAgent = fetcherOptions.Value.UserAgent,
+                ServiceWorkers = ServiceWorkerPolicy.Block,
+                AcceptDownloads = false,
+                Locale = "en-US",
+            });
+            await context.RouteAsync("**/*", route => HandleAsync(route, allowedHosts, cancellationToken));
+            var page = await context.NewPageAsync();
+            var timeout = (float)options.Value.Timeout.TotalMilliseconds;
+            IResponse? response;
+            try
+            {
+                response = await page.GotoAsync(url.AbsoluteUri, new PageGotoOptions { WaitUntil = WaitUntilState.Load, Timeout = timeout });
+            }
+            catch (TimeoutException)
+            {
+                throw new FetchException("timeout", $"The page didn't settle within {options.Value.Timeout.TotalSeconds:0} s.");
+            }
+            catch (PlaywrightException ex)
+            {
+                throw new FetchException("render_failed", "The page couldn't be opened in the browser.", ex);
+            }
+
+            try
+            {
+                // Listings usually arrive by a data call after the page loads; wait for those to finish.
+                await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new PageWaitForLoadStateOptions { Timeout = timeout });
+            }
+            catch (TimeoutException)
+            {
+                // A page that keeps polling never goes quiet; read what it shows by now.
+            }
+
+            var html = await page.ContentAsync();
+            var status = (System.Net.HttpStatusCode)(response?.Status ?? 200);
+            return new FetchResult(new Uri(page.Url), status, "text/html", Encoding.UTF8.GetBytes(html));
+        }
+        finally
+        {
+            _pages.Release();
+        }
+    }
+
+    private async Task HandleAsync(IRoute route, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
+    {
+        var request = route.Request;
+        try
+        {
+            if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var url) || url.Scheme is not ("https" or "http"))
+            {
+                await route.AbortAsync();
+                return;
+            }
+
+            switch (request.ResourceType)
+            {
+                case "document" when request.IsNavigationRequest && request.Frame.ParentFrame is null:
+                    // The page itself: only the agency's own hosts.
+                    var page = await fetcher.GetAsync(url, allowedHosts, cancellationToken);
+                    await route.FulfillAsync(new RouteFulfillOptions
+                    {
+                        Status = (int)page.Status,
+                        ContentType = page.ContentType ?? "text/html",
+                        BodyBytes = page.Body,
+                    });
+                    return;
+                // Styles too: bundlers load a code chunk only once its stylesheet has loaded.
+                case "script" or "xhr" or "fetch" or "stylesheet" when !IsTracker(url):
+                    if (request.Method == "OPTIONS")
+                    {
+                        await route.FulfillAsync(new RouteFulfillOptions { Status = 204, Headers = Preflight(request) });
+                        return;
+                    }
+
+                    // Data calls may POST their search filters; nothing else is sent, and never a large body.
+                    var post = request.Method == "POST" && request.ResourceType is "xhr" or "fetch" && request.PostDataBuffer is not { Length: > MaxPostBytes };
+                    if (request.Method != "GET" && !post)
+                    {
+                        await route.AbortAsync();
+                        return;
+                    }
+
+                    var result = await fetcher.SendForPageAsync(
+                        post ? HttpMethod.Post : HttpMethod.Get, url, request.Headers, post ? request.PostDataBuffer ?? [] : null, cancellationToken);
+                    await route.FulfillAsync(new RouteFulfillOptions
+                    {
+                        Status = (int)result.Status,
+                        Headers = (result.Headers ?? []).ToDictionary(h => h.Key, h => h.Value, StringComparer.OrdinalIgnoreCase),
+                        BodyBytes = result.Body,
+                    });
+                    return;
+                default:
+                    // Images, fonts, styles, media, frames, beacons and trackers aren't needed to read listings.
+                    await route.AbortAsync();
+                    return;
+            }
+        }
+        catch (FetchException ex)
+        {
+            logger.LogDebug("Rendered page request to {Host} refused: {Code}", SafeHost(request.Url), ex.Code);
+            await TryAbortAsync(route);
+        }
+        catch (OperationCanceledException)
+        {
+            await TryAbortAsync(route);
+        }
+    }
+
+    private static Dictionary<string, string> Preflight(IRequest request)
+    {
+        request.Headers.TryGetValue("origin", out var origin);
+        request.Headers.TryGetValue("access-control-request-headers", out var headers);
+        return new Dictionary<string, string>
+        {
+            ["Access-Control-Allow-Origin"] = origin ?? "*",
+            ["Access-Control-Allow-Methods"] = "GET, POST",
+            ["Access-Control-Allow-Headers"] = headers ?? "*",
+        };
+    }
+
+    private static bool IsTracker(Uri url) =>
+        Trackers.Any(t => url.IdnHost.Equals(t, StringComparison.OrdinalIgnoreCase) || url.IdnHost.EndsWith("." + t, StringComparison.OrdinalIgnoreCase));
+
+    private static string SafeHost(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.IdnHost : "?";
+
+    private static async Task TryAbortAsync(IRoute route)
+    {
+        try
+        {
+            await route.AbortAsync();
+        }
+        catch (PlaywrightException)
+        {
+            // The page is already closed.
+        }
+    }
+
+    private async Task<IBrowser> BrowserAsync(CancellationToken cancellationToken)
+    {
+        if (!options.Value.Enabled)
+        {
+            throw new FetchException("render_unavailable", "Rendering is turned off (Render:Enabled).");
+        }
+
+        if (_browser is { IsConnected: true })
+        {
+            return _browser;
+        }
+
+        await _start.WaitAsync(cancellationToken);
+        try
+        {
+            if (_browser is { IsConnected: true })
+            {
+                return _browser;
+            }
+
+            _playwright ??= await Playwright.CreateAsync();
+            _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+            {
+                Headless = true,
+                ExecutablePath = string.IsNullOrWhiteSpace(options.Value.ExecutablePath) ? null : options.Value.ExecutablePath,
+            });
+            logger.LogInformation("Headless browser started for rendering pages");
+            return _browser;
+        }
+        catch (PlaywrightException ex)
+        {
+            logger.LogError(ex, "The headless browser couldn't be started");
+            throw new FetchException("render_unavailable", "The headless browser couldn't be started.", ex);
+        }
+        finally
+        {
+            _start.Release();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_browser is not null)
+        {
+            await _browser.CloseAsync();
+        }
+
+        _playwright?.Dispose();
+        _start.Dispose();
+        _pages.Dispose();
+    }
+}

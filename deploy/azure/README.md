@@ -45,7 +45,7 @@ already set.
 | PostgreSQL Flexible Server | `baytreel-stg-db-<suffix>` | B1ms, 32 GB, 7-day backups; `vector`, `pg_trgm`, `unaccent` allow-listed. Owner role `baytreel_owner` (migrations only); the apps use `baytreel_app` and `baytreel_platform`, created by the migrate job. |
 | Container registry | `baytreelstg<suffix>` | Pulled with a managed identity; no registry password. |
 | Container app `api` | `baytreel-stg-api` | Public HTTPS, 0 to 2 replicas, serves the web app too. |
-| Container app `worker` | `baytreel-stg-worker` | Exactly one replica (it polls the job queue). |
+| Container app `worker` | `baytreel-stg-worker` | Exactly one replica (it polls the job queue); 0.5 CPU and 1 GiB for the headless browser website syncs use. |
 | Container Apps job | `baytreel-stg-migrate` | The API image with `--migrate`, started by each deploy. |
 | GitHub login | `baytreel-stg-github-deploy` | Federated (no secret), limited to pushing images and updating this resource group. |
 

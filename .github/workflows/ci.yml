@@ -50,6 +50,8 @@ jobs:
         run: |
           deploy/docker/check-runtime.sh baytreel-api:${{ github.sha }} BaytReel.Api.dll
           deploy/docker/check-runtime.sh baytreel-worker:${{ github.sha }} BaytReel.Worker.dll
+      - name: Check the worker image can start its headless browser
+        run: deploy/docker/check-browser.sh baytreel-worker:${{ github.sha }}
 
   # main → staging (architecture §10). Resources and the variables come from deploy/azure/azure-setup.ps1;
   # until they exist (no AZURE_CLIENT_ID variable on the environment) the deploy is skipped.
@@ -109,7 +111,8 @@ jobs:
       - name: Release worker and API
         if: steps.ready.outputs.ready == 'true'
         run: |
-          az containerapp update --name "${{ vars.AZURE_WORKER_APP }}" --resource-group "$GROUP" --image "$WORKER_IMAGE" --only-show-errors -o none
+          # 0.5 CPU / 1 GiB: the worker runs a headless Chromium for website syncs (one page at a time).
+          az containerapp update --name "${{ vars.AZURE_WORKER_APP }}" --resource-group "$GROUP" --image "$WORKER_IMAGE" --cpu 0.5 --memory 1Gi --only-show-errors -o none
           az containerapp update --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --image "$API_IMAGE" --only-show-errors -o none
           az containerapp ingress update --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --target-port 8080 --only-show-errors -o none
       - name: Health check

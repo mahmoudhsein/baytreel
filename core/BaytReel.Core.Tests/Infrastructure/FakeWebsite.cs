@@ -5,10 +5,20 @@ using BaytReel.Core.Sources;
 
 namespace BaytReel.Core.Tests.Infrastructure;
 
-/// <summary>Serves pages from memory in place of <see cref="SafeFetcher"/>, with the same allow-list check.</summary>
-public sealed class FakeWebsite : ISafeFetcher
+/// <summary>
+/// Serves pages from memory in place of <see cref="SafeFetcher"/>, with the same allow-list check, and
+/// in place of the worker's browser: <see cref="Rendered"/> pages are what a page shows after its
+/// JavaScript ran (requests to those are recorded as "render:" + URL).
+/// </summary>
+public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
 {
     private readonly ConcurrentDictionary<string, (HttpStatusCode Status, string Body)> _pages = new();
+    private readonly ConcurrentDictionary<string, string> _rendered = new();
+
+    /// <summary>Whether this fake "has a browser"; off, like the API host.</summary>
+    public bool CanRender { get; set; }
+
+    public bool IsAvailable => CanRender;
 
     public ConcurrentQueue<string> Requested { get; } = new();
 
@@ -16,7 +26,31 @@ public sealed class FakeWebsite : ISafeFetcher
 
     public void Remove(string url) => _pages.TryRemove(url, out _);
 
-    public void Clear() => _pages.Clear();
+    public void Rendered(string url, string body) => _rendered[url] = body;
+
+    public void Clear()
+    {
+        _pages.Clear();
+        _rendered.Clear();
+    }
+
+    public Task<FetchResult> RenderAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
+    {
+        if (!CanRender)
+        {
+            throw new FetchException("render_unavailable", "No browser.");
+        }
+
+        if (!allowedHosts.Contains(url.IdnHost, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new FetchException("host_not_allowed", url.IdnHost);
+        }
+
+        Requested.Enqueue("render:" + url.AbsoluteUri);
+        return Task.FromResult(_rendered.TryGetValue(url.AbsoluteUri, out var body)
+            ? new FetchResult(url, HttpStatusCode.OK, "text/html", Encoding.UTF8.GetBytes(body))
+            : new FetchResult(url, HttpStatusCode.NotFound, "text/html", []));
+    }
 
     public Task<FetchResult> GetAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
     {
