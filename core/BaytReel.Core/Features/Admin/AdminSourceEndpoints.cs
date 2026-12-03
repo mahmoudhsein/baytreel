@@ -53,9 +53,15 @@ public static class AdminSourceEndpoints
         return TypedResults.Ok(result);
     }
 
-    private static async Task<Results<Accepted, ProblemHttpResult>> SyncNow(
-        Guid id, IPlatformDb platformDb, IPlatformJobQueue queue, AuditLog audit, CancellationToken cancellationToken)
+    private static async Task<Results<Accepted, ValidationProblem, ProblemHttpResult>> SyncNow(
+        Guid id, int? limit, IPlatformDb platformDb, IPlatformJobQueue queue, AuditLog audit, CancellationToken cancellationToken)
     {
+        // ?limit=N: for trying a source out, read only the first N listings (the run counts as incomplete). Temporary.
+        if (limit is < 1 or > SyncSource.MaxLimit)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["limit"] = [ValidationCodes.OutOfRange] });
+        }
+
         await using var db = platformDb.Create();
         var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
         if (source is null)
@@ -73,7 +79,7 @@ public static class AdminSourceEndpoints
             return Problems.WithCode(StatusCodes.Status409Conflict, SourceErrorCodes.SyncAlreadyQueued, "A sync of this source is already queued or running.");
         }
 
-        await queue.EnqueueAsync(source.AgencyId, new SyncSource(id), new EnqueueOptions { Priority = JobPriority.Normal }, cancellationToken);
+        await queue.EnqueueAsync(source.AgencyId, new SyncSource(id, limit), new EnqueueOptions { Priority = JobPriority.Normal }, cancellationToken);
         audit.Record(db, "admin.source_sync_requested", "listing_source", id.ToString(), agencyId: source.AgencyId, byPlatformAdmin: true);
         await db.SaveChangesAsync(cancellationToken);
         return TypedResults.Accepted((string?)null);

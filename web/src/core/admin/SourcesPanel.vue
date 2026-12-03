@@ -27,6 +27,8 @@ const agencies = ref<AdminAgency[]>([])
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const syncNotice = ref<string | null>(null)
+/** Testing only (may be removed): Sync now reads just the first N listings when set. */
+const testLimit = ref<number | ''>('')
 
 /** A website is added by its address alone; BaytReel works out how to read it on the first sync. */
 const form = reactive({
@@ -92,7 +94,8 @@ async function sync(row: AdminSource) {
   errorKey.value = null
   syncNotice.value = null
   try {
-    await syncSource(row.source.id)
+    const limit = typeof testLimit.value === 'number' && testLimit.value > 0 ? testLimit.value : undefined
+    await syncSource(row.source.id, limit)
     syncNotice.value = row.source.name
   } catch (error) {
     errorKey.value = errorMessageKey(error)
@@ -131,6 +134,19 @@ async function submit() {
 <template>
   <div class="stack">
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
+    <label class="field test-limit">
+      <span>{{ t('admin.sources.testLimit') }}</span>
+      <input
+        v-model.number="testLimit"
+        type="number"
+        min="1"
+        max="20000"
+        inputmode="numeric"
+        :placeholder="t('admin.sources.testLimitAll')"
+        data-test="sync-limit"
+      />
+      <small class="muted">{{ t('admin.sources.testLimitHint') }}</small>
+    </label>
     <p v-if="syncNotice" class="banner banner-ok">
       {{ t('admin.sources.syncQueued', { name: syncNotice }) }}
     </p>
@@ -374,6 +390,10 @@ async function submit() {
 </template>
 
 <style scoped>
+.test-limit {
+  max-inline-size: 22rem;
+}
+
 .actions {
   display: flex;
   gap: 0.5rem;

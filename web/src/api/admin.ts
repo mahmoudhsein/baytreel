@@ -116,8 +116,10 @@ export const listSources = () => getJson<AdminSource[]>('/api/admin/sources')
 export const createSource = (agencyId: string, input: CreateSourceInput) =>
   postJson<SourceHealth>(`/api/admin/agencies/${agencyId}/sources`, input)
 
-export async function syncSource(sourceId: string): Promise<void> {
-  await request(`/api/admin/sources/${sourceId}/sync`, { method: 'POST' })
+/** `limit` (testing only) reads just the first listings; that run counts as incomplete. */
+export async function syncSource(sourceId: string, limit?: number): Promise<void> {
+  const query = limit ? `?limit=${limit}` : ''
+  await request(`/api/admin/sources/${sourceId}/sync${query}`, { method: 'POST' })
 }
 
 export const listJobs = (status: 'failed' | 'dead') =>

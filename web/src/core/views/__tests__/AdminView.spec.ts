@@ -158,6 +158,7 @@ function fakeApi(calls: string[]) {
       return Promise.resolve(json(202))
     }
     if (key === 'POST /api/admin/sources/s2/sync') return Promise.resolve(json(202))
+    if (key === 'POST /api/admin/sources/s1/sync?limit=100') return Promise.resolve(json(202))
     if (key === 'GET /api/admin/jobs?status=dead') return Promise.resolve(json(200, [deadJob]))
     if (key === 'POST /api/admin/jobs/j1/retry') return Promise.resolve(json(204))
     if (key === 'POST /api/admin/sources/s1/sync')
@@ -213,6 +214,19 @@ describe('AdminView', () => {
     await wrapper.find('[data-test=sync-s1]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('A sync of this source is already queued or running.')
+  })
+
+  it('reads only the first listings when a test limit is set', async () => {
+    const wrapper = mountView()
+    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-test=sync-limit]').setValue('100')
+    await wrapper.find('[data-test=sync-s1]').trigger('click')
+    await flushPromises()
+
+    expect(calls).toContain('POST /api/admin/sources/s1/sync?limit=100')
+    expect(wrapper.text()).toContain('Sync of')
   })
 
   it('uploads an import file to a file source, and syncs it only on Sync now', async () => {
