@@ -309,9 +309,18 @@ Sync job (nightly per scheduled source, on each upload for `file`, plus on deman
 A website source records the agency's permission (`permission_note`); without it the sync refuses to
 read the site. *Since Dec 3:* a platform admin adds a website by its address alone. Adding it is the
 admin's confirmation that the agency agreed to have it read, and that is what is recorded. The source
-starts with only its base URL and hosts, and reads nothing until its reader map (discovery, listing URL
-pattern, field selectors) is set from the source's "Reader settings" (`PUT
-/api/admin/sources/{id}/config`); until then Sync now answers 409 `reader_not_set_up`. Sources are
+starts with only its base URL and hosts; there is no reader setup in the UI. When Sync now finds a
+website without a reader map (discovery, listing URL pattern, field selectors), `ReaderMapDetector`
+works one out before reading: it reads robots.txt, the sitemap and the home page's links, asks the AI
+(task `core.detect_listing_pages`) which links are listing pages and where they are listed, checks that
+at least three links match, then sends up to two sample listing pages, stripped of scripts and markup
+and with phone numbers, emails and WhatsApp links redacted, to `core.detect_listing_fields` for CSS
+selectors. Code keeps only field names BaytReel knows and selectors that read a value on a sample, and
+needs a title or REF. The map is saved on the source (`readerDetectedBy: "ai"`) and the same run reads
+the listings. If it can't be worked out, the run is incomplete with `fatal:reader_<reason>` (or
+`fatal:ai_budget_exceeded` / `fatal:ai_unavailable`). A detected map whose index or sitemap is gone,
+or that reads no listings, is dropped so the next sync works it out again. Sites that render listings
+only with JavaScript still need the file source. Sources are
 read when an admin presses Sync now; a nightly schedule is created only when one is asked for
 (`nightlyHourUtc` on the API, no longer in the form), since a Fix cleanup reads the site once.
 Verification by later syncs (§5, step 6) then means pressing Sync now again after the agency applies

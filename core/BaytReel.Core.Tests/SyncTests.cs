@@ -292,9 +292,9 @@ public sealed class SyncTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Admin_AddsAWebsiteByItsAddressOnly_ItWaitsForItsReaderMap_ThenSyncs()
+    public async Task Admin_AddsAWebsiteByItsAddressOnly_TheFirstSyncWorksOutItsReaderWithTheAi()
     {
-        var agency = await _factory.CreateAgencyAsync();
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
         var admin = await _factory.AdminClientAsync();
         var url = $"/api/admin/agencies/{agency.Id}/sources";
 
@@ -303,45 +303,101 @@ public sealed class SyncTests : IAsyncLifetime
         await (await admin.PostAsJsonAsync(url, new { kind = "website", websiteUrl = "not a site" }, JsonDefaults.Options))
             .AssertValidationErrorAsync("websiteUrl", ValidationCodes.InvalidUrl);
 
-        var created = await admin.PostAsJsonAsync(url, new { kind = "website", websiteUrl = "www.agency.example/listings" }, JsonDefaults.Options);
+        var created = await admin.PostAsJsonAsync(url, new { kind = "website", websiteUrl = "agency.example/listings" }, JsonDefaults.Options);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var source = (await created.Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
-        Assert.Equal(("agency.example", true, false), (source.Name, source.PermissionOnFile, source.ReaderSetUp));
+        Assert.Equal(("agency.example", true), (source.Name, source.PermissionOnFile));
         var stored = await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id));
-        Assert.Equal("https://www.agency.example", stored.Config["baseUrl"].GetString());
-        Assert.Equal(["www.agency.example", "agency.example"], stored.Config["allowedHosts"].EnumerateArray().Select(h => h.GetString()));
+        Assert.Equal("https://agency.example", stored.Config["baseUrl"].GetString());
+        Assert.Equal(["agency.example", "www.agency.example"], stored.Config["allowedHosts"].EnumerateArray().Select(h => h.GetString()));
         Assert.Equal(SourceErrorCodes.PermissionConfirmedOnCreate, stored.PermissionNote);
         // Read only when an admin presses Sync now: no nightly schedule unless one is asked for.
         Assert.False(await QueryAsync(agency.Id, db => db.Schedules.AnyAsync(s => s.AgencyId == agency.Id)));
 
-        // Nothing to read yet: Sync now explains why, and the nightly job skips it without a failed run.
-        await (await agency.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).AssertProblemAsync(HttpStatusCode.Conflict, SourceErrorCodes.ReaderNotSetUp);
+        await NoDelayAsync(agency.Id, source.Id);
+        Serve(Enumerable.Range(1, 8));
+        _web.Page($"{Site}/", """<html><body><a href="/listings?page=1">All</a><a href="/property/1">One</a><a href="/about">About</a></body></html>""");
+        _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/listings?page={page}"}""");
+        _factory.Ai.Answer("""
+            {"fields":[
+              {"name":"title","selector":"h1","attribute":null,"pattern":null},
+              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"},
+              {"name":"price","selector":".price","attribute":null,"pattern":null},
+              {"name":"dealType","selector":".deal","attribute":null,"pattern":null},
+              {"name":"location","selector":".nowhere","attribute":null,"pattern":null},
+              {"name":"phone","selector":".description","attribute":null,"pattern":null},
+              {"name":"photos","selector":".gallery img","attribute":"src","pattern":null}],
+             "attributes":[
+              {"name":"bedrooms","selector":".beds","attribute":null,"pattern":null},
+              {"name":"pool_size","selector":".size","attribute":null,"pattern":null}],
+             "dealTypeMap":[{"siteWord":"Rental","dealType":"rent"},{"siteWord":"Sale","dealType":"sale"}]}
+            """);
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal((SyncRunStatus.Complete, 8), (run.Status, run.Found));
+        var config = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.Equal("/property/(?<id>\\d+)$", config["listingUrlPattern"].GetString());
+        Assert.Equal(["/listings?page={page}"], config["indexUrls"].EnumerateArray().Select(u => u.GetString()));
+        // Only names BaytReel knows, and only selectors that read something on the sample pages.
+        Assert.Equal(["dealType", "photos", "price", "ref", "title"], config["fields"].EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["bedrooms"], config["attributes"].EnumerateObject().Select(p => p.Name));
+        var listing = await QueryAsync(agency.Id, db => db.Listings.SingleAsync(l => l.Ref == "CD000002"));
+        Assert.Equal(("rent", "Apartment 2 for sale"), (listing.DealType, listing.Title));
+
+        // The pages went to the AI as delimited data, without the phone number in the description.
+        var fieldsRequest = _factory.Ai.Requests.Last();
+        Assert.Contains("Bright flat", fieldsRequest.User);
+        Assert.DoesNotContain("03 123 456", fieldsRequest.User);
+        Assert.Contains("[phone]", fieldsRequest.User);
+
+        // A map the AI made that later reads nothing is worked out again on the next sync.
+        _web.Clear();
+        _web.Page($"{Site}/robots.txt", "User-agent: *\n");
+        _web.Page($"{Site}/listings?page=1", "<html><body>Moved</body></html>");
+        var empty = await SyncJobAsync(agency.Id, source.Id);
+        Assert.Equal(0, empty.Found);
+        var forgotten = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.Equal(["allowedHosts", "baseUrl", "delayMs"], forgotten.Keys.Order());
+    }
+
+    [Fact]
+    public async Task ASiteWithoutListingPages_FailsTheSyncWithAReason_AndKeepsOnlyTheAddress()
+    {
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
+        var admin = await _factory.AdminClientAsync();
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "https://agency.example" }, JsonDefaults.Options))
+            .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        _web.Clear();
+        _web.Page($"{Site}/robots.txt", "User-agent: *\n");
+        _web.Page($"{Site}/", """<html><body><a href="/about">About</a><a href="/contact">Contact</a></body></html>""");
+        _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)","useSitemap":false,"indexUrl":null}""");
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal(["fatal:reader_no_listing_pages"], run.IncompleteReasons);
+        var config = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.False(WebsiteSourceConfig.IsReaderSetUp(config));
+    }
+
+    /// <summary>The reader's polite delay waits on the test clock; these tests read without it.</summary>
+    private Task NoDelayAsync(Guid agencyId, Guid sourceId) => QueryAsync(agencyId, async db =>
+    {
+        var source = await db.ListingSources.SingleAsync(s => s.Id == sourceId);
+        source.Config = new Dictionary<string, JsonElement>(source.Config) { ["delayMs"] = JsonSerializer.SerializeToElement(0) };
+        return await db.SaveChangesAsync();
+    });
+
+    private async Task<SyncRun> SyncJobAsync(Guid agencyId, Guid sourceId)
+    {
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
-            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
             await scope.ServiceProvider.GetRequiredService<SyncRunner>()
-                .HandleAsync(new SyncSource(source.Id), new JobContext(Guid.NewGuid(), SyncRunner.JobType, agency.Id, 1, 3), default);
+                .HandleAsync(new SyncSource(sourceId), new JobContext(Guid.NewGuid(), SyncRunner.JobType, agencyId, 1, 3), default);
         }
 
-        Assert.False(await QueryAsync(agency.Id, db => db.SyncRuns.AnyAsync(r => r.SourceId == source.Id)));
-
-        var configUrl = $"/api/admin/sources/{source.Id}/config";
-        await (await admin.PutAsJsonAsync(configUrl, new { config = new { listingUrlPattern = "/p/(\\d+)" } }, JsonDefaults.Options))
-            .AssertValidationErrorAsync("config", "no_discovery");
-        await (await agency.Owner.PutAsJsonAsync(configUrl, new { config = Config() }, JsonDefaults.Options)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
-
-        var updated = await admin.PutAsJsonAsync(configUrl, new { config = Config(delayMs: 1500) }, JsonDefaults.Options);
-        Assert.True((await updated.Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!.ReaderSetUp);
-        Assert.Equal(HttpStatusCode.Accepted, (await agency.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
-
-        var file = (await (await admin.PostAsJsonAsync(url, new { kind = "file" }, JsonDefaults.Options)).Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
-        Assert.Equal(("File", false), (file.Name, file.PermissionOnFile));
-        await (await admin.PutAsJsonAsync($"/api/admin/sources/{file.Id}/config", new { config = Config() }, JsonDefaults.Options))
-            .AssertProblemAsync(HttpStatusCode.Conflict, SourceErrorCodes.NotAWebsiteSource);
-
-        await using var platform = _factory.Services.CreateAsyncScope();
-        await using var db = platform.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
-        Assert.True(await db.AuditLog.AnyAsync(a => a.AgencyId == agency.Id && a.Action == "admin.source_config_updated"));
+        return await QueryAsync(agencyId, db => db.SyncRuns.Where(r => r.SourceId == sourceId).OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).FirstAsync());
     }
 
     [Fact]

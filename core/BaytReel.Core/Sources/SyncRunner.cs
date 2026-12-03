@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using BaytReel.Core.Ai;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
@@ -52,6 +53,7 @@ public sealed class SyncRunner(
     IEnumerable<IListingSource> sources,
     IObjectStorage storage,
     IJobQueue jobs,
+    ReaderMapDetector detector,
     ITenantContext tenant,
     TimeProvider time,
     IOptions<SyncOptions> options,
@@ -66,14 +68,6 @@ public sealed class SyncRunner(
     {
         var source = await db.ListingSources.AsNoTracking().SingleOrDefaultAsync(s => s.Id == payload.SourceId, cancellationToken)
             ?? throw new PermanentJobFailureException("The source no longer exists.");
-        if (source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
-        {
-            // Added with its address only: nothing to read until its reader map is set, so the
-            // nightly run doesn't record a failure every night.
-            logger.LogInformation("Skipping sync of source {SourceId}: its reader isn't set up yet.", source.Id);
-            return;
-        }
-
         await RunAsync(source, context.JobId, cancellationToken);
     }
 
@@ -97,12 +91,14 @@ public sealed class SyncRunner(
             {
                 fatal = "no_permission_on_file";
             }
-            else if (source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
-            {
-                fatal = "reader_not_set_up";
-            }
             else
             {
+                if (source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
+                {
+                    // Added with its address only: work out where the listings are first.
+                    source = await DetectReaderAsync(source, cancellationToken);
+                }
+
                 var reader = sources.SingleOrDefault(s => s.Kind == source.Kind)
                     ?? throw new SourceFatalException("no_reader", $"No reader for {source.Kind} sources.");
                 await foreach (var record in reader.ReadAsync(source, cancellationToken))
@@ -148,6 +144,29 @@ public sealed class SyncRunner(
             fatal = ex.Code;
             logger.LogWarning(ex, "Sync of source {SourceId} stopped: {Code}", source.Id, ex.Code);
         }
+        catch (ReaderDetectionException ex)
+        {
+            fatal = "reader_" + ex.Code;
+            logger.LogWarning("Reader map for source {SourceId} couldn't be worked out: {Code}", source.Id, ex.Code);
+        }
+        catch (AiBudgetExceededException)
+        {
+            fatal = "ai_budget_exceeded";
+        }
+        catch (AiUnavailableException ex)
+        {
+            fatal = "ai_unavailable";
+            logger.LogWarning(ex, "Reader map for source {SourceId}: the AI gave no usable answer ({Code})", source.Id, ex.Code);
+        }
+
+        // A map the AI worked out that now reads nothing is worked out again on the next sync.
+        if (source.Kind == ListingSourceKind.Website && ReaderMapDetector.IsDetected(source.Config)
+            && (fatal is "index_unavailable" or "sitemap_invalid" || (fatal is null && run.Found == 0)))
+        {
+            var stale = await db.ListingSources.SingleAsync(s => s.Id == source.Id, CancellationToken.None);
+            stale.Config = ReaderMapDetector.ForgetMap(stale.Config);
+            logger.LogInformation("Reader map for source {SourceId} read nothing; it will be worked out again", source.Id);
+        }
 
         run.MissingFields = missing;
         var previous = await db.Set<SyncRun>().AsNoTracking()
@@ -178,6 +197,16 @@ public sealed class SyncRunner(
         }
 
         return run;
+    }
+
+    private async Task<ListingSource> DetectReaderAsync(ListingSource source, CancellationToken cancellationToken)
+    {
+        var config = await detector.DetectAsync(source, cancellationToken);
+        var tracked = await db.ListingSources.SingleAsync(s => s.Id == source.Id, cancellationToken);
+        tracked.Config = config;
+        await db.SaveChangesAsync(cancellationToken);
+        // Read with the tracked source: detaching it would detach the run that belongs to it.
+        return tracked;
     }
 
     /// <summary>The completeness rules of architecture §4.5, step 4. An empty list means complete.</summary>

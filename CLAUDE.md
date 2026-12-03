@@ -154,8 +154,10 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   All go through `IListingSource`; everything after fetching is shared.
 - Read an agency's website only with its permission: a platform admin adds a website source (by its
   address only) only for an agency that agreed, and adding it records that. Sources are read when an
-  admin presses Sync now (no nightly schedule unless asked for); a website reads nothing until its
-  reader map is set in Reader settings. Reading is always: polite rate limits, honest
+  admin presses Sync now (no nightly schedule unless asked for). There is no reader setup in the UI:
+  when a website has no reader map, the sync first works it out with the AI (`ReaderMapDetector`:
+  links from the sitemap or home page, then two sample pages with contact details redacted), and a
+  map the AI made that later reads nothing is worked out again. Reading is always: polite rate limits, honest
   User-Agent, robots.txt respected. All fetches go through the SSRF-safe fetcher (host allow-list,
   private ranges blocked, redirects re-checked).
 - A failed or incomplete sync never removes listings: only complete runs (completeness checks in
