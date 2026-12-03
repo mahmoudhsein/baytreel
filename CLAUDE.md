@@ -150,8 +150,12 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
 - Tests replace the model provider with `FakeAiProvider` (`factory.Ai`); never call a real model in tests.
 
 ### Scraping and WhatsApp
-- The agency's website is the default listing source; CSV/XLSX upload and CRM API/feed are options.
-  All go through `IListingSource`; everything after fetching is shared.
+- Source options, in this order: the agency's API (address and key), its website, a file upload.
+  All go through `IListingSource`; everything after fetching is shared. An API source (`ApiSource`,
+  config `url`, `apiKeyProtected`) keeps the key encrypted with Data Protection (`SecretProtector`;
+  key ring in `core.data_protection_keys`) and never returns, logs or sends it to the AI; the first
+  sync works out auth, paging and JSON paths (`ApiMapDetector`), with contact properties removed
+  from what the AI sees (`ApiRedaction`). Tests answer API calls with `FakeWebsite.Api`.
 - Read an agency's website only with its permission: a platform admin adds a website source (by its
   address only) only for an agency that agreed, and adding it records that. Sources are read when an
   admin presses Sync now (no nightly schedule unless asked for). There is no reader setup in the UI:

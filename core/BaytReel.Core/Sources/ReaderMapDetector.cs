@@ -475,6 +475,9 @@ public sealed partial class ReaderMapDetector(
     private static IReadOnlyDictionary<string, JsonElement> Schema(string json) =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
+    /// <summary>Emails and phone numbers in a text, masked.</summary>
+    internal static string MaskContacts(string text) => Phone().Replace(Email().Replace(text, "[email]"), "[phone]");
+
     [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")]
     private static partial Regex Email();
 

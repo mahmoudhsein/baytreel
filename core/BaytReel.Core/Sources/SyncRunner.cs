@@ -54,6 +54,7 @@ public sealed class SyncRunner(
     IObjectStorage storage,
     IJobQueue jobs,
     ReaderMapDetector detector,
+    ApiMapDetector apiDetector,
     ITenantContext tenant,
     TimeProvider time,
     IOptions<SyncOptions> options,
@@ -93,7 +94,8 @@ public sealed class SyncRunner(
             }
             else
             {
-                if (source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
+                if ((source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
+                    || (source.Kind == ListingSourceKind.Api && !ApiSourceConfig.IsReaderSetUp(source.Config)))
                 {
                     // Added with its address only: work out where the listings are first.
                     source = await DetectReaderAsync(source, cancellationToken);
@@ -149,6 +151,11 @@ public sealed class SyncRunner(
             fatal = "reader_" + ex.Code;
             logger.LogWarning("Reader map for source {SourceId} couldn't be worked out: {Code}", source.Id, ex.Code);
         }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            // The API key was stored with a key ring this host can't read; the admin adds the source again.
+            fatal = "api_key_unreadable";
+        }
         catch (AiBudgetExceededException)
         {
             fatal = "ai_budget_exceeded";
@@ -160,11 +167,11 @@ public sealed class SyncRunner(
         }
 
         // A map the AI worked out that now reads nothing is worked out again on the next sync.
-        if (source.Kind == ListingSourceKind.Website && ReaderMapDetector.IsDetected(source.Config)
+        if (source.Kind is ListingSourceKind.Website or ListingSourceKind.Api && ReaderMapDetector.IsDetected(source.Config)
             && (fatal is "index_unavailable" or "sitemap_invalid" || (fatal is null && run.Found == 0)))
         {
             var stale = await db.ListingSources.SingleAsync(s => s.Id == source.Id, CancellationToken.None);
-            stale.Config = ReaderMapDetector.ForgetMap(stale.Config);
+            stale.Config = source.Kind == ListingSourceKind.Api ? ApiMapDetector.ForgetMap(stale.Config) : ReaderMapDetector.ForgetMap(stale.Config);
             logger.LogInformation("Reader map for source {SourceId} read nothing; it will be worked out again", source.Id);
         }
 
@@ -201,7 +208,9 @@ public sealed class SyncRunner(
 
     private async Task<ListingSource> DetectReaderAsync(ListingSource source, CancellationToken cancellationToken)
     {
-        var config = await detector.DetectAsync(source, cancellationToken);
+        var config = source.Kind == ListingSourceKind.Api
+            ? await apiDetector.DetectAsync(source, cancellationToken)
+            : await detector.DetectAsync(source, cancellationToken);
         var tracked = await db.ListingSources.SingleAsync(s => s.Id == source.Id, cancellationToken);
         tracked.Config = config;
         await db.SaveChangesAsync(cancellationToken);

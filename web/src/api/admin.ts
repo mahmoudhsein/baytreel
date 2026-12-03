@@ -64,12 +64,14 @@ export interface AdminSource {
   source: SourceHealth
 }
 
-export type SourceKind = 'website' | 'file'
+export type SourceKind = 'api' | 'website' | 'file'
 
-/** A website source starts with its address only; a file source with nothing. */
+/** An API source starts with its address and key, a website with its address, a file source with nothing. */
 export interface CreateSourceInput {
   kind: SourceKind
   websiteUrl?: string
+  apiUrl?: string
+  apiKey?: string
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead'

@@ -43,6 +43,15 @@ public interface ISafeFetcher
 {
     /// <exception cref="FetchException">Refused or failed; HTTP error statuses are returned, not thrown.</exception>
     Task<FetchResult> GetAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A call to an agency's listings API: allow-listed hosts only, the given headers (such as its key)
+    /// and an optional JSON body. Response headers are not returned.
+    /// </summary>
+    /// <exception cref="FetchException">Refused or failed; HTTP error statuses are returned, not thrown.</exception>
+    Task<FetchResult> SendAsync(
+        HttpMethod method, Uri url, IReadOnlyCollection<string> allowedHosts, IReadOnlyDictionary<string, string> headers, byte[]? jsonBody,
+        CancellationToken cancellationToken);
 }
 
 public sealed class SafeFetcher : ISafeFetcher, IDisposable
@@ -101,6 +110,20 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
     public Task<FetchResult> GetAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken) =>
         FetchAsync(url, u => CheckUrl(u, allowedHosts), null, cancellationToken);
 
+    public async Task<FetchResult> SendAsync(
+        HttpMethod method, Uri url, IReadOnlyCollection<string> allowedHosts, IReadOnlyDictionary<string, string> headers, byte[]? jsonBody,
+        CancellationToken cancellationToken)
+    {
+        var all = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase) { ["accept"] = "application/json" };
+        if (jsonBody is not null)
+        {
+            all["content-type"] = "application/json";
+        }
+
+        var result = await FetchAsync(url, u => CheckUrl(u, allowedHosts), all, cancellationToken, method, jsonBody, passAllHeaders: true);
+        return result with { Headers = null };
+    }
+
     /// <summary>
     /// A request a page makes while it is being rendered (its scripts, styles and data calls, which
     /// may be a POST of search filters). Any public host may be asked, since sites load their listings
@@ -119,7 +142,7 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
 
     private async Task<FetchResult> FetchAsync(
         Uri url, Action<Uri> check, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken,
-        HttpMethod? method = null, byte[]? body = null)
+        HttpMethod? method = null, byte[]? body = null, bool passAllHeaders = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_options.Timeout);
@@ -145,7 +168,9 @@ public sealed class SafeFetcher : ISafeFetcher, IDisposable
                             continue;
                         }
 
-                        if (PassedHeaders.Contains(name) || name.StartsWith("x-", StringComparison.OrdinalIgnoreCase))
+                        if (passAllHeaders
+                            ? name is not ("host" or "cookie" or "content-length" or "user-agent")
+                            : PassedHeaders.Contains(name) || name.StartsWith("x-", StringComparison.OrdinalIgnoreCase))
                         {
                             request.Headers.TryAddWithoutValidation(name, value);
                         }

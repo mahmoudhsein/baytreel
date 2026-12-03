@@ -5,6 +5,7 @@ using BaytReel.Core.Data;
 using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Security;
 using BaytReel.Core.Sources;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Verticals;
@@ -63,7 +64,9 @@ public sealed record CreateSourceRequest(
     Dictionary<string, JsonElement>? Config,
     string? PermissionNote,
     int? NightlyHourUtc,
-    string? WebsiteUrl = null);
+    string? WebsiteUrl = null,
+    string? ApiUrl = null,
+    string? ApiKey = null);
 
 public static class SourceErrorCodes
 {
@@ -198,6 +201,7 @@ public static class SourceEndpoints
         IPlatformDb platformDb,
         IEnumerable<IListingSource> readers,
         VerticalRegistry verticals,
+        SecretProtector protector,
         AuditLog audit,
         TimeProvider time,
         CancellationToken cancellationToken)
@@ -220,6 +224,24 @@ public static class SourceEndpoints
             }
         }
 
+        if (kind == ListingSourceKind.Api && config.Count == 0)
+        {
+            // An agency's API: its address and key; the first sync works out how to read it.
+            if (request.ApiKey?.Length > 2000)
+            {
+                errors["apiKey"] = [ValidationCodes.TooLong];
+            }
+            else if (ApiSourceConfig.FromAddress(request.ApiUrl, request.ApiKey, protector) is { } started)
+            {
+                config = started;
+                fromAddress = true;
+            }
+            else
+            {
+                errors["apiUrl"] = [string.IsNullOrWhiteSpace(request.ApiUrl) ? ValidationCodes.Required : ValidationCodes.InvalidUrl];
+            }
+        }
+
         var name = request.Name?.Trim();
         if (string.IsNullOrEmpty(name))
         {
@@ -228,6 +250,9 @@ public static class SourceEndpoints
                 ListingSourceKind.File => "File",
                 ListingSourceKind.Website when config.TryGetValue("baseUrl", out var url) && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var parsed) =>
                     parsed.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? parsed.Host[4..] : parsed.Host,
+                ListingSourceKind.Api when config.TryGetValue("url", out var url) && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var parsed) =>
+                    $"{parsed.Host} API",
+                ListingSourceKind.Api => "API",
                 _ => "Website",
             };
         }
@@ -247,7 +272,8 @@ public static class SourceEndpoints
         {
             errors["kind"] = [ValidationCodes.Unsupported];
         }
-        else if (!fromAddress && !errors.ContainsKey("websiteUrl") && reader.Validate(config) is { Count: > 0 } problems)
+        else if (!fromAddress && !errors.ContainsKey("websiteUrl") && !errors.ContainsKey("apiUrl") && !errors.ContainsKey("apiKey")
+            && reader.Validate(config) is { Count: > 0 } problems)
         {
             errors["config"] = [.. problems];
         }
@@ -283,7 +309,7 @@ public static class SourceEndpoints
             Vertical = vertical,
             Config = config,
             PermissionNote = !string.IsNullOrWhiteSpace(request.PermissionNote) ? request.PermissionNote.Trim()
-                : kind == ListingSourceKind.Website ? SourceErrorCodes.PermissionConfirmedOnCreate
+                : kind is ListingSourceKind.Website or ListingSourceKind.Api ? SourceErrorCodes.PermissionConfirmedOnCreate
                 : null,
             CreatedAt = now,
         };

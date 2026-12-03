@@ -31,12 +31,14 @@ const syncNotice = ref<string | null>(null)
 /** A website is added by its address alone; BaytReel works out how to read it on the first sync. */
 const form = reactive({
   agencyId: '',
-  kind: 'website' as SourceKind,
+  kind: 'api' as SourceKind,
   websiteUrl: '',
+  apiUrl: '',
+  apiKey: '',
 })
 const formErrors = ref<Record<string, string>>({})
 const saving = ref(false)
-const createdNotice = ref<'website' | 'file' | null>(null)
+const createdNotice = ref<SourceKind | null>(null)
 /** The new-source form stays closed until asked for, so the page leads with the sources. */
 const creating = ref(false)
 
@@ -104,13 +106,18 @@ async function submit() {
   saving.value = true
   try {
     const website = form.kind === 'website'
+    const api = form.kind === 'api'
     await createSource(form.agencyId, {
       kind: form.kind,
       websiteUrl: website ? form.websiteUrl.trim() : undefined,
+      apiUrl: api ? form.apiUrl.trim() : undefined,
+      apiKey: api && form.apiKey.trim() ? form.apiKey.trim() : undefined,
     })
     createdNotice.value = form.kind
     creating.value = false
     form.websiteUrl = ''
+    form.apiUrl = ''
+    form.apiKey = ''
     await load()
   } catch (error) {
     formErrors.value = fieldErrorKeys(error)
@@ -251,7 +258,13 @@ async function submit() {
     </div>
 
     <p v-if="createdNotice" class="banner banner-ok" data-test="source-created">
-      {{ createdNotice === 'file' ? t('admin.sources.createdFile') : t('admin.sources.created') }}
+      {{
+        createdNotice === 'file'
+          ? t('admin.sources.createdFile')
+          : createdNotice === 'api'
+            ? t('admin.sources.createdApi')
+            : t('admin.sources.created')
+      }}
     </p>
     <div v-if="agencies.length && !creating">
       <button
@@ -283,10 +296,42 @@ async function submit() {
         <div class="field">
           <label for="source-kind">{{ t('admin.sources.kind') }}</label>
           <select id="source-kind" v-model="form.kind" class="input" data-test="source-kind">
+            <option value="api">{{ t('admin.sources.kinds.api') }}</option>
             <option value="website">{{ t('admin.sources.kinds.website') }}</option>
             <option value="file">{{ t('admin.sources.kinds.file') }}</option>
           </select>
         </div>
+        <template v-if="form.kind === 'api'">
+          <div class="field">
+            <label for="source-api-url">{{ t('admin.sources.apiUrl') }}</label>
+            <input
+              id="source-api-url"
+              v-model="form.apiUrl"
+              class="input"
+              dir="ltr"
+              inputmode="url"
+              placeholder="https://api.agency.com/listings"
+              :aria-invalid="!!formErrors.apiUrl"
+              data-test="source-api-url"
+            />
+            <p v-if="formErrors.apiUrl" class="error-text">{{ t(formErrors.apiUrl) }}</p>
+          </div>
+          <div class="field">
+            <label for="source-api-key">{{ t('admin.sources.apiKey') }}</label>
+            <input
+              id="source-api-key"
+              v-model="form.apiKey"
+              class="input"
+              dir="ltr"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              :aria-invalid="!!formErrors.apiKey"
+              data-test="source-api-key"
+            />
+            <p v-if="formErrors.apiKey" class="error-text">{{ t(formErrors.apiKey) }}</p>
+          </div>
+        </template>
         <div v-if="form.kind === 'website'" class="field">
           <label for="source-url">{{ t('admin.sources.websiteUrl') }}</label>
           <input
@@ -303,7 +348,13 @@ async function submit() {
         </div>
       </div>
       <p class="hint">
-        {{ form.kind === 'file' ? t('admin.sources.fileHint') : t('admin.sources.websiteHint') }}
+        {{
+          form.kind === 'file'
+            ? t('admin.sources.fileHint')
+            : form.kind === 'api'
+              ? t('admin.sources.apiHint')
+              : t('admin.sources.websiteHint')
+        }}
       </p>
       <div class="row">
         <button class="btn btn-primary" type="submit" :disabled="saving">
