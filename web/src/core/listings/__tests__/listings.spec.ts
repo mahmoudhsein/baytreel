@@ -231,5 +231,17 @@ describe('listings', () => {
     expect(findingMessage(finding({ checkCode: 'new_check', field: 'title' }), t, te)).toBe(
       'Check Title.',
     )
+    expect(
+      findingMessage(
+        finding({
+          checkCode: 'ai_mismatch',
+          field: 'attributes.bedrooms',
+          currentValue: '2',
+          params: { quote: '3 bedrooms' },
+        }),
+        t,
+        te,
+      ),
+    ).toBe('Bedrooms says 2, but the text says “3 bedrooms”.')
   })
 })

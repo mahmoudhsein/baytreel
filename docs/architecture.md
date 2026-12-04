@@ -319,6 +319,17 @@ Sync job (nightly per scheduled source, on each upload for `file`, plus on deman
    tagging and embeddings for products that use them (§4.9). Unchanged listings cost nothing.
 7. Record a `sync_runs` row.
 
+*Since Dec 3:* a long sync survives a restart. When the worker stops mid-run (a deploy, a crash), the
+run stays `running` and the job's next attempt goes on with the same run: listings it already stored
+(seen since the run started) aren't fetched again, and discovery goes on from a checkpoint
+(`discovery.json` next to the run's raw pages: the listing links found so far and the next list page,
+saved every 10 list pages and when discovery ends). A new sync job still closes an old running run as
+`interrupted`. Sitemaps nested inside a plain sitemap (a "sitemap" entry in a urlset) are followed.
+Fields a site shows only on its list cards (often Sale or Rent) are read from the card around each
+listing link (`cardFields`, proposed by the AI from two sample cards and kept only when they read
+something); the page's own value wins. REFs are stored without the labels sites put around them
+("Ref:", "REF#", "#", "Reference No.", "المرجع:").
+
 A website source records the agency's permission (`permission_note`); without it the sync refuses to
 read the site. *Since Dec 3:* a platform admin adds a website by its address alone. Adding it is the
 admin's confirmation that the agency agreed to have it read, and that is what is recorded. The source
@@ -504,6 +515,23 @@ Two kinds of checks, run in this order:
    disagreements (description says 3 bedrooms, field says 2), missing details stated in the text,
    wrong category, typos and quality, in the shape of the listing-audit demo. It receives the rule
    findings so it does not repeat them.
+
+*AI review built in Phase 1 (`fix/BaytReel.Fix/AiReview`):* a manager starts it on the review screen
+(`POST /api/fix/ai-review`, optionally a sample of N listings; `GET` shows the latest run). The worker
+(`fix.submit_ai_review`) picks the active listings not yet reviewed unchanged with the current prompt
+(`fix.ai_reviewed_listings` keeps each listing's content hash) and sends them through
+`IAiService.SubmitBatchAsync` as one Message Batch per vertical; the budget is checked for the whole
+batch at batch price (`Ai:BatchPriceRatio`). `fix.collect_ai_review` checks the batch with a growing
+wait (1, 2, 4 ... 30 minutes, up to about a day and a half), reads the results (one `ai_calls` row per
+listing, written once even if read again) and keeps only issues that pass code checks
+(`ListingReviewRules`): the quote must be in the listing's title or description, the field must exist,
+the value must be one the vertical accepts, a number must be written in the quote, a "missing" field
+must be empty, a typo fix must change only a few letters, and fields an open rule finding already covers
+are left out. What survives becomes `likely` findings (`ai_mismatch`, `ai_missing_detail`, `ai_typo`,
+source `ai`, the quote in `params`), reconciled per reviewed listing like rule findings: still found
+stays, no longer found is resolved, rejected or accepted is never raised again. The task is
+`fix.check_listing`; its prompt gets field names and allowed values in the task text and the listing's
+own content in data blocks.
 
 **Near-duplicates** are a separate step (they compare listings, not one listing):
 

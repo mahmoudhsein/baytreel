@@ -48,6 +48,9 @@ public sealed partial class ReaderMapDetector(
 
     private static readonly string[] CoreFields = ["ref", "title", "dealType", "category", "price", "location", "description", "photos"];
 
+    /// <summary>What a list card may fill in for its listing page; a card's text is too short for the rest.</summary>
+    private static readonly string[] CardFieldNames = ["ref", "title", "dealType", "category", "price", "location"];
+
     internal static readonly AiTask<PagesAnswer> PagesTask = new()
     {
         Name = "core.detect_listing_pages",
@@ -75,7 +78,7 @@ public sealed partial class ReaderMapDetector(
     internal static readonly AiTask<FieldsAnswer> FieldsTask = new()
     {
         Name = "core.detect_listing_fields",
-        PromptVersion = "v1",
+        PromptVersion = "v2",
         Urgency = AiUrgency.Bulk,
         MaxTokens = 3000,
         Effort = AiEffort.Medium,
@@ -88,7 +91,10 @@ public sealed partial class ReaderMapDetector(
             Fields: ref (the listing's reference code), title, dealType (sale or rent wording), category (apartment,
             villa, land...), price, location (area name), description, photos (the gallery images; use the attribute
             holding the image URL). Attributes: the vertical attribute names listed in the "attributes" data block.
-            For dealTypeMap, give the site's wording for sale and for rent if you see it.
+            For dealTypeMap, give the site's wording for sale and for rent if you see it (on the pages or the cards).
+            You may also get listing cards: the tiles a list page shows for listings ("listing_card_N" blocks). For
+            fields the listing pages don't show but the cards do (often dealType), give cardFields: selectors that
+            find the value inside a card, relative to the card. Leave cardFields empty when the pages show everything.
             Never give selectors for agent, owner or contact details (names, phone numbers, emails). Leave out any field
             you can't find; don't guess.
             """,
@@ -96,10 +102,11 @@ public sealed partial class ReaderMapDetector(
             {"type":"object","properties":{
               "fields":{"type":"array","items":{"$ref":"#/$defs/selector"}},
               "attributes":{"type":"array","items":{"$ref":"#/$defs/selector"}},
+              "cardFields":{"type":"array","items":{"$ref":"#/$defs/selector"}},
               "dealTypeMap":{"type":"array","items":{"type":"object","properties":{
                 "siteWord":{"type":"string"},"dealType":{"type":"string","enum":["sale","rent"]}},
                 "required":["siteWord","dealType"],"additionalProperties":false}}
-            },"required":["fields","attributes","dealTypeMap"],"additionalProperties":false,
+            },"required":["fields","attributes","cardFields","dealTypeMap"],"additionalProperties":false,
             "$defs":{"selector":{"type":"object","properties":{
               "name":{"type":"string"},"selector":{"type":"string"},
               "attribute":{"type":["string","null"]},"pattern":{"type":["string","null"]}},
@@ -113,7 +120,7 @@ public sealed partial class ReaderMapDetector(
 
     internal sealed record DealWord(string SiteWord, string DealType);
 
-    internal sealed record FieldsAnswer(List<SelectorAnswer> Fields, List<SelectorAnswer> Attributes, List<DealWord> DealTypeMap);
+    internal sealed record FieldsAnswer(List<SelectorAnswer> Fields, List<SelectorAnswer> Attributes, List<DealWord> DealTypeMap, List<SelectorAnswer>? CardFields = null);
 
     /// <summary>Failures that a site showing its listings only through JavaScript gives when read plainly.</summary>
     private static readonly string[] RenderMayHelp = ["no_links", "home_unreadable", "no_listing_pages", "no_sample_pages", "fields_not_found"];
@@ -146,7 +153,8 @@ public sealed partial class ReaderMapDetector(
         // 1. Candidate links: the sitemap first, then the home page.
         var (sitemapUrl, sitemapLinks) = await ReadSitemapAsync(baseUrl, hosts, robots, sitemapHints, cancellationToken);
         var failures = new FetchFailures();
-        var homeLinks = await LinksAsync(baseUrl, hosts, robots, render, cancellationToken, failures);
+        string? homeHtml = null;
+        var homeLinks = await LinksAsync(baseUrl, hosts, robots, render, cancellationToken, failures, h => homeHtml = h);
         var candidates = sitemapLinks.Concat(homeLinks).Distinct().Take(MaxCandidates).ToList();
         if (candidates.Count == 0)
         {
@@ -185,6 +193,8 @@ public sealed partial class ReaderMapDetector(
         }
 
         string? indexUrl = null;
+        string? indexHtml = null;
+        Uri? indexPage = null;
         List<Uri> listings;
         if (pages.UseSitemap && sitemapUrl is not null && Matching(pattern, sitemapLinks).Count >= 3)
         {
@@ -198,10 +208,12 @@ public sealed partial class ReaderMapDetector(
             {
                 listings = Matching(pattern, homeLinks);
                 indexUrl = listings.Count >= 3 ? "/" : null;
+                (indexHtml, indexPage) = (homeHtml, baseUrl);
             }
             else
             {
-                listings = Matching(pattern, await LinksAsync(firstIndex, hosts, robots, render, cancellationToken));
+                listings = Matching(pattern, await LinksAsync(firstIndex, hosts, robots, render, cancellationToken, html: h => indexHtml = h));
+                indexPage = firstIndex;
             }
 
             if (indexUrl is null || listings.Count < 3)
@@ -230,6 +242,18 @@ public sealed partial class ReaderMapDetector(
             throw new ReaderDetectionException("no_sample_pages", "No listing page could be read.");
         }
 
+        // The cards of the sample listings on the list page, wrapped as small documents to try selectors on.
+        var cards = new List<(Uri Url, string Html)>();
+        if (indexHtml is not null && indexPage is not null)
+        {
+            using var indexDocument = Parser.ParseDocument(indexHtml);
+            cards = WebsiteSource.ListingCards(indexDocument, indexPage, pattern)
+                .Where(c => c.Card.LocalName != "a" || c.Card.Children.Length > 0)
+                .Take(2)
+                .Select(c => (c.Url, $"<html><body>{c.Card.OuterHtml}</body></html>"))
+                .ToList();
+        }
+
         var vertical = verticals.Get(source.Vertical);
         var attributeNames = vertical.Attributes.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
         var fields = (await ai.RunAsync(FieldsTask, new AiRequest
@@ -240,12 +264,15 @@ public sealed partial class ReaderMapDetector(
             [
                 new AiData("attributes", string.Join(", ", attributeNames)),
                 .. samples.Select((s, i) => new AiData($"listing_page_{i + 1}", Reduce(s.Html))),
+                .. cards.Select((c, i) => new AiData($"listing_card_{i + 1}", Reduce(c.Html))),
             ],
         }, cancellationToken)).Output;
 
         // 4. Keep only what reads a value on the sample pages.
         var keptFields = Keep(fields.Fields.Where(f => CoreFields.Contains(f.Name)), samples, photos: true);
         var keptAttributes = Keep(fields.Attributes.Where(a => attributeNames.Contains(a.Name)), samples, photos: false);
+        // Card fields only for what the pages don't give, and only when they read something on the sample cards.
+        var keptCardFields = Keep((fields.CardFields ?? []).Where(f => CardFieldNames.Contains(f.Name) && !keptFields.ContainsKey(f.Name)), cards, photos: false);
         if (!keptFields.ContainsKey("title") && !keptFields.ContainsKey("ref"))
         {
             throw new ReaderDetectionException("fields_not_found", "Neither the title nor the REF could be read on the sample pages.");
@@ -271,6 +298,12 @@ public sealed partial class ReaderMapDetector(
 
         config.Remove("sitemapUrl");
         config.Remove("indexUrls");
+        config.Remove("cardFields");
+        if (keptCardFields.Count > 0)
+        {
+            config["cardFields"] = JsonSerializer.SerializeToElement(keptCardFields, Common.JsonDefaults.Options);
+        }
+
         if (indexUrl is null)
         {
             config["sitemapUrl"] = JsonSerializer.SerializeToElement(sitemapUrl!.AbsoluteUri);
@@ -431,19 +464,21 @@ public sealed partial class ReaderMapDetector(
     }
 
     private async Task<List<Uri>> LinksAsync(
-        Uri page, List<string> hosts, RobotsRules robots, bool render, CancellationToken cancellationToken, FetchFailures? failures = null)
+        Uri page, List<string> hosts, RobotsRules robots, bool render, CancellationToken cancellationToken, FetchFailures? failures = null,
+        Action<string>? html = null)
     {
         if (!robots.Allows(page.PathAndQuery))
         {
             return [];
         }
 
-        if (await TryFetchAsync(page, hosts, render, cancellationToken, why => failures?.Home = why) is not { } html)
+        if (await TryFetchAsync(page, hosts, render, cancellationToken, why => failures?.Home = why) is not { } text)
         {
             return [];
         }
 
-        using var document = Parser.ParseDocument(html);
+        html?.Invoke(text);
+        using var document = Parser.ParseDocument(text);
         return document.QuerySelectorAll("a[href]")
             .Select(a => Uri.TryCreate(page, a.GetAttribute("href"), out var link) ? link : null)
             .OfType<Uri>()

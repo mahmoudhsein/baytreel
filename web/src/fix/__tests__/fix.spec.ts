@@ -229,8 +229,7 @@ describe('Fix review', () => {
     const empty = { items: [], total: 0, page: 1, pageSize: 50 }
     answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
     answers['GET /api/fix/queue?kind=confirmed&page=1'] = () => json(200, empty)
-    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
-      json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () => json(200, empty)
     answers['POST /api/fix/bulk-approve'] = () => {
       open = 0
       return json(200, { batchId: 'b1', approved: 312 })
@@ -274,8 +273,7 @@ describe('Fix review', () => {
       })
     const empty = { items: [], total: 0, page: 1, pageSize: 50 }
     answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
-    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
-      json(200, empty)
+    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () => json(200, empty)
 
     const { wrapper } = await mountView(FixQueueView, '/fix/review')
     await wrapper.find('[data-test=kind-confirmed]').trigger('click')
@@ -585,5 +583,77 @@ describe('Fix review', () => {
       '/fix/duplicates?group=g1',
     )
     expect(wrapper.find('[data-test=reject]').exists()).toBe(false)
+  })
+
+  it('starts an AI review on a sample for managers and shows how it goes', async () => {
+    signIn('manager')
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50 })
+    const done = {
+      id: 'r1',
+      status: 'done',
+      limit: null,
+      listings: 120,
+      unchanged: 30,
+      raised: 14,
+      failed: 2,
+      error: null,
+      requestedByName: 'Rana Khoury',
+      requestedAt: '2026-12-02T10:00:00Z',
+      submittedAt: '2026-12-02T10:01:00Z',
+      completedAt: '2026-12-02T11:00:00Z',
+    }
+    answers['GET /api/fix/ai-review'] = () => json(200, { latest: done })
+    answers['POST /api/fix/ai-review'] = () =>
+      json(200, { ...done, id: 'r2', status: 'queued', limit: 25, listings: 0, completedAt: null })
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+
+    const card = wrapper.find('[data-test=ai-review]')
+    expect(card.find('[data-test=ai-review-status]').text()).toContain(
+      '120 listings checked, 14 new findings',
+    )
+    expect(card.text()).toContain('30 listings were skipped')
+    expect(card.text()).toContain('2 listings got no answer')
+
+    await card.find('[data-test=ai-review-limit]').setValue('25')
+    await card.find('[data-test=ai-review-start]').trigger('click')
+    await flushPromises()
+
+    expect(last()).toEqual({ key: 'POST /api/fix/ai-review', body: { limit: 25 } })
+    expect(wrapper.find('[data-test=ai-review-status]').text()).toContain(
+      'Getting the listings ready',
+    )
+    expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(false)
+  })
+
+  it('shows agents the AI review without the start button, and why one stopped', async () => {
+    signIn('agent')
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50 })
+    answers['GET /api/fix/ai-review'] = () =>
+      json(200, {
+        latest: {
+          id: 'r1',
+          status: 'failed',
+          limit: null,
+          listings: 0,
+          unchanged: 0,
+          raised: 0,
+          failed: 0,
+          error: 'ai_budget_exceeded',
+          requestedByName: null,
+          requestedAt: '2026-12-02T10:00:00Z',
+          submittedAt: null,
+          completedAt: '2026-12-02T10:00:10Z',
+        },
+      })
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+
+    expect(wrapper.find('[data-test=ai-review-status]').text()).toContain(
+      'monthly AI budget is used up',
+    )
+    expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(false)
   })
 })

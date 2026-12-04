@@ -28,4 +28,37 @@ public sealed class FakeAiProvider : IAiProvider
 
         return Task.FromResult(answer(request));
     }
+
+    /// <summary>Batches the fake sent, by id: each request answered from the queue right away, in order.</summary>
+    public ConcurrentDictionary<string, List<AiProviderBatchResult>> Batches { get; } = new();
+
+    /// <summary>When false, batches stay "in progress" until set back to true.</summary>
+    public bool BatchesEnded { get; set; } = true;
+
+    public Task<string> SubmitBatchAsync(IReadOnlyList<AiProviderBatchItem> items, CancellationToken cancellationToken)
+    {
+        var results = new List<AiProviderBatchResult>();
+        foreach (var item in items)
+        {
+            Requests.Enqueue(item.Request);
+            results.Add(_answers.TryDequeue(out var answer)
+                ? new AiProviderBatchResult(item.CustomId, answer(item.Request), null)
+                : new AiProviderBatchResult(item.CustomId, null, "errored"));
+        }
+
+        var id = "batch_" + Guid.NewGuid().ToString("N");
+        Batches[id] = results;
+        return Task.FromResult(id);
+    }
+
+    public Task<bool> IsBatchEndedAsync(string batchId, CancellationToken cancellationToken) => Task.FromResult(BatchesEnded);
+
+    public async IAsyncEnumerable<AiProviderBatchResult> BatchResultsAsync(string batchId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        foreach (var result in Batches[batchId])
+        {
+            yield return result;
+        }
+    }
 }

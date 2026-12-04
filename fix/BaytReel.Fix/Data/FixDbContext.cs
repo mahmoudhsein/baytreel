@@ -1,5 +1,6 @@
 using BaytReel.Core.Data;
 using BaytReel.Core.Tenancy;
+using BaytReel.Fix.AiReview;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,10 @@ public sealed class FixDbContext(DbContextOptions<FixDbContext> options, ITenant
     public DbSet<Proposal> Proposals => Set<Proposal>();
 
     public DbSet<FixExport> Exports => Set<FixExport>();
+
+    public DbSet<AiReviewRun> AiReviewRuns => Set<AiReviewRun>();
+
+    public DbSet<AiReviewedListing> AiReviewedListings => Set<AiReviewedListing>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
