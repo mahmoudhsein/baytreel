@@ -15,9 +15,10 @@ type Tab = (typeof tabs)[number]
 const fieldsByTab: Record<Tab, string[]> = {
   brand: ['displayNameEn', 'displayNameAr', 'primaryColor'],
   contacts: ['officePhones', 'whatsAppNumber', 'website', 'addressLine'],
-  rules: ['refPattern'],
+  rules: ['refPattern', 'outdatedAfterMonths'],
 }
 const MAX_PHONES = 5
+const DEFAULT_OUTDATED_MONTHS = 6
 
 const active = ref<Tab>('brand')
 const loading = ref(true)
@@ -35,6 +36,8 @@ const form = reactive({
   website: '',
   addressLine: '',
   refPattern: '',
+  outdatedCheck: true,
+  outdatedMonths: DEFAULT_OUTDATED_MONTHS,
 })
 
 const readOnly = computed(() => !auth.canManageAgency)
@@ -50,6 +53,9 @@ function fill(profile: AgencyProfile) {
   form.website = profile.website ?? ''
   form.addressLine = profile.addressLine ?? ''
   form.refPattern = profile.refPattern ?? ''
+  const months = profile.outdatedAfterMonths ?? DEFAULT_OUTDATED_MONTHS
+  form.outdatedCheck = months > 0
+  form.outdatedMonths = months > 0 ? months : DEFAULT_OUTDATED_MONTHS
 }
 
 const orNull = (value: string) => value.trim() || null
@@ -80,6 +86,7 @@ async function save() {
         website: orNull(form.website),
         addressLine: orNull(form.addressLine),
         refPattern: orNull(form.refPattern),
+        outdatedAfterMonths: form.outdatedCheck ? Number(form.outdatedMonths) : 0,
       }),
     )
     saved.value = true
@@ -290,6 +297,31 @@ async function save() {
               {{ t('settings.profile.refPatternInvalid') }}
             </p>
           </div>
+          <div class="field">
+            <label class="check">
+              <input v-model="form.outdatedCheck" type="checkbox" data-test="outdated-check" />
+              {{ t('settings.profile.outdatedCheck') }}
+            </label>
+            <div v-if="form.outdatedCheck" class="row">
+              <label for="outdated-months">{{ t('settings.profile.outdatedAfter') }}</label>
+              <input
+                id="outdated-months"
+                v-model.number="form.outdatedMonths"
+                class="input months num"
+                type="number"
+                min="1"
+                max="60"
+                inputmode="numeric"
+                :aria-invalid="!!fieldErrors.outdatedAfterMonths"
+                data-test="outdated-months"
+              />
+              <span>{{ t('settings.profile.months') }}</span>
+            </div>
+            <p class="hint">{{ t('settings.profile.outdatedHint') }}</p>
+            <p v-if="fieldErrors.outdatedAfterMonths" class="error-text" data-test="outdated-error">
+              {{ t(fieldErrors.outdatedAfterMonths) }}
+            </p>
+          </div>
         </template>
       </fieldset>
 
@@ -337,6 +369,17 @@ fieldset {
 
 .hex {
   max-inline-size: 10rem;
+}
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.months {
+  max-inline-size: 6rem;
 }
 
 .input.code {

@@ -51,9 +51,6 @@ public sealed class CheckOptions
     /// <summary>A monthly rent above this looks like a sale.</summary>
     public long RentMaxPrice { get; set; } = 15_000;
 
-    /// <summary>Active listings listed longer ago than this ask a person to verify availability.</summary>
-    public int OutdatedAfterDays { get; set; } = 180;
-
     /// <summary>A first photo shared by at least this many listings is a template image, not the property.</summary>
     public int SharedCoverMinListings { get; set; } = 5;
 
@@ -118,6 +115,12 @@ public sealed class CheckContext
 
     /// <summary>Near-duplicate group of each listing that is in one (see <see cref="NearDuplicates"/>).</summary>
     public IReadOnlyDictionary<Guid, DuplicateGroup> DuplicateGroups { get; init; } = new Dictionary<Guid, DuplicateGroup>();
+
+    /// <summary>
+    /// The agency's setting (<c>AgencyProfile.OutdatedAfterMonths</c>): active listings listed longer ago than this
+    /// many months ask a person to verify they're still available; 0 turns that off.
+    /// </summary>
+    public int OutdatedAfterMonths { get; init; } = 6;
 
     /// <summary>Location, category and deal type: the comparison group of a listing.</summary>
     public static string GroupKey(Listing listing) =>

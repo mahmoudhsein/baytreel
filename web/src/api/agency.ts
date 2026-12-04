@@ -25,6 +25,8 @@ export interface AgencyProfile {
   whatsAppNumber: string | null
   addressLine: string | null
   refPattern: string | null
+  /** Listings listed longer ago than this many months get a "still available?" check; 0 turns it off. */
+  outdatedAfterMonths?: number
 }
 
 export const getAgencyProfile = () => getJson<AgencyProfile>('/api/agency/profile')

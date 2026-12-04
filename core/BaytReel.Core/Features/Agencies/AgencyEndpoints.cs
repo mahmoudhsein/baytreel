@@ -24,11 +24,12 @@ public sealed record AgencyProfileDto(
     IReadOnlyList<string>? OfficePhones,
     string? WhatsAppNumber,
     string? AddressLine,
-    string? RefPattern)
+    string? RefPattern,
+    int? OutdatedAfterMonths = null)
 {
     public static AgencyProfileDto From(AgencyProfile p) => new(
         p.DisplayNameEn, p.DisplayNameAr, p.PrimaryColor, p.Website,
-        p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.RefPattern);
+        p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.RefPattern, p.OutdatedAfterMonths);
 }
 
 /// <summary>The current agency (X-Agency-Id) and its profile.</summary>
@@ -132,6 +133,19 @@ public static partial class AgencyEndpoints
         if (profile.RefPattern is not null && !RefPatterns.IsValid(profile.RefPattern))
         {
             errors["refPattern"] = [ValidationCodes.Unsupported];
+        }
+
+        // Left out (an older client): kept as it is. 0 turns the check off.
+        if (request.OutdatedAfterMonths is { } months)
+        {
+            if (months is < 0 or > AgencyProfile.MaxOutdatedAfterMonths)
+            {
+                errors["outdatedAfterMonths"] = [ValidationCodes.OutOfRange];
+            }
+            else
+            {
+                profile.OutdatedAfterMonths = months;
+            }
         }
 
         if (errors.Count > 0)

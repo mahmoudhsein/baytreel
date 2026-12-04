@@ -78,6 +78,11 @@ public class AgencyTests(ApiFixture fixture)
         Assert.Equal("منازل الأرز", profile!.DisplayNameAr);
         Assert.Equal(["+9611123456"], profile.OfficePhones);
         Assert.Equal("+96171123456", profile.WhatsAppNumber);
+        // Not sent: the default stays.
+        Assert.Equal(6, profile.OutdatedAfterMonths);
+
+        (await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { outdatedAfterMonths = 0 })).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await agency.Owner.GetFromJsonAsync<AgencyProfileDto>("/api/agency/profile"))!.OutdatedAfterMonths);
 
         using var scope = _factory.Services.CreateScope();
         await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
@@ -97,6 +102,16 @@ public class AgencyTests(ApiFixture fixture)
         var response = await agency.Owner.PutAsJsonAsync("/api/agency/profile", new Dictionary<string, string> { [field] = value });
 
         await response.AssertValidationErrorAsync(field, code);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsAnOutdatedAgeOutOfRange()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+
+        var response = await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { outdatedAfterMonths = 61 });
+
+        await response.AssertValidationErrorAsync("outdatedAfterMonths", ValidationCodes.OutOfRange);
     }
 
     [Fact]

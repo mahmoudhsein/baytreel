@@ -424,6 +424,10 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("office_phones");
 
+                    b.Property<int>("OutdatedAfterMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("outdated_after_months");
+
                     b.Property<string>("PrimaryColor")
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)")

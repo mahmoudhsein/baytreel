@@ -525,8 +525,10 @@ Two kinds of checks, run in this order:
      used as written, so such listings still get a suggestion. A habit at least half of the agency's
      titles share (keyword lists, the REF in every title) is its house style and isn't raised per
      listing (`HouseStyleShare`); "repeated words" means a word written twice in a row.
-   - *Possibly outdated* (`verify`): not updated for N days (default 180) while still active, or
-     the description mentions a past date or "available from" in the past.
+   - *Possibly outdated* (`verify`): listed longer ago than the agency's setting while still active,
+     or the description mentions a past date or "available from" in the past. The age is the agency's
+     own choice, in months (`AgencyProfile.OutdatedAfterMonths`, Settings → Rules; default 6, 0 turns
+     the check off).
    - *Exact duplicate*: same normalised REF twice.
 2. **AI review** (`fix.check_listing`): reads title, fields and description together and reports
    disagreements (description says 3 bedrooms, field says 2), missing details stated in the text,
