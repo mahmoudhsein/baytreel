@@ -29,7 +29,7 @@ public sealed class AiReviewTests(ApiFixture fixture)
         return await work(scope.ServiceProvider);
     }
 
-    private Task<Guid> UpsertAsync(Guid agencyId, ListingSource source, string reference, string title, string description, int? bedrooms) =>
+    private Task<Guid> UpsertAsync(Guid agencyId, ListingSource source, string reference, string title, string description, int? bedrooms, int? floor = null) =>
         InAgencyAsync(agencyId, async services =>
         {
             // Listings are reviewed (and answered) in id order, and ids follow the clock.
@@ -45,7 +45,8 @@ public sealed class AiReviewTests(ApiFixture fixture)
                 PriceCurrency = "USD",
                 PricePeriod = PricePeriod.Total,
                 Location = "Achrafieh",
-                Attributes = bedrooms is null ? [] : new() { ["bedrooms"] = JsonSerializer.SerializeToElement(bedrooms) },
+                Attributes = new[] { ("bedrooms", bedrooms), ("floor", floor) }.Where(a => a.Item2 is not null)
+                    .ToDictionary(a => a.Item1, a => JsonSerializer.SerializeToElement(a.Item2)),
             };
             var result = await services.GetRequiredService<ListingStore>()
                 .UpsertFromSourceAsync(source, new SourceItem(reference, $"https://agency.example/p/{reference}", null, content), default);
@@ -80,7 +81,7 @@ public sealed class AiReviewTests(ApiFixture fixture)
         });
         var first = await UpsertAsync(agency.Id, source, "AR1", "Apartmnt for sale in Achrafieh", "Bright flat with 3 bedrooms on the 5th floor. Spacious.", 2);
         var second = await UpsertAsync(agency.Id, source, "AR2", "Apartment for sale in Achrafieh", "Nice flat.", 2);
-        var third = await UpsertAsync(agency.Id, source, "AR3", "Villa in Broummana", "Villa with garden.", null);
+        var third = await UpsertAsync(agency.Id, source, "AR3", "Villa in Broummana", "Villa with garden.", null, floor: 0);
         // A rule already reported the price: the AI's word on it is left out.
         await InAgencyAsync(agency.Id, async services =>
         {
@@ -110,7 +111,8 @@ public sealed class AiReviewTests(ApiFixture fixture)
               {"type":"mismatch","field":"price_amount","quote":"Bright flat","suggestedValue":"300000"},
               {"type":"missing_detail","field":"attributes.size_sqm","quote":"Spacious","suggestedValue":"200"},
               {"type":"mismatch","field":"category","quote":"a lovely villa","suggestedValue":"Villa"},
-              {"type":"missing_detail","field":"attributes.owner_phone","quote":"Bright flat","suggestedValue":"03 123 456"}]}
+              {"type":"missing_detail","field":"attributes.owner_phone","quote":"Bright flat","suggestedValue":"03 123 456"},
+              {"type":"missing_detail","field":"attributes.view","quote":"Bright flat","suggestedValue":"Bright"}]}
             """);
         _factory.Ai.Answer("""{"issues":[]}""");
         _factory.Ai.Answer("not json");
@@ -141,6 +143,20 @@ public sealed class AiReviewTests(ApiFixture fixture)
         (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{typo.Id}/decision", new { action = "reject" })).EnsureSuccessStatusCode();
         await UpsertAsync(agency.Id, source, "AR1", "Apartmnt for sale in Achrafieh", "Bright flat with 3 bedrooms. Spacious.", 2);
 
+        // A missing-detail finding raised before for a field no listing carries is resolved by the next run.
+        var parking = await InAgencyAsync(agency.Id, async services =>
+        {
+            var db = services.GetRequiredService<CoreDbContext>();
+            var f = new Finding
+            {
+                Id = Guid.NewGuid(), ListingId = second, CheckCode = ListingReviewRules.MissingDetail, Kind = FindingKind.Likely, Severity = FindingSeverity.Missing,
+                Source = FindingSource.Ai, Field = "attributes.parking_spaces", SuggestedValue = "2", Fingerprint = "old-parking", CreatedAt = DateTimeOffset.UtcNow,
+            };
+            db.Findings.Add(f);
+            await db.SaveChangesAsync();
+            return f.Id;
+        });
+
         // Only the changed listing and the one without an answer go again.
         var again = (await (await agency.Owner.PostAsJsonAsync("/api/fix/ai-review", new { })).Content.ReadFromJsonAsync<AiReviewRunResponse>(JsonDefaults.Options))!;
         _factory.Ai.Answer("""
@@ -154,6 +170,8 @@ public sealed class AiReviewTests(ApiFixture fixture)
         var second2 = (await agency.Owner.GetFromJsonAsync<AiReviewOverview>("/api/fix/ai-review", JsonDefaults.Options))!.Latest!;
         Assert.Equal((AiReviewStatus.Done, 2, 1, 0, 0), (second2.Status, second2.Listings, second2.Unchanged, second2.Raised, second2.Failed));
         var after = await AiFindingsAsync(agency.Id);
+        Assert.Equal(FindingStatus.Resolved, after.Single(f => f.Id == parking).Status);
+        after = after.Where(f => f.Id != parking).ToList();
         Assert.Equal(
             [("ai_mismatch", FindingStatus.Open), ("ai_missing_detail", FindingStatus.Resolved), ("ai_typo", FindingStatus.Rejected)],
             after.Select(f => (f.CheckCode, f.Status)));

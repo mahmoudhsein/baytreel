@@ -49,6 +49,7 @@ public sealed class SubmitAiReviewHandler(
             .Where(l => l.Status == ListingStatus.Active)
             .OrderBy(l => l.Id)
             .ToListAsync(cancellationToken);
+        await AiReviewFields.ResolveUncarriedAsync(core, FieldsInUse.Of(active.Select(l => ((IEnumerable<string>)l.Attributes.Keys, true))), time.GetUtcNow(), cancellationToken);
         var changed = active.Where(l => reviewed.GetValueOrDefault(l.Id) != l.ContentHash).ToList();
         var listings = changed.Take(run.Limit ?? int.MaxValue).ToList();
         run.Unchanged = active.Count - changed.Count;
@@ -245,6 +246,7 @@ public sealed class CollectAiReviewHandler(
                 .ToListAsync(cancellationToken))
             .ToLookup(f => f.ListingId);
 
+        var inUse = await AiReviewFields.InUseAsync(core, cancellationToken);
         var now = time.GetUtcNow();
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
         var (raised, failed) = (0, 0);
@@ -261,7 +263,7 @@ public sealed class CollectAiReviewHandler(
                 continue;
             }
 
-            var drafts = ListingReviewRules.Check(listing, answer, verticals.Get(listing.Vertical), reported.GetValueOrDefault(listingId) ?? new HashSet<string>());
+            var drafts = ListingReviewRules.Check(listing, answer, verticals.Get(listing.Vertical), reported.GetValueOrDefault(listingId) ?? new HashSet<string>(), inUse);
             var produced = new HashSet<string>(StringComparer.Ordinal);
             foreach (var draft in drafts)
             {
@@ -334,4 +336,37 @@ public sealed class CollectAiReviewHandler(
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{draft.Code}|{Version}|{draft.Field}|{draft.SuggestedValue}")));
 
     private static string? Cut(string? value) => value is { Length: > 1000 } ? value[..1000] : value;
+}
+
+/// <summary>Which optional fields the agency's listings carry (<see cref="FieldsInUse"/>), for the AI review's missing-detail filter.</summary>
+internal static class AiReviewFields
+{
+    public static async Task<IReadOnlySet<string>> InUseAsync(CoreDbContext core, CancellationToken cancellationToken)
+    {
+        var attributes = await core.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active)
+            .Select(l => l.Attributes).ToListAsync(cancellationToken);
+        return FieldsInUse.Of(attributes.Select(a => ((IEnumerable<string>)a.Keys, true)));
+    }
+
+    /// <summary>
+    /// Resolves open AI "missing detail" findings for fields no listing of the agency carries, such as ones raised
+    /// before this filter existed. Nothing on a listing changes.
+    /// </summary>
+    public static async Task ResolveUncarriedAsync(CoreDbContext core, IReadOnlySet<string> inUse, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var open = await core.Findings
+            .Where(f => f.Source == FindingSource.Ai && f.Status == FindingStatus.Open && f.CheckCode == ListingReviewRules.MissingDetail)
+            .ToListAsync(cancellationToken);
+        var stale = open.Where(f => f.Field is not null && !FieldsInUse.Covers(inUse, f.Field)).ToList();
+        foreach (var finding in stale)
+        {
+            finding.Status = FindingStatus.Resolved;
+            finding.ClosedAt = now;
+        }
+
+        if (stale.Count > 0)
+        {
+            await core.SaveChangesAsync(cancellationToken);
+        }
+    }
 }

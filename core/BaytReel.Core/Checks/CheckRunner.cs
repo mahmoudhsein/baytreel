@@ -162,6 +162,7 @@ public sealed class CheckRunner(
             }),
             Prices = prices.ToDictionary(p => p.Key, p => (Median(p.Value), p.Value.Count)),
             DuplicateGroups = NearDuplicates.Find(active, verticals, options),
+            FieldsInUse = Checks.FieldsInUse.Of(listings),
         };
 
         static void Add(Dictionary<string, List<double>> groups, string key, double value)

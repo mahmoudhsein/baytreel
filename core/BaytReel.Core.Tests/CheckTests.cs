@@ -112,10 +112,13 @@ public sealed class CheckTests(ApiFixture fixture)
         var listing = Apartment(size: null, bedrooms: null, floor: null);
         listing.Photos.Clear();
 
-        var fields = Run(listing).Where(f => f.Code == "missing_field").Select(f => f.Draft).ToList();
+        // Another listing of the agency carries these fields, so the site has them.
+        var fields = Run([listing, Apartment(@ref: "CD100002")], listing).Where(f => f.Code == "missing_field").Select(f => f.Draft).ToList();
 
         Assert.All(fields, f => Assert.Equal((FindingKind.Confirmed, FindingSeverity.Missing), (f.Kind, f.Severity)));
         Assert.Equal(["attributes.bedrooms", "attributes.floor", "attributes.size_sqm", "photos"], fields.Select(f => f.Field).Order());
+        // No listing of the agency has them: its source doesn't carry those fields, so nothing is asked.
+        Assert.DoesNotContain(Run(listing), f => f.Code == "missing_field");
     }
 
     [Fact]
@@ -129,7 +132,7 @@ public sealed class CheckTests(ApiFixture fixture)
         var villa = Apartment(floor: null);
         villa.Attributes["property_type"] = JsonSerializer.SerializeToElement("villa");
 
-        var floor = Assert.Single(Run(stated), f => f.Draft.Field == "attributes.floor").Draft;
+        var floor = Assert.Single(Run([stated, Apartment(@ref: "CD100002")], stated), f => f.Draft.Field == "attributes.floor").Draft;
 
         Assert.Equal((FindingKind.Likely, "3"), (floor.Kind, floor.SuggestedValue));
         Assert.DoesNotContain(Run(land), f => f.Draft.Field == "attributes.floor");
@@ -354,7 +357,8 @@ public sealed class CheckTests(ApiFixture fixture)
         var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
         var forListing = await viewer.GetFromJsonAsync<List<FindingResponse>>($"/api/listings/{listing.Id}/findings", JsonDefaults.Options);
         Assert.Equal("deal_type_price", forListing![0].CheckCode);
-        Assert.Contains(forListing, f => f.CheckCode == "missing_field" && f.Field == "attributes.bedrooms");
+        // No listing of this agency has bedrooms, so its source doesn't carry them: not asked for.
+        Assert.DoesNotContain(forListing, f => f.CheckCode == "missing_field" && f.Field == "attributes.bedrooms");
 
         var confirmed = await viewer.GetFromJsonAsync<FindingPage>("/api/findings?kind=confirmed&severity=serious", JsonDefaults.Options);
         var item = Assert.Single(confirmed!.Items);

@@ -218,30 +218,36 @@ public sealed partial class MissingFieldsRule : IListingRule
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        var type = Re.PropertyType(l);
-        if (l.PriceAmount is null)
-        {
-            yield return Missing("price_amount");
-        }
+        // Only fields the agency's listings carry: a site with no Floor field isn't asked for a floor (FieldsInUse).
+        return Drafts().Where(d => context.Carries(d.Field!));
 
-        if (type == "land" ? Re.Int(l, "land_sqm") is null && Re.Int(l, "size_sqm") is null : Re.Int(l, "size_sqm") is null)
+        IEnumerable<FindingDraft> Drafts()
         {
-            yield return Missing(type == "land" ? "attributes.land_sqm" : "attributes.size_sqm");
-        }
+            var type = Re.PropertyType(l);
+            if (l.PriceAmount is null)
+            {
+                yield return Missing("price_amount");
+            }
 
-        if (Re.IsResidential(type) && Re.Int(l, "bedrooms") is null)
-        {
-            yield return Missing("attributes.bedrooms");
-        }
+            if (type == "land" ? Re.Int(l, "land_sqm") is null && Re.Int(l, "size_sqm") is null : Re.Int(l, "size_sqm") is null)
+            {
+                yield return Missing(type == "land" ? "attributes.land_sqm" : "attributes.size_sqm");
+            }
 
-        if (l.Photos.Count == 0)
-        {
-            yield return Missing("photos");
-        }
+            if (Re.IsResidential(type) && Re.Int(l, "bedrooms") is null)
+            {
+                yield return Missing("attributes.bedrooms");
+            }
 
-        if (type is not null && OnAFloor.Contains(type) && Re.Int(l, "floor") is null)
-        {
-            yield return FromDescription("attributes.floor", FloorIn(l.Description));
+            if (l.Photos.Count == 0)
+            {
+                yield return Missing("photos");
+            }
+
+            if (type is not null && OnAFloor.Contains(type) && Re.Int(l, "floor") is null)
+            {
+                yield return FromDescription("attributes.floor", FloorIn(l.Description));
+            }
         }
 
         static FindingDraft Missing(string field) => new(FindingKind.Confirmed, FindingSeverity.Missing) { Field = field };

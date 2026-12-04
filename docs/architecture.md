@@ -537,7 +537,10 @@ penthouse, studio or loft is an apartment), so "apartment" vs a text saying "Dup
 type and the category alike; near-duplicates use the same rule. A rent's price for another period isn't a
 mismatch either: when the text's figure is twelve times the field's (or the quote names another period:
 yearly, annual, per year, سنوي, monthly, شهري), the price is left alone, and when neither the listing nor the
-quote states the period a `verify` finding `ai_rent_period` asks a person to state it (no suggested value). The review queue tags listings the AI
+quote states the period a `verify` finding `ai_rent_period` asks a person to state it (no suggested value). Only fields the agency's source carries are asked for: an optional field (an attribute, photos) that no
+listing of the agency has (`FieldsInUse`; its website has no View or Parking field) gets no missing-field
+rule finding and no AI missing-detail finding, and open AI missing-detail findings for such fields are
+resolved at the start of the next AI review. The review queue tags listings the AI
 review has read ("AI reviewed") and filters by it (`GET /api/fix/queue?aiReviewed=true|false`).
 
 **Near-duplicates** are a separate step (they compare listings, not one listing):

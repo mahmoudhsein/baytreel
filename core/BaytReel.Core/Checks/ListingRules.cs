@@ -95,6 +95,12 @@ public sealed class CheckContext
     /// <summary>Price median per group key, for rules without a size.</summary>
     public required IReadOnlyDictionary<string, (double Median, int Count)> Prices { get; init; }
 
+    /// <summary>Optional fields some listing of the agency has (see <see cref="Checks.FieldsInUse"/>); missing-field checks ask only for these.</summary>
+    public IReadOnlySet<string> FieldsInUse { get; init; } = new HashSet<string>();
+
+    /// <summary>Whether a check may ask for this field to be filled in.</summary>
+    public bool Carries(string field) => Checks.FieldsInUse.Covers(FieldsInUse, field);
+
     /// <summary>Near-duplicate group of each listing that is in one (see <see cref="NearDuplicates"/>).</summary>
     public IReadOnlyDictionary<Guid, DuplicateGroup> DuplicateGroups { get; init; } = new Dictionary<Guid, DuplicateGroup>();
 
