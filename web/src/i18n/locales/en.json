@@ -331,6 +331,10 @@
       "refPattern": "REF pattern",
       "refPatternHint": "A regular expression for your listing references. Name a group \"agent\" if the REF starts with the agent's initials.",
       "refPatternInvalid": "This is not a valid pattern.",
+      "outdatedCheck": "Ask to confirm old listings are still available",
+      "outdatedAfter": "Listed more than",
+      "months": "months ago",
+      "outdatedHint": "BaytReel Fix asks you to confirm a listing is still available once it has been listed this long. Nothing is removed.",
       "saved": "Profile saved.",
       "save": "Save"
     }

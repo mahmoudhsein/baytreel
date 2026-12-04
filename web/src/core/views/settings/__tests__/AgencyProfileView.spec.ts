@@ -104,6 +104,28 @@ describe('AgencyProfileView', () => {
     expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
   })
 
+  it('sets how old a listing is before it is checked, or turns the check off', async () => {
+    signIn(me('manager'))
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 6 }))
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test=tab-rules]').trigger('click')
+    expect((wrapper.find('[data-test=outdated-months]').element as HTMLInputElement).value).toBe('6')
+    await wrapper.find('[data-test=outdated-months]').setValue('12')
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 12 }))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).outdatedAfterMonths).toBe(12)
+
+    await wrapper.find('[data-test=outdated-check]').setValue(false)
+    expect(wrapper.find('[data-test=outdated-months]').exists()).toBe(false)
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 0 }))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(fetchMock.mock.calls[2]![1]!.body as string).outdatedAfterMonths).toBe(0)
+    expect((wrapper.find('[data-test=outdated-check]').element as HTMLInputElement).checked).toBe(false)
+  })
+
   it('opens the tab with the first field error', async () => {
     signIn(me('manager'))
     fetchMock.mockResolvedValueOnce(json(200, profile))

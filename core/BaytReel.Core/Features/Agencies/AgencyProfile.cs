@@ -38,6 +38,16 @@ public class AgencyProfile : ITenantOwned
     /// </summary>
     public string? RefPattern { get; set; }
 
+    /// <summary>
+    /// A listing listed longer ago than this many months, and still active, gets a "possibly outdated" finding
+    /// asking a person to confirm it's still available. 0 turns the check off.
+    /// </summary>
+    public int OutdatedAfterMonths { get; set; } = DefaultOutdatedAfterMonths;
+
+    public const int DefaultOutdatedAfterMonths = 6;
+
+    public const int MaxOutdatedAfterMonths = 60;
+
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

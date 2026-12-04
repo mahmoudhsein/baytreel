@@ -45,7 +45,8 @@ public sealed class CheckRunner(
         var listings = await db.Listings.AsNoTracking().AsSplitQuery().Include(l => l.Photos)
             .Where(l => Checked.Contains(l.Status))
             .ToListAsync(cancellationToken);
-        var context = BuildContext(listings, verticals, options.Value, now);
+        var outdatedAfter = await db.AgencyProfiles.AsNoTracking().Select(p => (int?)p.OutdatedAfterMonths).SingleOrDefaultAsync(cancellationToken);
+        var context = BuildContext(listings, verticals, options.Value, now, outdatedAfter ?? Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths);
         var byVertical = rules.ToLookup(r => r.Vertical);
 
         // Rule findings that block re-raising: open ones are kept or resolved, closed-by-a-person ones are skipped.
@@ -123,7 +124,9 @@ public sealed class CheckRunner(
     }
 
     /// <summary>Agency-wide statistics from the active listings.</summary>
-    internal static CheckContext BuildContext(IReadOnlyList<Listing> listings, VerticalRegistry verticals, CheckOptions options, DateTimeOffset now)
+    internal static CheckContext BuildContext(
+        IReadOnlyList<Listing> listings, VerticalRegistry verticals, CheckOptions options, DateTimeOffset now,
+        int outdatedAfterMonths = Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths)
     {
         var active = listings.Where(l => l.Status == ListingStatus.Active).ToList();
         var perSize = new Dictionary<string, List<double>>();
@@ -162,6 +165,7 @@ public sealed class CheckRunner(
             }),
             Prices = prices.ToDictionary(p => p.Key, p => (Median(p.Value), p.Value.Count)),
             DuplicateGroups = NearDuplicates.Find(active, verticals, options),
+            OutdatedAfterMonths = outdatedAfterMonths,
         };
 
         static void Add(Dictionary<string, List<double>> groups, string key, double value)

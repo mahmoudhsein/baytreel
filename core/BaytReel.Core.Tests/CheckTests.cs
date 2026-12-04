@@ -215,6 +215,20 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
+    public void HowOldAListingMayGet_IsTheAgencysSetting_AndZeroTurnsTheCheckOff()
+    {
+        // Listed 4 months before Now (2026-11-30).
+        var listing = Apartment(listedOn: "15/07/2026");
+
+        List<string> Codes(int months) => RealEstateRules.All
+            .SelectMany(r => r.Check(listing, CheckRunner.BuildContext([listing], Verticals, new CheckOptions(), Now, months)).Select(_ => r.Code)).ToList();
+
+        Assert.DoesNotContain("possibly_outdated", Codes(6));
+        Assert.Contains("possibly_outdated", Codes(3));
+        Assert.DoesNotContain("possibly_outdated", Codes(0));
+    }
+
+    [Fact]
     public void NearDuplicates_GroupTheSameItem_ByFactsPhotosOrText_AndNeverAcrossDisagreeingFacts()
     {
         // The same flat listed twice with a new REF and a rounded price and size.

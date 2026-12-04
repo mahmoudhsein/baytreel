@@ -508,8 +508,10 @@ Two kinds of checks, run in this order:
      the listing-writer demo). Without a deal type (common for website listings) it leaves out
      "for sale/rent" unless the title itself says one, and a category outside the vertical's types is
      used as written, so such listings still get a suggestion.
-   - *Possibly outdated* (`verify`): not updated for N days (default 180) while still active, or
-     the description mentions a past date or "available from" in the past.
+   - *Possibly outdated* (`verify`): listed longer ago than the agency's setting while still active,
+     or the description mentions a past date or "available from" in the past. The age is the agency's
+     own choice, in months (`AgencyProfile.OutdatedAfterMonths`, Settings → Rules; default 6, 0 turns
+     the check off).
    - *Exact duplicate*: same normalised REF twice.
 2. **AI review** (`fix.check_listing`): reads title, fields and description together and reports
    disagreements (description says 3 bedrooms, field says 2), missing details stated in the text,

@@ -478,7 +478,10 @@ public sealed class SharedCoverPhotoRule : IListingRule
     }
 }
 
-/// <summary>Listed long ago and still active: a person should confirm it's still available.</summary>
+/// <summary>
+/// Listed longer ago than the agency's setting (<see cref="CheckContext.OutdatedAfterMonths"/>, 6 months unless it
+/// changes it; 0 turns this off) and still active: a person should confirm it's still available.
+/// </summary>
 public sealed class PossiblyOutdatedRule : IListingRule
 {
     public string Code => "possibly_outdated";
@@ -491,7 +494,7 @@ public sealed class PossiblyOutdatedRule : IListingRule
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        if (l.Status != ListingStatus.Active
+        if (l.Status != ListingStatus.Active || context.OutdatedAfterMonths <= 0
             || Re.Text(l, "listed_on") is not { } listed
             || !DateTime.TryParseExact(listed, Formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date))
         {
@@ -499,7 +502,7 @@ public sealed class PossiblyOutdatedRule : IListingRule
         }
 
         var days = (int)(context.Now.UtcDateTime - date).TotalDays;
-        if (days > context.Options.OutdatedAfterDays)
+        if (date.AddMonths(context.OutdatedAfterMonths) < context.Now.UtcDateTime)
         {
             // Never a suggestion, never a status change: only "verify availability".
             yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
