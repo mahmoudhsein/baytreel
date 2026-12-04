@@ -319,6 +319,17 @@ Sync job (nightly per scheduled source, on each upload for `file`, plus on deman
    tagging and embeddings for products that use them (§4.9). Unchanged listings cost nothing.
 7. Record a `sync_runs` row.
 
+*Since Dec 3:* a long sync survives a restart. When the worker stops mid-run (a deploy, a crash), the
+run stays `running` and the job's next attempt goes on with the same run: listings it already stored
+(seen since the run started) aren't fetched again, and discovery goes on from a checkpoint
+(`discovery.json` next to the run's raw pages: the listing links found so far and the next list page,
+saved every 10 list pages and when discovery ends). A new sync job still closes an old running run as
+`interrupted`. Sitemaps nested inside a plain sitemap (a "sitemap" entry in a urlset) are followed.
+Fields a site shows only on its list cards (often Sale or Rent) are read from the card around each
+listing link (`cardFields`, proposed by the AI from two sample cards and kept only when they read
+something); the page's own value wins. REFs are stored without the labels sites put around them
+("Ref:", "REF#", "#", "Reference No.", "المرجع:").
+
 A website source records the agency's permission (`permission_note`); without it the sync refuses to
 read the site. *Since Dec 3:* a platform admin adds a website by its address alone. Adding it is the
 admin's confirmation that the agency agreed to have it read, and that is what is recorded. The source

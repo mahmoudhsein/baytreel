@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using BaytReel.Core.Common;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Data;
@@ -91,15 +93,23 @@ public sealed class SyncRunner(
     {
         var settings = options.Value;
         var agencyId = tenant.AgencyId ?? throw new InvalidOperationException("A sync runs for an agency.");
-        var run = new SyncRun { Id = Guid.CreateVersion7(), SourceId = source.Id, JobId = jobId, StartedAt = time.GetUtcNow() };
-        // Only one sync of a source runs at a time, so a run still "running" was cut off (the worker restarted).
-        await db.SyncRuns.Where(r => r.SourceId == source.Id && r.Status == SyncRunStatus.Running)
+        // The same job running again (its worker restarted or was redeployed) goes on with the run it began.
+        var resumed = jobId is { } job
+            ? await db.SyncRuns.SingleOrDefaultAsync(r => r.SourceId == source.Id && r.Status == SyncRunStatus.Running && r.JobId == job, cancellationToken)
+            : null;
+        var run = resumed ?? new SyncRun { Id = Guid.CreateVersion7(), SourceId = source.Id, JobId = jobId, StartedAt = time.GetUtcNow() };
+        // Only one sync of a source runs at a time, so any other run still "running" was cut off for good.
+        var now = time.GetUtcNow();
+        await db.SyncRuns.Where(r => r.SourceId == source.Id && r.Status == SyncRunStatus.Running && r.Id != run.Id)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(r => r.Status, SyncRunStatus.Incomplete)
-                .SetProperty(r => r.FinishedAt, run.StartedAt)
+                .SetProperty(r => r.FinishedAt, now)
                 .SetProperty(r => r.IncompleteReasons, new List<string> { "interrupted" }), cancellationToken);
-        db.Add(run);
-        await db.SaveChangesAsync(cancellationToken);
+        if (resumed is null)
+        {
+            db.Add(run);
+            await db.SaveChangesAsync(cancellationToken);
+        }
 
         // Stop (admin) marks the job finished; the watcher then cancels the reading, wherever it is.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -108,15 +118,16 @@ public sealed class SyncRunner(
         var watcher = jobId is { } watchJob && !stopped ? WatchForStopAsync(watchJob, stop, watching.Token) : Task.CompletedTask;
 
         var missing = KeyFields.ToDictionary(f => f, _ => 0);
+        var progress = resumed is null ? NewProgress(agencyId, run) : await ResumeAsync(agencyId, source, run, missing, cancellationToken);
         string? fatal = null;
         // Testing only (the source's test limit): stop after this many listings; the run then counts as incomplete.
         var limit = source.TestLimit;
-        var limited = false;
+        var limited = run.Found > 0 && run.Found >= limit;
         try
         {
-            if (stopped)
+            if (stopped || limited)
             {
-                // Stopped before it began.
+                // Stopped before it began, or an earlier attempt already read the test limit.
             }
             else if (!source.Enabled)
             {
@@ -137,7 +148,7 @@ public sealed class SyncRunner(
 
                 var reader = sources.SingleOrDefault(s => s.Kind == source.Kind)
                     ?? throw new SourceFatalException("no_reader", $"No reader for {source.Kind} sources.");
-                await foreach (var record in reader.ReadAsync(source, stop.Token))
+                await foreach (var record in reader.ReadAsync(source, progress, stop.Token))
                 {
                     switch (record)
                     {
@@ -194,6 +205,14 @@ public sealed class SyncRunner(
         {
             stopped = true;
             logger.LogInformation("Sync of source {SourceId} stopped by an admin", source.Id);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The worker is shutting down: the run stays "running", and the job's next attempt goes on with it.
+            await watching.CancelAsync();
+            await watcher;
+            await db.SaveChangesAsync(CancellationToken.None);
+            throw;
         }
         catch (SourceFatalException ex)
         {
@@ -273,6 +292,61 @@ public sealed class SyncRunner(
 
         return run;
     }
+
+    private SyncProgress NewProgress(Guid agencyId, SyncRun run) => new() { SaveDiscoveryAsync = (c, ct) => SaveDiscoveryAsync(agencyId, run, c, ct) };
+
+    /// <summary>
+    /// Picks up a run an earlier attempt of the same job began: what it stored counts (listings seen since the run
+    /// started), those pages aren't read again, and discovery goes on from its last checkpoint.
+    /// </summary>
+    private async Task<SyncProgress> ResumeAsync(Guid agencyId, ListingSource source, SyncRun run, Dictionary<string, int> missing, CancellationToken cancellationToken)
+    {
+        var seen = db.Set<SourceListing>().Where(s => s.SourceId == source.Id && s.LastSeenAt >= run.StartedAt);
+        var alreadyRead = (await seen.Select(s => s.ExternalId).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        var listings = db.Set<Listing>().Where(l => seen.Select(s => s.ListingId).Contains(l.Id));
+        missing["ref"] = await listings.CountAsync(l => l.Ref == null, cancellationToken);
+        missing["title"] = await listings.CountAsync(l => l.Title == null, cancellationToken);
+        missing["price"] = await listings.CountAsync(l => l.PriceAmount == null, cancellationToken);
+        missing["location"] = await listings.CountAsync(l => l.Location == null, cancellationToken);
+        missing["photos"] = await listings.CountAsync(l => !l.Photos.Any(), cancellationToken);
+
+        // Progress was saved every few listings; the ones stored after the last save count as unchanged.
+        run.Unchanged += Math.Max(0, alreadyRead.Count - run.Found);
+        run.Found = alreadyRead.Count;
+
+        DiscoveryCheckpoint? discovery = null;
+        try
+        {
+            await using var stream = await storage.OpenReadAsync(DiscoveryKey(agencyId, run), cancellationToken);
+            discovery = stream is null ? null : await JsonSerializer.DeserializeAsync<DiscoveryCheckpoint>(stream, JsonDefaults.Options, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "The discovery checkpoint of run {RunId} couldn't be read; finding pages again", run.Id);
+        }
+
+        logger.LogInformation("Sync run {RunId} of source {SourceId} goes on after a restart: {Read} listings already read, discovery {Discovery}",
+            run.Id, source.Id, alreadyRead.Count, discovery is null ? "from the start" : discovery.Complete ? "done" : $"at page {discovery.NextPage}");
+        await db.SaveChangesAsync(cancellationToken);
+        return new SyncProgress { AlreadyRead = alreadyRead, Discovery = discovery, SaveDiscoveryAsync = (c, ct) => SaveDiscoveryAsync(agencyId, run, c, ct) };
+    }
+
+    private async Task SaveDiscoveryAsync(Guid agencyId, SyncRun run, DiscoveryCheckpoint checkpoint, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var json = JsonSerializer.SerializeToUtf8Bytes(checkpoint, JsonDefaults.Options);
+            await storage.PutAsync(DiscoveryKey(agencyId, run), new MemoryStream(json), "application/json", cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Only a shortcut for a restart; the sync goes on without it.
+            logger.LogWarning(ex, "Saving the discovery checkpoint of run {RunId} failed", run.Id);
+        }
+    }
+
+    /// <summary>Next to the run's raw pages, so the same 30-day cleanup removes it.</summary>
+    private static string DiscoveryKey(Guid agencyId, SyncRun run) => StorageKeys.For(agencyId, "sync", run.Id.ToString("N"), "discovery.json");
 
     private async Task<bool> StopRequestedAsync(Guid jobId, CancellationToken cancellationToken)
     {

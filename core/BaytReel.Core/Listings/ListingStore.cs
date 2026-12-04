@@ -53,7 +53,7 @@ public sealed record UpsertResult(Guid ListingId, UpsertOutcome Outcome, IReadOn
 /// <see cref="ListingVersion"/> with the before and after snapshots, so "who changed this price, and
 /// why?" always has an answer.
 /// </summary>
-public sealed class ListingStore(CoreDbContext db, ITenantContext tenant, VerticalRegistry verticals, TimeProvider time)
+public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant, VerticalRegistry verticals, TimeProvider time)
 {
     private const int TitleMaxLength = 500;
     private const int DescriptionMaxLength = 20_000;
@@ -276,9 +276,34 @@ public sealed class ListingStore(CoreDbContext db, ITenantContext tenant, Vertic
         }, problems);
     }
 
-    /// <summary>"#cd143282 " → "CD143282".</summary>
-    public static string? NormalizeRef(string? value) =>
-        Text(value?.TrimStart().TrimStart('#'))?.ToUpperInvariant() is { Length: <= 40 } r ? r : null;
+    /// <summary>
+    /// The REF as the agency writes it, without the label or marks sites put around it: "#cd143282 " → "CD143282",
+    /// "Ref: CD-1" → "CD-1", "REF#CD143282" → "CD143282", "Reference No. 512" → "512", "المرجع: 77" → "77",
+    /// "CD 143144" → "CD143144".
+    /// </summary>
+    public static string? NormalizeRef(string? value)
+    {
+        if (Text(value) is not { } text)
+        {
+            return null;
+        }
+
+        text = RefLabel().Replace(text, "").Trim().TrimStart('#').Trim().ToUpperInvariant();
+        if (LettersSpaceDigits().Match(text) is { Success: true } split)
+        {
+            text = split.Groups[1].Value + split.Groups[2].Value;
+        }
+
+        return text is { Length: > 0 and <= 40 } ? text : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(
+        @"^\s*(?:ref(?:erence)?\.?(?:\s*(?:no|number|code|id))?|property\s*(?:id|code|no)|listing\s*(?:id|code|no)|code|id|no|رقم\s*المرجع|الرمز\s*المرجعي|المرجع|الرمز)\s*\.?\s*(?:[:#]\s*|\s+(?=\S))",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase, 1000)]
+    private static partial System.Text.RegularExpressions.Regex RefLabel();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^([A-Z]{1,5})\s+(\d+)$", System.Text.RegularExpressions.RegexOptions.None, 1000)]
+    private static partial System.Text.RegularExpressions.Regex LettersSpaceDigits();
 
     private static string? Text(string? value)
     {

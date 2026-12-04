@@ -23,6 +23,9 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
 
     public ConcurrentQueue<string> Requested { get; } = new();
 
+    /// <summary>Called with each plain request, before it is answered (a test can cut a sync off there).</summary>
+    public Action<Uri>? OnGet { get; set; }
+
     public void Page(string url, string body, HttpStatusCode status = HttpStatusCode.OK) => _pages[url] = (status, body);
 
     public void Remove(string url) => _pages.TryRemove(url, out _);
@@ -54,6 +57,7 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
         _pages.Clear();
         _rendered.Clear();
         _renderFailures.Clear();
+        OnGet = null;
     }
 
     public Task<FetchResult> RenderAsync(Uri url, IReadOnlyCollection<string> allowedHosts, CancellationToken cancellationToken)
@@ -87,6 +91,7 @@ public sealed class FakeWebsite : ISafeFetcher, IPageRenderer
         }
 
         Requested.Enqueue(url.AbsoluteUri);
+        OnGet?.Invoke(url);
         var (status, body) = _pages.TryGetValue(url.AbsoluteUri, out var page) ? page : (HttpStatusCode.NotFound, "");
         return Task.FromResult(new FetchResult(url, status, "text/html", Encoding.UTF8.GetBytes(body)));
     }

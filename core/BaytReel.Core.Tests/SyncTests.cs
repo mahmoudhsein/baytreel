@@ -621,6 +621,125 @@ public sealed class SyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASyncCutOffByARestart_GoesOnWhereItStopped_WhenItsJobRunsAgain()
+    {
+        var (agency, source) = await SetUpAsync();
+        Serve(Enumerable.Range(1, 10));
+        var jobId = Guid.NewGuid();
+
+        async Task AttemptAsync(CancellationToken cancellationToken)
+        {
+            await using var scope = _factory.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            await scope.ServiceProvider.GetRequiredService<SyncRunner>()
+                .HandleAsync(new SyncSource(source.Id), new JobContext(jobId, SyncRunner.JobType, agency.Id, 1, 3), cancellationToken);
+        }
+
+        // The worker shuts down while it reads listing 6.
+        using (var restart = new CancellationTokenSource())
+        {
+            _web.OnGet = url => { if (url.AbsolutePath == "/property/6") restart.Cancel(); };
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AttemptAsync(restart.Token));
+        }
+
+        var cutOff = await QueryAsync(agency.Id, db => db.SyncRuns.SingleAsync(r => r.SourceId == source.Id));
+        Assert.Equal(SyncRunStatus.Running, cutOff.Status);
+
+        // The job runs again: the same run goes on, without reading the index or the first five listings again.
+        _web.OnGet = null;
+        while (_web.Requested.TryDequeue(out _))
+        {
+        }
+
+        await AttemptAsync(default);
+
+        var run = await QueryAsync(agency.Id, db => db.SyncRuns.SingleAsync(r => r.SourceId == source.Id));
+        Assert.Equal((cutOff.Id, SyncRunStatus.Complete, 10, 0), (run.Id, run.Status, run.Found, run.FailedPages));
+        Assert.Equal(10, await QueryAsync(agency.Id, db => db.Listings.CountAsync()));
+        var fetched = _web.Requested.Where(u => u.Contains("/property/", StringComparison.Ordinal)).Order().ToList();
+        Assert.Equal(Enumerable.Range(6, 5).Select(i => $"{Site}/property/{i}").Order(), fetched);
+        Assert.DoesNotContain(_web.Requested, u => u.Contains("/listings?page=", StringComparison.Ordinal));
+    }
+
+    /// <summary>Like a real site: the listing pages never say Sale or Rent, the tiles on the list pages do.</summary>
+    [Fact]
+    public async Task SaleOrRentShownOnlyOnTheListCards_IsReadFromTheCards()
+    {
+        var agency = await _factory.CreateAgencyAsync(Products.Product.Fix);
+        var admin = await _factory.AdminClientAsync();
+        var source = (await (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/sources", new { kind = "website", websiteUrl = "agency.example" }, JsonDefaults.Options))
+            .Content.ReadFromJsonAsync<SourceHealthResponse>(JsonDefaults.Options))!;
+        await NoDelayAsync(agency.Id, source.Id);
+
+        static string Card(int id) => $"""
+            <div class="col"><div class="tile"><a href="/property/{id}"><img src="/img/{id}.jpg"></a>
+              <div class="info"><span class="type">Apartment</span><span class="type">{(id % 2 == 0 ? "Rental" : "Sale")}</span>
+              <a href="/property/{id}">Apartment {id}</a></div></div></div>
+            """;
+        _web.Clear();
+        _web.Page($"{Site}/robots.txt", "User-agent: *\n");
+        _web.Page($"{Site}/", """<html><body><a href="/listings">All properties</a></body></html>""");
+        _web.Page($"{Site}/listings?page=1", $"<html><body><div class=\"row\">{string.Join("", Enumerable.Range(1, 4).Select(Card))}</div></body></html>");
+        _web.Page($"{Site}/listings?page=2", $"<html><body><div class=\"row\">{Card(5)}{Card(6)}</div></body></html>");
+        _web.Page($"{Site}/listings?page=3", "<html><body>No more</body></html>");
+        foreach (var id in Enumerable.Range(1, 6))
+        {
+            _web.Page($"{Site}/property/{id}", Detail(id).Replace($"<span class=\"deal\">{(id % 2 == 0 ? "Rental" : "Sale")}</span>", "", StringComparison.Ordinal));
+        }
+
+        var asked = _factory.Ai.Requests.Count;
+        _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/listings?page={page}"}""");
+        _factory.Ai.Answer("""
+            {"fields":[
+              {"name":"title","selector":"h1","attribute":null,"pattern":null},
+              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"},
+              {"name":"dealType","selector":".deal","attribute":null,"pattern":null}],
+             "attributes":[],
+             "cardFields":[
+              {"name":"dealType","selector":".info .type:nth-child(2)","attribute":null,"pattern":null},
+              {"name":"title","selector":".info a","attribute":null,"pattern":null},
+              {"name":"phone","selector":".info","attribute":null,"pattern":null}],
+             "dealTypeMap":[{"siteWord":"Sale","dealType":"sale"},{"siteWord":"Rental","dealType":"rent"}]}
+            """);
+
+        var run = await SyncJobAsync(agency.Id, source.Id);
+
+        Assert.Equal((SyncRunStatus.Complete, 6), (run.Status, run.Found));
+        var config = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        // Only what the pages don't show, and only names BaytReel knows.
+        Assert.Equal(["dealType"], config["cardFields"].EnumerateObject().Select(p => p.Name));
+        Assert.False(config["fields"].TryGetProperty("dealType", out _));
+        // The AI saw the sample cards next to the sample pages.
+        Assert.Contains("listing_card_1", _factory.Ai.Requests.Last().User);
+        var deals = await QueryAsync(agency.Id, db => db.Listings.OrderBy(l => l.Ref).Select(l => l.DealType).ToListAsync());
+        Assert.Equal(["sale", "rent", "sale", "rent", "sale", "rent"], deals);
+    }
+
+    [Theory]
+    [InlineData("#cd143282 ", "CD143282")]
+    [InlineData("REF#CD143282", "CD143282")]
+    [InlineData("Ref: CD-1", "CD-1")]
+    [InlineData("Ref. No: A12", "A12")]
+    [InlineData("Reference No. 512", "512")]
+    [InlineData("Property ID: 9981", "9981")]
+    [InlineData("المرجع: 77", "77")]
+    [InlineData("CD 143144", "CD143144")]
+    [InlineData("REF123", "REF123")]
+    [InlineData("NO-17", "NO-17")]
+    [InlineData(" # ", null)]
+    public void Refs_AreNormalized(string text, string? expected) =>
+        Assert.Equal(expected, ListingStore.NormalizeRef(text));
+
+    [Theory]
+    [InlineData("Rental", "rent")]
+    [InlineData("For Rent", "rent")]
+    [InlineData("Property for Sale", "sale")]
+    [InlineData("Sale or Rent", "Sale or Rent")]
+    [InlineData("Wholesale", "Wholesale")]
+    public void DealTypeWording_IsMapped(string text, string expected) =>
+        Assert.Equal(expected, WebsiteSource.MapDealType(text, new Dictionary<string, string> { ["Rental"] = "rent", ["Rent"] = "rent", ["Sale"] = "sale" }));
+
+    [Fact]
     public async Task Admin_SeesEverySourceWithItsAgency_AndCanSyncNow_OthersGet404()
     {
         var (agency, source) = await SetUpAsync();

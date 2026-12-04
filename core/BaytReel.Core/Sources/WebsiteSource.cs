@@ -38,6 +38,13 @@ public interface IListingSource
     IReadOnlyList<string> Validate(IReadOnlyDictionary<string, JsonElement> config);
 
     IAsyncEnumerable<SourceRecord> ReadAsync(ListingSource source, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the source, going on from an earlier attempt of the same run: listings in
+    /// <see cref="SyncProgress.AlreadyRead"/> are left out (a website doesn't fetch them again).
+    /// </summary>
+    IAsyncEnumerable<SourceRecord> ReadAsync(ListingSource source, SyncProgress progress, CancellationToken cancellationToken) =>
+        SyncProgress.Skip(ReadAsync(source, cancellationToken), progress.AlreadyRead, cancellationToken);
 }
 
 /// <summary>How to read one field from a page: CSS selector, optional attribute, optional regex (group 1).</summary>
@@ -80,6 +87,12 @@ public sealed record WebsiteSourceConfig
 
     /// <summary>Vertical attributes by name (bedrooms, size_sqm, ...).</summary>
     public Dictionary<string, FieldSelector> Attributes { get; init; } = [];
+
+    /// <summary>
+    /// Fields read from a listing's card on a list page, relative to the card, for what the listing page itself
+    /// doesn't show (some sites say Sale or Rent only on the cards). The page's own value wins.
+    /// </summary>
+    public Dictionary<string, FieldSelector> CardFields { get; init; } = [];
 
     /// <summary>The site's words for deal types → the vertical's: {"Rental": "rent"}.</summary>
     public Dictionary<string, string> DealTypeMap { get; init; } = [];
@@ -147,6 +160,9 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
     /// <summary>Sitemap files read per sync: enough for MaxListings at the usual few dozen listings each.</summary>
     private const int MaxSitemapReads = 2000;
 
+    /// <summary>List pages read between two discovery checkpoints.</summary>
+    private const int CheckpointEvery = 10;
+
     public ListingSourceKind Kind => ListingSourceKind.Website;
 
     public IReadOnlyList<string> Validate(IReadOnlyDictionary<string, JsonElement> config)
@@ -193,7 +209,10 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         return problems;
     }
 
-    public async IAsyncEnumerable<SourceRecord> ReadAsync(ListingSource source, [EnumeratorCancellation] CancellationToken cancellationToken)
+    public IAsyncEnumerable<SourceRecord> ReadAsync(ListingSource source, CancellationToken cancellationToken) =>
+        ReadAsync(source, SyncProgress.None, cancellationToken);
+
+    public async IAsyncEnumerable<SourceRecord> ReadAsync(ListingSource source, SyncProgress progress, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var config = WebsiteSourceConfig.From(source.Config);
         var baseUrl = new Uri(config.BaseUrl);
@@ -201,13 +220,30 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         var robots = await LoadRobotsAsync(baseUrl, config, cancellationToken);
         // A test limit also stops discovery early: a big site has hundreds of index pages to walk first.
         var cap = Math.Min(config.MaxListings, source.TestLimit ?? int.MaxValue);
+        // An earlier attempt of this run (cut off by a restart) may have found the pages already, or part of them.
+        var checkpoint = progress.Discovery is { } saved && saved.Cap == cap ? saved : null;
 
-        var urls = config.SitemapUrl is not null
-            ? await FromSitemapAsync(new Uri(baseUrl, config.SitemapUrl), config, robots, pattern, cap, cancellationToken)
-            : await FromIndexAsync(baseUrl, config, robots, pattern, cap, cancellationToken);
-
-        foreach (var (externalId, url) in urls.Take(cap))
+        List<DiscoveredLink> links;
+        if (checkpoint is { Complete: true })
         {
+            links = checkpoint.Links;
+        }
+        else
+        {
+            links = config.SitemapUrl is not null
+                ? await FromSitemapAsync(new Uri(baseUrl, config.SitemapUrl), config, robots, pattern, cap, cancellationToken)
+                : await FromIndexAsync(baseUrl, config, robots, pattern, cap, checkpoint, progress, cancellationToken);
+            await progress.SaveDiscoveryAsync(new DiscoveryCheckpoint(links, cap, Complete: true), cancellationToken);
+        }
+
+        foreach (var link in links.Take(cap))
+        {
+            if (progress.AlreadyRead.Contains(link.Id))
+            {
+                continue;
+            }
+
+            var (externalId, url) = (link.Id, new Uri(link.Url));
             if (!robots.Allows(url.PathAndQuery))
             {
                 yield return new SourceFailure(url.AbsoluteUri, "robots_disallowed");
@@ -221,7 +257,7 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
             {
                 page = await GetPageAsync(url, config, cancellationToken);
                 record = page.IsSuccess
-                    ? new SourceItemRecord(new SourceItem(externalId, url.AbsoluteUri, Hash(page.Body), Map(page.Text, url, config)), page.Body)
+                    ? new SourceItemRecord(new SourceItem(externalId, url.AbsoluteUri, Hash(page.Body), Map(page.Text, url, config, link.Card)), page.Body)
                     : new SourceFailure(url.AbsoluteUri, $"http_{(int)page.Status}");
             }
             catch (FetchException ex) when (ex.Code == "render_unavailable")
@@ -262,7 +298,7 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         }
     }
 
-    private async Task<List<(string Id, Uri Url)>> FromSitemapAsync(Uri sitemap, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, CancellationToken cancellationToken)
+    private async Task<List<DiscoveredLink>> FromSitemapAsync(Uri sitemap, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, CancellationToken cancellationToken)
     {
         var found = new Dictionary<string, Uri>();
         // Each entry says whether it was only guessed to be a sitemap (a "sitemap" link inside a plain sitemap):
@@ -315,17 +351,26 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
             }
         }
 
-        return found.Select(kv => (kv.Key, kv.Value)).ToList();
+        return found.Select(kv => new DiscoveredLink(kv.Key, kv.Value.AbsoluteUri)).ToList();
     }
 
-    private async Task<List<(string Id, Uri Url)>> FromIndexAsync(Uri baseUrl, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, CancellationToken cancellationToken)
+    private async Task<List<DiscoveredLink>> FromIndexAsync(
+        Uri baseUrl, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, int cap, DiscoveryCheckpoint? checkpoint, SyncProgress progress,
+        CancellationToken cancellationToken)
     {
-        var found = new Dictionary<string, Uri>();
-        foreach (var configured in config.IndexUrls)
+        var found = new Dictionary<string, DiscoveredLink>();
+        foreach (var link in checkpoint?.Links ?? [])
         {
-            var template = configured;
+            found.TryAdd(link.Id, link);
+        }
+
+        for (var position = checkpoint?.IndexPosition ?? 0; position < config.IndexUrls.Count; position++)
+        {
+            var resuming = checkpoint is not null && position == checkpoint.IndexPosition && checkpoint.Template is not null;
+            var template = resuming ? checkpoint!.Template! : config.IndexUrls[position];
             var paged = template.Contains("{page}", StringComparison.Ordinal);
-            for (var page = 1; page <= (paged ? config.MaxIndexPages : 1) && found.Count < cap; page++)
+            var read = 0;
+            for (var page = resuming ? checkpoint!.NextPage : 1; page <= (paged ? config.MaxIndexPages : 1) && found.Count < cap; page++)
             {
                 var url = PageUrl(baseUrl, template, page);
                 if (!robots.Allows(url.PathAndQuery))
@@ -344,10 +389,16 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
                     (template, paged) = (pagedTemplate, true);
                     page = 2;
                 }
+
+                if (++read % CheckpointEvery == 0)
+                {
+                    await progress.SaveDiscoveryAsync(
+                        new DiscoveryCheckpoint([.. found.Values], cap, Complete: false, position, template, page + 1), cancellationToken);
+                }
             }
         }
 
-        return found.Select(kv => (kv.Key, kv.Value)).ToList();
+        return [.. found.Values];
     }
 
     /// <summary>
@@ -356,7 +407,7 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
     /// the first that shows listings not seen on page 1 is used for the rest.
     /// </summary>
     private async Task<string?> FindPagingAsync(
-        Uri baseUrl, string template, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, Dictionary<string, Uri> found, CancellationToken cancellationToken)
+        Uri baseUrl, string template, WebsiteSourceConfig config, RobotsRules robots, Regex pattern, Dictionary<string, DiscoveredLink> found, CancellationToken cancellationToken)
     {
         foreach (var candidate in PagedTemplates(template))
         {
@@ -397,21 +448,59 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         new(baseUrl, template.Replace("{page}", page.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
 
     /// <returns>How many listings the page added that weren't found before.</returns>
-    private async Task<int> ReadIndexPageAsync(Uri url, WebsiteSourceConfig config, Regex pattern, Dictionary<string, Uri> found, CancellationToken cancellationToken)
+    private async Task<int> ReadIndexPageAsync(Uri url, WebsiteSourceConfig config, Regex pattern, Dictionary<string, DiscoveredLink> found, CancellationToken cancellationToken)
     {
         await PauseAsync(config, cancellationToken);
         var result = await FetchOrFatalAsync(url, config, cancellationToken, page: true);
         var before = found.Count;
         using var document = Parser.ParseDocument(result.Text);
-        foreach (var href in document.QuerySelectorAll("a[href]").Select(a => a.GetAttribute("href")))
+        foreach (var (id, link, card) in ListingCards(document, url, pattern))
         {
-            if (Uri.TryCreate(url, href, out var link) && ExternalId(pattern, link) is { } id)
+            Dictionary<string, string>? values = null;
+            foreach (var (name, selector) in config.CardFields)
             {
-                found.TryAdd(id, link);
+                if (Read(card, selector).FirstOrDefault() is { } value)
+                {
+                    (values ??= [])[name] = value;
+                }
             }
+
+            found.TryAdd(id, new DiscoveredLink(id, link.AbsoluteUri, values));
         }
 
         return found.Count - before;
+    }
+
+    /// <summary>
+    /// The listing links on a list page, each with its card: the largest element around the link that holds no
+    /// other listing's link (the tile with its photo, price, Sale or Rent...).
+    /// </summary>
+    internal static List<(string Id, Uri Url, IElement Card)> ListingCards(IDocument document, Uri pageUrl, Regex pattern)
+    {
+        var links = new List<(string Id, Uri Url, IElement Anchor)>();
+        foreach (var anchor in document.QuerySelectorAll("a[href]"))
+        {
+            if (Uri.TryCreate(pageUrl, anchor.GetAttribute("href"), out var link) && ExternalId(pattern, link) is { } id)
+            {
+                links.Add((id, link, anchor));
+            }
+        }
+
+        var ids = links.ToDictionary(l => l.Anchor, l => l.Id);
+        var cards = new List<(string, Uri, IElement)>();
+        foreach (var (id, url, anchor) in links.DistinctBy(l => l.Id))
+        {
+            var card = anchor;
+            while (card.ParentElement is { } parent && parent.LocalName is not ("body" or "html")
+                   && parent.QuerySelectorAll("a[href]").All(a => !ids.TryGetValue(a, out var other) || other == id))
+            {
+                card = parent;
+            }
+
+            cards.Add((id, url, card));
+        }
+
+        return cards;
     }
 
     /// <summary>An HTML page of the site: rendered in a browser when the site needs JavaScript.</summary>
@@ -460,17 +549,16 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
     private static string Hash(byte[] body) => Convert.ToHexStringLower(SHA256.HashData(body));
 
     /// <summary>Reads the configured fields. Contact details are never configured or stored.</summary>
-    internal static ListingContent Map(string html, Uri pageUrl, WebsiteSourceConfig config)
+    internal static ListingContent Map(string html, Uri pageUrl, WebsiteSourceConfig config, IReadOnlyDictionary<string, string>? card = null)
     {
         using var document = Parser.ParseDocument(html);
-        string? One(string field) => config.Fields.TryGetValue(field, out var selector) ? Read(document, selector).FirstOrDefault() : null;
+        // The page's own value first; what its card on the list page showed fills what the page leaves out.
+        string? One(string field) =>
+            (config.Fields.TryGetValue(field, out var selector) ? Read(document, selector).FirstOrDefault() : null)
+            ?? card?.GetValueOrDefault(field);
 
         var (amount, currency) = ParsePrice(One("price"), config.DefaultCurrency);
-        var dealType = One("dealType");
-        if (dealType is not null)
-        {
-            dealType = config.DealTypeMap.FirstOrDefault(kv => kv.Key.Equals(dealType, StringComparison.OrdinalIgnoreCase)).Value ?? dealType;
-        }
+        var dealType = MapDealType(One("dealType"), config.DealTypeMap);
 
         var attributes = new Dictionary<string, JsonElement>();
         foreach (var (name, selector) in config.Attributes)
@@ -504,6 +592,30 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         };
     }
 
+    /// <summary>
+    /// The site's wording to the vertical's deal type: an exact match first ("Rental"), then a site word inside the
+    /// text ("For Rent", "Property for Sale"). Unknown wording is kept as it is, and the vertical rejects it.
+    /// </summary>
+    internal static string? MapDealType(string? text, IReadOnlyDictionary<string, string> map)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        if (map.FirstOrDefault(kv => kv.Key.Equals(text, StringComparison.OrdinalIgnoreCase)).Value is { } exact)
+        {
+            return exact;
+        }
+
+        var words = map
+            .Where(kv => Regex.IsMatch(text, $@"(?<!\p{{L}}){Regex.Escape(kv.Key)}(?!\p{{L}})", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)))
+            .Select(kv => kv.Value)
+            .Distinct()
+            .ToList();
+        return words.Count == 1 ? words[0] : text;
+    }
+
     /// <summary>The values one selector reads on a page (used to check a proposed reader map).</summary>
     public static List<string> ReadValues(string html, FieldSelector selector)
     {
@@ -511,7 +623,7 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         return Read(document, selector);
     }
 
-    private static List<string> Read(IDocument document, FieldSelector selector)
+    private static List<string> Read(IParentNode document, FieldSelector selector)
     {
         IEnumerable<IElement> elements;
         try
