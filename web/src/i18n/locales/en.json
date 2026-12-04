@@ -498,7 +498,8 @@
       "ai_missing_detail": "{field} is empty, but the text says “{quote}”.",
       "ai_typo": "The title has a spelling mistake: “{quote}”.",
       "near_duplicate_one": "Looks like the same property as another listing.",
-      "near_duplicate_many": "Looks like the same property as {n} other listings."
+      "near_duplicate_many": "Looks like the same property as {n} other listings.",
+      "ai_rent_period": "The text gives the rent as “{quote}” without saying per month or per year. State the period; the price stays as it is."
     }
   },
   "fix": {
@@ -516,7 +517,8 @@
       "ai_mismatch": "Fields disagree with text",
       "ai_missing_detail": "Detail only in the text",
       "ai_typo": "Title spelling",
-      "near_duplicate": "Possible duplicates"
+      "near_duplicate": "Possible duplicates",
+      "ai_rent_period": "Rent period unclear"
     },
     "queue": {
       "title": "Review",
@@ -551,7 +553,14 @@
         "undo": "Undo",
         "undone": "Bulk approval undone."
       },
-      "duplicatesLink": "Possible duplicates ({n})"
+      "duplicatesLink": "Possible duplicates ({n})",
+      "aiReviewed": {
+        "label": "AI review",
+        "all": "AI reviewed or not",
+        "yes": "AI reviewed",
+        "no": "Not AI reviewed yet",
+        "tag": "AI reviewed"
+      }
     },
     "review": {
       "title": "Listing review",

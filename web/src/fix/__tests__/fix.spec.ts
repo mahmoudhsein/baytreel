@@ -656,4 +656,32 @@ describe('Fix review', () => {
     )
     expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(false)
   })
+
+  it('tags AI-reviewed listings and filters by them', async () => {
+    signIn('agent')
+    answers['GET /api/findings/summary'] = () => json(200, { counts: [], listings: 1 })
+    const item = {
+      listingId: 'l1',
+      ref: 'RH19950',
+      title: listing.title,
+      openFindings: 1,
+      serious: 0,
+      missing: 0,
+      polish: 1,
+      aiReviewed: true,
+    }
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, { items: [item, { ...item, listingId: 'l2', aiReviewed: false }], total: 2, page: 1, pageSize: 50 })
+    answers['GET /api/fix/queue?aiReviewed=false&page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50 })
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+
+    expect(wrapper.find('[data-test=queue-l1] [data-test=ai-reviewed-tag]').text()).toBe('AI reviewed')
+    expect(wrapper.find('[data-test=queue-l2] [data-test=ai-reviewed-tag]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=ai-reviewed]').setValue('no')
+    await flushPromises()
+    expect(last()!.key).toBe('GET /api/fix/queue?aiReviewed=false&page=1')
+  })
 })

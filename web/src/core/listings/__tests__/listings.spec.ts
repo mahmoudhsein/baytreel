@@ -228,6 +228,15 @@ describe('listings', () => {
         te,
       ),
     ).toBe('The title needs work: in capitals, has the REF in it.')
+    expect(
+      findingMessage(
+        finding({ checkCode: 'ai_rent_period', kind: 'verify', params: { quote: 'Rent Price : 30,000$' } }),
+        t,
+        te,
+      ),
+    ).toBe(
+      'The text gives the rent as “Rent Price : 30,000$” without saying per month or per year. State the period; the price stays as it is.',
+    )
     expect(findingMessage(finding({ checkCode: 'new_check', field: 'title' }), t, te)).toBe(
       'Check Title.',
     )

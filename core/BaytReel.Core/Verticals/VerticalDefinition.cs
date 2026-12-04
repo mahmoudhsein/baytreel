@@ -59,6 +59,16 @@ public abstract class VerticalDefinition
     /// </summary>
     public virtual IReadOnlyList<string> DuplicateMatchAttributes => [];
 
+    /// <summary>The choice attribute that says what kind of item it is ("property_type"); the free-text category maps onto it.</summary>
+    public virtual string? KindAttribute => null;
+
+    /// <summary>
+    /// Whether two values of an attribute describe the same thing, so neither contradicts the other. By default
+    /// only equal values do; a vertical can treat a value and its subtypes as consistent (an apartment and a duplex).
+    /// </summary>
+    public virtual bool Consistent(string attribute, string a, string b) =>
+        string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
     public AttributeDefinition? Find(string name) =>
         (_byName ??= Attributes.ToFrozenDictionary(a => a.Name)).GetValueOrDefault(name);
 

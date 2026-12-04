@@ -31,8 +31,8 @@ public sealed record ProposalResponse(
     DateTimeOffset DecidedAt,
     bool Exported);
 
-/// <summary>A listing with open findings, for the review queue.</summary>
-public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish, string? PhotoUrl = null);
+/// <summary>A listing with open findings, for the review queue; <c>AiReviewed</c> once the AI review has read it.</summary>
+public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish, string? PhotoUrl = null, bool AiReviewed = false);
 
 public sealed record QueuePage(IReadOnlyList<QueueItem> Items, int Total, int Page, int PageSize);
 
@@ -84,9 +84,11 @@ public static class ProposalEndpoints
 
     private static async Task<Results<Ok<QueuePage>, ValidationProblem>> Queue(
         CoreDbContext db,
+        FixDbContext fix,
         string? kind,
         string? severity,
         string? code,
+        bool? aiReviewed,
         int page = 1,
         int pageSize = 50,
         CancellationToken cancellationToken = default)
@@ -125,6 +127,13 @@ public static class ProposalEndpoints
             open = open.Where(f => f.CheckCode == code);
         }
 
+        // Listings the AI review has read (any run). They live in the fix schema, so they come as a list of ids.
+        var reviewed = await fix.AiReviewedListings.AsNoTracking().Select(r => r.ListingId).ToListAsync(cancellationToken);
+        if (aiReviewed is { } wanted)
+        {
+            open = wanted ? open.Where(f => reviewed.Contains(f.ListingId)) : open.Where(f => !reviewed.Contains(f.ListingId));
+        }
+
         var grouped = open.GroupBy(f => f.ListingId).Select(g => new
         {
             ListingId = g.Key,
@@ -141,6 +150,8 @@ public static class ProposalEndpoints
                           select new QueueItem(l.Id, l.Ref, l.Title, g.Count, g.Serious, g.Missing, g.Polish,
                               l.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).FirstOrDefault()))
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
+        var reviewedSet = reviewed.ToHashSet();
+        rows = rows.Select(r => r with { AiReviewed = reviewedSet.Contains(r.ListingId) }).ToList();
         return TypedResults.Ok(new QueuePage(rows, total, page, pageSize));
     }
 

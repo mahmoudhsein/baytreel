@@ -168,7 +168,7 @@ public static partial class NearDuplicates
 
         foreach (var name in vertical.DuplicateMatchAttributes)
         {
-            if (Value(a, name) is { } x && Value(b, name) is { } y && x != y)
+            if (Value(a, name) is { } x && Value(b, name) is { } y && x != y && !vertical.Consistent(name, x, y))
             {
                 return false;
             }

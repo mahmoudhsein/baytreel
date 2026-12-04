@@ -531,7 +531,14 @@ are left out. What survives becomes `likely` findings (`ai_mismatch`, `ai_missin
 source `ai`, the quote in `params`), reconciled per reviewed listing like rule findings: still found
 stays, no longer found is resolved, rejected or accepted is never raised again. The task is
 `fix.check_listing`; its prompt gets field names and allowed values in the task text and the listing's
-own content in data blocks.
+own content in data blocks. A more specific kind is not a mismatch: the vertical says which values of its
+kind attribute are consistent (`VerticalDefinition.Consistent`; real estate: a duplex, triplex,
+penthouse, studio or loft is an apartment), so "apartment" vs a text saying "Duplex" is dropped, for the
+type and the category alike; near-duplicates use the same rule. A rent's price for another period isn't a
+mismatch either: when the text's figure is twelve times the field's (or the quote names another period:
+yearly, annual, per year, سنوي, monthly, شهري), the price is left alone, and when neither the listing nor the
+quote states the period a `verify` finding `ai_rent_period` asks a person to state it (no suggested value). The review queue tags listings the AI
+review has read ("AI reviewed") and filters by it (`GET /api/fix/queue?aiReviewed=true|false`).
 
 **Near-duplicates** are a separate step (they compare listings, not one listing):
 

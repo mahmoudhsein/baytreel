@@ -188,4 +188,75 @@ public sealed class AiReviewTests(ApiFixture fixture)
         var failed = (await agency.Owner.GetFromJsonAsync<AiReviewOverview>("/api/fix/ai-review", JsonDefaults.Options))!.Latest!;
         Assert.Equal((AiReviewStatus.Failed, "ai_budget_exceeded"), (failed.Status, failed.Error));
     }
+
+    [Fact]
+    public void AMoreSpecificKind_IsNotAMismatch_ButAnotherKindIs()
+    {
+        var vertical = new BaytReel.Core.Verticals.RealEstate.RealEstateVertical();
+        var listing = new Listing
+        {
+            Id = Guid.NewGuid(), Vertical = vertical.Id, Category = "Apartment", ContentHash = "x",
+            Title = "370 sqm Duplex in Ballouneh", Description = "A villa-style home with a garden.",
+            Attributes = new() { ["property_type"] = JsonSerializer.SerializeToElement("apartment") },
+        };
+        ListingIssue Issue(string field, string quote, string value) => new("mismatch", field, quote, value);
+
+        var duplex = ListingReviewRules.Check(listing, new ListingReviewAnswer(
+            [Issue("attributes.property_type", "370 sqm Duplex in Ballouneh", "duplex"), Issue("category", "Duplex in Ballouneh", "Duplex")]),
+            vertical, new HashSet<string>());
+        var villa = ListingReviewRules.Check(listing, new ListingReviewAnswer(
+            [Issue("attributes.property_type", "A villa-style home", "villa")]), vertical, new HashSet<string>());
+
+        Assert.Empty(duplex);
+        Assert.Equal(("attributes.property_type", "apartment", "villa"), (villa.Single().Field, villa.Single().CurrentValue, villa.Single().SuggestedValue));
+        Assert.False(vertical.Consistent("property_type", "duplex", "penthouse"));
+    }
+
+    [Fact]
+    public async Task TheQueue_TagsAiReviewedListings_AndFiltersByIt()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (reviewed, _, _) = await _factory.SeedFixAsync(agency.Id, "AQ1");
+        var (notYet, _, _) = await _factory.SeedFixAsync(agency.Id, "AQ2");
+        await InAgencyAsync(agency.Id, async services =>
+        {
+            var fix = services.GetRequiredService<BaytReel.Fix.Data.FixDbContext>();
+            fix.AiReviewedListings.Add(new AiReviewedListing
+            {
+                ListingId = reviewed, ContentHash = "x", PromptVersion = ListingReviewTask.PromptVersion, RunId = Guid.NewGuid(), ReviewedAt = DateTimeOffset.UtcNow,
+            });
+            return await fix.SaveChangesAsync();
+        });
+
+        var all = await agency.Owner.GetFromJsonAsync<BaytReel.Fix.Proposals.QueuePage>("/api/fix/queue", JsonDefaults.Options);
+        var yes = await agency.Owner.GetFromJsonAsync<BaytReel.Fix.Proposals.QueuePage>("/api/fix/queue?aiReviewed=true", JsonDefaults.Options);
+        var no = await agency.Owner.GetFromJsonAsync<BaytReel.Fix.Proposals.QueuePage>("/api/fix/queue?aiReviewed=false", JsonDefaults.Options);
+
+        Assert.Equal([(reviewed, true), (notYet, false)], all!.Items.Select(i => (i.ListingId, i.AiReviewed)).OrderBy(i => !i.AiReviewed));
+        Assert.Equal([reviewed], yes!.Items.Select(i => i.ListingId));
+        Assert.Equal((1, notYet), (no!.Total, no.Items.Single().ListingId));
+    }
+
+    [Fact]
+    public void ARentStatedForAYear_IsNotAMismatch_ButAnotherPriceIs()
+    {
+        var vertical = new BaytReel.Core.Verticals.RealEstate.RealEstateVertical();
+        Listing Rent(string text, PricePeriod? period = PricePeriod.Monthly) => new()
+        {
+            Id = Guid.NewGuid(), Vertical = vertical.Id, DealType = "rent", PriceAmount = 2_500, PricePeriod = period, ContentHash = "x",
+            Title = "Apartment for rent in Achrafieh", Description = text,
+        };
+        List<AiFindingDraft> Check(Listing l, string quote, string value) => ListingReviewRules.Check(
+            l, new ListingReviewAnswer([new ListingIssue("mismatch", "price_amount", quote, value)]), vertical, new HashSet<string>());
+
+        // Twelve times the monthly rent without saying the period: the price stays, a person is asked to state the period.
+        var unclear = Assert.Single(Check(Rent("Rent Price : 30,000$"), "Rent Price : 30,000$", "30000"));
+        Assert.Equal((ListingReviewRules.RentPeriod, FindingKind.Verify, "price_period", (string?)null), (unclear.Code, unclear.Kind, unclear.Field, unclear.SuggestedValue));
+        Assert.Empty(Check(Rent("30,000$ per year"), "30,000$ per year", "30000"));
+        // A yearly figure that isn't exactly twelve months (a discount for paying the year).
+        Assert.Empty(Check(Rent("Yearly rent 28,000$ paid upfront"), "Yearly rent 28,000$", "28000"));
+        Assert.Empty(Check(Rent("الإيجار السنوي 28,000$"), "الإيجار السنوي 28,000$", "28000"));
+        // A different monthly figure is still reported.
+        Assert.Single(Check(Rent("Rent: 2,800$ per month"), "Rent: 2,800$ per month", "2800"));
+    }
 }

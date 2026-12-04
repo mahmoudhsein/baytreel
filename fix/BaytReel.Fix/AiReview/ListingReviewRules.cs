@@ -8,7 +8,9 @@ using BaytReel.Core.Verticals;
 namespace BaytReel.Fix.AiReview;
 
 /// <summary>An AI review issue that passed the checks below, ready to become a finding.</summary>
-public sealed record AiFindingDraft(string Code, FindingSeverity Severity, string Field, string? CurrentValue, string SuggestedValue, string Quote);
+/// <remarks>A <see cref="FindingKind.Verify"/> draft has no suggested value: a person checks it.</remarks>
+public sealed record AiFindingDraft(string Code, FindingSeverity Severity, string Field, string? CurrentValue, string? SuggestedValue, string Quote,
+    FindingKind Kind = FindingKind.Likely);
 
 /// <summary>
 /// Code checks on the AI's answer (architecture §4.7, "validation after the model"): an issue survives only when
@@ -20,6 +22,9 @@ public static partial class ListingReviewRules
     public const string Mismatch = "ai_mismatch";
     public const string MissingDetail = "ai_missing_detail";
     public const string Typo = "ai_typo";
+
+    /// <summary>The text gives the rent for another period without saying which: ask for the period, never change the price.</summary>
+    public const string RentPeriod = "ai_rent_period";
 
     public static List<AiFindingDraft> Check(Listing listing, ListingReviewAnswer answer, VerticalDefinition vertical, IReadOnlySet<string> fieldsAlreadyReported)
     {
@@ -38,9 +43,25 @@ public static partial class ListingReviewRules
             }
 
             var current = CurrentValue(listing, issue.Field);
+
+            // A rent given for another period (2,500 a month vs "30,000$" a year) is the same rent. The price stays;
+            // when neither the listing nor the quote says which period, a person is asked to state it.
+            if (issue.Type == "mismatch" && issue.Field == "price_amount" && current is not null
+                && Value(issue.Field, suggested, quote, vertical) is { } price && OtherPeriod(listing, price, current, quote))
+            {
+                if ((listing.PricePeriod is null || !(Yearly().IsMatch(quote) || Monthly().IsMatch(quote))) && drafts.All(d => d.Code != RentPeriod))
+                {
+                    drafts.Add(new AiFindingDraft(RentPeriod, FindingSeverity.Missing, "price_period",
+                        listing.PricePeriod?.ToString().ToLowerInvariant(), null, quote, FindingKind.Verify));
+                }
+
+                continue;
+            }
             var draft = issue.Type switch
             {
                 "mismatch" when current is not null => Value(issue.Field, suggested, quote, vertical) is { } value && !Same(value, current)
+                    && !SameKind(issue.Field, value, current, vertical)
+
                     ? new AiFindingDraft(Mismatch, FindingSeverity.Serious, issue.Field, current, value, quote)
                     : null,
                 "missing_detail" when current is null => Value(issue.Field, suggested, quote, vertical) is { } value
@@ -114,6 +135,45 @@ public static partial class ListingReviewRules
         string.Equals(Normalize(suggested), Normalize(current), StringComparison.Ordinal)
         || (decimal.TryParse(suggested, NumberStyles.Number, CultureInfo.InvariantCulture, out var a)
             && decimal.TryParse(current, NumberStyles.Number, CultureInfo.InvariantCulture, out var b) && a == b);
+
+    /// <summary>
+    /// A more specific kind isn't a contradiction: a listing typed "apartment" whose text says "duplex" is right as
+    /// it is (the vertical decides which values are consistent). Applies to the kind attribute and the category.
+    /// </summary>
+    private static bool SameKind(string field, string suggested, string current, VerticalDefinition vertical) =>
+        vertical.KindAttribute is { } kind
+        && (field == "category" || field == "attributes." + kind)
+        && vertical.Consistent(kind, suggested, current);
+
+    /// <summary>
+    /// A rent's price for another period isn't a contradiction: 2,500 a month and "30,000$" a year are the same rent.
+    /// True when one is twelve times the other, or when the quote names a period (yearly, annual, per year, سنوي, or
+    /// monthly, شهري) other than the listing's.
+    /// </summary>
+    private static bool OtherPeriod(Listing listing, string suggested, string current, string quote)
+    {
+        if (!decimal.TryParse(suggested, NumberStyles.Number, CultureInfo.InvariantCulture, out var a)
+            || !decimal.TryParse(current, NumberStyles.Number, CultureInfo.InvariantCulture, out var b) || a <= 0 || b <= 0)
+        {
+            return false;
+        }
+
+        var period = listing.PricePeriod ?? (listing.DealType == "rent" ? PricePeriod.Monthly : PricePeriod.Total);
+        var ratio = a > b ? a / b : b / a;
+        if (period != PricePeriod.Total && Math.Abs(ratio - 12) <= 0.25m)
+        {
+            return true;
+        }
+
+        return (Yearly().IsMatch(quote) && period != PricePeriod.Yearly) || (Monthly().IsMatch(quote) && period != PricePeriod.Monthly);
+    }
+
+    // Period words as agencies write them in English, Arabic and the French common in Lebanese listings (text is data only).
+    [GeneratedRegex(@"\b(?:yearly|annual(?:ly)?|per\s+year|a\s+year|per\s+annum|par\s+an|annuel(?:le)?)\b|سنوي|سنويا|سنوياً|بالسنة|في\s*السنة", RegexOptions.IgnoreCase)]
+    private static partial Regex Yearly();
+
+    [GeneratedRegex(@"\b(?:monthly|per\s+month|a\s+month|par\s+mois|mensuel(?:le)?)\b|شهري|شهريا|شهرياً|بالشهر|في\s*الشهر", RegexOptions.IgnoreCase)]
+    private static partial Regex Monthly();
 
     /// <summary>"250" in "250 m²", "250,000" or "٢٥٠" (Arabic-Indic digits count too).</summary>
     private static bool NumberIn(string number, string quote)
