@@ -26,8 +26,8 @@ public static partial class ListingReviewRules
     /// <summary>The text gives the rent for another period without saying which: ask for the period, never change the price.</summary>
     public const string RentPeriod = "ai_rent_period";
 
-    /// <param name="fieldsInUse">Optional fields the agency's listings carry (<see cref="FieldsInUse"/>); a missing detail
-    /// for a field none of them has (the site has no View or Parking field) is dropped. Null: no such filter.</param>
+    /// <param name="fieldsInUse">Optional fields the agency's listings can have (<see cref="FieldsInUse"/>); a missing detail
+    /// for any other field (the site has no View filter) is dropped. Null: no such filter.</param>
     public static List<AiFindingDraft> Check(Listing listing, ListingReviewAnswer answer, VerticalDefinition vertical, IReadOnlySet<string> fieldsAlreadyReported,
         IReadOnlySet<string>? fieldsInUse = null)
     {

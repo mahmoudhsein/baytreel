@@ -122,6 +122,40 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
+    public void AWebsiteWithSearchFilters_IsAskedForWhatItsFiltersCover_EvenWhenNoListingHasIt()
+    {
+        var listing = Apartment(floor: null);
+        var other = Apartment(@ref: "CD100002", floor: null);
+        other.Attributes["parking_spaces"] = JsonSerializer.SerializeToElement(2);
+        // The site's filters have Floor, Bedrooms, size and year built, not View or Parking; its reader reads no view or year.
+        var site = new ListingSource
+        {
+            Name = "Website",
+            Kind = ListingSourceKind.Website,
+            Config = new()
+            {
+                ["searchFields"] = JsonSerializer.SerializeToElement(new[] { "bedrooms", "floor", "size_sqm", "year_built" }),
+                ["attributes"] = JsonSerializer.SerializeToElement(new { bedrooms = new { selector = ".beds" }, floor = new { selector = ".row", label = "Floor" },
+                    size_sqm = new { selector = ".size" }, parking_spaces = new { selector = ".row", label = "Parking Spaces" } }),
+                ["fields"] = JsonSerializer.SerializeToElement(new { photos = new { selector = "img" } }),
+            },
+        };
+        var bare = Apartment(@ref: "CD100003", floor: null, bedrooms: null, size: null);
+        bare.Photos.Clear();
+        var context = CheckRunner.BuildContext([listing, other, bare], Verticals, new CheckOptions(), Now, [site]);
+
+        var asked = new MissingFieldsRule().Check(bare, context).Select(d => d.Field).Order().ToList();
+
+        // Floor although no listing has one; parking because a listing shows it; not year_built (a filter the reader
+        // can't read) nor view (neither a filter nor on any listing).
+        Assert.Equal(["attributes.bedrooms", "attributes.floor", "attributes.size_sqm", "photos"], asked);
+        Assert.True(context.Carries("attributes.floor"));
+        Assert.True(context.Carries("attributes.parking_spaces"));
+        Assert.False(context.Carries("attributes.view"));
+        Assert.False(context.Carries("attributes.year_built"));
+    }
+
+    [Fact]
     public void AMissingFloor_IsAskedOnlyWhereThereIsOne_AndTakenFromTheDescriptionWhenStated()
     {
         var stated = Apartment(floor: null);
@@ -140,6 +174,55 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Equal("0", MissingFieldsRule.FloorIn("Shop on the ground floor"));
         Assert.Equal("5", MissingFieldsRule.FloorIn("شقة في الطابق 5"));
         Assert.Null(MissingFieldsRule.FloorIn("Building of 8 floors, apartments on the 2nd floor and 6th floor"));
+    }
+
+    [Fact]
+    public void AFloorFromTheDescription_IsTheUnits_NotTheParkingsOrTheBuildings()
+    {
+        // Cases from live listings (December 2026 audit).
+        Assert.Null(MissingFieldsRule.FloorIn("New project in Batroun.\nParking Spots in the basement and ground floor\nمواقف سيارات في الطابق السفلي والطابق الأرضي"));
+        Assert.Null(MissingFieldsRule.FloorIn("Located on a high floor, one apartment per floor."));
+        Assert.Equal("1", MissingFieldsRule.FloorIn(
+            "This spacious 200 sqm 1st-floor apartment offers privacy with only 1 apartment per floor.\nThis beautiful apartment on first floor consists of:"));
+        Assert.Equal("1", MissingFieldsRule.FloorIn("تتكون هذه الشقة الجميلة في الطابق الأول من:"));
+        Assert.Equal("3", MissingFieldsRule.FloorIn("An office located on the 3rd Floor"));
+        Assert.Equal("0", MissingFieldsRule.FloorIn("Ground floor apartment with a garden"));
+    }
+
+    [Fact]
+    public void TitleHabitsMostOfTheAgencysTitlesShare_AreItsHouseStyle_NotAFinding()
+    {
+        // Like the pilot site: slashes and the REF in nearly every title; one title also shouts.
+        var listings = Enumerable.Range(0, 12).Select(i =>
+            Apartment(@ref: $"CD6{i:00000}", title: $"Sea view/prime location/Easy access/Batroun/البترون/REF#CD6{i:00000}", cover: $"https://cdn.example/s{i}.jpg")).ToList();
+        var loud = Apartment(@ref: "CD699999", title: "LUXURIOUS APARTMENT/SEA VIEW/BATROUN/REF#CD699999", cover: "https://cdn.example/loud.jpg");
+        listings.Add(loud);
+
+        Assert.DoesNotContain(Run(listings, listings[0]), f => f.Code == "title_format");
+        Assert.Equal("all_caps", Assert.Single(Run(listings, loud), f => f.Code == "title_format").Draft.Params["problems"]);
+        // A word written twice in a row is a slip; a word used twice in a title isn't.
+        Assert.Contains("repeated_words", TitleFormatRule.Problems("Apartment for for sale in Achrafieh"));
+        Assert.DoesNotContain("repeated_words", TitleFormatRule.Problems("200 SQM Apartment for sale/One Apartment per floor"));
+    }
+
+    [Fact]
+    public void AnUpmarketPrice_IsNotAnOutlier_ButATypoSizedOneIs()
+    {
+        var group = Enumerable.Range(0, 10).Select(i => Apartment(@ref: $"CD7{i:00000}", price: 600_000 + i * 20_000, cover: $"https://cdn.example/o{i}.jpg")).ToList();
+        var upmarket = Apartment(@ref: "CD799998", price: 1_500_000, cover: "https://cdn.example/up.jpg");
+        var extraZero = Apartment(@ref: "CD799999", price: 6_500_000, cover: "https://cdn.example/zero.jpg");
+        group.AddRange([upmarket, extraZero]);
+
+        Assert.DoesNotContain(Run(group, upmarket), f => f.Code == "price_outlier");
+        Assert.Single(Run(group, extraZero), f => f.Code == "price_outlier");
+    }
+
+    [Fact]
+    public void PrimeLocation_DoesNotProveARental()
+    {
+        var finding = Assert.Single(Run(Apartment(price: 5_000, title: "Sea view/Prime location/Achrafieh")), f => f.Code == "deal_type_price").Draft;
+        Assert.Equal(FindingKind.Likely, finding.Kind);
+        Assert.Equal(FindingKind.Confirmed, Assert.Single(Run(Apartment(price: 1_200, title: "Appartement en location à Achrafieh")), f => f.Code == "deal_type_price").Draft.Kind);
     }
 
     [Fact]
@@ -254,6 +337,27 @@ public sealed class CheckTests(ApiFixture fixture)
         var finding = Assert.Single(Run(all, a), x => x.Code == NearDuplicateRule.RuleCode).Draft;
         Assert.Equal((FindingKind.Likely, null, groups[a.Id].Key), (finding.Kind, finding.Field, finding.Params["group"]));
         Assert.Equal([b.Id], finding.Evidence["listings"].Deserialize<List<Guid>>());
+    }
+
+    [Fact]
+    public void LookAlikeUnits_WrittenUpInTheirOwnWords_AreNotDuplicates()
+    {
+        // Two 2-bedroom flats for 1,000 a month in Achrafieh, 126 and 120 m², from the same agent (live listings).
+        const string stock = "\nAchrafieh is a desirable location and most vibrant city in Beirut.\nPlease do not hesitate to contact us for similar units.";
+        var a = Apartment(@ref: "PF646", dealType: "rent", price: 1_000, size: 126, bedrooms: 2, floor: null, cover: "https://cdn.example/646.jpg");
+        a.Description = "Cozy Furnished Apartment in a beautiful Building and Quiet Area with a Balcony and a Great Location! ABC Mall and Sassine Square are 3 minutes walking distance away! This 126 Sqm Apartment consists of 2 Bedrooms, 2 Bathrooms, Built-In Wardrobes, Generator, Security, 1 Parking and a Concierge." + stock;
+        var b = Apartment(@ref: "PF936", dealType: "rent", price: 1_000, size: 120, bedrooms: 2, floor: null, cover: "https://cdn.example/936.jpg");
+        b.Description = "Charming And Cozy Fully Furnished Apartment in a Modern Building And Quiet Area. This Cozy Apartment Has 2 Balconies with Greenery View. This 120 Sqm Apartment Is Furnished from A to Z, Consists of 2 Bedrooms, 2 Bathrooms, Living Room, Dining Room." + stock;
+        // The same flat posted again: its text kept.
+        var again = Apartment(@ref: "PF999", dealType: "rent", price: 1_000, size: 126, bedrooms: 2, floor: null, cover: "https://cdn.example/999.jpg");
+        again.Description = a.Description.Replace("Great Location!", "great location.");
+        var third = Apartment(@ref: "PF500", dealType: "rent", price: 3_000, size: 300, location: "Achrafieh", cover: "https://cdn.example/500.jpg");
+        third.Description = "Huge flat." + stock;
+
+        var groups = NearDuplicates.Find([a, b, again, third], Verticals, new CheckOptions());
+
+        Assert.Equal(new[] { a.Id, again.Id }.Order(), groups[a.Id].ListingIds);
+        Assert.False(groups.ContainsKey(b.Id));
     }
 
     [Fact]

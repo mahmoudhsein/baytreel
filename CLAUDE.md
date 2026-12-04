@@ -163,7 +163,7 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   links from the sitemap or home page, then two sample pages with contact details redacted), and a
   map the AI made that later reads nothing is worked out again, and so is one made by an older detector
   (`ReaderMapDetector.MapVersion`, stored as `readerMapVersion`; bump it when detection learns something new),
-  keeping the old map if working it out again fails. Sites that show listings only with
+  keeping the old map if working it out again fails. The map reads label rows by label (`label`), never by position, and records the attributes the site's search filters cover (`searchFields`), which with the fields its listings have decide what missing-field checks ask for (`FieldsInUse`). Sites that show listings only with
   JavaScript are read in the worker's headless Chromium (`IPageRenderer`, `BrowserPageRenderer`;
   map `render: true`): every request the page makes goes through `SafeFetcher.SendForPageAsync`,
   images/fonts/trackers are never fetched. Locally install the browser once with

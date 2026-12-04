@@ -49,7 +49,7 @@ public sealed class SubmitAiReviewHandler(
             .Where(l => l.Status == ListingStatus.Active)
             .OrderBy(l => l.Id)
             .ToListAsync(cancellationToken);
-        await AiReviewFields.ResolveUncarriedAsync(core, FieldsInUse.Of(active.Select(l => ((IEnumerable<string>)l.Attributes.Keys, true))), time.GetUtcNow(), cancellationToken);
+        await AiReviewFields.ResolveUncarriedAsync(core, await AiReviewFields.InUseAsync(core, cancellationToken), time.GetUtcNow(), cancellationToken);
         var changed = active.Where(l => reviewed.GetValueOrDefault(l.Id) != l.ContentHash).ToList();
         var listings = changed.Take(run.Limit ?? int.MaxValue).ToList();
         run.Unchanged = active.Count - changed.Count;
@@ -338,18 +338,19 @@ public sealed class CollectAiReviewHandler(
     private static string? Cut(string? value) => value is { Length: > 1000 } ? value[..1000] : value;
 }
 
-/// <summary>Which optional fields the agency's listings carry (<see cref="FieldsInUse"/>), for the AI review's missing-detail filter.</summary>
+/// <summary>Which optional fields the agency's listings can have (<see cref="FieldsInUse"/>), for the AI review's missing-detail filter.</summary>
 internal static class AiReviewFields
 {
     public static async Task<IReadOnlySet<string>> InUseAsync(CoreDbContext core, CancellationToken cancellationToken)
     {
         var attributes = await core.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active)
             .Select(l => l.Attributes).ToListAsync(cancellationToken);
-        return FieldsInUse.Of(attributes.Select(a => ((IEnumerable<string>)a.Keys, true)));
+        var sources = await core.ListingSources.AsNoTracking().ToListAsync(cancellationToken);
+        return FieldsInUse.Of(attributes.Select(a => ((IEnumerable<string>)a.Keys, true)), sources);
     }
 
     /// <summary>
-    /// Resolves open AI "missing detail" findings for fields no listing of the agency carries, such as ones raised
+    /// Resolves open AI "missing detail" findings for fields the agency's listings can't have, such as ones raised
     /// before this filter existed. Nothing on a listing changes.
     /// </summary>
     public static async Task ResolveUncarriedAsync(CoreDbContext core, IReadOnlySet<string> inUse, DateTimeOffset now, CancellationToken cancellationToken)

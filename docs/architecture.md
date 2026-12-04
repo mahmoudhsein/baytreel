@@ -330,6 +330,17 @@ listing link (`cardFields`, proposed by the AI from two sample cards and kept on
 something); the page's own value wins. REFs are stored without the labels sites put around them
 ("Ref:", "REF#", "#", "Reference No.", "المرجع:").
 
+*Since Dec 4:* details a site shows as label/value rows that appear only when filled ("Floor 1", "Parking
+Spaces 2"), or as icons a listing may lack (a shop shows no bedrooms icon), are read by their label, never
+by position: a selector with `label` matches every row and reads the one starting with that label (an
+icon's alt text counts as its label). Read by position, a missing row shifted the rest (a shop's bathrooms
+read as bedrooms, a REF as a parking count). The detector also reads the search filters on the site's list
+page (`SearchForm`: the part of the page holding most of its form controls) and has the AI name the
+vertical attributes they cover (`searchFields` in the map, e.g. floor, furnished, size); a searchable
+detail that none of the three sample pages shows is still read when it is a label row like the others.
+Filters hidden behind a "More filters" button aren't seen. `ReaderMapDetector.MapVersion` is 3, so maps
+made earlier are worked out again at the next sync.
+
 A website source records the agency's permission (`permission_note`); without it the sync refuses to
 read the site. *Since Dec 3:* a platform admin adds a website by its address alone. Adding it is the
 admin's confirmation that the agency agreed to have it read, and that is what is recorded. The source
@@ -498,16 +509,22 @@ Two kinds of checks, run in this order:
      description mentions instalments, down payment, monthly payments (English, Arabic, the French words common in Lebanese listings,
      Arabizi keyword lists).
    - *Price outlier*: price per m² outside a robust range (median ± k·MAD) for area × category ×
-     deal type, computed nightly from the agency's listings.
+     deal type, computed nightly from the agency's listings, and at least 4 times the median or at
+     most a quarter of it (`OutlierMinRatio`): an extra zero, a price per m² or a yearly rent, not an
+     upmarket unit that merely costs more than its neighbours.
    - *Missing key fields* for the category (size, bedrooms for apartments, price, and the floor for
      units inside a building: apartments, offices, shops and similar, never land or villas). A floor
-     the description states plainly ("3rd floor", "الطابق 5") becomes a `likely` suggestion;
-     otherwise the agency is asked. Condition is not checked or shown.
+     the description states plainly for the unit ("3rd floor", "first floor", "الطابق الأول") becomes
+     a `likely` suggestion, leaving out lines about parking, storage or the building ("parking in the
+     basement and ground floor", "one apartment per floor"); otherwise the agency is asked. Condition
+     is not checked or shown.
    - *Title format*: slash-separated keyword lists, all caps, repeated words, REF inside the title,
      mixed scripts; the suggested title is built from facts by the vertical's title template (as in
      the listing-writer demo). Without a deal type (common for website listings) it leaves out
      "for sale/rent" unless the title itself says one, and a category outside the vertical's types is
-     used as written, so such listings still get a suggestion.
+     used as written, so such listings still get a suggestion. A habit at least half of the agency's
+     titles share (keyword lists, the REF in every title) is its house style and isn't raised per
+     listing (`HouseStyleShare`); "repeated words" means a word written twice in a row.
    - *Possibly outdated* (`verify`): not updated for N days (default 180) while still active, or
      the description mentions a past date or "available from" in the past.
    - *Exact duplicate*: same normalised REF twice.
@@ -537,10 +554,13 @@ penthouse, studio or loft is an apartment), so "apartment" vs a text saying "Dup
 type and the category alike; near-duplicates use the same rule. A rent's price for another period isn't a
 mismatch either: when the text's figure is twelve times the field's (or the quote names another period:
 yearly, annual, per year, سنوي, monthly, شهري), the price is left alone, and when neither the listing nor the
-quote states the period a `verify` finding `ai_rent_period` asks a person to state it (no suggested value). Only fields the agency's source carries are asked for: an optional field (an attribute, photos) that no
-listing of the agency has (`FieldsInUse`; its website has no View or Parking field) gets no missing-field
-rule finding and no AI missing-detail finding, and open AI missing-detail findings for such fields are
-resolved at the start of the next AI review. The review queue tags listings the AI
+quote states the period a `verify` finding `ai_rent_period` asks a person to state it (no suggested value). Only fields
+the agency's listings can have are asked for (`FieldsInUse`): the optional fields (attributes, photos) some listing
+of the agency has, plus the search filters of its website that its reader can read (`searchFields`). A listing
+without a floor drops out of a visitor's Floor search, so the floor is asked for even when no listing has one
+yet; a detail the site neither shows nor filters by (a view, on a site without one) gets no missing-field rule
+finding and no AI missing-detail finding, and open AI missing-detail findings for such fields are resolved at the
+start of the next AI review. The review queue tags listings the AI
 review has read ("AI reviewed") and filters by it (`GET /api/fix/queue?aiReviewed=true|false`).
 
 **Near-duplicates** are a separate step (they compare listings, not one listing):
@@ -558,6 +578,9 @@ review has read ("AI reviewed") and filters by it (`GET /api/fix/queue?aiReviewe
 *Built in Phase 1 (`Checks/NearDuplicates.cs`, rule `near_duplicate`, `likely`):* generic for any
 vertical, which names the attributes two listings of the same item can't disagree on
 (`DuplicateMatchAttributes`; real estate: type, bedrooms, bathrooms, floor) and its size attribute.
+*Since Dec 4:* a pair matched on facts alone is dropped when both describe themselves in their own words (under
+60% of three-word phrases in common once lines three or more listings share are set aside) and they share no
+photo: in a busy area two 2-bedroom flats at the same rent are often two flats.
 Two active listings pair up when nothing both state disagrees (deal type, those attributes, size
 within 5%), their REFs differ (same REF is the exact-duplicate rule), and either their facts agree
 (same area, category and deal type, price within 10%, size known on both, at least one match

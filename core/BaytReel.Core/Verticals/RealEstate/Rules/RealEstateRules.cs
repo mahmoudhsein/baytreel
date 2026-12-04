@@ -31,7 +31,7 @@ internal static partial class Re
 
     /// <summary>Types where bedrooms are expected.</summary>
     public static bool IsResidential(string? type) =>
-        type is "apartment" or "duplex" or "triplex" or "penthouse" or "villa" or "house" or "townhouse" or "chalet";
+        type is "apartment" or "duplex" or "triplex" or "penthouse" or "loft" or "villa" or "house" or "townhouse" or "chalet";
 
     public static string Money(long amount) => amount.ToString("N0", CultureInfo.InvariantCulture);
 
@@ -40,7 +40,8 @@ internal static partial class Re
 
     // Title words as agencies write them (English, Arabic, and the French words common in Lebanese listings).
     // Recognising them in incoming text is not a UI language. Listing text is data only; these are fixed lists.
-    [GeneratedRegex(@"\bfor\s+rent\b|\brental\b|\bà\s+louer\b|\blocation\b|للإيجار|للايجار|ايجار|إيجار", RegexOptions.IgnoreCase)]
+    // "location" alone is English for a place ("prime location"), so only "en location" / "à la location" count.
+    [GeneratedRegex(@"\bfor\s+rent\b|\brental\b|\bà\s+louer\b|\b(?:en|à\s+la)\s+location\b|للإيجار|للايجار|ايجار|إيجار", RegexOptions.IgnoreCase)]
     public static partial Regex SaysRent();
 
     [GeneratedRegex(@"\bfor\s+sale\b|\bà\s+vendre\b|للبيع", RegexOptions.IgnoreCase)]
@@ -159,7 +160,10 @@ public sealed class InstalmentPriceRule : IListingRule
     }
 }
 
-/// <summary>Price per m² far outside its group (location × category × deal type).</summary>
+/// <summary>
+/// Price per m² far outside its group (location × category × deal type), by a factor a typo or a price per m² gives
+/// (<see cref="CheckOptions.OutlierMinRatio"/>); a price that merely looks high or low is not a mistake.
+/// </summary>
 public sealed class PriceOutlierRule : IListingRule
 {
     public string Code => "price_outlier";
@@ -179,7 +183,9 @@ public sealed class PriceOutlierRule : IListingRule
 
         var perSqm = (double)price / size;
         var limit = context.Options.OutlierMadFactor * group.Mad;
-        if (Math.Abs(perSqm - group.Median) <= limit)
+        var ratio = perSqm / group.Median;
+        if (Math.Abs(perSqm - group.Median) <= limit
+            || (ratio < context.Options.OutlierMinRatio && ratio > 1 / context.Options.OutlierMinRatio))
         {
             yield break;
         }
@@ -214,11 +220,11 @@ public sealed partial class MissingFieldsRule : IListingRule
 
     /// <summary>Types that sit on a floor of a building (the web app shows Floor for the same ones: listingFacts.ts).</summary>
     public static readonly IReadOnlySet<string> OnAFloor =
-        new HashSet<string>(["apartment", "duplex", "triplex", "penthouse", "studio", "office", "shop", "showroom", "restaurant"]);
+        new HashSet<string>(["apartment", "duplex", "triplex", "penthouse", "studio", "loft", "office", "shop", "showroom", "restaurant"]);
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        // Only fields the agency's listings carry: a site with no Floor field isn't asked for a floor (FieldsInUse).
+        // Only fields the agency's listings can have: its site's search filters, or fields its listings use (FieldsInUse).
         return Drafts().Where(d => context.Carries(d.Field!));
 
         IEnumerable<FindingDraft> Drafts()
@@ -262,7 +268,10 @@ public sealed partial class MissingFieldsRule : IListingRule
             };
     }
 
-    /// <summary>The floor the description states, when it states exactly one.</summary>
+    /// <summary>
+    /// The floor the description states for the unit, when it states exactly one. Lines about parking or storage
+    /// ("parking spots in the basement and ground floor") and the building ("one apartment per floor") don't count.
+    /// </summary>
     internal static string? FloorIn(string? description)
     {
         if (string.IsNullOrWhiteSpace(description))
@@ -271,32 +280,56 @@ public sealed partial class MissingFieldsRule : IListingRule
         }
 
         var floors = new HashSet<int>();
-        foreach (Match m in FloorNumber().Matches(description))
+        foreach (var line in Lines().Split(description).Where(l => !NotTheUnit().IsMatch(l)))
         {
-            var digits = m.Groups["n"].Success ? m.Groups["n"].Value : m.Groups["m"].Value;
-            if (int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n <= 100)
+            foreach (Match m in FloorNumber().Matches(line))
             {
-                floors.Add(n);
+                var value = m.Groups["n"].Success ? m.Groups["n"].Value : m.Groups["m"].Value;
+                if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n <= 100)
+                {
+                    floors.Add(n);
+                }
+                else if (Ordinals.TryGetValue(value.ToLowerInvariant(), out var word))
+                {
+                    floors.Add(word);
+                }
             }
-        }
 
-        if (GroundFloor().IsMatch(description))
-        {
-            floors.Add(0);
+            if (GroundFloor().IsMatch(line))
+            {
+                floors.Add(0);
+            }
         }
 
         return floors.Count == 1 ? floors.Single().ToString(CultureInfo.InvariantCulture) : null;
     }
 
-    // Listing text is data; these recognise how floors are written in English and Arabic.
-    [GeneratedRegex(@"\b(?<n>\d{1,2})(?:st|nd|rd|th)\s+floor\b|\bfloor\s*(?:no\.?|number|#|:)?\s*(?<m>\d{1,2})\b|الطابق\s*(?<m>\d{1,2})", RegexOptions.IgnoreCase)]
+    private static readonly Dictionary<string, int> Ordinals = new()
+    {
+        ["first"] = 1, ["second"] = 2, ["third"] = 3, ["fourth"] = 4, ["fifth"] = 5, ["sixth"] = 6, ["seventh"] = 7,
+        ["eighth"] = 8, ["ninth"] = 9, ["tenth"] = 10,
+        ["الأول"] = 1, ["الاول"] = 1, ["الثاني"] = 2, ["الثالث"] = 3, ["الرابع"] = 4, ["الخامس"] = 5, ["السادس"] = 6,
+        ["السابع"] = 7, ["الثامن"] = 8, ["التاسع"] = 9, ["العاشر"] = 10,
+    };
+
+    // Listing text is data; these recognise how a unit's floor is written in English and Arabic.
+    [GeneratedRegex(@"\b(?<n>\d{1,2})(?:st|nd|rd|th)[\s-]+floor\b|\b(?<m>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[\s-]+floor\b|\bfloor\s*(?:no\.?|number|#|:)?\s*(?<m>\d{1,2})\b(?!\s*(?:floors|apartments|units))|الطابق\s*(?<m>\d{1,2}|الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)(?!\S)", RegexOptions.IgnoreCase)]
     private static partial Regex FloorNumber();
 
-    [GeneratedRegex(@"\bground\s+floor\b|الطابق\s+الأرضي|الطابق\s+الارضي", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(?:on|at)\s+(?:the\s+)?ground[\s-]+floor\b|\bground[\s-]+floor\s+(?:apartment|flat|unit|studio|office|shop)\b|(?:يقع|تقع|في)\s+الطابق\s+(?:الأرضي|الارضي)", RegexOptions.IgnoreCase)]
     private static partial Regex GroundFloor();
+
+    [GeneratedRegex(@"\bparking|\bgarage|\bstorage|\bbasement|\bper\s+floor|\beach\s+floor|\bfloors\b|موقف|مواقف|مستودع|في\s+كل\s+طابق", RegexOptions.IgnoreCase)]
+    private static partial Regex NotTheUnit();
+
+    [GeneratedRegex(@"[\r\n]+|(?<=[.!?؟])\s+")]
+    private static partial Regex Lines();
 }
 
-/// <summary>Titles that read as keyword lists, shout, repeat words or carry the REF.</summary>
+/// <summary>
+/// Titles that read as keyword lists, shout, repeat a word or carry the REF, unless most of the agency's titles do the
+/// same: that is its house style (see <see cref="CheckOptions.HouseStyleShare"/>), not a mistake on one listing.
+/// </summary>
 public sealed partial class TitleFormatRule : IListingRule
 {
     public string Code => "title_format";
@@ -312,29 +345,10 @@ public sealed partial class TitleFormatRule : IListingRule
             yield break;
         }
 
-        var problems = new List<string>();
-        if (title.Count(c => c == '/') >= 3)
-        {
-            problems.Add("keyword_list");
-        }
-
-        var letters = title.Where(char.IsAsciiLetter).ToList();
-        if (letters.Count >= 10 && letters.Count(char.IsAsciiLetterUpper) > letters.Count * 0.8)
-        {
-            problems.Add("all_caps");
-        }
-
-        var words = Words().Matches(title.ToLowerInvariant()).Select(m => m.Value).Where(w => w.Length > 2).ToList();
-        if (words.Count != words.Distinct().Count())
-        {
-            problems.Add("repeated_words");
-        }
-
-        if (Re.RefInText().IsMatch(title))
-        {
-            problems.Add("ref_in_title");
-        }
-
+        // A habit most of the agency's titles share (keyword lists, the REF in every title) is its house style: asking
+        // to change it on every listing helps no one.
+        var style = HouseStyle(context);
+        var problems = Problems(title).Where(p => !style.Contains(p)).ToList();
         if (problems.Count == 0)
         {
             yield break;
@@ -348,6 +362,51 @@ public sealed partial class TitleFormatRule : IListingRule
             Params = new() { ["problems"] = string.Join(",", problems) },
             Evidence = Re.Evidence(("problems", problems)),
         };
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CheckContext, HashSet<string>> Styles = [];
+
+    /// <summary>Title problems at least <see cref="CheckOptions.HouseStyleShare"/> of the agency's titles have.</summary>
+    internal static HashSet<string> HouseStyle(CheckContext context) => Styles.GetValue(context, c =>
+    {
+        var titles = c.Active.Select(l => l.Title).OfType<string>().ToList();
+        if (titles.Count < c.Options.HouseStyleMinListings)
+        {
+            return [];
+        }
+
+        return titles.SelectMany(Problems).GroupBy(p => p)
+            .Where(g => g.Count() >= c.Options.HouseStyleShare * titles.Count)
+            .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+    });
+
+    internal static List<string> Problems(string title)
+    {
+        var problems = new List<string>();
+        if (title.Count(c => c == '/') >= 3)
+        {
+            problems.Add("keyword_list");
+        }
+
+        var letters = title.Where(char.IsAsciiLetter).ToList();
+        if (letters.Count >= 10 && letters.Count(char.IsAsciiLetterUpper) > letters.Count * 0.8)
+        {
+            problems.Add("all_caps");
+        }
+
+        // A word written twice in a row ("for for sale"); "apartment … one apartment per floor" or a second "with" is fine.
+        var words = Words().Matches(title.ToLowerInvariant()).Select(m => m.Value).ToList();
+        if (words.Zip(words.Skip(1)).Any(p => p.First == p.Second && p.First.Length > 1))
+        {
+            problems.Add("repeated_words");
+        }
+
+        if (Re.RefInText().IsMatch(title))
+        {
+            problems.Add("ref_in_title");
+        }
+
+        return problems;
     }
 
     /// <summary>
@@ -375,7 +434,8 @@ public sealed partial class TitleFormatRule : IListingRule
             text += $" for {dealType}";
         }
 
-        if (l.Location is { } location && location.Split(',')[0].Trim() is { Length: > 0 } area)
+        // A site's catch-all area ("Other in Batroun") names the region after "in".
+        if (l.Location is { } location && OtherArea().Replace(location.Split(',')[0].Trim(), "") is { Length: > 0 } area)
         {
             text += $" in {area}";
         }
@@ -394,6 +454,9 @@ public sealed partial class TitleFormatRule : IListingRule
 
     [GeneratedRegex(@"[\p{L}]+")]
     private static partial Regex Words();
+
+    [GeneratedRegex(@"^other\s+in\s+", RegexOptions.IgnoreCase)]
+    private static partial Regex OtherArea();
 
     // Stricter than Re.SaysRent (whose "location" also matches "prime location"): a suggested title
     // states the deal only when the listing's own title says it in so many words.
