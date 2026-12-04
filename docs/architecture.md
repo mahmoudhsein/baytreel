@@ -516,6 +516,23 @@ Two kinds of checks, run in this order:
    wrong category, typos and quality, in the shape of the listing-audit demo. It receives the rule
    findings so it does not repeat them.
 
+*AI review built in Phase 1 (`fix/BaytReel.Fix/AiReview`):* a manager starts it on the review screen
+(`POST /api/fix/ai-review`, optionally a sample of N listings; `GET` shows the latest run). The worker
+(`fix.submit_ai_review`) picks the active listings not yet reviewed unchanged with the current prompt
+(`fix.ai_reviewed_listings` keeps each listing's content hash) and sends them through
+`IAiService.SubmitBatchAsync` as one Message Batch per vertical; the budget is checked for the whole
+batch at batch price (`Ai:BatchPriceRatio`). `fix.collect_ai_review` checks the batch with a growing
+wait (1, 2, 4 ... 30 minutes, up to about a day and a half), reads the results (one `ai_calls` row per
+listing, written once even if read again) and keeps only issues that pass code checks
+(`ListingReviewRules`): the quote must be in the listing's title or description, the field must exist,
+the value must be one the vertical accepts, a number must be written in the quote, a "missing" field
+must be empty, a typo fix must change only a few letters, and fields an open rule finding already covers
+are left out. What survives becomes `likely` findings (`ai_mismatch`, `ai_missing_detail`, `ai_typo`,
+source `ai`, the quote in `params`), reconciled per reviewed listing like rule findings: still found
+stays, no longer found is resolved, rejected or accepted is never raised again. The task is
+`fix.check_listing`; its prompt gets field names and allowed values in the task text and the listing's
+own content in data blocks.
+
 **Near-duplicates** are a separate step (they compare listings, not one listing):
 
 - Candidates without embeddings: listings in the same area, category and deal type with similar

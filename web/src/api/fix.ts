@@ -105,3 +105,26 @@ export const createExport = (language: string) =>
 
 export const getExportDownload = (id: string) =>
   getJson<{ url: string; fileName: string }>(`/api/fix/exports/${id}/download`)
+
+export type AiReviewStatus = 'queued' | 'submitted' | 'done' | 'failed'
+
+/** One AI review of the agency's listings: sent as a batch, collected when the AI has answered. */
+export interface AiReviewRun {
+  id: string
+  status: AiReviewStatus
+  limit: number | null
+  listings: number
+  unchanged: number
+  raised: number
+  failed: number
+  error: string | null
+  requestedByName: string | null
+  requestedAt: string
+  submittedAt: string | null
+  completedAt: string | null
+}
+
+export const getAiReview = () => getJson<{ latest: AiReviewRun | null }>('/api/fix/ai-review')
+
+export const startAiReview = (limit: number | null) =>
+  postJson<AiReviewRun>('/api/fix/ai-review', { limit })

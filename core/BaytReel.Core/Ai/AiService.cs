@@ -23,7 +23,31 @@ public interface IAiService
     /// <exception cref="AiBudgetExceededException">The agency's budget doesn't allow the call.</exception>
     /// <exception cref="AiUnavailableException">No usable answer.</exception>
     Task<AiResult<TOutput>> RunAsync<TOutput>(AiTask<TOutput> task, AiRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sends many requests of one bulk task as a provider batch (about half the price, answered within hours).
+    /// The budget is checked for the whole batch first. Each request's <see cref="AiBatchRequest.CustomId"/> is the
+    /// id of the entity it is about (its ledger row's related id).
+    /// </summary>
+    /// <returns>The provider's batch id, for <see cref="IsBatchEndedAsync"/> and <see cref="BatchResultsAsync{TOutput}"/>.</returns>
+    /// <exception cref="AiBudgetExceededException">The agency's budget doesn't allow the batch.</exception>
+    /// <exception cref="AiUnavailableException">The batch couldn't be sent.</exception>
+    Task<string> SubmitBatchAsync<TOutput>(AiTask<TOutput> task, string relatedType, IReadOnlyList<AiBatchRequest> requests, CancellationToken cancellationToken);
+
+    Task<bool> IsBatchEndedAsync(string batchId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The parsed answers of an ended batch, each with its ledger row written (once, even if read again).
+    /// A request without a usable answer comes back with an error code.
+    /// </summary>
+    IAsyncEnumerable<AiBatchResult<TOutput>> BatchResultsAsync<TOutput>(
+        AiTask<TOutput> task, string batchId, string relatedType, CancellationToken cancellationToken);
 }
+
+/// <param name="CustomId">The related entity's id (a listing id): letters, digits, '-' and '_' only, at most 64.</param>
+public sealed record AiBatchRequest(string CustomId, AiRequest Request);
+
+public sealed record AiBatchResult<TOutput>(string CustomId, TOutput? Output, string? ErrorCode);
 
 internal sealed class AiService(
     IAiProvider provider,
@@ -136,6 +160,136 @@ internal sealed class AiService(
         call.Outcome = AiCallOutcome.Ok;
         await RecordAsync(db, call);
         return new AiResult<TOutput>(output, call.Id, call.Model, call.CostUsd);
+    }
+
+    public async Task<string> SubmitBatchAsync<TOutput>(
+        AiTask<TOutput> task, string relatedType, IReadOnlyList<AiBatchRequest> requests, CancellationToken cancellationToken)
+    {
+        var agencyId = tenant.AgencyId
+            ?? throw new InvalidOperationException("AI calls are made for an agency; the tenant isn't set.");
+        var settings = options.Value;
+        var taskSettings = settings.Tasks.GetValueOrDefault(task.Name);
+        var model = taskSettings?.Model ?? settings.DefaultModel;
+        var system = task.Instructions + DataRules;
+        var items = requests
+            .Select(r => new AiProviderBatchItem(r.CustomId, new AiProviderRequest(
+                model, system, BuildUserMessage(r.Request), task.MaxTokens, taskSettings?.Effort ?? task.Effort, task.OutputSchema)))
+            .ToList();
+
+        // The batch is checked against the budget as one call: the sum of its requests' estimates.
+        var call = NewCall(agencyId, task, model, request: null);
+        call.Batch = true;
+        call.RelatedType = relatedType;
+        await using var db = new CoreDbContext(dbOptions, tenant);
+        if (!settings.Prices.TryGetValue(model, out var price))
+        {
+            await FailAsync(db, call, "not_configured");
+            throw new AiUnavailableException("not_configured", $"No price configured for model {model} (Ai:Prices).");
+        }
+
+        call.EstimatedCostUsd = items.Sum(i => price.Cost(new AiTokenUsage((i.Request.System.Length + i.Request.User.Length) / 3, task.MaxTokens, 0, 0)))
+            * settings.BatchPriceRatio;
+        await CheckBudgetAsync(db, call, cancellationToken);
+        try
+        {
+            var batchId = await provider.SubmitBatchAsync(items, cancellationToken);
+            logger.LogInformation("Sent {Count} {Task} requests as batch {BatchId}", items.Count, task.Name, batchId);
+            return batchId;
+        }
+        catch (AiUnavailableException ex)
+        {
+            await FailAsync(db, call, ex.Code);
+            throw;
+        }
+    }
+
+    public Task<bool> IsBatchEndedAsync(string batchId, CancellationToken cancellationToken) =>
+        provider.IsBatchEndedAsync(batchId, cancellationToken);
+
+    public async IAsyncEnumerable<AiBatchResult<TOutput>> BatchResultsAsync<TOutput>(
+        AiTask<TOutput> task, string batchId, string relatedType, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var agencyId = tenant.AgencyId
+            ?? throw new InvalidOperationException("AI calls are made for an agency; the tenant isn't set.");
+        var settings = options.Value;
+        var requested = settings.Tasks.GetValueOrDefault(task.Name)?.Model ?? settings.DefaultModel;
+        await using var db = new CoreDbContext(dbOptions, tenant);
+        await foreach (var result in provider.BatchResultsAsync(batchId, cancellationToken))
+        {
+            var call = NewCall(agencyId, task, result.Response?.Model ?? requested, new AiRequest { Task = "", Related = new AiRelated(relatedType, result.CustomId) });
+            // One row per request, however often the results are read: the id comes from the batch and the request.
+            call.Id = BatchCallId(batchId, result.CustomId);
+            call.Batch = true;
+            var recorded = await db.Set<AiCall>().AsNoTracking().AnyAsync(c => c.Id == call.Id, cancellationToken);
+            AiBatchResult<TOutput> answer;
+            if (result.Response is not { } response)
+            {
+                call.Outcome = AiCallOutcome.Failed;
+                call.ErrorCode = result.ErrorCode ?? "errored";
+                answer = new AiBatchResult<TOutput>(result.CustomId, default, call.ErrorCode);
+            }
+            else
+            {
+                call.InputTokens = response.Usage.InputTokens;
+                call.OutputTokens = response.Usage.OutputTokens;
+                call.CacheReadTokens = response.Usage.CacheReadTokens;
+                call.CacheWriteTokens = response.Usage.CacheWriteTokens;
+                var price = settings.Prices.GetValueOrDefault(response.Model) ?? settings.Prices.GetValueOrDefault(requested);
+                call.CostUsd = (price?.Cost(response.Usage) ?? 0) * settings.BatchPriceRatio;
+                var (output, error) = Parse<TOutput>(response);
+                call.Outcome = error is null ? AiCallOutcome.Ok : AiCallOutcome.Failed;
+                call.ErrorCode = error;
+                answer = new AiBatchResult<TOutput>(result.CustomId, output, error);
+            }
+
+            if (!recorded)
+            {
+                db.Add(call);
+                await db.SaveChangesAsync(CancellationToken.None);
+                db.ChangeTracker.Clear();
+            }
+
+            yield return answer;
+        }
+    }
+
+    private AiCall NewCall<TOutput>(Guid agencyId, AiTask<TOutput> task, string model, AiRequest? request) => new()
+    {
+        AgencyId = agencyId,
+        Id = Guid.CreateVersion7(),
+        CreatedAt = time.GetUtcNow(),
+        Product = task.Product,
+        Task = task.Name,
+        PromptVersion = task.PromptVersion,
+        Provider = provider.Name,
+        Model = model,
+        Urgency = task.Urgency,
+        RelatedType = request?.Related?.EntityType,
+        RelatedId = request?.Related?.EntityId,
+        JobId = job.Current?.JobId,
+    };
+
+    private static (TOutput? Output, string? Error) Parse<TOutput>(AiProviderResponse response)
+    {
+        if (response.Stop != AiStop.EndTurn)
+        {
+            return (default, response.Stop switch { AiStop.Refusal => "refused", AiStop.MaxTokens => "max_tokens", _ => "stopped" });
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<TOutput>(response.Text, JsonDefaults.Options) is { } output ? (output, null) : (default, "invalid_output");
+        }
+        catch (JsonException)
+        {
+            return (default, "invalid_output");
+        }
+    }
+
+    internal static Guid BatchCallId(string batchId, string customId)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"{batchId}/{customId}"));
+        return new Guid(hash.AsSpan(0, 16));
     }
 
     /// <summary>The task text, then each piece of untrusted data in its own block.</summary>

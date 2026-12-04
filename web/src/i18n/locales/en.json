@@ -65,7 +65,8 @@
     "nothing_to_export": "No approved fix is waiting for an export.",
     "confirm_name_mismatch": "Type the agency's name exactly to delete it.",
     "agency_busy": "A job of this agency is running. Try again when it has finished.",
-    "agency_required": "Open an agency first: this page belongs to an agency."
+    "agency_required": "Open an agency first: this page belongs to an agency.",
+    "ai_review_running": "An AI review is already running."
   },
   "validation": {
     "required": "Required.",
@@ -492,7 +493,10 @@
       "duplicate_ref": "{count} listings share this REF.",
       "shared_cover_photo": "The cover photo is also used on {count} listings.",
       "possibly_outdated": "Listed {days} days ago ({listedOn}). Is it still available?",
-      "other": "Check {field}."
+      "other": "Check {field}.",
+      "ai_mismatch": "{field} says {current}, but the text says “{quote}”.",
+      "ai_missing_detail": "{field} is empty, but the text says “{quote}”.",
+      "ai_typo": "The title has a spelling mistake: “{quote}”."
     }
   },
   "fix": {
@@ -506,7 +510,10 @@
       "price_per_sqm": "Price per m²",
       "ref_mismatch": "REF in title differs",
       "shared_cover_photo": "Shared cover photo",
-      "title_format": "Title format"
+      "title_format": "Title format",
+      "ai_mismatch": "Fields disagree with text",
+      "ai_missing_detail": "Detail only in the text",
+      "ai_typo": "Title spelling"
     },
     "queue": {
       "title": "Review",
@@ -603,6 +610,26 @@
         "failed": "Failed"
       },
       "download": "Download CSV"
+    },
+    "aiReview": {
+      "title": "AI review",
+      "body": "The AI reads each listing’s title, fields and description together. It points out fields the text contradicts, details the text gives that the fields lack, and spelling mistakes in titles. Everything it finds is a suggestion you review.",
+      "limit": "How many listings",
+      "limitAll": "All",
+      "start": "Start AI review",
+      "queued": "Getting the listings ready…",
+      "submitted": "{n} listings sent to the AI. Results usually arrive within an hour, and at the latest within a day.",
+      "done": "Last review {date}: {n} listings checked, {raised} new findings.",
+      "unchanged": "{n} listings were skipped because they haven’t changed since their last review.",
+      "noAnswer": "{n} listings got no answer; they’re tried again next time.",
+      "failed": "The last review stopped: {reason}",
+      "never": "No AI review yet.",
+      "reasons": {
+        "ai_budget_exceeded": "the monthly AI budget is used up.",
+        "ai_unavailable": "the AI couldn’t be reached.",
+        "batch_expired": "the AI didn’t answer in time.",
+        "other": "something went wrong."
+      }
     }
   }
 }

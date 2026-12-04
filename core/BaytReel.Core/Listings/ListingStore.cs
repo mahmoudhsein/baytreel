@@ -55,7 +55,7 @@ public sealed record UpsertResult(Guid ListingId, UpsertOutcome Outcome, IReadOn
 /// </summary>
 public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant, VerticalRegistry verticals, TimeProvider time)
 {
-    private const int TitleMaxLength = 500;
+    public const int TitleMaxLength = 500;
     private const int DescriptionMaxLength = 20_000;
 
     /// <summary>

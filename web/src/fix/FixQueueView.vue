@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import EmptyState from '@/core/components/EmptyState.vue'
+import AiReviewCard from './AiReviewCard.vue'
 import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -170,6 +171,11 @@ async function undoLastBulk() {
   await Promise.all([loadSummary(), load()])
 }
 
+/** A finished AI review adds findings: count and list again. */
+function refresh() {
+  void Promise.all([loadSummary(), load()])
+}
+
 function clearFilters() {
   kind.value = ''
   severity.value = ''
@@ -198,6 +204,8 @@ function clearFilters() {
       </RouterLink>
       <p class="hint">{{ t('fix.queue.hint') }}</p>
     </div>
+
+    <AiReviewCard @finished="refresh" />
 
     <div class="row wrap filters">
       <div class="chips" role="group" :aria-label="t('fix.queue.kind')">
