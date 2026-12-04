@@ -520,11 +520,12 @@ public sealed class SyncTests : IAsyncLifetime
         _web.Rendered($"{site}/", RealPage("home"));
         _web.Rendered($"{site}/all-properties", RealPage("all-properties-page-1"));
         _web.Rendered($"{site}/all-properties?page=2", RealPage("all-properties-page-2"));
-        // Two listing pages are saved; the other listings found on the index show the same markup.
+        // Four listing pages are saved (only 51608's shows a floor; 51743 is a commercial unit with no bedrooms icon);
+        // the other listings show the same markup.
         string[] ids = ["52265", "52102", "52101", "52071", "52049", "52035", "52033", "51935", "51931", "51852", "51762", "51753"];
         foreach (var id in ids)
         {
-            _web.Rendered($"{site}/property/{id}", RealPage(id == "52102" ? "property-52102" : "property-52265"));
+            _web.Rendered($"{site}/property/{id}", RealPage(id switch { "52102" => "property-52102", "51852" => "property-51608", "51935" => "property-51743", _ => "property-52265" }));
         }
 
         var asked = _factory.Ai.Requests.Count;
@@ -539,8 +540,14 @@ public sealed class SyncTests : IAsyncLifetime
               {"name":"description","selector":".m-0.details-section .col-md-12 > div","attribute":null,"pattern":null},
               {"name":"photos","selector":".slider .swiper-slide img","attribute":"src","pattern":null}],
              "attributes":[
-              {"name":"bedrooms","selector":".basic-info .feature:nth-child(1) .text-red","attribute":null,"pattern":"(\\d+)"},
-              {"name":"size_sqm","selector":".basic-info .feature:nth-child(3) .text-red","attribute":null,"pattern":"(\\d+)"}],
+              {"name":"bedrooms","selector":".basic-info .feature","attribute":null,"pattern":"(\\d+)","label":"bedrooms icon"},
+              {"name":"bathrooms","selector":".basic-info .feature","attribute":null,"pattern":"(\\d+)","label":"bathroom icon"},
+              {"name":"size_sqm","selector":".basic-info .feature","attribute":null,"pattern":"(\\d+)","label":"area icon"},
+              {"name":"parking_spaces","selector":".single-specification","attribute":null,"pattern":null,"label":"Parking Spaces"},
+              {"name":"furnished","selector":".single-specification","attribute":null,"pattern":null,"label":"Furnished"},
+              {"name":"floor","selector":".single-specification","attribute":null,"pattern":null,"label":"Floor"},
+              {"name":"year_built","selector":".single-specification","attribute":null,"pattern":null,"label":"Year Built"}],
+             "searchAttributes":["bedrooms","bathrooms","size_sqm","floor","furnished","condition","not_an_attribute"],
              "dealTypeMap":[]}
             """);
 
@@ -559,6 +566,28 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Equal(6, listing.Photos.Count);
         Assert.Equal((3, 175), (listing.Attributes["bedrooms"].GetInt32(), listing.Attributes["size_sqm"].GetInt32()));
         Assert.Equal(11, await QueryAsync(agency.Id, db => db.Listings.CountAsync()));
+
+        // The list page's search filters went to the AI; the map keeps the filters it names that are attributes.
+        var fieldsRequest = _factory.Ai.Requests.ElementAt(asked + 1).User;
+        Assert.Contains("search_form", fieldsRequest);
+        Assert.Contains("Payment Type", fieldsRequest);
+        var config = await QueryAsync(agency.Id, db => db.ListingSources.Where(s => s.Id == source.Id).Select(s => s.Config).SingleAsync());
+        Assert.Equal(["bathrooms", "bedrooms", "condition", "floor", "furnished", "size_sqm"], config["searchFields"].EnumerateArray().Select(e => e.GetString()));
+        // Label rows are read by their label wherever they sit. Floor is on none of the sample pages but is a
+        // searchable label row like Parking Spaces, so it's kept; Year Built (not searchable, never read) isn't.
+        var attributes = config["attributes"];
+        Assert.Equal("Floor", attributes.GetProperty("floor").GetProperty("label").GetString());
+        Assert.False(attributes.TryGetProperty("year_built", out _));
+        var withParking = await QueryAsync(agency.Id, db => db.Listings.FirstAsync(l => l.Ref == "CD143145"));
+        Assert.Equal(2, withParking.Attributes["parking_spaces"].GetInt32());
+        Assert.False(withParking.Attributes.ContainsKey("floor"));
+        Assert.False(listing.Attributes.ContainsKey("parking_spaces"));
+        // Icons are read by their alt text: the commercial unit's only number besides its area is its bathrooms.
+        var shop = await QueryAsync(agency.Id, db => db.Listings.FirstAsync(l => l.Ref == "BS142826"));
+        Assert.Equal((1, 175), (shop.Attributes["bathrooms"].GetInt32(), shop.Attributes["size_sqm"].GetInt32()));
+        Assert.False(shop.Attributes.ContainsKey("bedrooms"));
+        var withFloor = await QueryAsync(agency.Id, db => db.Listings.FirstAsync(l => l.Ref == "JC142705"));
+        Assert.Equal((1, 2), (withFloor.Attributes["floor"].GetInt32(), withFloor.Attributes["parking_spaces"].GetInt32()));
     }
 
     private static string RealPage(string name) =>
@@ -662,6 +691,19 @@ public sealed class SyncTests : IAsyncLifetime
     }
 
     /// <summary>Like a real site: the listing pages never say Sale or Rent, the tiles on the list pages do.</summary>
+    private const string FieldsAnswer = """
+            {"fields":[
+              {"name":"title","selector":"h1","attribute":null,"pattern":null},
+              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"},
+              {"name":"dealType","selector":".deal","attribute":null,"pattern":null}],
+             "attributes":[],
+             "cardFields":[
+              {"name":"dealType","selector":".info .type:nth-child(2)","attribute":null,"pattern":null},
+              {"name":"title","selector":".info a","attribute":null,"pattern":null},
+              {"name":"phone","selector":".info","attribute":null,"pattern":null}],
+             "dealTypeMap":[{"siteWord":"Sale","dealType":"sale"},{"siteWord":"Rental","dealType":"rent"}]}
+            """;
+
     [Fact]
     public async Task SaleOrRentShownOnlyOnTheListCards_IsReadFromTheCards()
     {
@@ -689,18 +731,7 @@ public sealed class SyncTests : IAsyncLifetime
 
         var asked = _factory.Ai.Requests.Count;
         _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/listings?page={page}"}""");
-        _factory.Ai.Answer("""
-            {"fields":[
-              {"name":"title","selector":"h1","attribute":null,"pattern":null},
-              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"},
-              {"name":"dealType","selector":".deal","attribute":null,"pattern":null}],
-             "attributes":[],
-             "cardFields":[
-              {"name":"dealType","selector":".info .type:nth-child(2)","attribute":null,"pattern":null},
-              {"name":"title","selector":".info a","attribute":null,"pattern":null},
-              {"name":"phone","selector":".info","attribute":null,"pattern":null}],
-             "dealTypeMap":[{"siteWord":"Sale","dealType":"sale"},{"siteWord":"Rental","dealType":"rent"}]}
-            """);
+        _factory.Ai.Answer(FieldsAnswer);
 
         var run = await SyncJobAsync(agency.Id, source.Id);
 
@@ -713,6 +744,33 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Contains("listing_card_1", _factory.Ai.Requests.Last().User);
         var deals = await QueryAsync(agency.Id, db => db.Listings.OrderBy(l => l.Ref).Select(l => l.DealType).ToListAsync());
         Assert.Equal(["sale", "rent", "sale", "rent", "sale", "rent"], deals);
+        Assert.Equal(ReaderMapDetector.MapVersion, config["readerMapVersion"].GetInt32());
+
+        // A map the AI made before cards were read (no version, no card fields) is worked out again on the next sync.
+        await QueryAsync(agency.Id, async db =>
+        {
+            var tracked = await db.ListingSources.SingleAsync(s => s.Id == source.Id);
+            tracked.Config = tracked.Config.Where(kv => kv.Key is not ("readerMapVersion" or "cardFields")).ToDictionary(kv => kv.Key, kv => kv.Value);
+            return await db.SaveChangesAsync();
+        });
+        _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/listings?page={page}"}""");
+        _factory.Ai.Answer(FieldsAnswer);
+        var again = await SyncJobAsync(agency.Id, source.Id);
+        var redone = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.Equal((SyncRunStatus.Complete, ReaderMapDetector.MapVersion), (again.Status, redone["readerMapVersion"].GetInt32()));
+        Assert.True(redone.ContainsKey("cardFields"));
+
+        // If working it out again fails, the old map keeps reading the site.
+        await QueryAsync(agency.Id, async db =>
+        {
+            var tracked = await db.ListingSources.SingleAsync(s => s.Id == source.Id);
+            tracked.Config = tracked.Config.Where(kv => kv.Key != "readerMapVersion").ToDictionary(kv => kv.Key, kv => kv.Value);
+            return await db.SaveChangesAsync();
+        });
+        _factory.Ai.Answer("not json");
+        _factory.Ai.Answer("not json");
+        var kept = await SyncJobAsync(agency.Id, source.Id);
+        Assert.Equal((SyncRunStatus.Complete, 6), (kept.Status, kept.Found));
     }
 
     [Theory]

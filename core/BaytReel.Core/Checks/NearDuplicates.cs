@@ -17,7 +17,9 @@ public sealed record DuplicateGroup(string Key, IReadOnlyList<Guid> ListingIds, 
 /// vertical's <see cref="VerticalDefinition.DuplicateMatchAttributes"/>, size) and either
 /// <list type="bullet">
 /// <item>their facts agree: same location and category, prices within <see cref="CheckOptions.DuplicatePriceTolerance"/>,
-/// sizes within <see cref="CheckOptions.DuplicateSizeTolerance"/> and at least one matching attribute;</item>
+/// sizes within <see cref="CheckOptions.DuplicateSizeTolerance"/> and at least one matching attribute, unless both
+/// describe themselves in their own words (different descriptions once the agency's stock sentences are set aside)
+/// and share no photo: in a busy area, two 2-bedroom flats at the same rent are often two flats;</item>
 /// <item>they share two or more photos that aren't template images; or</item>
 /// <item>they have the same description.</item>
 /// </list>
@@ -57,6 +59,8 @@ public static partial class NearDuplicates
             parent[Root(parent, a)] = Root(parent, b);
         }
 
+        var own = OwnPhrases(candidates);
+
         // Facts: within a comparison group, sorted by price so only near prices are compared.
         foreach (var block in candidates.Select((l, i) => (l, i)).Where(x => x.l.PriceAmount > 0)
                      .GroupBy(x => $"{x.l.Vertical}|{CheckContext.GroupKey(x.l)}"))
@@ -72,7 +76,7 @@ public static partial class NearDuplicates
                         break;
                     }
 
-                    if (FactsAgree(a, b, verticals.Get(a.Vertical), options))
+                    if (FactsAgree(a, b, verticals.Get(a.Vertical), options) && !OwnDescriptions(own[sorted[i].i], own[sorted[j].i], a, b))
                     {
                         Pair(sorted[i].i, sorted[j].i, Facts);
                     }
@@ -156,6 +160,37 @@ public static partial class NearDuplicates
 
             list.Add(i);
         }
+    }
+
+    /// <summary>
+    /// Each listing's description as three-word phrases, leaving out lines that three or more listings share (the
+    /// agency's stock sentences: "Achrafieh is a desirable location…", "Contact us for more details").
+    /// </summary>
+    private static List<HashSet<string>> OwnPhrases(List<Listing> listings)
+    {
+        var lines = listings.Select(l => (l.Description ?? "").Split('\n')
+            .Select(Normalize).OfType<string>().Where(t => t.Length > 0).Distinct().ToList()).ToList();
+        var stock = lines.SelectMany(l => l).GroupBy(t => t).Where(g => g.Count() >= 3).Select(g => g.Key).ToHashSet();
+        return lines.Select(l =>
+        {
+            var words = string.Join(' ', l.Where(t => !stock.Contains(t))).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return Enumerable.Range(0, Math.Max(0, words.Length - 2)).Select(k => $"{words[k]} {words[k + 1]} {words[k + 2]}").ToHashSet();
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Both have a description of their own and they share under 60% of the shorter one's phrases, and no photo.
+    /// A listing posted twice keeps its text; two units the same agent wrote up share wording, not most of it.
+    /// </summary>
+    private static bool OwnDescriptions(HashSet<string> x, HashSet<string> y, Listing a, Listing b)
+    {
+        if (x.Count < 10 || y.Count < 10 || x.Count(y.Contains) * 10 >= Math.Min(x.Count, y.Count) * 6)
+        {
+            return false;
+        }
+
+        var photos = a.Photos.Select(p => PhotoIdentity(p.SourceUrl)).OfType<string>().ToHashSet();
+        return !b.Photos.Any(p => PhotoIdentity(p.SourceUrl) is { } key && photos.Contains(key));
     }
 
     /// <summary>Nothing both listings state disagrees: deal type, REF, the match attributes and size.</summary>

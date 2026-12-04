@@ -10,7 +10,7 @@ public sealed class RealEstateVertical : VerticalDefinition
 
     public static readonly IReadOnlyList<string> PropertyTypes =
     [
-        "apartment", "duplex", "triplex", "penthouse", "studio", "chalet", "villa", "house", "townhouse",
+        "apartment", "duplex", "triplex", "penthouse", "studio", "loft", "chalet", "villa", "house", "townhouse",
         "land", "building", "office", "shop", "showroom", "warehouse", "factory", "restaurant", "hotel",
         "farm", "other",
     ];

@@ -139,6 +139,25 @@ public sealed class SyncRunner(
             }
             else
             {
+                if (source.Kind == ListingSourceKind.Website && WebsiteSourceConfig.IsReaderSetUp(source.Config)
+                    && ReaderMapDetector.IsOutdated(source.Config))
+                {
+                    // The AI made this map before the detector learned something new: work it out again. If that
+                    // fails, the old map still reads the site, so the sync goes on with it.
+                    logger.LogInformation("Reader map for source {SourceId} is from an older detector; working it out again", source.Id);
+                    var oldMap = source.Config;
+                    source.Config = ReaderMapDetector.ForgetMap(oldMap);
+                    try
+                    {
+                        source = await DetectReaderAsync(source, stop.Token);
+                    }
+                    catch (Exception ex) when (ex is ReaderDetectionException or Ai.AiUnavailableException or Ai.AiBudgetExceededException)
+                    {
+                        logger.LogWarning("Working out source {SourceId}'s reader again failed ({Error}); keeping its old map", source.Id, ex.GetType().Name);
+                        source.Config = oldMap;
+                    }
+                }
+
                 if ((source.Kind == ListingSourceKind.Website && !WebsiteSourceConfig.IsReaderSetUp(source.Config))
                     || (source.Kind == ListingSourceKind.Api && !ApiSourceConfig.IsReaderSetUp(source.Config)))
                 {

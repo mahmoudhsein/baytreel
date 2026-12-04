@@ -26,7 +26,10 @@ public static partial class ListingReviewRules
     /// <summary>The text gives the rent for another period without saying which: ask for the period, never change the price.</summary>
     public const string RentPeriod = "ai_rent_period";
 
-    public static List<AiFindingDraft> Check(Listing listing, ListingReviewAnswer answer, VerticalDefinition vertical, IReadOnlySet<string> fieldsAlreadyReported)
+    /// <param name="fieldsInUse">Optional fields the agency's listings can have (<see cref="FieldsInUse"/>); a missing detail
+    /// for any other field (the site has no View filter) is dropped. Null: no such filter.</param>
+    public static List<AiFindingDraft> Check(Listing listing, ListingReviewAnswer answer, VerticalDefinition vertical, IReadOnlySet<string> fieldsAlreadyReported,
+        IReadOnlySet<string>? fieldsInUse = null)
     {
         var text = Normalize($"{listing.Title}\n{listing.Description}");
         var fields = ListingReviewTask.Fields(vertical).ToHashSet(StringComparer.Ordinal);
@@ -64,7 +67,7 @@ public static partial class ListingReviewRules
 
                     ? new AiFindingDraft(Mismatch, FindingSeverity.Serious, issue.Field, current, value, quote)
                     : null,
-                "missing_detail" when current is null => Value(issue.Field, suggested, quote, vertical) is { } value
+                "missing_detail" when current is null && (fieldsInUse is null || FieldsInUse.Covers(fieldsInUse, issue.Field)) => Value(issue.Field, suggested, quote, vertical) is { } value
                     ? new AiFindingDraft(MissingDetail, FindingSeverity.Missing, issue.Field, null, value, quote)
                     : null,
                 "typo" when issue.Field == "title" && current is not null && IsSmallCorrection(current, suggested)
