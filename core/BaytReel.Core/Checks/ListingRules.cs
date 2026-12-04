@@ -60,6 +60,18 @@ public sealed class CheckOptions
     /// <summary>Price per size unit outside median ± k × MAD of its group is an outlier.</summary>
     public double OutlierMadFactor { get; set; } = 4;
 
+    /// <summary>
+    /// ... and only when it is also at least this many times the median, or at most its inverse: a typo (an extra
+    /// zero), a price per m² or a yearly rent, not a luxury unit that merely costs more than its neighbours.
+    /// </summary>
+    public double OutlierMinRatio { get; set; } = 4;
+
+    /// <summary>A title habit shared by at least this share of the agency's listings is its house style, not a mistake.</summary>
+    public double HouseStyleShare { get; set; } = 0.5;
+
+    /// <summary>House style is told apart only with at least this many listings.</summary>
+    public int HouseStyleMinListings { get; set; } = 10;
+
     /// <summary>Groups smaller than this give no statistics.</summary>
     public int MinGroupSize { get; set; } = 8;
 
@@ -94,6 +106,15 @@ public sealed class CheckContext
 
     /// <summary>Price median per group key, for rules without a size.</summary>
     public required IReadOnlyDictionary<string, (double Median, int Count)> Prices { get; init; }
+
+    /// <summary>Optional fields the agency's listings can have (see <see cref="Checks.FieldsInUse"/>); missing-field checks ask only for these.</summary>
+    public IReadOnlySet<string> FieldsInUse { get; init; } = new HashSet<string>();
+
+    /// <summary>The agency's active listings, for rules that look at its habits as a whole.</summary>
+    public IReadOnlyList<Listing> Active { get; init; } = [];
+
+    /// <summary>Whether a check may ask for this field to be filled in.</summary>
+    public bool Carries(string field) => Checks.FieldsInUse.Covers(FieldsInUse, field);
 
     /// <summary>Near-duplicate group of each listing that is in one (see <see cref="NearDuplicates"/>).</summary>
     public IReadOnlyDictionary<Guid, DuplicateGroup> DuplicateGroups { get; init; } = new Dictionary<Guid, DuplicateGroup>();

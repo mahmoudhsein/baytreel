@@ -57,6 +57,14 @@ public sealed record FieldSelector
     public bool All { get; init; }
 
     public string? Pattern { get; init; }
+
+    /// <summary>
+    /// For details shown as label/value rows that appear only when filled ("Floor 1", "Parking Spaces 2"), so a row's
+    /// position changes between listings: the label to look for. <see cref="Selector"/> then finds every row, and the
+    /// value is the text of the row that starts with this label, after it. An icon's alt text counts as the row's
+    /// label ("bathroom icon"), for features shown as icons that a listing may not have (a shop has no bedrooms).
+    /// </summary>
+    public string? Label { get; init; }
 }
 
 /// <summary>Per-agency configuration of the generic website adapter (stored in <c>listing_sources.config</c>).</summary>
@@ -628,7 +636,9 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         IEnumerable<IElement> elements;
         try
         {
-            elements = selector.All ? document.QuerySelectorAll(selector.Selector) : document.QuerySelector(selector.Selector) is { } one ? [one] : [];
+            elements = selector.All || selector.Label is not null
+                ? document.QuerySelectorAll(selector.Selector)
+                : document.QuerySelector(selector.Selector) is { } one ? [one] : [];
         }
         catch (DomException)
         {
@@ -638,8 +648,18 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         var values = new List<string>();
         foreach (var element in elements)
         {
-            var value = selector.Attribute is null ? element.TextContent : element.GetAttribute(selector.Attribute);
+            var value = selector.Attribute is not null ? element.GetAttribute(selector.Attribute)
+                : selector.Label is not null ? RowText(element)
+                : element.TextContent;
             value = value is null ? null : Whitespace().Replace(value, " ").Trim();
+            if (selector.Label is { } label)
+            {
+                value = AfterLabel(value, label);
+                if (value is null)
+                {
+                    continue;
+                }
+            }
             if (value is { Length: > 0 } && selector.Pattern is not null)
             {
                 var match = Regex.Match(value, selector.Pattern, RegexOptions.None, TimeSpan.FromSeconds(1));
@@ -649,10 +669,39 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
             if (!string.IsNullOrEmpty(value))
             {
                 values.Add(value);
+                if (selector.Label is not null && !selector.All)
+                {
+                    break;
+                }
             }
         }
 
         return values;
+    }
+
+    /// <summary>
+    /// A label row's words with its parts kept apart ("<span>Floor</span><span>1</span>" → "Floor 1"), an icon's
+    /// alt text counting as words ("<img alt="bathroom icon"><span>2</span>" → "bathroom icon 2").
+    /// </summary>
+    private static string RowText(IElement row) => string.Join(' ', row.Descendants().Select(node => node switch
+    {
+        IText text => text.Data,
+        IElement { LocalName: "img" } image => image.GetAttribute("alt"),
+        _ => null,
+    }).OfType<string>());
+
+    /// <summary>"Floor: 1" after the label "Floor" → "1"; null when the text doesn't start with the label as a whole word.</summary>
+    internal static string? AfterLabel(string? text, string label)
+    {
+        label = Whitespace().Replace(label, " ").Trim().TrimEnd(':').Trim();
+        if (text is null || label.Length == 0 || !text.StartsWith(label, StringComparison.OrdinalIgnoreCase)
+            || (text.Length > label.Length && char.IsLetterOrDigit(text[label.Length]) && char.IsLetterOrDigit(label[^1])))
+        {
+            return null;
+        }
+
+        var rest = text[label.Length..].TrimStart(' ', ':', '-', '\u2013', '\u00a0').Trim();
+        return rest.Length > 0 ? rest : null;
     }
 
     /// <summary>"USD 250,000", "$1,200", "250000" → amount and currency; "On request" → none.</summary>
