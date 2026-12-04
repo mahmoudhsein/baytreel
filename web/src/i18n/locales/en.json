@@ -551,7 +551,14 @@
         "undo": "Undo",
         "undone": "Bulk approval undone."
       },
-      "duplicatesLink": "Possible duplicates ({n})"
+      "duplicatesLink": "Possible duplicates ({n})",
+      "aiReviewed": {
+        "label": "AI review",
+        "all": "AI reviewed or not",
+        "yes": "AI reviewed",
+        "no": "Not AI reviewed yet",
+        "tag": "AI reviewed"
+      }
     },
     "review": {
       "title": "Listing review",

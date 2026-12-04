@@ -41,6 +41,7 @@ public static partial class ListingReviewRules
             var draft = issue.Type switch
             {
                 "mismatch" when current is not null => Value(issue.Field, suggested, quote, vertical) is { } value && !Same(value, current)
+                    && !SameKind(issue.Field, value, current, vertical)
                     ? new AiFindingDraft(Mismatch, FindingSeverity.Serious, issue.Field, current, value, quote)
                     : null,
                 "missing_detail" when current is null => Value(issue.Field, suggested, quote, vertical) is { } value
@@ -114,6 +115,15 @@ public static partial class ListingReviewRules
         string.Equals(Normalize(suggested), Normalize(current), StringComparison.Ordinal)
         || (decimal.TryParse(suggested, NumberStyles.Number, CultureInfo.InvariantCulture, out var a)
             && decimal.TryParse(current, NumberStyles.Number, CultureInfo.InvariantCulture, out var b) && a == b);
+
+    /// <summary>
+    /// A more specific kind isn't a contradiction: a listing typed "apartment" whose text says "duplex" is right as
+    /// it is (the vertical decides which values are consistent). Applies to the kind attribute and the category.
+    /// </summary>
+    private static bool SameKind(string field, string suggested, string current, VerticalDefinition vertical) =>
+        vertical.KindAttribute is { } kind
+        && (field == "category" || field == "attributes." + kind)
+        && vertical.Consistent(kind, suggested, current);
 
     /// <summary>"250" in "250 m²", "250,000" or "٢٥٠" (Arabic-Indic digits count too).</summary>
     private static bool NumberIn(string number, string quote)

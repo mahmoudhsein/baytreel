@@ -23,6 +23,36 @@ public sealed class RealEstateVertical : VerticalDefinition
 
     public override IReadOnlyList<string> DuplicateMatchAttributes { get; } = ["property_type", "bedrooms", "bathrooms", "floor"];
 
+    public override string? KindAttribute => "property_type";
+
+    /// <summary>Kinds of apartment: a duplex or a penthouse is still an apartment, so neither contradicts "apartment".</summary>
+    public static readonly IReadOnlySet<string> ApartmentKinds = new HashSet<string>(["apartment", "duplex", "triplex", "penthouse", "studio", "loft"]);
+
+    public override bool Consistent(string attribute, string a, string b)
+    {
+        if (base.Consistent(attribute, a, b))
+        {
+            return true;
+        }
+
+        if (attribute != KindAttribute)
+        {
+            return false;
+        }
+
+        // The free-text category ("Apartment for sale") names a type somewhere in it.
+        var (x, y) = (Kind(a), Kind(b));
+        return x is not null && y is not null && (x == y || (ApartmentKinds.Contains(x) && ApartmentKinds.Contains(y) && (x == "apartment" || y == "apartment")));
+
+        static string? Kind(string value)
+        {
+            var text = value.Trim().ToLowerInvariant();
+            return ApartmentKinds.Contains(text) || PropertyTypes.Contains(text)
+                ? text
+                : ApartmentKinds.Concat(PropertyTypes).FirstOrDefault(t => text.Contains(t, StringComparison.Ordinal));
+        }
+    }
+
     public override IReadOnlyList<AttributeDefinition> Attributes { get; } =
     [
         new("property_type", AttributeKind.Choice) { AllowedValues = PropertyTypes },

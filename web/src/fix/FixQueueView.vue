@@ -30,6 +30,8 @@ const severities: FindingSeverity[] = ['serious', 'missing', 'polish']
 const kind = ref<FindingKind | ''>('')
 const severity = ref<FindingSeverity | ''>('')
 const code = ref('')
+/** '' all, 'yes' read by the AI review, 'no' not yet. */
+const aiReviewed = ref<'' | 'yes' | 'no'>('')
 const page = ref(1)
 
 const queue = ref<QueuePage | null>(null)
@@ -49,6 +51,7 @@ async function load() {
       kind: kind.value || undefined,
       severity: severity.value || undefined,
       code: code.value || undefined,
+      aiReviewed: aiReviewed.value ? aiReviewed.value === 'yes' : undefined,
       page: page.value,
     })
     if (request === latest) queue.value = result
@@ -69,7 +72,7 @@ async function loadSummary() {
 
 onMounted(loadSummary)
 
-watch([kind, severity, code], () => {
+watch([kind, severity, code, aiReviewed], () => {
   page.value = 1
   void load()
 })
@@ -123,7 +126,7 @@ function toggleKind(value: FindingKind) {
   kind.value = kind.value === value ? '' : value
 }
 
-const filtered = computed(() => !!(kind.value || severity.value || code.value))
+const filtered = computed(() => !!(kind.value || severity.value || code.value || aiReviewed.value))
 
 /**
  * Bulk approval (architecture §5): only confirmed findings of one check, by owners and managers.
@@ -187,6 +190,7 @@ function clearFilters() {
   kind.value = ''
   severity.value = ''
   code.value = ''
+  aiReviewed.value = ''
 }
 </script>
 
@@ -263,6 +267,16 @@ function clearFilters() {
         <option v-for="check in checks" :key="check.value" :value="check.value">
           {{ checkName(check.value) }} ({{ formatNumber(check.count, locale) }})
         </option>
+      </select>
+      <select
+        v-model="aiReviewed"
+        class="input select"
+        :aria-label="t('fix.queue.aiReviewed.label')"
+        data-test="ai-reviewed"
+      >
+        <option value="">{{ t('fix.queue.aiReviewed.all') }}</option>
+        <option value="yes">{{ t('fix.queue.aiReviewed.yes') }}</option>
+        <option value="no">{{ t('fix.queue.aiReviewed.no') }}</option>
       </select>
     </div>
 
@@ -361,6 +375,9 @@ function clearFilters() {
               </span>
               <span v-if="item.polish" class="badge">
                 {{ t('fix.queue.countPolish', { n: item.polish }) }}
+              </span>
+              <span v-if="item.aiReviewed" class="badge badge-sea" data-test="ai-reviewed-tag">
+                <AppIcon name="sparkle" small />{{ t('fix.queue.aiReviewed.tag') }}
               </span>
             </span>
           </span>

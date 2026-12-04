@@ -11,6 +11,8 @@ export interface QueueItem {
   missing: number
   polish: number
   photoUrl?: string | null
+  /** The AI review has read this listing. */
+  aiReviewed?: boolean
 }
 
 export interface QueuePage {
@@ -24,6 +26,7 @@ export interface QueueQuery {
   kind?: FindingKind
   severity?: FindingSeverity
   code?: string
+  aiReviewed?: boolean
   page?: number
 }
 
