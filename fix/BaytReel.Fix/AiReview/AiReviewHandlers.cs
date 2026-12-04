@@ -280,7 +280,7 @@ public sealed class CollectAiReviewHandler(
                     ListingId = listingId,
                     CheckCode = draft.Code,
                     CheckVersion = Version,
-                    Kind = FindingKind.Likely,
+                    Kind = draft.Kind,
                     Severity = draft.Severity,
                     Source = FindingSource.Ai,
                     Field = draft.Field,
