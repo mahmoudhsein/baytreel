@@ -65,6 +65,13 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
           : 'findings.checks.price_outlier_low',
         p,
       )
+    case 'near_duplicate': {
+      const others = Math.max(1, Number(p.count ?? 2) - 1)
+      return t(
+        others === 1 ? 'findings.checks.near_duplicate_one' : 'findings.checks.near_duplicate_many',
+        { n: others },
+      )
+    }
     default: {
       const key = `findings.checks.${finding.checkCode}`
       return te(key) ? t(key, p) : t('findings.checks.other', { field })

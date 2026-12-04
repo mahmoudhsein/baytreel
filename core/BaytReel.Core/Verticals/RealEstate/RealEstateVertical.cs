@@ -21,6 +21,8 @@ public sealed class RealEstateVertical : VerticalDefinition
 
     public override string? SizeAttribute => "size_sqm";
 
+    public override IReadOnlyList<string> DuplicateMatchAttributes { get; } = ["property_type", "bedrooms", "bathrooms", "floor"];
+
     public override IReadOnlyList<AttributeDefinition> Attributes { get; } =
     [
         new("property_type", AttributeKind.Choice) { AllowedValues = PropertyTypes },

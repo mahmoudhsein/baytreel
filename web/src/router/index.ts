@@ -63,6 +63,17 @@ const router = createRouter({
       },
     },
     {
+      path: '/fix/duplicates',
+      name: 'fix-duplicates',
+      component: () => import('@/fix/FixDuplicatesView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'fix.duplicates.title',
+        section: 'fix-queue',
+      },
+    },
+    {
       path: '/fix/exports',
       name: 'fix-exports',
       component: () => import('@/fix/FixExportsView.vue'),

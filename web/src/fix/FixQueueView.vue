@@ -82,6 +82,13 @@ const kindCounts = computed(() => {
   return counts
 })
 
+/** Listings in a possible-duplicate group still waiting for a decision. */
+const duplicateCount = computed(() =>
+  (summary.value?.counts ?? [])
+    .filter((c) => c.checkCode === 'near_duplicate')
+    .reduce((sum, c) => sum + c.count, 0),
+)
+
 const openTotal = computed(() => (summary.value?.counts ?? []).reduce((sum, c) => sum + c.count, 0))
 
 /** Checks that have open findings, most first. */
@@ -196,8 +203,18 @@ function clearFilters() {
         <strong class="big num">{{ formatNumber(openTotal, locale) }}</strong>
       </div>
       <RouterLink
+        v-if="duplicateCount > 0"
+        :to="{ name: 'fix-duplicates' }"
+        class="btn btn-small duplicates"
+        data-test="duplicates-link"
+      >
+        <AppIcon name="users" small />{{
+          t('fix.queue.duplicatesLink', { n: formatNumber(duplicateCount, locale) })
+        }}
+      </RouterLink>
+      <RouterLink
         :to="{ name: 'fix-exports' }"
-        class="btn btn-small export"
+        :class="['btn', 'btn-small', { export: duplicateCount === 0 }]"
         data-test="exports-link"
       >
         <AppIcon name="download" small />{{ t('fix.exports.open') }}
@@ -401,7 +418,8 @@ function clearFilters() {
   margin-inline-start: 6px;
 }
 
-.export {
+.export,
+.duplicates {
   margin-inline-start: auto;
 }
 

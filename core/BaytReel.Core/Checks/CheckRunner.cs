@@ -161,6 +161,7 @@ public sealed class CheckRunner(
                 return (median, 1.4826 * Median(p.Value.Select(v => Math.Abs(v - median)).ToList()), p.Value.Count);
             }),
             Prices = prices.ToDictionary(p => p.Key, p => (Median(p.Value), p.Value.Count)),
+            DuplicateGroups = NearDuplicates.Find(active, verticals, options),
         };
 
         static void Add(Dictionary<string, List<double>> groups, string key, double value)
@@ -181,9 +182,10 @@ public sealed class CheckRunner(
         return values.Count % 2 == 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
     }
 
-    /// <summary>"The same finding" across runs: rule, rule version, field and suggestion.</summary>
+    /// <summary>"The same finding" across runs: rule, rule version, field, suggestion and the draft's key, if any.</summary>
     internal static string Fingerprint(IListingRule rule, FindingDraft draft) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{rule.Code}|{rule.Version}|{draft.Field}|{draft.SuggestedValue}")));
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{rule.Code}|{rule.Version}|{draft.Field}|{draft.SuggestedValue}" + (draft.Key is null ? "" : $"|{draft.Key}"))));
 
     private static string? Clip(string? value) => value is { Length: > 1000 } ? value[..1000] : value;
 }

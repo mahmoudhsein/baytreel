@@ -106,6 +106,53 @@ export const createExport = (language: string) =>
 export const getExportDownload = (id: string) =>
   getJson<{ url: string; fileName: string }>(`/api/fix/exports/${id}/download`)
 
+/** One listing of a near-duplicate group, with what a reviewer compares. */
+export interface DuplicateListing {
+  id: string
+  findingId: string
+  ref: string | null
+  title: string | null
+  description: string | null
+  priceAmount: number | null
+  priceCurrency: string | null
+  pricePeriod: 'total' | 'monthly' | 'yearly' | null
+  location: string | null
+  category: string | null
+  attributes: Record<string, unknown>
+  photoUrls: string[]
+  link: string | null
+  firstSeenAt: string
+  lastSeenAt: string
+}
+
+export type DuplicateStatus = 'open' | 'kept' | 'not_duplicates'
+
+/** Listings that look like the same item; why: "facts", "photos", "text". */
+export interface DuplicateGroup {
+  key: string
+  reasons: string[]
+  status: DuplicateStatus
+  keptListingId: string | null
+  /** A removal went to the agency in an export; the decision is final. */
+  exported: boolean
+  listings: DuplicateListing[]
+}
+
+/** Groups still waiting for a decision. */
+export const getDuplicates = () => getJson<DuplicateGroup[]>('/api/fix/duplicates')
+
+export const getDuplicateGroup = (key: string) =>
+  getJson<DuplicateGroup>(`/api/fix/duplicates/${encodeURIComponent(key)}`)
+
+/** Keep one listing (the others get a proposal to take them down) or say they differ. */
+export const decideDuplicates = (
+  key: string,
+  decision: { action: 'keep'; keep: string } | { action: 'not_duplicates' },
+) => postJson<DuplicateGroup>(`/api/fix/duplicates/${encodeURIComponent(key)}/decision`, decision)
+
+export const undoDuplicates = (key: string) =>
+  deleteJson(`/api/fix/duplicates/${encodeURIComponent(key)}/decision`)
+
 export type AiReviewStatus = 'queued' | 'submitted' | 'done' | 'failed'
 
 /** One AI review of the agency's listings: sent as a batch, collected when the AI has answered. */

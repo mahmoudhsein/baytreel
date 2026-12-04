@@ -496,7 +496,9 @@
       "other": "Check {field}.",
       "ai_mismatch": "{field} says {current}, but the text says “{quote}”.",
       "ai_missing_detail": "{field} is empty, but the text says “{quote}”.",
-      "ai_typo": "The title has a spelling mistake: “{quote}”."
+      "ai_typo": "The title has a spelling mistake: “{quote}”.",
+      "near_duplicate_one": "Looks like the same property as another listing.",
+      "near_duplicate_many": "Looks like the same property as {n} other listings."
     }
   },
   "fix": {
@@ -513,7 +515,8 @@
       "title_format": "Title format",
       "ai_mismatch": "Fields disagree with text",
       "ai_missing_detail": "Detail only in the text",
-      "ai_typo": "Title spelling"
+      "ai_typo": "Title spelling",
+      "near_duplicate": "Possible duplicates"
     },
     "queue": {
       "title": "Review",
@@ -547,7 +550,8 @@
         "done": "{n} fixes approved.",
         "undo": "Undo",
         "undone": "Bulk approval undone."
-      }
+      },
+      "duplicatesLink": "Possible duplicates ({n})"
     },
     "review": {
       "title": "Listing review",
@@ -586,7 +590,8 @@
       "readOnly": "You can see the review, but only agents, managers and owners can decide.",
       "fullListing": "Full listing and history",
       "hint": "Decisions go to the audit log. Approved changes go into the export for the agency to apply; the next sync checks that they are live.",
-      "exported": "Exported"
+      "exported": "Exported",
+      "openDuplicates": "Compare and pick one"
     },
     "exports": {
       "title": "Export",
@@ -630,6 +635,28 @@
         "batch_expired": "the AI didn’t answer in time.",
         "other": "something went wrong."
       }
+    },
+    "duplicates": {
+      "title": "Possible duplicates",
+      "intro": "These listings look like the same property listed more than once. Keep the one to stay online; the others go into the export to be taken down. Nothing changes on the website until the agency applies it.",
+      "all": "All possible duplicates",
+      "empty": "No possible duplicates to review.",
+      "groupTitle": "{n} listings that look alike",
+      "reasons": {
+        "facts": "Same price, size and details",
+        "photos": "Same photos",
+        "text": "Same description"
+      },
+      "keep": "Keep this one",
+      "keepHint": "Pick the listing to keep, or say they are different properties.",
+      "notDuplicates": "Different properties",
+      "keptBadge": "Keep",
+      "removeBadge": "Take down",
+      "keptDone": "Kept one; {n} to take down in the next export.",
+      "notDuplicatesDone": "Marked as different properties. They won't be flagged again.",
+      "firstSeen": "First seen {when}",
+      "open": "Open listing",
+      "onSite": "On the website"
     }
   }
 }
