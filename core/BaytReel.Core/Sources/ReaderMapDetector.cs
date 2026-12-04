@@ -40,6 +40,15 @@ public sealed partial class ReaderMapDetector(
     /// <summary>Marks a map the AI worked out, so a later sync that reads nothing can work it out again.</summary>
     public const string DetectedMarker = "readerDetectedBy";
 
+    /// <summary>
+    /// What the detector knows how to find. Bump it when detection learns something new (v2: fields from listing
+    /// cards, such as a deal type shown only on list pages); a map the AI made with an older version is worked out
+    /// again on the next sync, so existing sources get the improvement. Hand-made maps are never touched.
+    /// </summary>
+    public const int MapVersion = 2;
+
+    public const string MapVersionKey = "readerMapVersion";
+
     private const int MaxCandidates = 300;
     private const int MaxSitemapReads = 10;
     private const int MaxSitemapChildren = 5;
@@ -289,6 +298,7 @@ public sealed partial class ReaderMapDetector(
                 .GroupBy(d => d.SiteWord.Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First().DealType)),
             [DetectedMarker] = JsonSerializer.SerializeToElement("ai"),
+            [MapVersionKey] = JsonSerializer.SerializeToElement(MapVersion),
         };
         config.Remove("render");
         if (render)
@@ -323,6 +333,11 @@ public sealed partial class ReaderMapDetector(
         config.Where(kv => kv.Key is "baseUrl" or "allowedHosts" or "delayMs").ToDictionary(kv => kv.Key, kv => kv.Value);
 
     public static bool IsDetected(IReadOnlyDictionary<string, JsonElement> config) => config.ContainsKey(DetectedMarker);
+
+    /// <summary>An AI-made map from an older detector (or before versions were recorded).</summary>
+    public static bool IsOutdated(IReadOnlyDictionary<string, JsonElement> config) =>
+        IsDetected(config)
+        && !(config.TryGetValue(MapVersionKey, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n >= MapVersion);
 
     private static Dictionary<string, FieldSelector> Keep(IEnumerable<SelectorAnswer> proposed, List<(Uri Url, string Html)> samples, bool photos)
     {

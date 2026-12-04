@@ -662,6 +662,19 @@ public sealed class SyncTests : IAsyncLifetime
     }
 
     /// <summary>Like a real site: the listing pages never say Sale or Rent, the tiles on the list pages do.</summary>
+    private const string FieldsAnswer = """
+            {"fields":[
+              {"name":"title","selector":"h1","attribute":null,"pattern":null},
+              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"},
+              {"name":"dealType","selector":".deal","attribute":null,"pattern":null}],
+             "attributes":[],
+             "cardFields":[
+              {"name":"dealType","selector":".info .type:nth-child(2)","attribute":null,"pattern":null},
+              {"name":"title","selector":".info a","attribute":null,"pattern":null},
+              {"name":"phone","selector":".info","attribute":null,"pattern":null}],
+             "dealTypeMap":[{"siteWord":"Sale","dealType":"sale"},{"siteWord":"Rental","dealType":"rent"}]}
+            """;
+
     [Fact]
     public async Task SaleOrRentShownOnlyOnTheListCards_IsReadFromTheCards()
     {
@@ -689,18 +702,7 @@ public sealed class SyncTests : IAsyncLifetime
 
         var asked = _factory.Ai.Requests.Count;
         _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/listings?page={page}"}""");
-        _factory.Ai.Answer("""
-            {"fields":[
-              {"name":"title","selector":"h1","attribute":null,"pattern":null},
-              {"name":"ref","selector":".ref","attribute":null,"pattern":"#?\\s*(\\S+)"},
-              {"name":"dealType","selector":".deal","attribute":null,"pattern":null}],
-             "attributes":[],
-             "cardFields":[
-              {"name":"dealType","selector":".info .type:nth-child(2)","attribute":null,"pattern":null},
-              {"name":"title","selector":".info a","attribute":null,"pattern":null},
-              {"name":"phone","selector":".info","attribute":null,"pattern":null}],
-             "dealTypeMap":[{"siteWord":"Sale","dealType":"sale"},{"siteWord":"Rental","dealType":"rent"}]}
-            """);
+        _factory.Ai.Answer(FieldsAnswer);
 
         var run = await SyncJobAsync(agency.Id, source.Id);
 
@@ -713,6 +715,33 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Contains("listing_card_1", _factory.Ai.Requests.Last().User);
         var deals = await QueryAsync(agency.Id, db => db.Listings.OrderBy(l => l.Ref).Select(l => l.DealType).ToListAsync());
         Assert.Equal(["sale", "rent", "sale", "rent", "sale", "rent"], deals);
+        Assert.Equal(ReaderMapDetector.MapVersion, config["readerMapVersion"].GetInt32());
+
+        // A map the AI made before cards were read (no version, no card fields) is worked out again on the next sync.
+        await QueryAsync(agency.Id, async db =>
+        {
+            var tracked = await db.ListingSources.SingleAsync(s => s.Id == source.Id);
+            tracked.Config = tracked.Config.Where(kv => kv.Key is not ("readerMapVersion" or "cardFields")).ToDictionary(kv => kv.Key, kv => kv.Value);
+            return await db.SaveChangesAsync();
+        });
+        _factory.Ai.Answer("""{"listingUrlPattern":"/property/(?<id>\\d+)$","useSitemap":false,"indexUrl":"/listings?page={page}"}""");
+        _factory.Ai.Answer(FieldsAnswer);
+        var again = await SyncJobAsync(agency.Id, source.Id);
+        var redone = (await QueryAsync(agency.Id, db => db.ListingSources.SingleAsync(s => s.Id == source.Id))).Config;
+        Assert.Equal((SyncRunStatus.Complete, ReaderMapDetector.MapVersion), (again.Status, redone["readerMapVersion"].GetInt32()));
+        Assert.True(redone.ContainsKey("cardFields"));
+
+        // If working it out again fails, the old map keeps reading the site.
+        await QueryAsync(agency.Id, async db =>
+        {
+            var tracked = await db.ListingSources.SingleAsync(s => s.Id == source.Id);
+            tracked.Config = tracked.Config.Where(kv => kv.Key != "readerMapVersion").ToDictionary(kv => kv.Key, kv => kv.Value);
+            return await db.SaveChangesAsync();
+        });
+        _factory.Ai.Answer("not json");
+        _factory.Ai.Answer("not json");
+        var kept = await SyncJobAsync(agency.Id, source.Id);
+        Assert.Equal((SyncRunStatus.Complete, 6), (kept.Status, kept.Found));
     }
 
     [Theory]
