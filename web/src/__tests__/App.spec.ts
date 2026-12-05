@@ -117,6 +117,35 @@ describe('App shell', () => {
     ])
   })
 
+  it("names the agency in the reader's language when its profile has that name", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 'a1',
+              name: 'Demo Realty',
+              slug: 'demo',
+              role: 'manager',
+              products: [],
+              displayNameEn: 'Demo Realty',
+              displayNameAr: 'ديمو للعقارات',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      ),
+    )
+    const wrapper = await mountApp(agent)
+    await flushPromises()
+    expect(wrapper.find('[data-test=agency-name]').text()).toBe('Demo Realty')
+    i18n.global.locale.value = 'ar'
+    await flushPromises()
+    expect(wrapper.find('[data-test=agency-name]').text()).toBe('ديمو للعقارات')
+    i18n.global.locale.value = 'en'
+  })
+
   it('adds Admin for BaytReel staff', async () => {
     const wrapper = await mountApp({ ...agent, isPlatformAdmin: true, agencies: [] }, '/admin')
 

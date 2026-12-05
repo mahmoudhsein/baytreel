@@ -12,6 +12,7 @@ import {
 } from '@/api/fix'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import BackLink from '@/core/components/BackLink.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { factRows } from '@/core/listings/listingFacts'
@@ -96,11 +97,14 @@ const priceDiffers = (group: DuplicateGroup) =>
   new Set(group.listings.map((l) => l.priceAmount)).size > 1
 
 const reasons = (group: DuplicateGroup) =>
-  group.reasons.map((r) => (te(`fix.duplicates.reasons.${r}`) ? t(`fix.duplicates.reasons.${r}`) : r))
+  group.reasons.map((r) =>
+    te(`fix.duplicates.reasons.${r}`) ? t(`fix.duplicates.reasons.${r}`) : r,
+  )
 </script>
 
 <template>
   <div class="stack">
+    <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
     <div class="card intro">
       <p class="muted small">{{ t('fix.duplicates.intro') }}</p>
       <RouterLink v-if="onlyKey" :to="{ name: 'fix-duplicates' }" class="btn btn-small">
@@ -125,7 +129,13 @@ const reasons = (group: DuplicateGroup) =>
       :data-test="`group-${group.key}`"
     >
       <div class="row wrap head">
-        <strong>{{ t('fix.duplicates.groupTitle', { n: formatNumber(group.listings.length, locale) }) }}</strong>
+        <strong>{{
+          t(
+            'fix.duplicates.groupTitle',
+            { n: formatNumber(group.listings.length, locale) },
+            group.listings.length,
+          )
+        }}</strong>
         <span v-for="reason in reasons(group)" :key="reason" class="badge badge-amber">{{
           reason
         }}</span>
@@ -181,7 +191,9 @@ const reasons = (group: DuplicateGroup) =>
             </template>
           </dl>
           <p class="muted small">
-            {{ t('fix.duplicates.firstSeen', { when: formatDateTime(listing.firstSeenAt, locale) }) }}
+            {{
+              t('fix.duplicates.firstSeen', { when: formatDateTime(listing.firstSeenAt, locale) })
+            }}
           </p>
           <div class="row wrap links">
             <RouterLink :to="{ name: 'listing', params: { id: listing.id } }" class="small">{{

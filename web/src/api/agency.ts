@@ -10,6 +10,9 @@ export interface AgencyInfo {
   slug: string
   role: MemberRole
   products: ProductName[]
+  /** The names from the agency's profile, when it set them. */
+  displayNameEn?: string | null
+  displayNameAr?: string | null
 }
 
 export const getAgency = () => getJson<AgencyInfo>('/api/agency')

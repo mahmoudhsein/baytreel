@@ -84,6 +84,8 @@ const router = createRouter({
         section: 'fix-queue',
       },
     },
+    // Settings has one page so far; its section address opens it.
+    { path: '/settings', redirect: { name: 'settings-profile' } },
     {
       path: '/settings/profile',
       name: 'settings-profile',

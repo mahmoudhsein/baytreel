@@ -4,10 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { getAgencyProfile, updateAgencyProfile, type AgencyProfile } from '@/api/agency'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
+import { useAgencyStore } from '@/core/stores/agency'
 import AppIcon from '@/core/components/AppIcon.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const agencyStore = useAgencyStore()
 
 // Voice and templates join with Studio (architecture §4.3a); price rules with Fix.
 const tabs = ['brand', 'contacts', 'rules'] as const
@@ -60,6 +62,26 @@ function fill(profile: AgencyProfile) {
 
 const orNull = (value: string) => value.trim() || null
 
+/**
+ * A REF to try the pattern on, so nobody has to read regular expressions to know it works. The
+ * browser's patterns read named groups the same way as the server's, (?<agent>…).
+ */
+const refSample = ref('')
+const refTest = computed(() => {
+  const sample = refSample.value.trim()
+  const pattern = form.refPattern.trim()
+  if (!sample || !pattern) return null
+  let regex: RegExp
+  try {
+    regex = new RegExp(pattern)
+  } catch {
+    return { kind: 'invalid' as const }
+  }
+  const match = regex.exec(sample)
+  if (!match) return { kind: 'no' as const }
+  return { kind: 'yes' as const, agent: match.groups?.agent ?? null }
+})
+
 onMounted(async () => {
   try {
     fill(await getAgencyProfile())
@@ -90,6 +112,8 @@ async function save() {
       }),
     )
     saved.value = true
+    // The menu shows the agency's name from its profile: pick up a new one.
+    void agencyStore.load(auth.currentAgency?.id ?? null)
   } catch (error) {
     fieldErrors.value = fieldErrorKeys(error)
     const firstTab = tabs.find(tabHasError)
@@ -293,9 +317,39 @@ async function save() {
               :aria-invalid="!!fieldErrors.refPattern"
             />
             <p class="hint">{{ t('settings.profile.refPatternHint') }}</p>
+            <p class="hint">
+              {{ t('settings.profile.refPatternExample') }}
+              <bdi dir="ltr" class="code">^(?&lt;agent&gt;[A-Z]{2})\d{4,6}$</bdi>
+            </p>
             <p v-if="fieldErrors.refPattern" class="error-text">
               {{ t('settings.profile.refPatternInvalid') }}
             </p>
+            <div class="row wrap ref-try">
+              <label for="ref-sample" class="small">{{ t('settings.profile.refTry') }}</label>
+              <input
+                id="ref-sample"
+                v-model="refSample"
+                class="input ref-sample"
+                dir="ltr"
+                spellcheck="false"
+                placeholder="AB12345"
+                data-test="ref-sample"
+              />
+              <span
+                v-if="refTest"
+                :class="['small', refTest.kind === 'yes' ? 'ok-text' : 'error-text']"
+                data-test="ref-result"
+                >{{
+                  refTest.kind === 'yes'
+                    ? refTest.agent
+                      ? t('settings.profile.refMatchAgent', { agent: refTest.agent })
+                      : t('settings.profile.refMatch')
+                    : refTest.kind === 'no'
+                      ? t('settings.profile.refNoMatch')
+                      : t('settings.profile.refPatternInvalid')
+                }}</span
+              >
+            </div>
           </div>
           <div class="field">
             <label class="check">
@@ -339,6 +393,24 @@ async function save() {
 </template>
 
 <style scoped>
+.ref-try {
+  gap: 8px;
+}
+
+.ref-sample {
+  inline-size: 12rem;
+  font-family: ui-monospace, monospace;
+}
+
+.ok-text {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+bdi.code {
+  font-family: ui-monospace, monospace;
+}
+
 fieldset {
   margin: 0;
   min-inline-size: 0;

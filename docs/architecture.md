@@ -654,7 +654,10 @@ website or CRM; the output is an export the agency applies, which the next night
    - Queue filtered by severity, check type, area, agent (when the agency's REF pattern identifies agents), status.
    - Per listing: original (as published, with link) beside the proposed version, findings listed
      with explanations, as in the listing-audit demo.
-   - Per proposal: **approve**, **edit then approve**, **reject** (with optional reason). Bulk
+   - Per proposal: **approve**, **edit then approve**, **reject** (with optional reason). An edit of
+     a structured field is picked from the vertical's choices or typed as a number, and the API checks
+     it against the vertical (`EditedValue`) before it is saved, so the export never carries a typo
+     as a deal type or price. Bulk
      approve is allowed only within one check type on a filtered list, and only for rule-based fixes.
    - Duplicate groups: choose the listing to keep and mark the others "remove" or "not a duplicate".
    - Assignment to a reviewer, comments, and a full history per proposal (audit log).
@@ -662,6 +665,8 @@ website or CRM; the output is an export the agency applies, which the next night
 5. **Export.** Approved fixes as XLSX/CSV: one row per listing with REF, link, field, old value, new
    value, reason; a separate sheet for listings to remove and duplicate groups. Optionally a
    per-agent export (when the REF pattern identifies agents) so each agent fixes their own listings.
+   The export page lists what the next export will carry (`GET /api/fix/exports/pending`) before
+   anyone presses Export, since exported decisions are final.
    *Built in Phase 1 (`fix/BaytReel.Fix`, web `src/fix`):* the queue (`GET /api/fix/queue`, open
    findings grouped by listing, worst first, filtered by kind, severity and check) and the listing
    review (listing as published beside each finding). A decision is a `fix.proposals` row (one per

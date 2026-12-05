@@ -41,6 +41,7 @@ interface Stats {
   toExport: number | null
 }
 const stats = ref<Stats | null>(null)
+const loadingStats = ref(false)
 
 // What's waiting for this agency: loaded again when the agency changes; a failure just hides it.
 watch(
@@ -48,6 +49,7 @@ watch(
   async ([id, hasFix]) => {
     stats.value = null
     if (!id) return
+    loadingStats.value = true
     try {
       const [listings, summary, exports] = await Promise.all([
         listListings({ page: 1 }),
@@ -67,6 +69,8 @@ watch(
       }
     } catch {
       stats.value = null
+    } finally {
+      if (agency.value?.id === id) loadingStats.value = false
     }
   },
   { immediate: true },
@@ -88,7 +92,11 @@ const tasks = computed<Task[]>(() => {
       key: 'review',
       icon: 'check',
       to: { name: 'fix-queue' },
-      title: t('home.tasks.review', { n: formatNumber(s.openFindings, locale.value) }, s.openFindings),
+      title: t(
+        'home.tasks.review',
+        { n: formatNumber(s.openFindings, locale.value) },
+        s.openFindings,
+      ),
       detail: t('home.tasks.reviewDetail', {
         listings: formatNumber(s.listingsWithFindings, locale.value),
         confirmed: formatNumber(s.confirmed, locale.value),
@@ -136,6 +144,9 @@ const tasks = computed<Task[]>(() => {
         </ul>
         <p v-else-if="stats" class="muted small" data-test="nothing-waiting">
           {{ t('home.nothingWaiting') }}
+        </p>
+        <p v-else-if="loadingStats" class="muted small" data-test="loading">
+          {{ t('admin.loading') }}
         </p>
       </div>
 

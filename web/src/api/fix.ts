@@ -103,6 +103,27 @@ export interface ExportsOverview {
 
 export const getExports = () => getJson<ExportsOverview>('/api/fix/exports')
 
+/** One approved fix the next export will carry. */
+export interface PendingFix {
+  findingId: string
+  listingId: string
+  ref: string | null
+  title: string | null
+  field: string | null
+  oldValue: string | null
+  newValue: string | null
+  checkCode: string
+  status: 'approved' | 'edited'
+  reason: string | null
+}
+
+export interface PendingFixes {
+  total: number
+  items: PendingFix[]
+}
+
+export const getPendingExport = () => getJson<PendingFixes>('/api/fix/exports/pending')
+
 export const createExport = (language: string) =>
   postJson<FixExport>('/api/fix/exports', { language })
 

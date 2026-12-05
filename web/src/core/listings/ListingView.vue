@@ -14,6 +14,7 @@ import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import BackLink from '@/core/components/BackLink.vue'
 import { factRows } from './listingFacts'
+import { displayValue } from './fieldValues'
 import { formatDateTime } from '@/core/format'
 import { fieldLabel, findingMessage } from './findings'
 import FindingTags from './FindingTags.vue'
@@ -118,8 +119,12 @@ function versionText(version: ListingVersion): string {
             <span class="spacer"></span>
             <bdi v-if="price" class="price num" dir="auto" data-test="price">{{ price }}</bdi>
           </div>
-          <h2 class="title"><bdi>{{ listing.title || t('listings.untitled') }}</bdi></h2>
-          <p v-if="listing.location" class="muted small location"><bdi>{{ listing.location }}</bdi></p>
+          <h2 class="title">
+            <bdi>{{ listing.title || t('listings.untitled') }}</bdi>
+          </h2>
+          <p v-if="listing.location" class="muted small location">
+            <bdi>{{ listing.location }}</bdi>
+          </p>
           <dl class="facts" data-test="facts">
             <div v-for="fact in facts" :key="fact.name" :class="{ 'is-empty': !fact.value }">
               <dt>{{ fact.label }}</dt>
@@ -150,7 +155,9 @@ function versionText(version: ListingVersion): string {
               <FindingTags :kind="finding.kind" :severity="finding.severity" />
               <span v-if="finding.suggestedValue" class="small suggestion">
                 {{ t('findings.suggested') }}:
-                <bdi dir="auto">{{ finding.suggestedValue }}</bdi>
+                <bdi dir="auto">{{
+                  displayValue(finding.field, finding.suggestedValue, t, te)
+                }}</bdi>
               </span>
             </li>
           </ul>
@@ -254,7 +261,6 @@ function versionText(version: ListingVersion): string {
 .location {
   margin: -8px 0 0;
 }
-
 
 .description {
   margin: 0;

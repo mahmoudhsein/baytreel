@@ -18,7 +18,7 @@ export const ON_A_FLOOR = [
   'restaurant',
 ]
 
-const PROPERTY_TYPES = [
+export const PROPERTY_TYPES = [
   'apartment',
   'duplex',
   'triplex',
@@ -102,7 +102,8 @@ export function factRows(
 ): FactRow[] {
   return factNames(attributes, category).map((name) => {
     let raw = attributes[name]
-    if (name === 'property_type' && (raw == null || raw === '')) raw = propertyType(attributes, category)
+    if (name === 'property_type' && (raw == null || raw === ''))
+      raw = propertyType(attributes, category)
     let value = ''
     if (raw != null && raw !== '') {
       const key = `listings.values.${name}.${String(raw)}`

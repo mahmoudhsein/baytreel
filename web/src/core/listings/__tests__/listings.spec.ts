@@ -118,6 +118,46 @@ describe('listings', () => {
     expect(wrapper.find('[data-test=empty]').text()).toBe('No listings match.')
   })
 
+  it('dims the old rows while another filter loads, never showing them as its answer', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ items: [summary('l1')], total: 1, page: 1, pageSize: 50 }),
+    )
+    const { wrapper } = await mountAt('/listings', ListingsView)
+    let answer: (r: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)))
+
+    await wrapper.find('[data-test=filter-rent]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=filter-rent]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-test=listings]').classes()).toContain('stale')
+
+    answer(json({ items: [], total: 0, page: 1, pageSize: 50 }))
+    await flushPromises()
+    expect(wrapper.find('[data-test=empty]').text()).toBe('No listings match.')
+
+    // Back to All: the empty "Rent" answer isn't shown as All's while it loads.
+    let second: (r: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (second = resolve)))
+    await wrapper.find('[data-test=filter-all]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=empty]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=loading]').exists()).toBe(true)
+    second(json({ items: [summary('l1')], total: 1, page: 1, pageSize: 50 }))
+    await flushPromises()
+    expect(wrapper.find('[data-test=listings]').classes()).not.toContain('stale')
+  })
+
+  it('shows every listing again when the search box is cleared', async () => {
+    fetchMock.mockImplementation(async () => json({ items: [], total: 0, page: 1, pageSize: 50 }))
+    const { wrapper, router } = await mountAt('/listings?ref=CS1071', ListingsView)
+    expect((wrapper.find('[data-test=search]').element as HTMLInputElement).value).toBe('CS1071')
+
+    await wrapper.find('[data-test=search]').setValue('')
+    await flushPromises()
+    expect(router.currentRoute.value.query.ref).toBeUndefined()
+    expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?page=1')
+  })
+
   it('shows a listing with facts, findings, history and its page on the website', async () => {
     const detail: ListingDetail = {
       id: 'l1',
@@ -230,7 +270,11 @@ describe('listings', () => {
     ).toBe('The title needs work: in capitals, has the REF in it.')
     expect(
       findingMessage(
-        finding({ checkCode: 'ai_rent_period', kind: 'verify', params: { quote: 'Rent Price : 30,000$' } }),
+        finding({
+          checkCode: 'ai_rent_period',
+          kind: 'verify',
+          params: { quote: 'Rent Price : 30,000$' },
+        }),
         t,
         te,
       ),

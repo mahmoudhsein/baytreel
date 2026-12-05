@@ -134,7 +134,7 @@ watch(code, (value) => {
               v-model="phoneInput"
               class="input"
               type="tel"
-              dir="ltr"
+              :dir="phoneInput || locale !== 'ar' ? 'ltr' : 'rtl'"
               autocomplete="tel"
               inputmode="tel"
               :placeholder="t('signIn.phonePlaceholder')"

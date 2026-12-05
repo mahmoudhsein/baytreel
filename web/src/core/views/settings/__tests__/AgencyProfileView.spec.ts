@@ -104,13 +104,30 @@ describe('AgencyProfileView', () => {
     expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
   })
 
+  it('tries the REF pattern on a sample REF, naming the agent part', async () => {
+    signIn(me('manager'))
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test=tab-rules]').trigger('click')
+    await wrapper.find('#ref-pattern').setValue('^(?<agent>[A-Z]{2})\\d{4,6}$')
+    await wrapper.find('[data-test=ref-sample]').setValue('RK12345')
+    expect(wrapper.find('[data-test=ref-result]').text()).toBe('Matches. Agent: RK')
+    await wrapper.find('[data-test=ref-sample]').setValue('12345')
+    expect(wrapper.find('[data-test=ref-result]').text()).toBe("Doesn't match.")
+    await wrapper.find('#ref-pattern').setValue('([A-Z')
+    expect(wrapper.find('[data-test=ref-result]').text()).toBe('This is not a valid pattern.')
+  })
+
   it('sets how old a listing is before it is checked, or turns the check off', async () => {
     signIn(me('manager'))
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 6 }))
     const wrapper = await mountView()
 
     await wrapper.find('[data-test=tab-rules]').trigger('click')
-    expect((wrapper.find('[data-test=outdated-months]').element as HTMLInputElement).value).toBe('6')
+    expect((wrapper.find('[data-test=outdated-months]').element as HTMLInputElement).value).toBe(
+      '6',
+    )
     await wrapper.find('[data-test=outdated-months]').setValue('12')
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 12 }))
     await wrapper.find('form').trigger('submit')
@@ -122,8 +139,11 @@ describe('AgencyProfileView', () => {
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 0 }))
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(JSON.parse(fetchMock.mock.calls[2]![1]!.body as string).outdatedAfterMonths).toBe(0)
-    expect((wrapper.find('[data-test=outdated-check]').element as HTMLInputElement).checked).toBe(false)
+    const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
+    expect(JSON.parse(puts[1]![1]!.body as string).outdatedAfterMonths).toBe(0)
+    expect((wrapper.find('[data-test=outdated-check]').element as HTMLInputElement).checked).toBe(
+      false,
+    )
   })
 
   it('opens the tab with the first field error', async () => {
