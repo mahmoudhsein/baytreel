@@ -51,12 +51,20 @@ public sealed partial class DemoSeeder(
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         await using var db = services.GetRequiredService<IPlatformDb>().Create();
-        if (await db.Agencies.AnyAsync(a => a.Slug == settings.AgencySlug, cancellationToken))
+        var phone = DemoPhone();
+        if (await db.Agencies.AsNoTracking().SingleOrDefaultAsync(a => a.Slug == settings.AgencySlug, cancellationToken) is { } existing)
         {
+            var owned = await db.Memberships.AnyAsync(
+                m => m.AgencyId == existing.Id && m.Role == MemberRole.Owner && db.Users.Any(u => u.Id == m.UserId && u.PhoneNumber == phone), cancellationToken);
+            if (!owned)
+            {
+                // A real agency took the slug: never touch it; the demo needs another Demo:AgencySlug.
+                logger.LogWarning("Demo:AgencySlug is taken by an agency the demo user doesn't own; no demo agency was created");
+            }
+
             return null;
         }
 
-        var phone = DemoPhone();
         var now = time.GetUtcNow();
         var user = await UserDirectory.FindOrCreateAsync(db, phone, time, cancellationToken);
         user.Name ??= "Demo user";
@@ -128,7 +136,7 @@ public sealed partial class DemoSeeder(
 
         await services.GetRequiredService<IPlatformJobQueue>().EnqueueAsync(agency.Id, new SyncSource(source.Id),
             new EnqueueOptions { Priority = JobPriority.Normal, IdempotencyKey = $"demo_sync:{source.Id:N}" }, cancellationToken);
-        logger.LogInformation("Created the demo agency {AgencyId} and queued its first sync", agency.Id);
+        logger.LogWarning("Demo agency {AgencyId} created; its first sync is queued", agency.Id);
         return agency.Id;
     }
 

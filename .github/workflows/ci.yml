@@ -147,6 +147,13 @@ jobs:
           if [ -z "$restarts" ] || [ "$restarts" != "0" ]; then
             echo "::error::Worker revision $revision restarted ${restarts:-?} times since the release."; exit 1
           fi
+      - name: Demo agency check
+        if: steps.ready.outputs.ready == 'true'
+        continue-on-error: true
+        run: |
+          # DemoSeeder runs when the API starts (after the health check above) and logs only its outcome.
+          az containerapp logs show --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --type console --tail 300 --format text \
+            | grep -i -A 12 "demo" | head -60 || true
       - name: Show the worker's recent logs
         if: failure() && steps.worker.conclusion == 'failure'
         run: |

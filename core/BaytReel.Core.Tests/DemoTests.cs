@@ -122,6 +122,26 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Seeder_LeavesAnAgencyThatTookTheSlugAlone()
+    {
+        var factory = fixture.CreateFactory(
+            ("Demo:Enabled", "true"), ("Demo:PhoneNumber", TestPhones.Next()), ("Demo:Code", Code), ("Demo:AgencySlug", "unused-" + _slug));
+        await using (factory)
+        {
+            var other = await factory.CreateAgencyAsync();
+            var seeder = factory.Services.GetRequiredService<DemoSeeder>();
+            var options = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<DemoOptions>>().Value;
+            options.AgencySlug = other.Slug;
+            Assert.Null(await seeder.SeedAsync(default));
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+            Assert.Equal(1, await db.Memberships.CountAsync(m => m.AgencyId == other.Id));
+            Assert.False(await db.ListingSources.AnyAsync(s => s.AgencyId == other.Id));
+        }
+    }
+
+    [Fact]
     public async Task DemoPhotos_AreServed_ByScene()
     {
         var client = _factory.CreateClient();

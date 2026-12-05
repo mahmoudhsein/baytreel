@@ -24,7 +24,8 @@ public sealed class DemoOptions
     /// <summary>The fixed 6-digit sign-in code of the demo number.</summary>
     public string Code { get; set; } = "";
 
-    public string AgencySlug { get; set; } = "demo";
+    /// <summary>How the seeder finds the demo agency; an agency with this slug that the demo user doesn't own is left alone.</summary>
+    public string AgencySlug { get; set; } = "baytreel-demo";
 
     public string AgencyName { get; set; } = "Cedar Coast Realty (demo)";
 
