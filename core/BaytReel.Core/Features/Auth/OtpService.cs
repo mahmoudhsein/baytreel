@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Demo;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -26,13 +27,19 @@ public enum OtpVerifyOutcome
 }
 
 /// <summary>One-time sign-in codes (ported from homereel). Uses the platform role: codes belong to no agency.</summary>
-public sealed class OtpService(IPlatformDb platformDb, IOtpSender sender, IOptions<OtpOptions> options, TimeProvider time)
+public sealed class OtpService(IPlatformDb platformDb, IOtpSender sender, IOptions<OtpOptions> options, TimeProvider time, DemoAccount demo)
 {
     private const int CodeLength = 6;
     private readonly OtpOptions _options = options.Value;
 
     public async Task<OtpRequestResult> RequestAsync(string phoneNumber, string language, CancellationToken cancellationToken)
     {
+        if (demo.IsDemo(phoneNumber))
+        {
+            // The demo number has a fixed code: nothing is sent, and reviewers can sign in again at any time.
+            return new(OtpRequestOutcome.Sent, _options.ResendCooldown);
+        }
+
         await using var db = platformDb.Create();
         var now = time.GetUtcNow();
         var otp = await db.OtpCodes.FindAsync([phoneNumber], cancellationToken);
@@ -87,6 +94,12 @@ public sealed class OtpService(IPlatformDb platformDb, IOtpSender sender, IOptio
 
     public async Task<OtpVerifyOutcome> VerifyAsync(string phoneNumber, string code, CancellationToken cancellationToken)
     {
+        if (demo.IsDemo(phoneNumber))
+        {
+            // Guessing is bounded by the per-IP sign-in limit (Otp:IpPermitLimit).
+            return demo.Matches(phoneNumber, code) ? OtpVerifyOutcome.Verified : OtpVerifyOutcome.Invalid;
+        }
+
         await using var db = platformDb.Create();
         var now = time.GetUtcNow();
         var otp = await db.OtpCodes.FindAsync([phoneNumber], cancellationToken);

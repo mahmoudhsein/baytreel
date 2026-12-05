@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Features/Demo/demo-listings.jsonl" LogicalName="BaytReel.Demo.demo-listings.jsonl" />
+    <EmbeddedResource Include="Features/Demo/Photos/*.svg" LogicalName="BaytReel.Demo.Photos.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="BaytReel.Core.Tests" />
     <InternalsVisibleTo Include="BaytReel.Worker.Tests" />
   </ItemGroup>

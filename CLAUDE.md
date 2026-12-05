@@ -95,6 +95,8 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   (`POST /api/admin/agencies/{id}/impersonation`); `TenantMiddleware` then lets them send that
   agency's `X-Agency-Id` as a viewer, refuses every write (403 `impersonation_read_only`) and audits
   each request. `/api/admin`, `/api/auth` and `/api/me` never read the agency header.
+- Staging has a demo sign-in (`Demo:*`, `DemoAccount`, set by the CI deploy step): a fixed code for a fictional
+  demo agency that `DemoSeeder` creates; it is never an admin and never on in production (architecture §10).
 - Tokens carry a session id (`sid`); `SessionEndpoints.ValidateAsync` refuses revoked or expired
   sessions on every request. Log with the request's correlation id, never phone numbers or names.
 - No personal data in logs. Owner names/phones are never stored from scraped pages and never sent
