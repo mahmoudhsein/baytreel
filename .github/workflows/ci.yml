@@ -41,26 +41,65 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # Builds and checks both images. On pull requests that is all; on main the same job pushes them to the
+  # staging registry, in parallel with the tests (deploy only releases them once the tests pass). Layers
+  # are cached between runs (GitHub Actions cache), so only what changed is rebuilt.
   images:
     name: Docker images
-    needs: [api, web]
     runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'staging' || '' }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != '' }}
+      API_IMAGE: ${{ vars.AZURE_REGISTRY || 'local' }}/baytreel-api:${{ github.sha }}
+      WORKER_IMAGE: ${{ vars.AZURE_REGISTRY || 'local' }}/baytreel-worker:${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f deploy/docker/api.Dockerfile -t baytreel-api:${{ github.sha }} .
-      - run: docker build -f deploy/docker/worker.Dockerfile -t baytreel-worker:${{ github.sha }} .
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/api.Dockerfile
+          tags: ${{ env.API_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+      - name: Build the worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/worker.Dockerfile
+          tags: ${{ env.WORKER_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,scope=worker,mode=max
       - name: Check each image has the .NET frameworks its app needs
         run: |
-          deploy/docker/check-runtime.sh baytreel-api:${{ github.sha }} BaytReel.Api.dll
-          deploy/docker/check-runtime.sh baytreel-worker:${{ github.sha }} BaytReel.Worker.dll
+          deploy/docker/check-runtime.sh "$API_IMAGE" BaytReel.Api.dll
+          deploy/docker/check-runtime.sh "$WORKER_IMAGE" BaytReel.Worker.dll
       - name: Check the worker image can start its headless browser
-        run: deploy/docker/check-browser.sh baytreel-worker:${{ github.sha }}
+        run: deploy/docker/check-browser.sh "$WORKER_IMAGE"
+      - if: env.PUBLISH == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Push the images to the staging registry
+        if: env.PUBLISH == 'true'
+        run: |
+          az acr login --name "${{ vars.AZURE_REGISTRY }}"
+          docker push "$API_IMAGE"
+          docker push "$WORKER_IMAGE"
 
   # main → staging (architecture §10). Resources and the variables come from deploy/azure/azure-setup.ps1;
   # until they exist (no AZURE_CLIENT_ID variable on the environment) the deploy is skipped.
   deploy:
     name: Deploy to staging
-    needs: [images]
+    needs: [api, web, images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: staging
@@ -86,14 +125,6 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Build and push images
-        if: steps.ready.outputs.ready == 'true'
-        run: |
-          az acr login --name "${{ vars.AZURE_REGISTRY }}"
-          docker build -f deploy/docker/api.Dockerfile -t "$API_IMAGE" .
-          docker build -f deploy/docker/worker.Dockerfile -t "$WORKER_IMAGE" .
-          docker push "$API_IMAGE"
-          docker push "$WORKER_IMAGE"
       - name: Migrate the database
         if: steps.ready.outputs.ready == 'true'
         run: |
@@ -138,7 +169,13 @@ jobs:
           # The worker serves no HTTP, so a crash shows only as a revision that keeps restarting.
           app="${{ vars.AZURE_WORKER_APP }}"
           revision=$(az containerapp show --name "$app" --resource-group "$GROUP" --query properties.latestRevisionName -o tsv)
-          sleep 90
+          # Wait until the revision runs (up to 2 minutes), then give a crash 30 s to show as a restart.
+          for i in $(seq 1 12); do
+            state=$(az containerapp revision show --name "$app" --resource-group "$GROUP" --revision "$revision" --query properties.runningState -o tsv)
+            case "$state" in Running|RunningAtMaxScale) break ;; esac
+            sleep 10
+          done
+          sleep 30
           state=$(az containerapp revision show --name "$app" --resource-group "$GROUP" --revision "$revision" --query properties.runningState -o tsv)
           restarts=$(az containerapp replica list --name "$app" --resource-group "$GROUP" --revision "$revision" \
             --query "sum([].properties.containers[].restartCount)" -o tsv)
