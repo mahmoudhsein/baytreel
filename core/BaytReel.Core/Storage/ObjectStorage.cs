@@ -174,7 +174,16 @@ internal sealed partial class S3Store : IDisposable
 
     public async Task PutAsync(string key, Stream content, string contentType, CancellationToken cancellationToken) =>
         await _client.PutObjectAsync(
-            new PutObjectRequest { BucketName = _options.Bucket, Key = key, InputStream = content, ContentType = contentType, AutoCloseStream = false },
+            new PutObjectRequest
+            {
+                BucketName = _options.Bucket,
+                Key = key,
+                InputStream = content,
+                ContentType = contentType,
+                AutoCloseStream = false,
+                // R2 answers "STREAMING-AWS4-HMAC-SHA256-PAYLOAD not implemented" to chunked signing; SeaweedFS (tests) accepts both.
+                UseChunkEncoding = false,
+            },
             cancellationToken);
 
     public async Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
