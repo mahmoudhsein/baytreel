@@ -933,6 +933,16 @@ the privacy page says so. When an agency leaves, its data is exported on request
   images, deploy `main` to staging automatically and production on a manual approval, health check
   after deploy (homereel pattern).
 - **Environments:** local, staging (pilot data copy), production.
+- **Demo account (staging only):** reviewers who can't receive a WhatsApp code (people outside the team,
+  AI agents browsing the app) sign in with a fixed demo number and code (`Demo:*`, `DemoAccount`; set
+  by the CI deploy step). It is never a platform admin (startup refuses a demo number in
+  `Admin:PhoneNumbers`) and is the owner of one demo agency only, which `DemoSeeder` creates on API
+  start when its slug is missing: Fix enabled with a small AI budget and a file source of fictional
+  listings with deliberate problems (`Features/Demo/demo-listings.jsonl`, dates relative to the seed
+  day, placeholder photos served at `/demo-photos/`), synced and checked by the normal pipeline. The
+  demo number skips sending and resend limits; guesses are bounded by the per-IP sign-in limit. To
+  start the demo over, delete the demo agency in /admin; the next API start recreates it. Never on in
+  production.
 - **Why Container Apps over App Service:** both run our Docker images on Azure. Container Apps is
   built for several containers that scale separately (api and worker), has one-off *jobs* (for
   migrations and backfills), and bills per use with scale-to-zero for staging. App Service is a

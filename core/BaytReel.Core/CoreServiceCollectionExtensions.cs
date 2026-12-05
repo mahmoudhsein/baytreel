@@ -8,6 +8,7 @@ using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Features.Checks;
 using BaytReel.Core.Features.Auth;
+using BaytReel.Core.Features.Demo;
 using BaytReel.Core.Features.Members;
 using BaytReel.Core.Features.Listings;
 using BaytReel.Core.Jobs;
@@ -132,6 +133,16 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<TokenService>();
         services.AddSingleton<AdminAccess>();
 
+        // Staging only: a demo sign-in with a fixed code and a demo agency of fictional listings.
+        DemoAccount.Validate(configuration);
+        services.AddOptions<DemoOptions>().BindConfiguration(DemoOptions.SectionName);
+        services.AddSingleton<DemoAccount>();
+        if (configuration.GetValue<bool>($"{DemoOptions.SectionName}:{nameof(DemoOptions.Enabled)}"))
+        {
+            services.AddSingleton<DemoSeeder>();
+            services.AddHostedService(sp => sp.GetRequiredService<DemoSeeder>());
+        }
+
         var sender = configuration[$"{OtpOptions.SectionName}:{nameof(OtpOptions.Sender)}"] ?? OtpSenders.WhatsApp;
         if (sender == OtpSenders.Log)
         {
@@ -222,6 +233,7 @@ public static class CoreServiceCollectionExtensions
         app.MapListingEndpoints();
         app.MapSourceEndpoints();
         app.MapFindingEndpoints();
+        app.MapDemoEndpoints();
         return app;
     }
 }
