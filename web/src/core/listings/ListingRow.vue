@@ -17,10 +17,11 @@ const { t, locale } = useI18n()
   >
     <ListingThumb :src="listing.photoUrl" />
     <span class="main">
-      <!-- bdi keeps a title in its own direction while it lines up with the page (RTL in Arabic). -->
-      <span class="title"
-        ><bdi>{{ listing.title || t('listings.untitled') }}</bdi></span
-      >
+      <!-- The clamped box takes the title's own direction, so a cut-off English title ends with
+           "…" on its right even in Arabic. -->
+      <span class="title" dir="auto" data-test="title">{{
+        listing.title || t('listings.untitled')
+      }}</span>
       <span class="muted small meta">
         <bdi v-if="listing.location">{{ listing.location }}</bdi>
         <template v-if="listing.location && listing.ref"> · </template>
