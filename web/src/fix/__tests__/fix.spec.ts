@@ -443,6 +443,84 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=open-count]').text()).toBe('Nothing left to decide')
   })
 
+  it('edits a structured field with a dropdown or a number box, and shows prices with $', async () => {
+    signIn('agent')
+    const dealFinding = {
+      ...titleFinding,
+      id: 'f3',
+      checkCode: 'deal_type_price',
+      kind: 'likely',
+      severity: 'serious',
+      field: 'deal_type',
+      currentValue: 'sale',
+      suggestedValue: 'rent',
+      params: { price: '1,450', threshold: '20,000' },
+    }
+    const priceFinding = {
+      ...titleFinding,
+      id: 'f4',
+      checkCode: 'price_per_sqm',
+      kind: 'likely',
+      severity: 'serious',
+      field: 'price_amount',
+      currentValue: '1450',
+      suggestedValue: '108000',
+      params: {},
+    }
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () =>
+      json(200, [dealFinding, priceFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    answers['POST /api/fix/findings/f3/decision'] = () =>
+      json(200, { ...proposal('f3', 'edited', 'sale'), field: 'deal_type' })
+    answers['POST /api/fix/findings/f4/decision'] = () =>
+      json(400, { status: 400, errors: { value: ['unsupported'] } })
+
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    const deal = () => wrapper.find('[data-test=finding-f3]')
+    expect(deal().text()).toContain('Rent')
+    await deal().find('[data-test=edit]').trigger('click')
+    const select = deal().find('[data-test=edit-value]')
+    expect(select.element.tagName).toBe('SELECT')
+    expect(select.findAll('option').map((o) => o.text())).toEqual(['Choose…', 'Sale', 'Rent'])
+    expect((select.element as HTMLSelectElement).value).toBe('rent')
+    await select.setValue('sale')
+    await deal().find('[data-test=save-edit]').trigger('click')
+    await flushPromises()
+    expect(last()!.body).toEqual({ action: 'edit', value: 'sale' })
+
+    const price = () => wrapper.find('[data-test=finding-f4]')
+    expect(price().text()).toContain('$1,450')
+    expect(price().text()).toContain('$108,000')
+    await price().find('[data-test=edit]').trigger('click')
+    const box = price().find('[data-test=edit-value]')
+    expect(box.element.tagName).toBe('INPUT')
+    expect(box.attributes('inputmode')).toBe('numeric')
+    await box.setValue('45o000')
+    await price().find('[data-test=save-edit]').trigger('click')
+    await flushPromises()
+    expect(price().find('.error-text').text()).toBe('Not supported.')
+  })
+
+  it('says what approving a finding without a value does', async () => {
+    signIn('agent')
+    const cover = {
+      ...titleFinding,
+      id: 'f5',
+      checkCode: 'shared_cover_photo',
+      kind: 'likely',
+      field: null,
+      currentValue: null,
+      suggestedValue: null,
+      params: { count: '5' },
+    }
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [cover])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    expect(wrapper.find('[data-test=follow-up-hint]').text()).toContain('check and follow up')
+  })
+
   it('shows the API field error when an edit is empty', async () => {
     signIn('manager')
     answers['GET /api/listings/l1'] = () => json(200, listing)
@@ -525,6 +603,36 @@ describe('Fix review', () => {
       }
       let overview: unknown = { waiting: 3, items: [] }
       answers['GET /api/fix/exports'] = () => json(200, overview)
+      answers['GET /api/fix/exports/pending'] = () =>
+        json(200, {
+          total: 3,
+          items: [
+            {
+              findingId: 'f9',
+              listingId: 'l9',
+              ref: 'CS1071',
+              title: null,
+              field: 'price_amount',
+              oldValue: '1080',
+              newValue: '108000',
+              checkCode: 'price_per_sqm',
+              status: 'edited',
+              reason: null,
+            },
+            {
+              findingId: 'f8',
+              listingId: 'l8',
+              ref: 'CS1085',
+              title: null,
+              field: null,
+              oldValue: null,
+              newValue: null,
+              checkCode: 'shared_cover_photo',
+              status: 'approved',
+              reason: null,
+            },
+          ],
+        })
       answers['POST /api/fix/exports'] = () => {
         overview = { waiting: 0, items: [pending] }
         return json(200, pending)
@@ -535,6 +643,12 @@ describe('Fix review', () => {
       const { wrapper } = await mountView(FixExportsView, '/fix/exports')
       expect(wrapper.find('[data-test=waiting]').text()).toContain('3')
       expect(wrapper.find('[data-test=none]').exists()).toBe(true)
+      // What the export carries is listed before anyone presses Export, values as people read them.
+      expect(wrapper.find('[data-test=pending-f9]').text()).toMatch(
+        /CS1071\s*Price\s*\$1,080\s*\$108,000\s*Your edit/,
+      )
+      expect(wrapper.find('[data-test=pending-f8]').text()).toContain('Check and follow up')
+      expect(wrapper.find('[data-test=pending]').text()).toContain('And 1 more.')
 
       await wrapper.find('[data-test=language]').setValue('ar')
       expect(wrapper.find('[data-test=create]').text()).toContain('Export 3 fixes')
@@ -620,7 +734,9 @@ describe('Fix review', () => {
     expect(tile.text()).toContain('$240,000')
     expect(tile.text()).toContain('178 m²')
     expect(tile.find('.price').classes()).toContain('diff')
-    expect(wrapper.find('[data-test=group-g1]').text()).toContain('Same price, size and details')
+    expect(wrapper.find('[data-test=group-g1]').text()).toContain(
+      'Similar price and size, same details',
+    )
 
     await wrapper.find('[data-test=keep-d1]').trigger('click')
     await flushPromises()

@@ -32,6 +32,22 @@ public sealed record ExportsOverview(int Waiting, IReadOnlyList<ExportResponse> 
 
 public sealed record DownloadResponse(string Url, string FileName);
 
+/// <summary>One approved fix the next export will carry, as the reviewer decided it.</summary>
+public sealed record PendingFix(
+    Guid FindingId,
+    Guid ListingId,
+    string? Ref,
+    string? Title,
+    string? Field,
+    string? OldValue,
+    string? NewValue,
+    string CheckCode,
+    ProposalStatus Status,
+    string? Reason);
+
+/// <summary>The first <see cref="ExportEndpoints.PendingShown"/> fixes waiting for an export, and how many there are.</summary>
+public sealed record PendingFixes(int Total, IReadOnlyList<PendingFix> Items);
+
 /// <summary>
 /// The Fix export (architecture §5, step 5): approved and edited fixes go to the agency as a file
 /// they apply on their website or CRM; BaytReel never writes there. Owners and managers export;
@@ -40,11 +56,13 @@ public sealed record DownloadResponse(string Url, string FileName);
 public static class ExportEndpoints
 {
     public const int Latest = 20;
+    public const int PendingShown = 100;
 
     public static IEndpointRouteBuilder MapExportEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/fix/exports").WithTags("Fix").RequireAgency().RequireProduct(Product.Fix);
         group.MapGet("", List).WithName("FixExports");
+        group.MapGet("/pending", Pending).WithName("FixPendingExport");
         group.MapPost("", Create).RequireAgency(MemberRole.Manager).WithName("FixCreateExport");
         group.MapGet("/{id:guid}/download", Download).WithName("FixDownloadExport");
         return app;
@@ -60,6 +78,28 @@ public static class ExportEndpoints
         var exports = await fix.Exports.AsNoTracking().OrderByDescending(e => e.RequestedAt).Take(Latest).ToListAsync(cancellationToken);
         var names = await ProposalEndpoints.NamesAsync(core, exports.Select(e => e.RequestedByUserId), cancellationToken);
         return TypedResults.Ok(new ExportsOverview(waiting, exports.Select(e => Response(e, names)).ToList()));
+    }
+
+    /// <summary>What "Export" would hand the agency right now, so nobody exports blind (decisions are final once exported).</summary>
+    private static async Task<Ok<PendingFixes>> Pending(CoreDbContext core, FixDbContext fix, CancellationToken cancellationToken)
+    {
+        var waiting = Waiting(fix).AsNoTracking();
+        var total = await waiting.CountAsync(cancellationToken);
+        var proposals = await waiting.OrderBy(p => p.DecidedAt).Take(PendingShown).ToListAsync(cancellationToken);
+        var listingIds = proposals.Select(p => p.ListingId).Distinct().ToList();
+        var findingIds = proposals.Select(p => p.FindingId).ToList();
+        var listings = await core.Listings.AsNoTracking().Where(l => listingIds.Contains(l.Id))
+            .Select(l => new { l.Id, l.Ref, l.Title })
+            .ToDictionaryAsync(l => l.Id, cancellationToken);
+        var checks = await core.Findings.AsNoTracking().Where(f => findingIds.Contains(f.Id))
+            .ToDictionaryAsync(f => f.Id, f => f.CheckCode, cancellationToken);
+        var items = proposals
+            .Select(p => new PendingFix(
+                p.FindingId, p.ListingId, listings.GetValueOrDefault(p.ListingId)?.Ref, listings.GetValueOrDefault(p.ListingId)?.Title,
+                p.Field, p.OldValue, p.NewValue, checks.GetValueOrDefault(p.FindingId) ?? "", p.Status, p.Reason))
+            .OrderBy(i => i.Ref, StringComparer.Ordinal).ThenBy(i => i.Field, StringComparer.Ordinal)
+            .ToList();
+        return TypedResults.Ok(new PendingFixes(total, items));
     }
 
     private static async Task<Results<Ok<ExportResponse>, ProblemHttpResult>> Create(

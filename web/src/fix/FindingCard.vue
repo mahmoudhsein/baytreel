@@ -8,6 +8,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime } from '@/core/format'
 import { fieldLabel, findingMessage, isPart } from '@/core/listings/findings'
 import FindingTags from '@/core/listings/FindingTags.vue'
+import { displayValue, fieldEditor } from '@/core/listings/fieldValues'
 
 /**
  * One finding with what to do about it (architecture §5): approve the suggestion, edit then
@@ -49,15 +50,30 @@ const showDiff = computed(
 )
 // A change to a piece of a field ("200sqm" → "200 m²"); an empty value removes that piece.
 const part = computed(() => isPart(props.finding))
+const shown = (value: string | null | undefined) =>
+  displayValue(props.finding.field, value ?? null, t, te)
 const proposedText = computed(() => {
   const value = props.proposal ? props.proposal.newValue : props.finding.suggestedValue
   if (value === '' && part.value) return t('fix.review.removeText')
-  return value || t('fix.review.noSuggestion')
+  return shown(value) || t('fix.review.noSuggestion')
 })
 const field = computed(() => fieldLabel(props.finding.field, t, te))
+/** A dropdown for choices, a number box for numbers, text otherwise: structured fields can't take a typo. */
+const editor = computed(() => fieldEditor(props.finding.field ?? '', t, te))
+/** Approving a finding with no value to change only adds a follow-up line to the export. */
+const followUpOnly = computed(
+  () => !isVerify.value && !isDuplicate.value && !props.finding.suggestedValue,
+)
 
 function startEdit() {
   value.value = props.finding.suggestedValue ?? props.finding.currentValue ?? ''
+  // A dropdown starts on a value it offers, so what is shown is what gets saved.
+  if (
+    editor.value.kind === 'choice' &&
+    !editor.value.options.some((o) => o.value === value.value.toLowerCase())
+  )
+    value.value = ''
+  else if (editor.value.kind === 'choice') value.value = value.value.toLowerCase()
   fieldErrors.value = {}
   mode.value = 'edit'
 }
@@ -134,6 +150,13 @@ const decidedLine = computed(() => {
     </div>
     <strong class="message">{{ findingMessage(finding, t, te) }}</strong>
     <p class="muted small why">{{ t(`fix.review.kindWhy.${finding.kind}`) }}</p>
+    <p
+      v-if="followUpOnly && !proposal && !resolved && canDecide"
+      class="muted small why"
+      data-test="follow-up-hint"
+    >
+      {{ t('fix.review.followUpOnly') }}
+    </p>
 
     <div v-if="showDiff" class="diff">
       <div class="old">
@@ -141,14 +164,41 @@ const decidedLine = computed(() => {
           >{{ t('fix.review.now')
           }}<template v-if="part"> · {{ t('fix.review.inField', { field }) }}</template></small
         >
-        <bdi dir="auto" class="value">{{ finding.currentValue || t('listings.emptyValue') }}</bdi>
+        <bdi dir="auto" class="value">{{
+          shown(finding.currentValue) || t('listings.emptyValue')
+        }}</bdi>
       </div>
       <div class="new">
         <small>{{
           proposal?.status === 'edited' ? t('fix.review.edited') : t('fix.review.proposed')
         }}</small>
         <template v-if="mode === 'edit'">
+          <select
+            v-if="editor.kind === 'choice'"
+            v-model="value"
+            class="input select"
+            :aria-label="t('fix.review.newValue', { field })"
+            :aria-invalid="!!fieldErrors.value"
+            data-test="edit-value"
+          >
+            <option value="" disabled>{{ t('fix.review.choose') }}</option>
+            <option v-for="option in editor.options" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+          <input
+            v-else-if="editor.kind === 'number'"
+            v-model="value"
+            class="input num"
+            type="text"
+            inputmode="numeric"
+            dir="ltr"
+            :aria-label="t('fix.review.newValue', { field })"
+            :aria-invalid="!!fieldErrors.value"
+            data-test="edit-value"
+          />
           <textarea
+            v-else-if="editor.multiline"
             v-model="value"
             class="input"
             rows="2"
@@ -157,7 +207,25 @@ const decidedLine = computed(() => {
             :aria-invalid="!!fieldErrors.value"
             data-test="edit-value"
           />
+          <input
+            v-else
+            v-model="value"
+            class="input"
+            dir="auto"
+            :aria-label="t('fix.review.newValue', { field })"
+            :aria-invalid="!!fieldErrors.value"
+            data-test="edit-value"
+          />
           <span v-if="fieldErrors.value" class="error-text">{{ t(fieldErrors.value) }}</span>
+          <span
+            v-if="editor.kind === 'number'"
+            :class="['small', fieldErrors.value ? 'error-text' : 'muted']"
+            >{{
+              finding.field === 'price_amount'
+                ? t('fix.review.priceHint')
+                : t('fix.review.numberHint')
+            }}</span
+          >
         </template>
         <bdi v-else dir="auto" class="value">{{ proposedText }}</bdi>
       </div>

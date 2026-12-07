@@ -33,6 +33,10 @@ const search = ref(refQuery.value)
 const result = ref<ListingPage | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
+/** The query the shown result belongs to; while another one loads, the old rows are dimmed, never passed off as its answer. */
+const shownKey = ref<string | null>(null)
+const currentKey = computed(() => JSON.stringify([filter.value, page.value, refQuery.value]))
+const stale = computed(() => loading.value && shownKey.value !== currentKey.value)
 
 function go(changes: { filter?: Filter; page?: number; ref?: string }) {
   const next = { filter: filter.value, page: page.value, ref: refQuery.value, ...changes }
@@ -45,23 +49,41 @@ function go(changes: { filter?: Filter; page?: number; ref?: string }) {
   })
 }
 
+/** Filters can change while a page loads; only the latest request's answer is shown. */
+let latest = 0
+
 async function load() {
+  const request = ++latest
+  const key = currentKey.value
   loading.value = true
   errorKey.value = null
   try {
-    result.value = await listListings({
+    const answer = await listListings({
       ...filters[filter.value],
       ref: refQuery.value || undefined,
       page: page.value,
     })
+    if (request !== latest) return
+    result.value = answer
+    shownKey.value = key
   } catch (error) {
-    errorKey.value = errorMessageKey(error)
+    if (request === latest) errorKey.value = errorMessageKey(error)
   } finally {
-    loading.value = false
+    if (request === latest) loading.value = false
   }
 }
 
 watch([filter, page, refQuery], load, { immediate: true })
+
+// Keep the box in step with the address (back button, a link with ?ref=).
+watch(refQuery, (value) => {
+  if (value !== search.value.trim()) search.value = value
+})
+
+/** Emptying the box (its × or deleting the text) shows every listing again, no Search press needed. */
+function onSearchInput() {
+  if (search.value.trim() === '' && refQuery.value) go({ ref: '', page: 1 })
+}
 
 const range = computed(() => {
   const r = result.value
@@ -91,6 +113,7 @@ const hasNext = computed(
         autocomplete="off"
         :placeholder="t('listings.searchPlaceholder')"
         data-test="search"
+        @input="onSearchInput"
       />
       <button class="btn" type="submit">{{ t('listings.search') }}</button>
     </form>
@@ -110,7 +133,13 @@ const hasNext = computed(
     </div>
 
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
-    <p v-else-if="loading && !result" class="muted">{{ t('admin.loading') }}</p>
+    <p
+      v-else-if="loading && (!result || (stale && result.items.length === 0))"
+      class="muted"
+      data-test="loading"
+    >
+      {{ t('admin.loading') }}
+    </p>
     <EmptyState
       v-else-if="result && result.items.length === 0"
       class="card"
@@ -119,7 +148,7 @@ const hasNext = computed(
       data-test="empty"
     />
     <template v-else-if="result">
-      <div class="card list" :aria-busy="loading" data-test="listings">
+      <div :class="['card', 'list', { stale }]" :aria-busy="loading" data-test="listings">
         <ListingRow v-for="listing in result.items" :key="listing.id" :listing="listing" />
       </div>
       <div class="row small muted">
@@ -150,5 +179,12 @@ const hasNext = computed(
 <style scoped>
 .list {
   padding-block: 2px;
+  transition: opacity 0.15s;
+}
+
+/* Rows of the previous filter while the new one loads: dimmed and not clickable. */
+.list.stale {
+  opacity: 0.45;
+  pointer-events: none;
 }
 </style>

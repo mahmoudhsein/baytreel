@@ -2,21 +2,33 @@
 import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { createExport, getExportDownload, getExports, type ExportsOverview } from '@/api/fix'
+import {
+  createExport,
+  getExportDownload,
+  getExports,
+  getPendingExport,
+  type ExportsOverview,
+  type PendingFix,
+  type PendingFixes,
+} from '@/api/fix'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { openDownload } from '@/core/download'
 import { useAuthStore } from '@/core/stores/auth'
 import { formatDateTime, formatNumber } from '@/core/format'
+import { fieldLabel } from '@/core/listings/findings'
+import { displayValue } from '@/core/listings/fieldValues'
 
 /**
  * The Fix export (architecture §5, step 5): approved fixes as a file the agency applies on its
  * website or CRM. Owners and managers create one; everyone in the agency can download.
  */
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const auth = useAuthStore()
 
 const overview = ref<ExportsOverview | null>(null)
+/** What Export would carry now: shown before anyone presses it, since an export is final. */
+const pending = ref<PendingFixes | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const busy = ref(false)
@@ -30,7 +42,10 @@ let timer: ReturnType<typeof setTimeout> | undefined
 async function load() {
   clearTimeout(timer)
   try {
-    overview.value = await getExports()
+    ;[overview.value, pending.value] = await Promise.all([
+      getExports(),
+      getPendingExport().catch(() => null),
+    ])
     errorKey.value = null
   } catch (error) {
     errorKey.value = errorMessageKey(error)
@@ -71,6 +86,21 @@ async function download(id: string) {
 
 const waiting = computed(() => overview.value?.waiting ?? 0)
 
+/** One line per fix, as the agency will read it in the file. */
+function change(fix: PendingFix): { field: string; from?: string; to?: string; text?: string } {
+  if (fix.field === 'status' && fix.newValue === 'removed')
+    return { field: '', text: t('fix.exports.takeDown') }
+  if (!fix.field || fix.newValue == null)
+    return { field: fieldLabel(fix.field, t, te), text: t('fix.exports.followUp') }
+  return {
+    field: fieldLabel(fix.field, t, te),
+    from: displayValue(fix.field, fix.oldValue, t, te) || t('listings.emptyValue'),
+    to: displayValue(fix.field, fix.newValue, t, te),
+  }
+}
+
+const more = computed(() => (pending.value ? pending.value.total - pending.value.items.length : 0))
+
 const statusBadge = (status: string) =>
   status === 'ready' ? 'badge-ok' : status === 'failed' ? 'badge-bad' : 'badge-amber'
 </script>
@@ -90,6 +120,33 @@ const statusBadge = (status: string) =>
           <span class="muted unit">{{ t('fix.exports.fixes', waiting) }}</span>
         </div>
         <p class="hint">{{ t('fix.exports.hint') }}</p>
+        <details v-if="pending && pending.items.length" class="pending" open data-test="pending">
+          <summary class="small">{{ t('fix.exports.pendingTitle') }}</summary>
+          <ul class="pending-list small">
+            <li
+              v-for="fix in pending.items"
+              :key="fix.findingId"
+              :data-test="`pending-${fix.findingId}`"
+            >
+              <RouterLink :to="{ name: 'fix-review', params: { id: fix.listingId } }" class="ref"
+                ><bdi dir="ltr">{{ fix.ref || t('listings.untitled') }}</bdi></RouterLink
+              >
+              <span v-if="change(fix).field" class="muted">{{ change(fix).field }}</span>
+              <template v-if="change(fix).text">
+                <span>{{ change(fix).text }}</span>
+              </template>
+              <template v-else>
+                <bdi dir="auto" class="from">{{ change(fix).from }}</bdi>
+                <AppIcon name="arrow" small flip />
+                <bdi dir="auto" class="to">{{ change(fix).to }}</bdi>
+              </template>
+              <span v-if="fix.status === 'edited'" class="badge">{{ t('fix.review.edited') }}</span>
+            </li>
+          </ul>
+          <p v-if="more > 0" class="muted small">
+            {{ t('fix.exports.pendingMore', { n: formatNumber(more, locale) }) }}
+          </p>
+        </details>
         <div v-if="auth.canManageAgency" class="row wrap actions">
           <select
             v-model="language"
@@ -112,7 +169,9 @@ const statusBadge = (status: string) =>
             }}
           </button>
         </div>
-        <p v-else class="muted small" data-test="managers-only">{{ t('fix.exports.managersOnly') }}</p>
+        <p v-else class="muted small" data-test="managers-only">
+          {{ t('fix.exports.managersOnly') }}
+        </p>
       </div>
 
       <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
@@ -154,6 +213,41 @@ const statusBadge = (status: string) =>
 </template>
 
 <style scoped>
+.pending summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pending-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding-block: 4px;
+  border-block-start: 1px solid var(--line);
+}
+
+.pending-list .ref {
+  font-weight: 600;
+}
+
+.pending-list .from {
+  color: var(--soft);
+  text-decoration: line-through;
+}
+
+.pending-list .to {
+  font-weight: 600;
+}
+
 .back {
   display: inline-flex;
   align-items: center;
