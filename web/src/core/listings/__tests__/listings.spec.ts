@@ -92,6 +92,8 @@ describe('listings', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/listings?page=1')
     expect(wrapper.find('[data-test=listing-l1]').text()).toContain('CD143282')
     expect(wrapper.find('[data-test=finding-count]').text()).toBe('3 findings')
+    // A cut-off title keeps its own direction, so an English one ends with … on its right in Arabic too.
+    expect(wrapper.find('[data-test=title]').attributes('dir')).toBe('auto')
     expect(wrapper.find('[data-test=range]').text()).toBe('Showing 1–50 of 120')
 
     fetchMock.mockResolvedValueOnce(

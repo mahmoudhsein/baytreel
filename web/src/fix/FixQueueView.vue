@@ -373,9 +373,7 @@ function clearFilters() {
         >
           <ListingThumb :src="item.photoUrl" />
           <span class="text">
-            <strong
-              ><bdi>{{ item.title || t('listings.untitled') }}</bdi></strong
-            >
+            <strong dir="auto">{{ item.title || t('listings.untitled') }}</strong>
             <span class="row wrap tags">
               <bdi v-if="item.ref" class="ref ltr">{{ item.ref }}</bdi>
               <span v-if="item.serious" class="badge badge-bad">
