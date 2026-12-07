@@ -6,9 +6,9 @@ public sealed class OtpOptions
 {
     public const string SectionName = "Otp";
 
-    /// <summary>"Log" (development: writes the code to the log) or "WhatsApp" (Cloud API authentication template).</summary>
+    /// <summary>"Log" (development: writes the code to the log) or "Smtp" (emails it through <see cref="EmailOptions"/>).</summary>
     [Required]
-    public string Sender { get; set; } = OtpSenders.WhatsApp;
+    public string Sender { get; set; } = OtpSenders.Smtp;
 
     /// <summary>Secret key for hashing codes (HMAC-SHA256). At least 32 characters; set from the environment in production.</summary>
     [Required, MinLength(32)]
@@ -21,7 +21,7 @@ public sealed class OtpOptions
 
     public TimeSpan ResendCooldown { get; set; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Codes one phone can receive per <see cref="SendWindow"/>.</summary>
+    /// <summary>Codes one address can receive per <see cref="SendWindow"/>.</summary>
     [Range(1, 100)]
     public int MaxSendsPerWindow { get; set; } = 5;
 
@@ -37,5 +37,5 @@ public sealed class OtpOptions
 public static class OtpSenders
 {
     public const string Log = "Log";
-    public const string WhatsApp = "WhatsApp";
+    public const string Smtp = "Smtp";
 }

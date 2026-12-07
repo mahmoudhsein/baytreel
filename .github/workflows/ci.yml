@@ -147,10 +147,11 @@ jobs:
         run: |
           # 0.5 CPU / 1 GiB: the worker runs a headless Chromium for website syncs (one page at a time).
           az containerapp update --name "${{ vars.AZURE_WORKER_APP }}" --resource-group "$GROUP" --image "$WORKER_IMAGE" --cpu 0.5 --memory 1Gi --only-show-errors -o none
-          # Demo sign-in for reviewers who can't get a WhatsApp code (DemoAccount): a fixed code for a fictional
-          # demo agency only, never an admin. Nothing is sent to the number.
+          # Demo sign-in for reviewers who can't get a sign-in email (DemoAccount): a fixed code for a fictional
+          # demo agency only, never an admin. Nothing is sent to the address. Sign-in codes go by email (Otp__Sender=Smtp;
+          # the mail server is Email__*, set by deploy/azure/azure-secrets.ps1).
           az containerapp update --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --image "$API_IMAGE" \
-            --set-env-vars Demo__Enabled=true Demo__PhoneNumber=+96170000001 Demo__Code=731904 "Demo__PublicUrl=https://${{ vars.AZURE_API_HOST }}" \
+            --set-env-vars Otp__Sender=Smtp Demo__Enabled=true Demo__Email=demo@demo.baytreel.com Demo__Code=731904 "Demo__PublicUrl=https://${{ vars.AZURE_API_HOST }}" \
             --only-show-errors -o none
           az containerapp ingress update --name "${{ vars.AZURE_API_APP }}" --resource-group "$GROUP" --target-port 8080 --only-show-errors -o none
       - name: Health check

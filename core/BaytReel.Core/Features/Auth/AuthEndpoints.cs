@@ -2,6 +2,7 @@ using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Admin;
+using BaytReel.Core.Features.Demo;
 using BaytReel.Core.Features.Members;
 using BaytReel.Core.Tenancy;
 using Microsoft.AspNetCore.Builder;
@@ -13,15 +14,15 @@ using Microsoft.Extensions.Options;
 
 namespace BaytReel.Core.Features.Auth;
 
-public sealed record RequestOtpRequest(string? PhoneNumber, string? Language);
+public sealed record RequestOtpRequest(string? Email, string? Language);
 
-public sealed record RequestOtpResponse(string PhoneNumber, int ResendAfterSeconds, int ExpiresInSeconds);
+public sealed record RequestOtpResponse(string Email, int ResendAfterSeconds, int ExpiresInSeconds);
 
-public sealed record VerifyOtpRequest(string? PhoneNumber, string? Code);
+public sealed record VerifyOtpRequest(string? Email, string? Code);
 
 public sealed record VerifyOtpResponse(string AccessToken, DateTimeOffset ExpiresAt, MeResponse Me);
 
-public sealed record MeResponse(Guid Id, string PhoneNumber, string? Name, string Language, bool IsPlatformAdmin, IReadOnlyList<MyAgency> Agencies)
+public sealed record MeResponse(Guid Id, string? Email, string? Name, string Language, bool IsPlatformAdmin, IReadOnlyList<MyAgency> Agencies)
 {
     /// <summary>The admin's open support views (one per agency), listed in the web app's side menu.</summary>
     public IReadOnlyList<ImpersonationResponse> Impersonations { get; init; } = [];
@@ -40,9 +41,11 @@ public static class AuthErrorCodes
 }
 
 /// <summary>
-/// Sign-in with a WhatsApp code. Signing in never creates agency access: a user sees only the
-/// agencies they were added to. Sign-in is platform work (it spans agencies), so it uses the
-/// platform role.
+/// Sign-in with a code sent by email. Only people who were added to an agency (or are platform admins)
+/// can sign in, and signing in never creates agency access: a user sees only the agencies they were
+/// added to. An address without an account gets the same answers and limits, but no email, so the
+/// form reveals nothing about who has an account. Sign-in is platform work (it spans agencies), so
+/// it uses the platform role.
 /// </summary>
 public static class AuthEndpoints
 {
@@ -62,23 +65,30 @@ public static class AuthEndpoints
     private static async Task<Results<Accepted<RequestOtpResponse>, ValidationProblem, ProblemHttpResult>> RequestOtp(
         RequestOtpRequest request,
         OtpService otp,
-        IOptions<PhoneOptions> phoneOptions,
+        IPlatformDb platformDb,
+        AdminAccess admin,
         IOptions<OtpOptions> otpOptions,
         HttpContext http,
         CancellationToken cancellationToken)
     {
-        if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, phoneOptions.Value.DefaultRegion, out var phoneNumber))
+        if (!EmailAddress.TryNormalize(request.Email, out var email))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["phoneNumber"] = [string.IsNullOrWhiteSpace(request.PhoneNumber) ? ValidationCodes.Required : ValidationCodes.InvalidPhone],
+                ["email"] = [string.IsNullOrWhiteSpace(request.Email) ? ValidationCodes.Required : ValidationCodes.InvalidEmail],
             });
+        }
+
+        bool hasAccount;
+        await using (var db = platformDb.Create())
+        {
+            hasAccount = admin.IsAdmin(email) || await db.Users.AnyAsync(u => u.Email == email, cancellationToken);
         }
 
         OtpRequestResult result;
         try
         {
-            result = await otp.RequestAsync(phoneNumber, Languages.OrDefault(request.Language), cancellationToken);
+            result = await otp.RequestAsync(email, Languages.OrDefault(request.Language), deliver: hasAccount, cancellationToken);
         }
         catch (OtpDeliveryException)
         {
@@ -95,7 +105,7 @@ public static class AuthEndpoints
 
         return TypedResults.Accepted(
             (string?)null,
-            new RequestOtpResponse(phoneNumber, (int)result.RetryAfter.TotalSeconds, (int)otpOptions.Value.CodeLifetime.TotalSeconds));
+            new RequestOtpResponse(email, (int)result.RetryAfter.TotalSeconds, (int)otpOptions.Value.CodeLifetime.TotalSeconds));
     }
 
     private static async Task<Results<Ok<VerifyOtpResponse>, ValidationProblem, ProblemHttpResult>> VerifyOtp(
@@ -105,15 +115,15 @@ public static class AuthEndpoints
         IPlatformDb platformDb,
         AdminAccess admin,
         AuditLog audit,
-        IOptions<PhoneOptions> phoneOptions,
+        DemoAccount demo,
         TimeProvider time,
         HttpContext http,
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
-        if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, phoneOptions.Value.DefaultRegion, out var phoneNumber))
+        if (!EmailAddress.TryNormalize(request.Email, out var email))
         {
-            errors["phoneNumber"] = [ValidationCodes.InvalidPhone];
+            errors["email"] = [ValidationCodes.InvalidEmail];
         }
 
         var code = request.Code?.Trim() ?? "";
@@ -127,7 +137,7 @@ public static class AuthEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        switch (await otp.VerifyAsync(phoneNumber, code, cancellationToken))
+        switch (await otp.VerifyAsync(email, code, cancellationToken))
         {
             case OtpVerifyOutcome.Expired:
                 return Problems.WithCode(StatusCodes.Status400BadRequest, AuthErrorCodes.OtpExpired, "The code has expired. Request a new one.");
@@ -138,7 +148,16 @@ public static class AuthEndpoints
         }
 
         await using var db = platformDb.Create();
-        var user = await UserDirectory.FindOrCreateAsync(db, phoneNumber, time, cancellationToken);
+        // Platform admins get an account on their first sign-in, and so does the demo before its agency exists;
+        // everyone else must have been added to an agency first (no code was ever sent to them otherwise).
+        var user = admin.IsAdmin(email) || demo.IsDemo(email)
+            ? await UserDirectory.FindOrCreateAsync(db, email, time, cancellationToken)
+            : await UserDirectory.FindAsync(db, email, cancellationToken);
+        if (user is null)
+        {
+            return Problems.WithCode(StatusCodes.Status400BadRequest, AuthErrorCodes.OtpInvalid, "The code is not correct.");
+        }
+
         var now = time.GetUtcNow();
         user.LastSignInAt = now;
 
@@ -182,8 +201,8 @@ public static class AuthEndpoints
                 orderby a.Name
                 select new MyAgency(a.Id, a.Name, a.Slug, m.Role))
             .ToListAsync(cancellationToken);
-        var isAdmin = admin.IsAdmin(user.PhoneNumber);
-        return new MeResponse(user.Id, user.PhoneNumber, user.Name, user.Language, isAdmin, agencies)
+        var isAdmin = admin.IsAdmin(user.Email, user.PhoneNumber);
+        return new MeResponse(user.Id, user.Email, user.Name, user.Language, isAdmin, agencies)
         {
             Impersonations = isAdmin ? await ImpersonationAccess.ListForAsync(db, user.Id, now, cancellationToken) : [],
         };

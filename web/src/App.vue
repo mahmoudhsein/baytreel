@@ -186,14 +186,14 @@ async function signOut() {
           <span
             class="avatar"
             aria-hidden="true"
-            :title="collapsed ? auth.me?.phoneNumber : undefined"
+            :title="collapsed ? (auth.me?.email ?? undefined) : undefined"
             ><template v-if="initials">{{ initials }}</template
             ><AppIcon v-else name="user" small
           /></span>
           <span class="me-text label">
             <span v-if="auth.me?.name">{{ auth.me.name }}</span>
             <small class="muted"
-              ><bdi dir="ltr">{{ auth.me?.phoneNumber }}</bdi></small
+              ><bdi dir="ltr">{{ auth.me?.email }}</bdi></small
             >
           </span>
         </div>
@@ -334,7 +334,15 @@ async function signOut() {
 .me-text {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   line-height: 1.35;
+}
+
+/* Emails are longer than the phone numbers that were here: cut them rather than widen the menu. */
+.me-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nav {

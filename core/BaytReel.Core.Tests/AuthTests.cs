@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using BaytReel.Core.Common;
+using BaytReel.Core.Data;
 using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace BaytReel.Core.Tests;
 
@@ -11,52 +14,99 @@ public class AuthTests(ApiFixture fixture)
 {
     private readonly BaytReelApiFactory _factory = fixture.Factory;
 
-    [Fact]
-    public async Task RequestOtp_RejectsInvalidPhoneNumber()
+    [Theory]
+    [InlineData("71 557 121")]
+    [InlineData("name@")]
+    [InlineData("Name <name@example.com>")]
+    [InlineData("name@localhost")]
+    public async Task RequestOtp_RejectsAnythingButAnEmail(string input)
     {
-        var response = await _factory.CreateClient().RequestOtpAsync("123");
+        var response = await _factory.CreateClient().RequestOtpAsync(input);
 
-        await response.AssertValidationErrorAsync("phoneNumber", ValidationCodes.InvalidPhone);
+        await response.AssertValidationErrorAsync("email", ValidationCodes.InvalidEmail);
     }
 
     [Fact]
-    public async Task RequestOtp_AcceptsLebaneseNumberWithoutCountryCode()
+    public async Task RequestOtp_NormalizesTheEmail_AndEmailsTheCode()
     {
-        var phone = TestPhones.Next();
+        var email = await _factory.CreateUserAsync();
 
-        var response = await _factory.CreateClient().RequestOtpAsync(phone["+961".Length..]);
+        var response = await _factory.CreateClient().RequestOtpAsync("  " + email.ToUpperInvariant() + " ");
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<RequestOtpResponse>();
-        Assert.Equal(phone, body!.PhoneNumber);
+        Assert.Equal(email, body!.Email);
         Assert.Equal(300, body.ExpiresInSeconds);
+        Assert.True(_factory.OtpSender.WasSentTo(email));
     }
 
     [Fact]
-    public async Task SignIn_NewUser_HasNoAgencies()
+    public async Task UnknownEmail_GetsTheSameAnswer_ButNoEmail_AndCannotSignIn()
     {
         var client = _factory.CreateClient();
-        var phone = TestPhones.Next();
+        var email = TestEmails.Next();
 
-        var signIn = await client.SignInAsync(_factory, phone);
+        var response = await client.RequestOtpAsync(email);
 
-        Assert.Equal(phone, signIn.Me.PhoneNumber);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(email, (await response.Content.ReadFromJsonAsync<RequestOtpResponse>())!.Email);
+        Assert.False(_factory.OtpSender.WasSentTo(email));
+        // The resend wait applies as for a real account, so the answers don't tell them apart.
+        await (await client.RequestOtpAsync(email)).AssertProblemAsync(HttpStatusCode.TooManyRequests, AuthErrorCodes.OtpTooSoon);
+        await (await client.VerifyOtpAsync(email, "123456")).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        Assert.False(await db.Users.AnyAsync(u => u.Email == email));
+    }
+
+    [Fact]
+    public async Task SignIn_UserWithoutAgency_HasNoAgencies()
+    {
+        var client = _factory.CreateClient();
+        var email = await _factory.CreateUserAsync();
+
+        var signIn = await client.SignInAsync(_factory, email);
+
+        Assert.Equal(email, signIn.Me.Email);
         Assert.Empty(signIn.Me.Agencies);
         Assert.False(signIn.Me.IsPlatformAdmin);
+    }
+
+    [Fact]
+    public async Task SignIn_PlatformAdmin_GetsAnAccountOnFirstSignIn()
+    {
+        await using var factory = fixture.CreateFactory();
+        var signIn = await factory.CreateClient().SignInAsync(factory, factory.AdminEmail);
+
+        Assert.Equal(factory.AdminEmail, signIn.Me.Email);
+        Assert.True(signIn.Me.IsPlatformAdmin);
+    }
+
+    [Fact]
+    public async Task SignIn_AddedMember_SignsInWithTheEmailTheOwnerTyped()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var email = TestEmails.Next();
+        (await agency.Owner.PostAsJsonAsync("/api/agency/members", new { email = email.ToUpperInvariant(), role = "agent" }))
+            .EnsureSuccessStatusCode();
+
+        var signIn = await _factory.CreateClient().SignInAsync(_factory, email);
+
+        Assert.Equal(agency.Id, Assert.Single(signIn.Me.Agencies).Id);
     }
 
     [Fact]
     public async Task SignIn_WrongCode_IsRejected_AndCodeIsSingleUse()
     {
         var client = _factory.CreateClient();
-        var phone = TestPhones.Next();
-        (await client.RequestOtpAsync(phone)).EnsureSuccessStatusCode();
-        var code = _factory.OtpSender.LastCodeFor(phone);
+        var email = await _factory.CreateUserAsync();
+        (await client.RequestOtpAsync(email)).EnsureSuccessStatusCode();
+        var code = _factory.OtpSender.LastCodeFor(email);
         var wrong = code == "000000" ? "111111" : "000000";
 
-        await (await client.VerifyOtpAsync(phone, wrong)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
-        Assert.Equal(HttpStatusCode.OK, (await client.VerifyOtpAsync(phone, code)).StatusCode);
-        await (await client.VerifyOtpAsync(phone, code)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
+        await (await client.VerifyOtpAsync(email, wrong)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
+        Assert.Equal(HttpStatusCode.OK, (await client.VerifyOtpAsync(email, code)).StatusCode);
+        await (await client.VerifyOtpAsync(email, code)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
     }
 
     [Fact]
@@ -64,12 +114,12 @@ public class AuthTests(ApiFixture fixture)
     {
         await using var factory = fixture.CreateFactory();
         var client = factory.CreateClient();
-        var phone = TestPhones.Next();
-        (await client.RequestOtpAsync(phone)).EnsureSuccessStatusCode();
+        var email = await factory.CreateUserAsync();
+        (await client.RequestOtpAsync(email)).EnsureSuccessStatusCode();
 
         factory.Time.Advance(TimeSpan.FromMinutes(6));
 
-        await (await client.VerifyOtpAsync(phone, factory.OtpSender.LastCodeFor(phone)))
+        await (await client.VerifyOtpAsync(email, factory.OtpSender.LastCodeFor(email)))
             .AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpExpired);
     }
 

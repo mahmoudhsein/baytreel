@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace BaytReel.Core.Features.Demo;
 
 /// <summary>
-/// A demo account for people and AI reviewers who can't receive a WhatsApp code (staging only). It signs in
+/// A demo account for people and AI reviewers who can't receive a sign-in email (staging only). It signs in
 /// with a fixed code and belongs only to a demo agency filled with fictional listings (<see cref="DemoSeeder"/>);
 /// it is never a platform admin. Off unless <c>Demo:Enabled</c> is set.
 /// </summary>
@@ -18,10 +18,10 @@ public sealed class DemoOptions
 
     public bool Enabled { get; set; }
 
-    /// <summary>The demo sign-in number. Nothing is ever sent to it.</summary>
-    public string PhoneNumber { get; set; } = "";
+    /// <summary>The demo sign-in email. Nothing is ever sent to it.</summary>
+    public string Email { get; set; } = "";
 
-    /// <summary>The fixed 6-digit sign-in code of the demo number.</summary>
+    /// <summary>The fixed 6-digit sign-in code of the demo email.</summary>
     public string Code { get; set; } = "";
 
     /// <summary>How the seeder finds the demo agency; an agency with this slug that the demo user doesn't own is left alone.</summary>
@@ -36,27 +36,30 @@ public sealed class DemoOptions
     public decimal AiBudgetUsd { get; set; } = 5;
 }
 
-/// <summary>Recognises the demo number and its code (constant time). Every check is false while the demo is off.</summary>
+/// <summary>Recognises the demo email and its code (constant time). Every check is false while the demo is off.</summary>
 public sealed class DemoAccount
 {
-    private readonly string? _phoneNumber;
+    private readonly string? _email;
     private readonly byte[] _code;
 
-    public DemoAccount(IOptions<DemoOptions> options, IOptions<PhoneOptions> phoneOptions)
+    public DemoAccount(IOptions<DemoOptions> options)
     {
         var demo = options.Value;
-        if (demo.Enabled && PhoneNumberNormalizer.TryNormalize(demo.PhoneNumber, phoneOptions.Value.DefaultRegion, out var e164))
+        if (demo.Enabled && EmailAddress.TryNormalize(demo.Email, out var email))
         {
-            _phoneNumber = e164;
+            _email = email;
         }
 
         _code = Encoding.ASCII.GetBytes(demo.Code.Trim());
     }
 
-    public bool IsDemo(string phoneNumber) => _phoneNumber is not null && phoneNumber == _phoneNumber;
+    /// <summary>The normalized demo email while the demo is on.</summary>
+    public string? Email => _email;
 
-    public bool Matches(string phoneNumber, string code) =>
-        IsDemo(phoneNumber) && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(code), _code);
+    public bool IsDemo(string email) => _email is not null && email == _email;
+
+    public bool Matches(string email, string code) =>
+        IsDemo(email) && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(code), _code);
 
     /// <summary>Refuses a demo setup that would be unsafe or couldn't sign in; called when the API starts.</summary>
     public static void Validate(IConfiguration configuration)
@@ -67,10 +70,9 @@ public sealed class DemoAccount
             return;
         }
 
-        var region = configuration[$"{PhoneOptions.SectionName}:{nameof(PhoneOptions.DefaultRegion)}"] ?? new PhoneOptions().DefaultRegion;
-        if (!PhoneNumberNormalizer.TryNormalize(demo.PhoneNumber, region, out var phone))
+        if (!EmailAddress.TryNormalize(demo.Email, out var email))
         {
-            throw new InvalidOperationException("Demo:PhoneNumber must be a valid phone number when Demo:Enabled is set.");
+            throw new InvalidOperationException("Demo:Email must be a valid email address when Demo:Enabled is set.");
         }
 
         var code = demo.Code.Trim();
@@ -79,10 +81,10 @@ public sealed class DemoAccount
             throw new InvalidOperationException("Demo:Code must be 6 digits when Demo:Enabled is set.");
         }
 
-        var admins = configuration.GetSection(AdminOptions.SectionName).Get<AdminOptions>()?.PhoneNumbers ?? [];
-        if (admins.Any(a => PhoneNumberNormalizer.TryNormalize(a, region, out var admin) && admin == phone))
+        var admins = configuration.GetSection(AdminOptions.SectionName).Get<AdminOptions>()?.Emails ?? [];
+        if (admins.Any(a => EmailAddress.TryNormalize(a, out var admin) && admin == email))
         {
-            throw new InvalidOperationException("The demo number must not be a platform admin (Admin:PhoneNumbers).");
+            throw new InvalidOperationException("The demo email must not be a platform admin (Admin:Emails).");
         }
     }
 }

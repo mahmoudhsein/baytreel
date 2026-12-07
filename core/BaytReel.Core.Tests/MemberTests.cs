@@ -29,8 +29,8 @@ public class MemberTests(ApiFixture fixture)
     public async Task AddMember_Twice_IsAConflict()
     {
         var agency = await _factory.CreateAgencyAsync();
-        var phone = TestPhones.Next();
-        var request = new { phoneNumber = phone, role = "agent" };
+        var email = TestEmails.Next();
+        var request = new { email, role = "agent" };
 
         (await agency.Owner.PostAsJsonAsync("/api/agency/members", request)).EnsureSuccessStatusCode();
         var second = await agency.Owner.PostAsJsonAsync("/api/agency/members", request);
@@ -43,7 +43,7 @@ public class MemberTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync();
 
-        var response = await agency.Owner.PostAsJsonAsync("/api/agency/members", new { phoneNumber = TestPhones.Next(), role = "boss" });
+        var response = await agency.Owner.PostAsJsonAsync("/api/agency/members", new { email = TestEmails.Next(), role = "boss" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -54,7 +54,7 @@ public class MemberTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync();
         var manager = await _factory.AddMemberAsync(agency, MemberRole.Manager);
 
-        var response = await manager.PostAsJsonAsync("/api/agency/members", new { phoneNumber = TestPhones.Next(), role = "agent" });
+        var response = await manager.PostAsJsonAsync("/api/agency/members", new { email = TestEmails.Next(), role = "agent" });
 
         await response.AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
     }

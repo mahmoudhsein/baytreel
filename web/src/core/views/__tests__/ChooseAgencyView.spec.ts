@@ -9,7 +9,7 @@ import ChooseAgencyView from '../ChooseAgencyView.vue'
 const future = new Date(Date.now() + 3_600_000).toISOString()
 const me = {
   id: 'u1',
-  phoneNumber: '+96170000101',
+  email: 'rana@agency.example',
   name: 'Rana Khoury',
   language: 'en',
   isPlatformAdmin: false,

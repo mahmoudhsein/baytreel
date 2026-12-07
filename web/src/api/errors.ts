@@ -12,7 +12,7 @@ export function errorMessageKey(error: unknown): string {
   return 'errors.generic'
 }
 
-/** i18n keys for per-field validation codes, e.g. { phoneNumber: "validation.invalid_phone" }. */
+/** i18n keys for per-field validation codes, e.g. { email: "validation.invalid_email" }. */
 export function fieldErrorKeys(error: unknown): Record<string, string> {
   if (!(error instanceof ApiError)) return {}
   const keys: Record<string, string> = {}

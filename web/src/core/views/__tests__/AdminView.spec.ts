@@ -95,8 +95,20 @@ const impersonation = {
   expiresAt: '2026-12-01T11:00:00Z',
 }
 
+/** Added by phone before sign-in moved to email. */
+const phoneOnlyUser = {
+  id: 'u9',
+  phoneNumber: '+96171557121',
+  name: 'Rami',
+  createdAt: '2026-11-30T10:00:00Z',
+  lastSignInAt: '2026-12-03T09:00:00Z',
+  agencies: [{ id: 'a1', name: 'Pilot agency', role: 'manager' }],
+}
+
 /** Answers like the API, by method and path. */
-function fakeApi(calls: string[]) {
+function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
+  /** People still without a sign-in email. */
+  let withoutEmail = options.phoneOnly ? [phoneOnlyUser] : []
   /** The file name the last upload completed with; the file source lists it from then on. */
   let uploadedName: string | null = null
   /** The website added through the form. */
@@ -109,6 +121,21 @@ function fakeApi(calls: string[]) {
     const key = `${init?.method ?? 'GET'} ${url}`
     calls.push(key)
     if (key === 'GET /api/admin/agencies') return Promise.resolve(json(200, [agency]))
+    if (key === 'POST /api/admin/agencies') {
+      const body = JSON.parse(String(init?.body)) as { ownerEmail: string }
+      if (!body.ownerEmail.includes('@'))
+        return Promise.resolve(json(400, { errors: { ownerEmail: ['invalid_email'] } }))
+      return Promise.resolve(json(201, agency))
+    }
+    if (key === 'GET /api/admin/users/without-email')
+      return Promise.resolve(json(200, withoutEmail))
+    if (key === 'PUT /api/admin/users/u9/email') {
+      const email = (JSON.parse(String(init?.body)) as { email: string }).email
+      if (email === 'taken@agency.com')
+        return Promise.resolve(json(409, { errorCode: 'email_taken' }))
+      withoutEmail = []
+      return Promise.resolve(json(200, { id: 'u9', email, name: 'Rami' }))
+    }
     if (key === 'GET /api/admin/sources') {
       const file = uploadedName
         ? {
@@ -178,7 +205,8 @@ function fakeApi(calls: string[]) {
       s1Edit = JSON.parse(String(init?.body)) as { name: string; testLimit: number | null }
       return Promise.resolve(json(200, {}))
     }
-    if (key === 'DELETE /api/admin/sources/s1') return Promise.resolve(json(200, { listingsDeleted: 7000 }))
+    if (key === 'DELETE /api/admin/sources/s1')
+      return Promise.resolve(json(200, { listingsDeleted: 7000 }))
     if (key === 'DELETE /api/admin/agencies/a1?confirmName=Pilot%20agency')
       return Promise.resolve(json(204))
     if (key === 'GET /api/admin/jobs?status=dead') return Promise.resolve(json(200, [deadJob]))
@@ -412,11 +440,15 @@ describe('AdminView', () => {
     await flushPromises()
     await wrapper.find('[data-test=open-create-source]').trigger('click')
 
-    const kinds = wrapper.findAll('[data-test=source-kind] option').map((o) => o.attributes('value'))
+    const kinds = wrapper
+      .findAll('[data-test=source-kind] option')
+      .map((o) => o.attributes('value'))
     expect(kinds).toEqual(['api', 'website', 'file'])
     expect(wrapper.find('[data-test=source-url]').exists()).toBe(false)
     expect(wrapper.find('[data-test=source-api-key]').attributes('type')).toBe('password')
-    await wrapper.find('[data-test=source-api-url]').setValue(' https://api.agency.example/listings ')
+    await wrapper
+      .find('[data-test=source-api-url]')
+      .setValue(' https://api.agency.example/listings ')
     await wrapper.find('[data-test=source-api-key]').setValue(' k-123 ')
     await wrapper.find('[data-test=create-source]').trigger('submit')
     await flushPromises()
@@ -437,11 +469,66 @@ describe('AdminView', () => {
     expect(wrapper.find('[data-test=open-create-agency]').exists()).toBe(true)
   })
 
+  it("creates an agency with its owner's email", async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('[data-test=open-create-agency]').trigger('click')
+
+    const form = wrapper.find('[data-test=create-agency]')
+    await form.find('#agency-name').setValue('New agency')
+    await form.find('#agency-slug').setValue('new-agency')
+    const owner = form.find('[data-test=owner-email]')
+    expect(owner.attributes('type')).toBe('email')
+    await owner.setValue('owner')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Enter an email address such as name@agency.com.')
+
+    await wrapper.find('[data-test=owner-email]').setValue('owner@agency.com')
+    await wrapper.find('[data-test=create-agency]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('The owner can sign in with their email.')
+  })
+
+  it('shows nothing about sign-in emails once everyone has one', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(calls).toContain('GET /api/admin/users/without-email')
+    expect(wrapper.find('[data-test=sign-in-emails]').exists()).toBe(false)
+  })
+
+  it('gives a person added by phone a sign-in email', async () => {
+    vi.stubGlobal('fetch', fakeApi(calls, { phoneOnly: true }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const panel = wrapper.find('[data-test=sign-in-emails]')
+    const person = panel.find('[data-test=user-u9]')
+    expect(person.text()).toContain('Rami')
+    expect(person.text()).toContain('+96171557121')
+    expect(person.text()).toContain('Pilot agency (Manager)')
+
+    await person.find('[data-test=email]').setValue('taken@agency.com')
+    await person.find('form').trigger('submit')
+    await flushPromises()
+    expect(person.text()).toContain('Another account already signs in with this email.')
+
+    await person.find('[data-test=email]').setValue('rami@agency.com')
+    await person.find('form').trigger('submit')
+    await flushPromises()
+    expect(calls).toContain('PUT /api/admin/users/u9/email')
+    expect(wrapper.find('[data-test=user-u9]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=sign-in-emails]').text()).toContain(
+      'Everyone can sign in by email now.',
+    )
+  })
+
   it('opens a support view only with a reason', async () => {
     const auth = useAuthStore()
     auth.me = {
       id: 'u1',
-      phoneNumber: '+96170000000',
+      email: 'person@agency.com',
       name: null,
       language: 'en',
       isPlatformAdmin: true,

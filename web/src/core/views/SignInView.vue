@@ -13,13 +13,13 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const step = ref<'phone' | 'code'>('phone')
-const phoneInput = ref('')
-const phoneNumber = ref('')
+const step = ref<'email' | 'code'>('email')
+const emailInput = ref('')
+const email = ref('')
 const code = ref('')
 const busy = ref(false)
 const errorKey = ref<string | null>(null)
-const phoneErrorKey = ref<string | null>(null)
+const emailErrorKey = ref<string | null>(null)
 const noticeKey = ref<string | null>(null)
 
 const resendSeconds = ref(0)
@@ -38,38 +38,38 @@ onBeforeUnmount(() => clearInterval(countdown))
 
 function resetMessages() {
   errorKey.value = null
-  phoneErrorKey.value = null
+  emailErrorKey.value = null
   noticeKey.value = null
 }
 
 async function sendCode(target: string): Promise<boolean> {
   try {
     const result = await requestOtp(target, locale.value)
-    phoneNumber.value = result.phoneNumber
+    email.value = result.email
     startCountdown(result.resendAfterSeconds)
     return true
   } catch (error) {
     // A code was sent moments ago: let the user enter it instead of failing.
     if (error instanceof ApiError && error.errorCode === 'otp_too_soon') {
-      phoneNumber.value ||= target
+      email.value ||= target
       startCountdown(error.retryAfterSeconds ?? 60)
       return true
     }
-    phoneErrorKey.value = fieldErrorKeys(error).phoneNumber ?? null
-    if (!phoneErrorKey.value) errorKey.value = errorMessageKey(error)
+    emailErrorKey.value = fieldErrorKeys(error).email ?? null
+    if (!emailErrorKey.value) errorKey.value = errorMessageKey(error)
     return false
   }
 }
 
-async function submitPhone() {
+async function submitEmail() {
   resetMessages()
-  if (!phoneInput.value.trim()) {
-    phoneErrorKey.value = 'validation.required'
+  if (!emailInput.value.trim()) {
+    emailErrorKey.value = 'validation.required'
     return
   }
   busy.value = true
-  phoneNumber.value = ''
-  if (await sendCode(phoneInput.value.trim())) {
+  email.value = ''
+  if (await sendCode(emailInput.value.trim())) {
     code.value = ''
     step.value = 'code'
   }
@@ -79,7 +79,7 @@ async function submitPhone() {
 async function resend() {
   resetMessages()
   busy.value = true
-  if (await sendCode(phoneNumber.value)) {
+  if (await sendCode(email.value)) {
     code.value = ''
     noticeKey.value = 'signIn.codeResent'
   }
@@ -91,7 +91,7 @@ async function submitCode() {
   resetMessages()
   busy.value = true
   try {
-    auth.signIn(await verifyOtp(phoneNumber.value, code.value))
+    auth.signIn(await verifyOtp(email.value, code.value))
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     const isInternal = redirect.startsWith('/') && !redirect.startsWith('//')
     const target = isInternal ? redirect : '/'
@@ -112,12 +112,12 @@ async function submitCode() {
   }
 }
 
-function changeNumber() {
+function changeEmail() {
   resetMessages()
-  step.value = 'phone'
+  step.value = 'email'
 }
 
-// Codes pasted or auto-filled from WhatsApp submit on their own.
+// Codes pasted or auto-filled from the email submit on their own.
 watch(code, (value) => {
   const digits = value.replace(/\D/g, '').slice(0, 6)
   if (digits !== value) code.value = digits
@@ -130,28 +130,30 @@ watch(code, (value) => {
     <section class="box">
       <p class="brand"><span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
 
-      <template v-if="step === 'phone'">
+      <template v-if="step === 'email'">
         <div class="heading">
           <h1>{{ t('signIn.title') }}</h1>
           <p class="muted">{{ t('signIn.subtitle') }}</p>
         </div>
-        <form class="stack" novalidate @submit.prevent="submitPhone">
+        <form class="stack" novalidate @submit.prevent="submitEmail">
           <div class="field">
-            <label for="phone">{{ t('signIn.phone') }}</label>
+            <label for="email">{{ t('signIn.email') }}</label>
             <input
-              id="phone"
-              v-model="phoneInput"
+              id="email"
+              v-model="emailInput"
               class="input"
-              type="tel"
+              type="email"
               dir="ltr"
-              autocomplete="tel"
-              inputmode="tel"
-              :placeholder="t('signIn.phonePlaceholder')"
-              :aria-invalid="!!phoneErrorKey"
-              data-test="phone"
+              autocomplete="email"
+              inputmode="email"
+              autocapitalize="none"
+              spellcheck="false"
+              :placeholder="t('signIn.emailPlaceholder')"
+              :aria-invalid="!!emailErrorKey"
+              data-test="email"
             />
-            <p class="hint">{{ t('signIn.phoneHint') }}</p>
-            <p v-if="phoneErrorKey" class="error-text">{{ t(phoneErrorKey) }}</p>
+            <p class="hint">{{ t('signIn.emailHint') }}</p>
+            <p v-if="emailErrorKey" class="error-text">{{ t(emailErrorKey) }}</p>
           </div>
           <button class="btn btn-primary btn-block" type="submit" :disabled="busy" data-test="send">
             {{ t('signIn.sendCode') }}
@@ -163,8 +165,9 @@ watch(code, (value) => {
         <div class="heading">
           <h1>{{ t('signIn.codeTitle') }}</h1>
           <p class="muted">
-            {{ t('signIn.codeSentTo') }} <bdi dir="ltr">{{ phoneNumber }}</bdi>
+            {{ t('signIn.codeSentTo') }} <bdi dir="ltr">{{ email }}</bdi>
           </p>
+          <p class="hint">{{ t('signIn.codeHint') }}</p>
         </div>
         <form class="stack" novalidate @submit.prevent="submitCode">
           <div class="field">
@@ -201,8 +204,8 @@ watch(code, (value) => {
                   : t('signIn.resend')
               }}
             </button>
-            <button type="button" class="btn-link" :disabled="busy" @click="changeNumber">
-              {{ t('signIn.changeNumber') }}
+            <button type="button" class="btn-link" :disabled="busy" @click="changeEmail">
+              {{ t('signIn.changeEmail') }}
             </button>
           </div>
         </form>
