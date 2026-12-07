@@ -34,8 +34,8 @@ public static class ImpersonationAccess
                          join u in db.Users on i.AdminUserId equals u.Id
                          where i.AdminUserId == userId && i.AgencyId == agencyId && i.EndedAt == null && i.ExpiresAt > now
                          orderby i.StartedAt descending
-                         select new { i.Id, u.PhoneNumber }).FirstOrDefaultAsync(http.RequestAborted);
-        return row is not null && services.GetRequiredService<AdminAccess>().IsAdmin(row.PhoneNumber) ? row.Id : null;
+                         select new { i.Id, u.Email, u.PhoneNumber }).FirstOrDefaultAsync(http.RequestAborted);
+        return row is not null && services.GetRequiredService<AdminAccess>().IsAdmin(row.Email, row.PhoneNumber) ? row.Id : null;
     }
 
     /// <summary>Method and path only (no query string, no body) go to the agency's audit log.</summary>

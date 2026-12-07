@@ -11,7 +11,7 @@ export interface ProblemDetails {
   title?: string
   /** Machine-readable code for the whole request, e.g. "otp_invalid". */
   errorCode?: string
-  /** Validation codes per field, e.g. { phoneNumber: ["invalid_phone"] }. */
+  /** Validation codes per field, e.g. { email: ["invalid_email"] }. */
   errors?: Record<string, string[]>
 }
 

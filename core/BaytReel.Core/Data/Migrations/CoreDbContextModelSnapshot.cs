@@ -460,10 +460,10 @@ namespace BaytReel.Core.Data.Migrations
 
             modelBuilder.Entity("BaytReel.Core.Features.Auth.OtpCode", b =>
                 {
-                    b.Property<string>("PhoneNumber")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("phone_number");
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
 
                     b.Property<int>("Attempts")
                         .HasColumnType("integer")
@@ -496,7 +496,7 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
-                    b.HasKey("PhoneNumber")
+                    b.HasKey("Email")
                         .HasName("pk_otp_codes");
 
                     b.ToTable("otp_codes", "core");
@@ -601,6 +601,11 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
+
                     b.Property<string>("Language")
                         .IsRequired()
                         .HasMaxLength(2)
@@ -617,13 +622,16 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnName("name");
 
                     b.Property<string>("PhoneNumber")
-                        .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phone_number");
 
                     b.HasKey("Id")
                         .HasName("pk_users");
+
+                    b.HasIndex("Email")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_email");
 
                     b.HasIndex("PhoneNumber")
                         .IsUnique()

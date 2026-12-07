@@ -5,7 +5,7 @@ import { useAuthStore } from '../auth'
 
 const me = {
   id: 'u1',
-  phoneNumber: '+9613123456',
+  email: 'person@agency.com',
   name: null,
   language: 'en',
   isPlatformAdmin: true,

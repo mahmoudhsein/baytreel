@@ -10,9 +10,9 @@ these steps are done; the CI `deploy` job skips itself until then.
   prints them otherwise).
 - A Cloudflare R2 bucket for staging (e.g. `baytreel-staging`, in the same Cloudflare account as
   HomeReel) and a new R2 API token with read and write on that bucket only.
-- The WhatsApp sign-in settings. Staging sends sign-in codes from the HomeReel number with its
-  authentication template (the secrets script offers both as defaults); you only paste the system
-  user token.
+- An email provider with SMTP for sign-in codes (Resend is the default the secrets script offers;
+  Azure Communication Services or any other works), with the sending domain (e.g. `baytreel.com`)
+  verified there (SPF and DKIM records), and its SMTP password or API key.
 - A new Anthropic API key for staging (same account as HomeReel), with a monthly limit set on it.
 
 ## Steps
@@ -20,7 +20,7 @@ these steps are done; the CI `deploy` job skips itself until then.
 ```powershell
 az login
 .\deploy\azure\azure-setup.ps1      # resources, generated secrets, GitHub deploy login (10-15 minutes)
-.\deploy\azure\azure-secrets.ps1    # WhatsApp, R2, Anthropic keys and the admin numbers
+.\deploy\azure\azure-secrets.ps1    # email (SMTP), R2, Anthropic keys and the admin emails
 ```
 
 1. Run the setup script. It creates the resource group `baytreel-staging` with PostgreSQL 17, a
@@ -28,11 +28,11 @@ az login
    job, and generates the database passwords and the JWT and OTP keys straight into Azure.
 2. Paste the CORS policy it prints into the R2 bucket's settings (browsers upload files straight to
    R2 with pre-signed URLs).
-3. Run the secrets script and enter the provider keys and at least one admin number.
+3. Run the secrets script and enter the provider keys and at least one admin email.
 4. Re-run the latest CI run on `main` (or push to `main`). The deploy job builds and pushes the
    images, runs the `migrate` job (it creates the database roles and extensions, then applies
    migrations), releases the worker and the API, and checks `/health/ready`.
-5. Open the API address the setup script printed and sign in with an admin number.
+5. Open the API address the setup script printed and sign in with an admin email.
 
 Both scripts are safe to run again: they keep the generated secrets, and Enter keeps a value that's
 already set.

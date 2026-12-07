@@ -12,6 +12,7 @@ public static class ValidationCodes
     public const string TooMany = "too_many";
     public const string TooLarge = "too_large";
     public const string InvalidPhone = "invalid_phone";
+    public const string InvalidEmail = "invalid_email";
     public const string InvalidCode = "invalid_code";
     public const string Unsupported = "unsupported";
     public const string OutOfRange = "out_of_range";

@@ -15,8 +15,8 @@ public sealed class BaytReelApiFactory(
     (string Key, string Value)[] settings,
     Action<IServiceCollection>? extraServices) : WebApplicationFactory<Program>
 {
-    /// <summary>A platform admin (listed in Admin:PhoneNumbers); each factory has its own, since a phone can only get a new code once a minute.</summary>
-    public string AdminPhone { get; } = TestPhones.Next();
+    /// <summary>A platform admin (listed in Admin:Emails); each factory has its own, since an address can only get a new code once a minute.</summary>
+    public string AdminEmail { get; } = TestEmails.Next();
 
     public ApiFixture Fixture => fixture;
 
@@ -29,8 +29,8 @@ public sealed class BaytReelApiFactory(
 
     private Task<HttpClient>? _admin;
 
-    /// <summary>One signed-in admin client per factory (a phone can only get a new code once a minute).</summary>
-    public Task<HttpClient> AdminClientAsync() => _admin ??= this.CreateSignedInClientAsync(AdminPhone);
+    /// <summary>One signed-in admin client per factory (an address can only get a new code once a minute).</summary>
+    public Task<HttpClient> AdminClientAsync() => _admin ??= this.CreateSignedInClientAsync(AdminEmail);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -41,7 +41,7 @@ public sealed class BaytReelApiFactory(
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Otp:IpPermitLimit", "10000");
         builder.UseSetting("RateLimits:PermitLimit", "100000");
-        builder.UseSetting("Admin:PhoneNumbers:0", AdminPhone);
+        builder.UseSetting("Admin:Emails:0", AdminEmail);
         builder.UseSetting("Storage:ServiceUrl", fixture.StorageUrl);
         builder.UseSetting("Storage:Region", "us-east-1");
         builder.UseSetting("Storage:Bucket", ApiFixture.StorageBucket);

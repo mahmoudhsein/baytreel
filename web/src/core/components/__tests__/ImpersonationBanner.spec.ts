@@ -20,7 +20,7 @@ function signInAdmin(views: Impersonation[]) {
   const auth = useAuthStore()
   auth.me = {
     id: 'u1',
-    phoneNumber: '+96170000000',
+    email: 'person@agency.com',
     name: null,
     language: 'en',
     isPlatformAdmin: true,

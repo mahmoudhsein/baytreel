@@ -295,7 +295,7 @@ $common = @{
     'ConnectionStrings__Platform'         = 'secretref:db-platform'
     'Jwt__SigningKey'                     = 'secretref:jwt-signing-key'
     'Otp__HashKey'                        = 'secretref:otp-hash-key'
-    'Otp__Sender'                         = 'WhatsApp'
+    'Otp__Sender'                         = 'Smtp'
     'Storage__Region'                     = 'auto'
 }
 $apiVars = $common.Clone()

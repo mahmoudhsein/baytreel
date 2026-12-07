@@ -43,7 +43,7 @@
     "not_found": "Not found.",
     "otp_too_soon": "A code was just sent. Wait a moment before asking for another.",
     "otp_too_many": "Too many codes asked for. Try again later.",
-    "otp_delivery_failed": "We couldn't send the code on WhatsApp. Check the number.",
+    "otp_delivery_failed": "We couldn't send the email. Try again in a moment.",
     "otp_invalid": "That code is not right.",
     "otp_expired": "That code has expired. Ask for a new one.",
     "otp_attempts_exceeded": "Too many wrong codes. Ask for a new one.",
@@ -66,7 +66,9 @@
     "confirm_name_mismatch": "Type the agency's name exactly to delete it.",
     "agency_busy": "A job of this agency is running. Try again when it has finished.",
     "agency_required": "Open an agency first: this page belongs to an agency.",
-    "ai_review_running": "An AI review is already running."
+    "ai_review_running": "An AI review is already running.",
+    "email_taken": "Another account already signs in with this email.",
+    "email_already_set": "This person already signs in with an email."
   },
   "validation": {
     "required": "Required.",
@@ -75,6 +77,7 @@
     "too_many": "Too many.",
     "too_large": "Too large.",
     "invalid_phone": "Enter a valid phone number.",
+    "invalid_email": "Enter an email address such as name{'@'}agency.com.",
     "invalid_code": "The code is not valid.",
     "unsupported": "Not supported.",
     "out_of_range": "Out of range.",
@@ -104,19 +107,20 @@
   },
   "signIn": {
     "title": "Sign in to your agency",
-    "phone": "WhatsApp number",
-    "phonePlaceholder": "03 123 456 or +961 3 123 456",
-    "phoneHint": "We send a 6-digit code to this number on WhatsApp.",
+    "email": "Work email",
+    "emailPlaceholder": "name{'@'}agency.com",
+    "emailHint": "We email you a 6-digit code. Use the address your agency added you with.",
     "sendCode": "Send code",
-    "codeSentTo": "Code sent on WhatsApp to",
+    "codeSentTo": "If this email has a BaytReel account, we sent a code to",
     "code": "6-digit code",
     "verify": "Sign in",
     "resend": "Send a new code",
     "resendIn": "New code in {seconds} s",
     "codeResent": "A new code is on its way.",
-    "changeNumber": "Change number",
-    "subtitle": "We send a code to your WhatsApp.",
-    "codeTitle": "Enter the code"
+    "changeEmail": "Use another email",
+    "subtitle": "We email you a sign-in code. No password to remember.",
+    "codeTitle": "Enter the code",
+    "codeHint": "It can take a minute. Check spam if it doesn't arrive."
   },
   "admin": {
     "title": "Admin",
@@ -137,11 +141,11 @@
       "findings": "Open findings",
       "suspended": "Suspended",
       "create": "New agency",
-      "ownerPhone": "Owner's WhatsApp number",
+      "ownerEmail": "Owner's email",
       "ownerName": "Owner's name",
       "products": "Products",
       "createButton": "Create agency",
-      "created": "Agency created. The owner can sign in with their number.",
+      "created": "Agency created. The owner can sign in with their email.",
       "add": "Add agency",
       "delete": "Delete",
       "deleteTitle": "Delete {name}?",
@@ -296,7 +300,19 @@
       "readOnly": "read only",
       "otherViews": "Other support views"
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "signInEmails": {
+      "title": "People to move to email sign-in",
+      "hint": "BaytReel now signs in by email. These people were added with a phone number and can’t sign in until you add their work email. They keep their agencies, roles and history.",
+      "email": "Work email",
+      "save": "Save email",
+      "saved": "Email saved. They can sign in with it now.",
+      "allDone": "Everyone can sign in by email now.",
+      "noName": "No name",
+      "noAgency": "Not in any agency",
+      "lastSignIn": "Last signed in {at}",
+      "neverSignedIn": "Never signed in"
+    }
   },
   "roles": {
     "owner": "Owner",
