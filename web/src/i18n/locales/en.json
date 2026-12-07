@@ -852,6 +852,14 @@
       "footnote": "BaytReel never changes the website itself. \"Live\" means the last sync read the approved value on the site.",
       "openLeft": "1 issue still waits for a decision. | {n} issues still wait for a decision.",
       "open": "Cleanup report"
+    },
+    "comments": {
+      "title": "Comments",
+      "none": "No comments yet. Leave a note for the team, for example what the owner said.",
+      "placeholder": "Add a comment",
+      "send": "Send",
+      "delete": "Delete",
+      "someone": "A team member"
     }
   }
 }

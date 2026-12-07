@@ -340,3 +340,22 @@ export interface FixReport {
 }
 
 export const getReport = () => getJson<FixReport>('/api/fix/report')
+
+/** A team comment on a listing under review; canDelete when the reader wrote it or manages the agency. */
+export interface ListingComment {
+  id: string
+  listingId: string
+  body: string
+  authorUserId: string
+  authorName: string | null
+  createdAt: string
+  canDelete: boolean
+}
+
+export const getComments = (listingId: string) =>
+  getJson<ListingComment[]>(`/api/fix/listings/${listingId}/comments`)
+
+export const addComment = (listingId: string, body: string) =>
+  postJson<ListingComment>(`/api/fix/listings/${listingId}/comments`, { body })
+
+export const deleteComment = (id: string) => deleteJson(`/api/fix/comments/${id}`)

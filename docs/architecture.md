@@ -700,7 +700,10 @@ website or CRM; the output is an export the agency applies, which the next night
    export says "duplicate of …, take this one down") and rejects the kept one's finding; "Different
    properties" rejects them all. Nothing on a listing changes; the decision is audited and can be
    undone until exported. A near-duplicate finding in the listing review links to its group.
-   Assignment, comments, area/agent filters and live updates are still to come.
+   *Comments built Dec 7* (`fix.comments`, `GET/POST /api/fix/listings/{id}/comments`,
+   `DELETE /api/fix/comments/{id}`): team notes under a listing's findings; everyone reads, agents
+   and up write, the author or a manager deletes; adding and deleting are audited with the text.
+   Assignment, area/agent filters and live updates are still to come.
    *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
    an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
    Sure / Likely / Needs checking, and one card per check with a before/after example from a real
