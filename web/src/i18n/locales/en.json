@@ -424,7 +424,8 @@
       "photos": "Photos",
       "status": "Status",
       "category": "Category",
-      "attributes": "Details"
+      "attributes": "Details",
+      "photo_captions": "Photo labels"
     },
     "values": {
       "property_type": {
@@ -504,7 +505,21 @@
       "ai_typo": "The title has a spelling mistake: “{quote}”.",
       "near_duplicate_one": "Looks like the same property as another listing.",
       "near_duplicate_many": "Looks like the same property as {n} other listings.",
-      "ai_rent_period": "The text gives the rent as “{quote}” without saying per month or per year. State the period; the price stays as it is."
+      "ai_rent_period": "The text gives the rent as “{quote}” without saying per month or per year. State the period; the price stays as it is.",
+      "size_format": "Size written as “{quote}” instead of m².",
+      "known_typo": "Spelling mistake: “{quote}”.",
+      "contact_in_text_phone": "The description has a phone number in it. It belongs in the contact button.",
+      "contact_in_text_commission": "The description states the commission. It belongs in the price terms.",
+      "contact_in_text_both": "The description has a phone number and the commission in it. They belong in the contact button and the price terms.",
+      "details_contradict": "The text says “{quote}”, but {field} is {current}.",
+      "vague_location": "The area is the site's catch-all “Other in {region}”, not the real area.",
+      "starting_price": "The text says “{quote}”: ${price} may be a starting price, not this unit's price.",
+      "language_mismatch_bedrooms": "The English text says {en} bedrooms, the Arabic text says {ar}.",
+      "language_mismatch_size": "The English text says {en} m², the Arabic text says {ar} m².",
+      "language_mismatch_price": "The English text says ${en}, the Arabic text says ${ar}.",
+      "photo_label": "{count} photos are labelled “{caption}”, which says nothing about them.",
+      "shared_cover_photo_banner": "The cover photo looks like a banner or a logo, not the property.",
+      "cover_suggestion": "Photo {position} is suggested as the cover."
     }
   },
   "fix": {
@@ -523,7 +538,15 @@
       "ai_missing_detail": "Detail only in the text",
       "ai_typo": "Title spelling",
       "near_duplicate": "Possible duplicates",
-      "ai_rent_period": "Rent period unclear"
+      "ai_rent_period": "Rent period unclear",
+      "size_format": "Size written differently",
+      "known_typo": "Spelling mistakes",
+      "contact_in_text": "Phone or commission in the text",
+      "details_contradict": "Text and details disagree",
+      "vague_location": "Vague area (“Other in …”)",
+      "starting_price": "Starting price shown as the price",
+      "language_mismatch": "English and Arabic disagree",
+      "photo_label": "Photo labels say nothing"
     },
     "queue": {
       "title": "Review",
@@ -605,7 +628,9 @@
       "fullListing": "Full listing and history",
       "hint": "Decisions go to the audit log. Approved changes go into the export for the agency to apply; the next sync checks that they are live.",
       "exported": "Exported",
-      "openDuplicates": "Compare and pick one"
+      "openDuplicates": "Compare and pick one",
+      "removeText": "Remove this text",
+      "inField": "In {field}"
     },
     "exports": {
       "title": "Export",
@@ -671,6 +696,92 @@
       "firstSeen": "First seen {when}",
       "open": "Open listing",
       "onSite": "On the website"
+    },
+    "about": {
+      "deal_type_price": "The price fits the other deal type: a sale priced like a rent, or the reverse.",
+      "price_per_sqm": "The price looks like a price per m², not the total.",
+      "instalment_price": "The price looks like a down payment or an instalment.",
+      "price_outlier": "Far from the price per m² of similar listings, like an extra zero.",
+      "missing_field": "Details buyers filter on are empty.",
+      "title_format": "Titles written as keyword lists, in capitals, or with the REF in them.",
+      "ref_mismatch": "The REF in the title is not the listing's REF.",
+      "duplicate_ref": "The same REF on more than one listing.",
+      "shared_cover_photo": "The cover is a banner or a photo many listings share, not the property.",
+      "possibly_outdated": "Listed a long time ago and still online. Is it still available?",
+      "ai_mismatch": "The AI read the text and found that it disagrees with a field.",
+      "ai_missing_detail": "The text states a detail whose field is empty.",
+      "ai_typo": "Spelling mistakes the AI found in titles.",
+      "ai_rent_period": "The rent doesn't say per month or per year.",
+      "near_duplicate": "Listings that look like the same property.",
+      "size_format": "Size written as 200sqm, 200 SQM, 160 sq.m… instead of m².",
+      "known_typo": "Common misspellings, such as “Paint houses” for penthouses.",
+      "contact_in_text": "Phone numbers and commission belong in the contact button and the price terms, not in the text.",
+      "details_contradict": "The text says one thing and a detail another, such as under construction and ready.",
+      "vague_location": "“Other in …” instead of the real area.",
+      "starting_price": "The text gives a starting price, but the price reads as this unit's.",
+      "language_mismatch": "The English and Arabic texts give different numbers.",
+      "photo_label": "Labels like “GREAT” on every photo. Search engines and screen readers read them."
+    },
+    "overview": {
+      "eyebrow": "Catalogue health",
+      "headline": "A cleaner catalogue, one decision at a time.",
+      "sub": "Keep what's right, approve what isn't. Nothing changes on the website until the agency applies the export.",
+      "checked": "Listings checked",
+      "fine": "Already fine",
+      "withIssues": "Listings with issues",
+      "changes": "Changes to review",
+      "progress": "Cleanup progress",
+      "handled": "{handled} of {total} handled",
+      "approved": "{n} approved",
+      "edited": "{n} edited",
+      "rejected": "{n} kept as they are",
+      "exported": "{n} exported",
+      "tabs": {
+        "confirmed": "Sure fixes",
+        "likely": "Likely fixes",
+        "verify": "Needs checking"
+      },
+      "changesLeft": "No changes left | 1 change left | {n} changes left",
+      "groups": "1 issue group | {n} issue groups",
+      "inListings": "in 1 listing | in {n} listings",
+      "example": "Example",
+      "reviewOne": "Review one by one",
+      "seeListings": "See the listings",
+      "approveAll": "Approve all {n}",
+      "confirmSure": "Approve all {n}? A rule proves each one, and you can undo it until the export.",
+      "confirmLikely": "Approve the other {n}? Your team approved {approved} of {decided} one by one.",
+      "confirmYes": "Yes, approve {n}",
+      "unlockHint": "Decide {left} more one by one to approve the rest at once.",
+      "sampleSoFar": "{approved} of {decided} approved so far.",
+      "sampleLow": "Too many in the sample were edited or rejected, so these stay one by one.",
+      "oneByOne": "A person decides each one.",
+      "bulkDone": "{n} approved.",
+      "emptyTab": "Nothing here. Every finding of this kind has a decision.",
+      "allDone": "Nothing left to review. Every finding has a decision.",
+      "allListings": "All listings to review",
+      "tabsLabel": "How sure the checks are"
+    },
+    "recent": {
+      "title": "Review history",
+      "empty": "No decisions yet. They appear here as your team reviews.",
+      "approved": "Approved",
+      "edited": "Edited",
+      "rejected": "Kept as is",
+      "bulk": "Approved {n} at once",
+      "undo": "Undo",
+      "exported": "Exported"
+    },
+    "group": {
+      "title": "Review one by one",
+      "position": "{n} of {total}",
+      "left": "{n} left",
+      "back": "Review",
+      "next": "Next",
+      "previous": "Previous",
+      "done": "All done. Every finding in this group has a decision.",
+      "listing": "Whole listing",
+      "noPhoto": "No photo",
+      "empty": "No open findings in this group."
     }
   }
 }

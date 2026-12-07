@@ -5,7 +5,10 @@ using BaytReel.Fix.Proposals;
 
 namespace BaytReel.Fix.Exports;
 
-/// <summary>One approved fix as the agency will apply it.</summary>
+/// <summary>
+/// One approved fix as the agency will apply it. <c>Part</c>: the old and new values are a piece of the field (a word,
+/// some lines), to replace inside it; an empty new value removes that piece.
+/// </summary>
 public sealed record ExportRow(
     string? Ref,
     string? Link,
@@ -16,7 +19,8 @@ public sealed record ExportRow(
     ProposalStatus Status,
     string? Reason,
     string? DecidedBy,
-    DateTimeOffset DecidedAt);
+    DateTimeOffset DecidedAt,
+    bool Part = false);
 
 /// <summary>
 /// Writes the export as CSV (UTF-8 with a byte order mark, so Excel shows Arabic correctly). Listing
@@ -30,10 +34,12 @@ public static class ExportCsv
         [Languages.Arabic] = ["المرجع", "الرابط", "الحقل", "القيمة الحالية", "القيمة الجديدة", "الفحص", "القرار", "ملاحظة", "قرّره", "التاريخ"],
     };
 
-    private static readonly Dictionary<string, (string Approved, string Edited, string FollowUp, string DuplicateOf)> Decisions = new()
+    private static readonly Dictionary<string, (string Approved, string Edited, string FollowUp, string DuplicateOf, string ReplacePart, string RemovePart)> Decisions = new()
     {
-        [Languages.English] = ("Approved", "Edited", "Check and follow up", "Duplicate of {0}; take this one down"),
-        [Languages.Arabic] = ("موافَق عليه", "معدَّل", "للتحقّق والمتابعة", "مكرَّر للإعلان {0}؛ يُرجى حذف هذا الإعلان"),
+        [Languages.English] = ("Approved", "Edited", "Check and follow up", "Duplicate of {0}; take this one down",
+            "Approved: replace this text in the field", "Approved: remove this text from the field"),
+        [Languages.Arabic] = ("موافَق عليه", "معدَّل", "للتحقّق والمتابعة", "مكرَّر للإعلان {0}؛ يُرجى حذف هذا الإعلان",
+            "موافَق عليه: استبدل هذا النص في الحقل", "موافَق عليه: احذف هذا النص من الحقل"),
     };
 
     public static byte[] Write(IEnumerable<ExportRow> rows, string language)
@@ -46,6 +52,8 @@ public static class ExportCsv
         {
             var decision = row.Status == ProposalStatus.Edited ? words.Edited
                 : row.Field is null && row.NewValue is null ? words.FollowUp
+                : row.Part && row.NewValue == "" ? words.RemovePart
+                : row.Part ? words.ReplacePart
                 : words.Approved;
             // A near-duplicate removal keeps the REF of the listing kept instead in its reason.
             var note = row.CheckCode == NearDuplicateRule.RuleCode && row.Status != ProposalStatus.Rejected

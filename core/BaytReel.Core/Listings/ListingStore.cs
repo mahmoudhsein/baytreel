@@ -33,6 +33,13 @@ public sealed record ListingContent
     public Dictionary<string, JsonElement> Attributes { get; init; } = [];
 
     public List<string> PhotoUrls { get; init; } = [];
+
+    /// <summary>
+    /// Each photo's text on the source (alt text), by position in <see cref="PhotoUrls"/>; null when the source gives none.
+    /// Left out of the content hash when null, so sources without captions keep their hashes.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string?>? PhotoCaptions { get; init; }
 }
 
 /// <summary>One item read from a source.</summary>
@@ -56,6 +63,7 @@ public sealed record UpsertResult(Guid ListingId, UpsertOutcome Outcome, IReadOn
 public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant, VerticalRegistry verticals, TimeProvider time)
 {
     public const int TitleMaxLength = 500;
+    public const int CaptionMaxLength = 300;
     private const int DescriptionMaxLength = 20_000;
 
     /// <summary>
@@ -260,6 +268,14 @@ public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant
             price = null;
         }
 
+        // Photos with their captions, kept together: blank URLs dropped, each URL once, at most 100.
+        var photos = input.PhotoUrls
+            .Select((url, i) => (Url: url?.Trim() ?? "", Caption: Limit(Text(input.PhotoCaptions?.ElementAtOrDefault(i)), CaptionMaxLength, "photo_caption", problems)))
+            .Where(p => p.Url.Length > 0)
+            .DistinctBy(p => p.Url)
+            .Take(100)
+            .ToList();
+
         return (new ListingContent
         {
             Ref = NormalizeRef(input.Ref),
@@ -272,7 +288,8 @@ public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant
             PricePeriod = price is null ? null : input.PricePeriod,
             Location = Limit(Text(input.Location), 200, "location", problems),
             Attributes = attributes,
-            PhotoUrls = input.PhotoUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()).Distinct().Take(100).ToList(),
+            PhotoUrls = photos.Select(p => p.Url).ToList(),
+            PhotoCaptions = photos.Any(p => p.Caption is not null) ? photos.Select(p => p.Caption).ToList() : null,
         }, problems);
     }
 
@@ -346,7 +363,15 @@ public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant
                 ListingId = listing.Id,
                 Position = i,
                 SourceUrl = url,
+                Caption = content.PhotoCaptions?.ElementAtOrDefault(i),
             }));
+        }
+        else
+        {
+            foreach (var photo in listing.Photos)
+            {
+                photo.Caption = content.PhotoCaptions?.ElementAtOrDefault(photo.Position);
+            }
         }
     }
 
@@ -363,6 +388,9 @@ public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant
         Location = listing.Location,
         Attributes = listing.Attributes,
         PhotoUrls = listing.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).ToList(),
+        PhotoCaptions = listing.Photos.Any(p => p.Caption is not null)
+            ? listing.Photos.OrderBy(p => p.Position).Select(p => p.Caption).ToList()
+            : null,
     };
 
     private static JsonDocument Snapshot(Listing listing) =>
@@ -406,6 +434,10 @@ public sealed partial class ListingStore(CoreDbContext db, ITenantContext tenant
         if (!before.PhotoUrls.SequenceEqual(after.PhotoUrls))
         {
             changed.Add("photos");
+        }
+        else if (!(before.PhotoCaptions ?? []).SequenceEqual(after.PhotoCaptions ?? []))
+        {
+            changed.Add("photo_captions");
         }
 
         return changed;

@@ -76,9 +76,12 @@ export interface BulkApproveResult {
   approved: number
 }
 
-/** Approves every open confirmed finding of one check; refused if the count changed meanwhile. */
-export const bulkApprove = (code: string, expectedCount: number) =>
-  postJson<BulkApproveResult>('/api/fix/bulk-approve', { code, expectedCount })
+/**
+ * Approves every open finding of one check and kind that bulk approval allows (confirmed rule findings; likely ones
+ * with a suggestion once a sample was approved one by one); refused if the count changed meanwhile.
+ */
+export const bulkApprove = (code: string, expectedCount: number, kind: FindingKind = 'confirmed') =>
+  postJson<BulkApproveResult>('/api/fix/bulk-approve', { code, expectedCount, kind })
 
 export const undoBulk = (batchId: string) => deleteJson(`/api/fix/bulk/${batchId}`)
 
@@ -178,3 +181,78 @@ export const getAiReview = () => getJson<{ latest: AiReviewRun | null }>('/api/f
 
 export const startAiReview = (limit: number | null) =>
   postJson<AiReviewRun>('/api/fix/ai-review', { limit })
+
+export type BulkMode = 'allowed' | 'after_sample' | 'never'
+
+/** Whether a group can be approved at once, and for a likely check how far its one-by-one sample is. */
+export interface GroupBulk {
+  mode: BulkMode
+  unlocked: boolean
+  count: number
+  sampleDecided: number
+  sampleApproved: number
+  sampleNeeded: number
+}
+
+/** One real finding from the agency's listings, shown as the group's before and after. */
+export interface GroupExample {
+  findingId: string
+  listingId: string
+  listingRef: string | null
+  listingTitle: string | null
+  photoUrl: string | null
+  field: string | null
+  currentValue: string | null
+  suggestedValue: string | null
+  params: Record<string, string>
+}
+
+/** Open findings of one check and kind. */
+export interface IssueGroup {
+  checkCode: string
+  kind: FindingKind
+  severity: FindingSeverity
+  count: number
+  listings: number
+  example: GroupExample
+  bulk: GroupBulk
+}
+
+export interface FixOverview {
+  totals: {
+    listingsChecked: number
+    listingsFine: number
+    listingsWithIssues: number
+    openChanges: number
+  }
+  progress: {
+    handled: number
+    total: number
+    approved: number
+    edited: number
+    rejected: number
+    exported: number
+  }
+  kinds: { kind: FindingKind; count: number; groups: number }[]
+  groups: IssueGroup[]
+}
+
+export const getOverview = () => getJson<FixOverview>('/api/fix/overview')
+
+/** A decision on one finding, or a bulk approval as one line (batchId and count). */
+export interface RecentDecision {
+  findingId: string | null
+  batchId: string | null
+  listingId: string | null
+  listingRef: string | null
+  checkCode: string | null
+  status: ProposalStatus
+  count: number
+  newValue: string | null
+  decidedByName: string | null
+  decidedAt: string
+  exported: boolean
+}
+
+export const getRecentDecisions = (limit = 20) =>
+  getJson<RecentDecision[]>(`/api/fix/decisions?limit=${limit}`)
