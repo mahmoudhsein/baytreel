@@ -13,6 +13,7 @@ import { factRows } from '@/core/listings/listingFacts'
 import { formatPrice } from '@/core/listings/price'
 import FindingCard from './FindingCard.vue'
 import ListingComments from './ListingComments.vue'
+import ReviewAssignment from './ReviewAssignment.vue'
 
 /**
  * The listing review (architecture §5, step 4): the listing as published beside each finding and
@@ -182,6 +183,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
             t('fix.review.openCount', { n: openCount }, openCount)
           }}</span>
         </div>
+        <ReviewAssignment :listing-id="listing.id" />
         <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
         <p v-if="!findings.length" class="muted">{{ t('listings.noFindings') }}</p>
         <FindingCard

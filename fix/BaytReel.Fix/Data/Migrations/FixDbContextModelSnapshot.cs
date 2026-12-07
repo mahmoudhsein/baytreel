@@ -134,6 +134,64 @@ namespace BaytReel.Fix.Data.Migrations
                     b.ToTable("ai_reviewed_listings", "fix");
                 });
 
+            modelBuilder.Entity("BaytReel.Fix.Assignments.ListingAssignment", b =>
+                {
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("listing_id");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by_user_id");
+
+                    b.Property<Guid>("AssignedToUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_to_user_id");
+
+                    b.HasKey("AgencyId", "ListingId")
+                        .HasName("pk_assignments");
+
+                    b.HasIndex("AgencyId", "AssignedToUserId")
+                        .HasDatabaseName("ix_assignments_agency_id_assigned_to_user_id");
+
+                    b.ToTable("assignments", "fix");
+                });
+
+            modelBuilder.Entity("BaytReel.Fix.Assignments.ReviewPresence", b =>
+                {
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("listing_id");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
+                    b.HasKey("AgencyId", "UserId")
+                        .HasName("pk_review_presence");
+
+                    b.HasIndex("AgencyId", "ListingId")
+                        .HasDatabaseName("ix_review_presence_agency_id_listing_id");
+
+                    b.ToTable("review_presence", "fix");
+                });
+
             modelBuilder.Entity("BaytReel.Fix.Comments.ListingComment", b =>
                 {
                     b.Property<Guid>("Id")

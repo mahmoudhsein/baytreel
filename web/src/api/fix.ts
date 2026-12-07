@@ -1,4 +1,4 @@
-import { deleteJson, getJson, postJson } from './client'
+import { deleteJson, getJson, postJson, putJson } from './client'
 import type { FindingKind, FindingSeverity } from './listings'
 
 /** A listing with open findings, for the review queue. */
@@ -15,6 +15,9 @@ export interface QueueItem {
   aiReviewed?: boolean
   /** The agent named in the REF, when the agency's REF pattern names agents. */
   agent?: string | null
+  /** Who on the team reviews it; null when nobody does. */
+  assignedToUserId?: string | null
+  assignedToName?: string | null
 }
 
 /** An agent named in REFs and how many queued listings are theirs; null for REFs that name none. */
@@ -30,6 +33,8 @@ export interface QueuePage {
   pageSize: number
   /** Empty when REFs name no agent; ignores the agent filter, so every choice stays listed. */
   agents?: QueueAgent[]
+  /** Everyone else with a listing open in the review now. */
+  reviewing?: TeamMember[]
 }
 
 /** The `agent` filter value for listings whose REF names no agent. */
@@ -41,6 +46,8 @@ export interface QueueQuery {
   code?: string
   aiReviewed?: boolean
   agent?: string
+  /** 'me' assigned to the reader, 'none' assigned to nobody. */
+  assigned?: 'me' | 'none'
   page?: number
 }
 
@@ -403,3 +410,33 @@ export const addComment = (listingId: string, body: string) =>
   postJson<ListingComment>(`/api/fix/listings/${listingId}/comments`, { body })
 
 export const deleteComment = (id: string) => deleteJson(`/api/fix/comments/${id}`)
+
+export interface TeamMember {
+  userId: string
+  name: string | null
+}
+
+/**
+ * Who reviews a listing. `candidates` is who the reader may give it to: every agent and up for
+ * managers, only themselves for agents, nobody for viewers.
+ */
+export interface ListingAssignment {
+  listingId: string
+  assignedToUserId: string | null
+  assignedToName: string | null
+  assignedByName: string | null
+  assignedAt: string | null
+  /** Others who have this listing open now. */
+  reviewing: TeamMember[]
+  candidates: TeamMember[]
+}
+
+export const getAssignment = (listingId: string) =>
+  getJson<ListingAssignment>(`/api/fix/listings/${listingId}/assignment`)
+
+export const assignListing = (listingId: string, userId: string | null) =>
+  putJson<ListingAssignment>(`/api/fix/listings/${listingId}/assignment`, { userId })
+
+/** Says the reader has this listing open; answers who else has. */
+export const sendPresence = (listingId: string) =>
+  postJson<TeamMember[]>(`/api/fix/listings/${listingId}/presence`, {})

@@ -745,7 +745,16 @@ website or CRM; the output is an export the agency applies, which the next night
    each listing with its agent, lists the agents with their listing counts (`agents`, unaffected by
    the agent filter itself) and takes `agent=<code>` or `agent=_none`; without such a pattern the
    filter fails validation (`not_allowed`). The agent is read with the pattern in memory, since SQL
-   can't run it. Assignment, an area filter and live updates are still to come.
+   can't run it.
+   *Assignment and presence since Dec 7* (`fix.assignments`, `fix.review_presence`,
+   `GET/PUT /api/fix/listings/{id}/assignment`, `POST /api/fix/listings/{id}/presence`): at most one
+   reviewer per listing; managers give it to any agent and up, agents take a free listing or let go
+   of their own (403 otherwise); every change is audited. It only organises the work: anyone who may
+   decide still can. The review page sends a heartbeat every 45 s while open (one row per person, not
+   audited, not sent from a support view) and shows who else has the listing open in the last two
+   minutes; the queue shows each listing's reviewer, filters `assigned=me|none`, and says who else is
+   reviewing now. Leaving the agency removes a person's assignments (foreign key to the membership).
+   An area filter and pushed live updates are still to come.
    *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
    an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
    Sure / Likely / Needs checking, and one card per check with a before/after example from a real
