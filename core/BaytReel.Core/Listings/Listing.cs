@@ -93,6 +93,9 @@ public class ListingPhoto : ITenantOwned
 
     /// <summary>Our copy in object storage, once downloaded.</summary>
     public string? StorageKey { get; set; }
+
+    /// <summary>The photo's text on the source (an image's alt text), when the source has one.</summary>
+    public string? Caption { get; set; }
 }
 
 internal static class JsonColumn
@@ -144,5 +147,6 @@ public class ListingPhotoConfiguration : IEntityTypeConfiguration<ListingPhoto>
         builder.HasIndex(p => new { p.AgencyId, p.ListingId, p.Position });
         builder.Property(p => p.SourceUrl).HasMaxLength(2000);
         builder.Property(p => p.StorageKey).HasMaxLength(500);
+        builder.Property(p => p.Caption).HasMaxLength(ListingStore.CaptionMaxLength);
     }
 }

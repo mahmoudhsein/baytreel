@@ -14,7 +14,7 @@ namespace BaytReel.Core.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class SessionTests(ApiFixture fixture) : IAsyncLifetime
 {
-    // Its own factory: one number signs in several times, so no resend wait.
+    // Its own factory: one address signs in several times, so no resend wait.
     private readonly BaytReelApiFactory _factory = fixture.CreateFactory(("Otp:ResendCooldown", "00:00:00"));
 
     private const string Chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
@@ -24,12 +24,13 @@ public sealed class SessionTests(ApiFixture fixture) : IAsyncLifetime
 
     public async Task DisposeAsync() => await _factory.DisposeAsync();
 
-    private async Task<(HttpClient Client, VerifyOtpResponse SignIn)> SignInAsync(string phone, string userAgent)
+    private async Task<(HttpClient Client, VerifyOtpResponse SignIn)> SignInAsync(string email, string userAgent)
     {
+        await _factory.CreateUserAsync(email);
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
-        (await client.RequestOtpAsync(phone)).EnsureSuccessStatusCode();
-        var verify = await client.VerifyOtpAsync(phone, _factory.OtpSender.LastCodeFor(phone));
+        (await client.RequestOtpAsync(email)).EnsureSuccessStatusCode();
+        var verify = await client.VerifyOtpAsync(email, _factory.OtpSender.LastCodeFor(email));
         Assert.True(verify.IsSuccessStatusCode, await verify.Content.ReadAsStringAsync());
         var signIn = (await verify.Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signIn.AccessToken);
@@ -39,10 +40,10 @@ public sealed class SessionTests(ApiFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Sessions_AreListed_NewDevicesAudited_AndRevokedTokensRefused()
     {
-        var phone = TestPhones.Next();
-        var (laptop, first) = await SignInAsync(phone, Chrome);
-        var (phoneClient, _) = await SignInAsync(phone, IPhone);
-        var (laptopAgain, _) = await SignInAsync(phone, Chrome);
+        var email = TestEmails.Next();
+        var (laptop, first) = await SignInAsync(email, Chrome);
+        var (phoneClient, _) = await SignInAsync(email, IPhone);
+        var (laptopAgain, _) = await SignInAsync(email, Chrome);
 
         var sessions = await laptop.GetFromJsonAsync<List<SessionResponse>>("/api/me/sessions", JsonDefaults.Options);
         Assert.Equal(3, sessions!.Count);
@@ -73,8 +74,8 @@ public sealed class SessionTests(ApiFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task AnotherUsersSession_Is404_AndAdminsCanEndAllOfAUsersSessions()
     {
-        var (alice, aliceSignIn) = await SignInAsync(TestPhones.Next(), Chrome);
-        var (bob, _) = await SignInAsync(TestPhones.Next(), IPhone);
+        var (alice, aliceSignIn) = await SignInAsync(TestEmails.Next(), Chrome);
+        var (bob, _) = await SignInAsync(TestEmails.Next(), IPhone);
         var aliceSession = Assert.Single((await alice.GetFromJsonAsync<List<SessionResponse>>("/api/me/sessions", JsonDefaults.Options))!).Id;
 
         Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync($"/api/me/sessions/{aliceSession}")).StatusCode);

@@ -11,7 +11,8 @@ export interface MyAgency {
 
 export interface Me {
   id: string
-  phoneNumber: string
+  /** The sign-in email (null only for an account from phone sign-in that has none yet). */
+  email: string | null
   name: string | null
   language: string
   isPlatformAdmin: boolean
@@ -30,7 +31,8 @@ export interface Impersonation {
 }
 
 export interface RequestOtpResponse {
-  phoneNumber: string
+  /** The address as the API stored it (trimmed, lowercase). */
+  email: string
   resendAfterSeconds: number
   expiresInSeconds: number
 }
@@ -41,12 +43,12 @@ export interface VerifyOtpResponse {
   me: Me
 }
 
-export function requestOtp(phoneNumber: string, language: string): Promise<RequestOtpResponse> {
-  return postJson('/api/auth/otp/request', { phoneNumber, language })
+export function requestOtp(email: string, language: string): Promise<RequestOtpResponse> {
+  return postJson('/api/auth/otp/request', { email, language })
 }
 
-export function verifyOtp(phoneNumber: string, code: string): Promise<VerifyOtpResponse> {
-  return postJson('/api/auth/otp/verify', { phoneNumber, code })
+export function verifyOtp(email: string, code: string): Promise<VerifyOtpResponse> {
+  return postJson('/api/auth/otp/verify', { email, code })
 }
 
 export function getMe(): Promise<Me> {

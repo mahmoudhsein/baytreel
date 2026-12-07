@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import EmptyState from '@/core/components/EmptyState.vue'
-import AiReviewCard from './AiReviewCard.vue'
+import { useRoute } from 'vue-router'
 import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -25,18 +25,23 @@ import { useAuthStore } from '@/core/stores/auth'
 import { kindBadge } from '@/core/listings/findings'
 
 /**
- * The team-shared review queue (architecture §5, step 4): listings with open findings, worst
- * first, filtered by kind, severity and check. A row opens the listing review.
+ * Every listing with open findings (architecture §5, step 4), worst first, filtered by kind, severity
+ * and check; the review home's "See the listings" opens it filtered to one issue group. A row opens
+ * the listing review.
  */
 const { t, te, locale } = useI18n()
+const route = useRoute()
 const auth = useAuthStore()
 
 const kinds: FindingKind[] = ['confirmed', 'likely', 'verify']
 const severities: FindingSeverity[] = ['serious', 'missing', 'polish']
 
-const kind = ref<FindingKind | ''>('')
+const queryKind = typeof route.query.kind === 'string' ? route.query.kind : ''
+const kind = ref<FindingKind | ''>(
+  (kinds as string[]).includes(queryKind) ? (queryKind as FindingKind) : '',
+)
 const severity = ref<FindingSeverity | ''>('')
-const code = ref('')
+const code = ref(typeof route.query.code === 'string' ? route.query.code : '')
 /** '' all, 'yes' read by the AI review, 'no' not yet. */
 const aiReviewed = ref<'' | 'yes' | 'no'>('')
 const page = ref(1)
@@ -190,11 +195,6 @@ async function undoLastBulk() {
   await Promise.all([loadSummary(), load()])
 }
 
-/** A finished AI review adds findings: count and list again. */
-function refresh() {
-  void Promise.all([loadSummary(), load()])
-}
-
 function clearFilters() {
   kind.value = ''
   severity.value = ''
@@ -205,6 +205,10 @@ function clearFilters() {
 
 <template>
   <div class="stack">
+    <RouterLink :to="{ name: 'fix-queue' }" class="back small">
+      <AppIcon name="back" small />{{ t('fix.group.back') }}
+    </RouterLink>
+
     <div v-if="summary" class="card summary" data-test="summary">
       <div>
         <div class="muted small">{{ t('fix.queue.toReview') }}</div>
@@ -234,8 +238,6 @@ function clearFilters() {
       </RouterLink>
       <p class="hint">{{ t('fix.queue.hint') }}</p>
     </div>
-
-    <AiReviewCard @finished="refresh" />
 
     <div class="row wrap filters">
       <div class="chips" role="group" :aria-label="t('fix.queue.kind')">
@@ -424,6 +426,15 @@ function clearFilters() {
 </template>
 
 <style scoped>
+.back {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  align-self: flex-start;
+  color: var(--sea);
+  text-decoration: none;
+}
+
 .summary {
   display: flex;
   flex-wrap: wrap;

@@ -20,7 +20,7 @@ namespace BaytReel.Core.Tests;
 public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
 {
     private const string Code = "482915";
-    private readonly string _phone = TestPhones.Next();
+    private readonly string _email = TestEmails.Next();
     private readonly string _slug = "demo-" + Guid.NewGuid().ToString("N")[..8];
     private BaytReelApiFactory _factory = null!;
 
@@ -28,7 +28,7 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     {
         _factory = fixture.CreateFactory(
             ("Demo:Enabled", "true"),
-            ("Demo:PhoneNumber", _phone),
+            ("Demo:Email", _email),
             ("Demo:Code", Code),
             ("Demo:AgencySlug", _slug),
             ("Demo:PublicUrl", "https://demo.example/"));
@@ -49,8 +49,8 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     private async Task<HttpClient> SignInAsync()
     {
         var client = _factory.CreateClient();
-        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(_phone)).StatusCode);
-        var response = await client.VerifyOtpAsync(_phone, Code);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(_email)).StatusCode);
+        var response = await client.VerifyOtpAsync(_email, Code);
         response.EnsureSuccessStatusCode();
         var signIn = (await response.Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signIn.AccessToken);
@@ -58,16 +58,16 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DemoNumber_SignsInWithTheFixedCode_WithoutAnyMessage_AndIsNoAdmin()
+    public async Task DemoEmail_SignsInWithTheFixedCode_WithoutAnyMessage_AndIsNoAdmin()
     {
         var agencyId = await SeedAsync();
 
         // Requests never wait for a cooldown, and nothing is sent.
         var client = _factory.CreateClient();
-        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(_phone)).StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(_phone)).StatusCode);
-        Assert.Throws<InvalidOperationException>(() => _factory.OtpSender.LastCodeFor(_phone));
-        await (await client.VerifyOtpAsync(_phone, "000000")).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(_email)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(_email)).StatusCode);
+        Assert.Throws<InvalidOperationException>(() => _factory.OtpSender.LastCodeFor(_email));
+        await (await client.VerifyOtpAsync(_email, "000000")).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
 
         // The code works again and again (several reviewers can sign in).
         await SignInAsync();
@@ -85,13 +85,13 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OtherNumbers_StillGetARealCode()
+    public async Task OtherEmails_StillGetARealCode()
     {
-        var phone = TestPhones.Next();
+        var email = await _factory.CreateUserAsync();
         var client = _factory.CreateClient();
-        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(phone)).StatusCode);
-        await (await client.VerifyOtpAsync(phone, Code)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
-        Assert.Equal(HttpStatusCode.OK, (await client.VerifyOtpAsync(phone, _factory.OtpSender.LastCodeFor(phone))).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(email)).StatusCode);
+        await (await client.VerifyOtpAsync(email, Code)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
+        Assert.Equal(HttpStatusCode.OK, (await client.VerifyOtpAsync(email, _factory.OtpSender.LastCodeFor(email))).StatusCode);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     public async Task Seeder_LeavesAnAgencyThatTookTheSlugAlone()
     {
         var factory = fixture.CreateFactory(
-            ("Demo:Enabled", "true"), ("Demo:PhoneNumber", TestPhones.Next()), ("Demo:Code", Code), ("Demo:AgencySlug", "unused-" + _slug));
+            ("Demo:Enabled", "true"), ("Demo:Email", TestEmails.Next()), ("Demo:Code", Code), ("Demo:AgencySlug", "unused-" + _slug));
         await using (factory)
         {
             var other = await factory.CreateAgencyAsync();
@@ -142,6 +142,28 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Seeder_GivesTheDemoAgencyItMadeEarlier_ToANewDemoEmail()
+    {
+        // The agency was made for the demo's earlier sign-in (its phone number, before sign-in moved to email).
+        var agencyId = await SeedAsync();
+        var newEmail = TestEmails.Next();
+        var factory = fixture.CreateFactory(
+            ("Demo:Enabled", "true"), ("Demo:Email", newEmail), ("Demo:Code", Code), ("Demo:AgencySlug", _slug));
+        await using (factory)
+        {
+            Assert.Null(await factory.Services.GetRequiredService<DemoSeeder>().SeedAsync(default));
+            Assert.Null(await factory.Services.GetRequiredService<DemoSeeder>().SeedAsync(default));
+
+            var client = factory.CreateClient();
+            var signIn = await client.VerifyOtpAsync(newEmail, Code);
+            signIn.EnsureSuccessStatusCode();
+            var me = (await signIn.Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!.Me;
+            Assert.Equal(agencyId, Assert.Single(me.Agencies).Id);
+            Assert.Equal(MemberRole.Owner, me.Agencies[0].Role);
+        }
+    }
+
+    [Fact]
     public async Task DemoPhotos_AreServed_ByScene()
     {
         var client = _factory.CreateClient();
@@ -153,17 +175,17 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public void Validate_RefusesADemoNumberThatIsAnAdmin_OrABadCode()
+    public void Validate_RefusesADemoEmailThatIsAnAdmin_OrABadCode()
     {
         static IConfiguration Config(params (string, string)[] values) =>
             new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Item1, v.Item2))).Build();
 
         DemoAccount.Validate(Config());
-        DemoAccount.Validate(Config(("Demo:Enabled", "true"), ("Demo:PhoneNumber", "71 000 001"), ("Demo:Code", "123456")));
+        DemoAccount.Validate(Config(("Demo:Enabled", "true"), ("Demo:Email", "Demo@Example.com"), ("Demo:Code", "123456")));
         Assert.Throws<InvalidOperationException>(() => DemoAccount.Validate(Config(
-            ("Demo:Enabled", "true"), ("Demo:PhoneNumber", "71 000 001"), ("Demo:Code", "123456"), ("Admin:PhoneNumbers:0", "+96171000001"))));
-        Assert.Throws<InvalidOperationException>(() => DemoAccount.Validate(Config(("Demo:Enabled", "true"), ("Demo:PhoneNumber", "71 000 001"), ("Demo:Code", "12345"))));
-        Assert.Throws<InvalidOperationException>(() => DemoAccount.Validate(Config(("Demo:Enabled", "true"), ("Demo:PhoneNumber", "nope"), ("Demo:Code", "123456"))));
+            ("Demo:Enabled", "true"), ("Demo:Email", "Demo@Example.com"), ("Demo:Code", "123456"), ("Admin:Emails:0", "demo@example.com"))));
+        Assert.Throws<InvalidOperationException>(() => DemoAccount.Validate(Config(("Demo:Enabled", "true"), ("Demo:Email", "demo@example.com"), ("Demo:Code", "12345"))));
+        Assert.Throws<InvalidOperationException>(() => DemoAccount.Validate(Config(("Demo:Enabled", "true"), ("Demo:Email", "nope"), ("Demo:Code", "123456"))));
     }
 }
 

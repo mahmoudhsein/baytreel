@@ -6,7 +6,7 @@ import type { Finding } from '@/api/listings'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingMessage } from '@/core/listings/findings'
+import { fieldLabel, findingMessage, isPart } from '@/core/listings/findings'
 import FindingTags from '@/core/listings/FindingTags.vue'
 import { displayValue, fieldEditor } from '@/core/listings/fieldValues'
 
@@ -44,13 +44,22 @@ const canEdit = computed(() => !!props.finding.field && props.finding.field !== 
 const showDiff = computed(
   () =>
     !!props.finding.field &&
-    (mode.value === 'edit' || !!props.finding.suggestedValue || !!props.proposal?.newValue),
+    (mode.value === 'edit' ||
+      props.finding.suggestedValue != null ||
+      props.proposal?.newValue != null),
 )
+// A change to a piece of a field ("200sqm" → "200 m²"); an empty value removes that piece.
+const part = computed(() => isPart(props.finding))
+const shown = (value: string | null | undefined) =>
+  displayValue(props.finding.field, value ?? null, t, te)
+const proposedText = computed(() => {
+  const value = props.proposal ? props.proposal.newValue : props.finding.suggestedValue
+  if (value === '' && part.value) return t('fix.review.removeText')
+  return shown(value) || t('fix.review.noSuggestion')
+})
 const field = computed(() => fieldLabel(props.finding.field, t, te))
 /** A dropdown for choices, a number box for numbers, text otherwise: structured fields can't take a typo. */
 const editor = computed(() => fieldEditor(props.finding.field ?? '', t, te))
-const shown = (value: string | null | undefined) =>
-  displayValue(props.finding.field, value ?? null, t, te)
 /** Approving a finding with no value to change only adds a follow-up line to the export. */
 const followUpOnly = computed(
   () => !isVerify.value && !isDuplicate.value && !props.finding.suggestedValue,
@@ -151,8 +160,13 @@ const decidedLine = computed(() => {
 
     <div v-if="showDiff" class="diff">
       <div class="old">
-        <small>{{ t('fix.review.now') }}</small>
-        <bdi dir="auto">{{ shown(finding.currentValue) || t('listings.emptyValue') }}</bdi>
+        <small
+          >{{ t('fix.review.now')
+          }}<template v-if="part"> · {{ t('fix.review.inField', { field }) }}</template></small
+        >
+        <bdi dir="auto" class="value">{{
+          shown(finding.currentValue) || t('listings.emptyValue')
+        }}</bdi>
       </div>
       <div class="new">
         <small>{{
@@ -213,10 +227,7 @@ const decidedLine = computed(() => {
             }}</span
           >
         </template>
-        <bdi v-else dir="auto">{{
-          shown(proposal ? proposal.newValue : finding.suggestedValue) ||
-          t('fix.review.noSuggestion')
-        }}</bdi>
+        <bdi v-else dir="auto" class="value">{{ proposedText }}</bdi>
       </div>
     </div>
 
@@ -434,6 +445,11 @@ const decidedLine = computed(() => {
 
 .new {
   background: var(--ok-tint);
+}
+
+/* Lines removed from a description keep their line breaks. */
+.value {
+  white-space: pre-line;
 }
 
 .actions {

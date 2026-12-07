@@ -26,7 +26,7 @@ public sealed record AdminAgencyResponse(Guid Id, string Name, string Slug, Agen
     public int OpenFindings { get; init; }
 }
 
-public sealed record CreateAgencyRequest(string? Name, string? Slug, string? OwnerPhoneNumber, string? OwnerName, IReadOnlyList<Product>? Products);
+public sealed record CreateAgencyRequest(string? Name, string? Slug, string? OwnerEmail, string? OwnerName, IReadOnlyList<Product>? Products);
 
 public sealed record SetProductRequest(bool Enabled, string? Plan, Dictionary<string, decimal>? Limits, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt);
 
@@ -76,7 +76,6 @@ public static partial class AdminEndpoints
         CreateAgencyRequest request,
         IPlatformDb platformDb,
         AuditLog audit,
-        IOptions<PhoneOptions> phoneOptions,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -88,9 +87,9 @@ public static partial class AdminEndpoints
         var slug = request.Slug?.Trim().ToLowerInvariant() ?? "";
         if (slug.Length is < 3 or > 40 || !SlugPattern().IsMatch(slug)) errors["slug"] = [ValidationCodes.Unsupported];
 
-        if (!PhoneNumberNormalizer.TryNormalize(request.OwnerPhoneNumber, phoneOptions.Value.DefaultRegion, out var ownerPhone))
+        if (!EmailAddress.TryNormalize(request.OwnerEmail, out var ownerEmail))
         {
-            errors["ownerPhoneNumber"] = [ValidationCodes.InvalidPhone];
+            errors["ownerEmail"] = [string.IsNullOrWhiteSpace(request.OwnerEmail) ? ValidationCodes.Required : ValidationCodes.InvalidEmail];
         }
 
         if (errors.Count > 0)
@@ -105,7 +104,7 @@ public static partial class AdminEndpoints
         }
 
         var now = time.GetUtcNow();
-        var owner = await UserDirectory.FindOrCreateAsync(db, ownerPhone, time, cancellationToken);
+        var owner = await UserDirectory.FindOrCreateAsync(db, ownerEmail, time, cancellationToken);
         var agency = new Agency { Id = Guid.CreateVersion7(now), Name = name, Slug = slug, CreatedAt = now };
         db.Agencies.Add(agency);
         db.AgencyProfiles.Add(new AgencyProfile { AgencyId = agency.Id, DisplayNameEn = name, UpdatedAt = now });

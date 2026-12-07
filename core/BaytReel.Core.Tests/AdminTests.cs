@@ -19,7 +19,7 @@ public class AdminTests(ApiFixture fixture)
         var client = await _factory.CreateSignedInClientAsync();
 
         await (await client.GetAsync("/api/admin/agencies")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
-        await (await client.PostAsJsonAsync("/api/admin/agencies", new { name = "X", slug = "xyz", ownerPhoneNumber = TestPhones.Next() }))
+        await (await client.PostAsJsonAsync("/api/admin/agencies", new { name = "X", slug = "xyz", ownerEmail = TestEmails.Next() }))
             .AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
     }
 
@@ -42,7 +42,7 @@ public class AdminTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync();
         var admin = await _factory.AdminClientAsync();
 
-        var response = await admin.PostAsJsonAsync("/api/admin/agencies", new { name = "Copy", slug = agency.Slug, ownerPhoneNumber = TestPhones.Next() });
+        var response = await admin.PostAsJsonAsync("/api/admin/agencies", new { name = "Copy", slug = agency.Slug, ownerEmail = TestEmails.Next() });
 
         await response.AssertProblemAsync(HttpStatusCode.Conflict, AdminErrorCodes.SlugTaken);
     }

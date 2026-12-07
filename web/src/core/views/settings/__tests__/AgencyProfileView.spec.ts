@@ -28,7 +28,7 @@ const profile = {
 function me(role: MemberRole, extra: Partial<Me> = {}): Me {
   return {
     id: 'u1',
-    phoneNumber: '+96170000101',
+    email: 'person@agency.com',
     name: 'Rana Khoury',
     language: 'en',
     isPlatformAdmin: false,

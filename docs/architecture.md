@@ -60,7 +60,8 @@ Taken from `homereel`, with the additions this product needs.
 | Web | Vue 3 + Vite + TypeScript, vue-i18n, vue-router, Pinia | One app for all products; Arabic and English (no French); RTL |
 | Browser video | Mediabunny / WebCodecs (as homereel) | Reels are rendered in the browser, not on the server |
 | Email in | Postmark Inbound (recommended) or SendGrid Inbound Parse, via webhook | Behind `IInboundMailProvider` |
-| WhatsApp | Meta WhatsApp Cloud API | BaytReel's own number for sign-in OTP; per-agency numbers for Assistant come later (§7.2) |
+| Email out | Any provider with SMTP submission (`SmtpOtpSender`, `Email:*`) from BaytReel's own verified domain | Sign-in codes only (§4.2); provider chosen at deploy time (Resend, Azure Communication Services, Brevo, Amazon SES…) |
+| WhatsApp | Meta WhatsApp Cloud API | Per-agency numbers for Assistant (§7.2); not used for sign-in since it moved to email (§4.2) |
 | Hosting | Azure Container Apps (api + worker), Azure Database for PostgreSQL Flexible Server, Azure Container Registry | Default; App Service for Containers runs the same images if preferred (§10) |
 | Observability | OpenTelemetry → Azure Monitor / Application Insights | No personal data in logs |
 | Tests | xUnit + Testcontainers (Postgres with pgvector, SeaweedFS); Vitest | As homereel |
@@ -185,11 +186,37 @@ flowchart LR
 
 ### 4.2 Accounts and sign-in
 
-- Sign-in with a WhatsApp OTP (authentication template, copy-code button), ported from homereel:
-  codes hashed, rate-limited per phone and IP, phones stored in E.164 with default region LB, `Log`
-  sender in Development.
-- **User** (a phone number, name, language) ↔ **Membership** (user, agency, role) ↔ **Agency**. One
-  person can belong to several agencies and picks one after sign-in.
+- Sign-in with a one-time code sent by **email** (decided Dec 2026: agencies trust a work email
+  more than a WhatsApp number, and staff already share work addresses). The flow is the one ported
+  from homereel, with email as the channel: a 6-digit code, hashed (HMAC), single use, 5 minutes,
+  5 attempts, rate-limited per address and per IP; no passwords. Addresses are normalized
+  (`EmailAddress`: trimmed, lowercase, punycode domain, plain `local@domain.tld` only). The code goes
+  out through `IOtpSender`: `SmtpOtpSender` (any SMTP provider, STARTTLS required outside
+  development, sender on BaytReel's verified domain, a short English or Arabic message with no links
+  or tracking) or the `Log` sender in Development. Without `Email:Host` the API still starts and
+  every code answers `otp_delivery_failed`, so a new environment is usable (demo, open sessions)
+  before its mail provider is set.
+- **Only known addresses get a code.** A code is emailed only to someone an agency added (or a
+  platform admin in `Admin:Emails`); any other address gets the same 202 answer and the same resend
+  limits but no email, and can't sign in, so the form neither reveals who has an account nor sends
+  mail to strangers. Platform admins and the demo get their account on first sign-in; everyone else
+  is created when an owner or admin adds them.
+- **User** (a sign-in email, name, language) ↔ **Membership** (user, agency, role) ↔ **Agency**. One
+  person can belong to several agencies and picks one after sign-in. `users.phone_number` is kept
+  (nullable, no longer used to sign in) only for accounts created by phone sign-in.
+- **Moving people over from phone sign-in.** Migration `EmailSignIn` adds `users.email` (unique),
+  makes `phone_number` optional and drops pending phone codes. Existing accounts keep their id,
+  memberships, roles, sessions and history, but can't sign in again until they have an email: /admin
+  shows "People to move to email sign-in" (`GET /api/admin/users/without-email`: name, number,
+  agencies, last sign-in) and a platform admin types each person's work email
+  (`PUT /api/admin/users/{id}/email`; only for accounts without one, refused when another account
+  uses the address, audited as `admin.user_email_set` in each of the person's agencies). Sessions
+  already open keep working until they expire, so nobody is signed out mid-day. Platform admins move
+  by listing their emails in `Admin:Emails`; while their old account has no email, its number in
+  `Admin:PhoneNumbers` (transition only, to be removed) keeps /admin open in sessions already signed
+  in, so an admin can give their own account its email from that panel and keep its history. The staging demo agency is handed to the new `Demo:Email` by `DemoSeeder`
+  (it recognises the agency it made by its `demo.agency_created` audit entry). Changing an existing
+  sign-in email is not offered yet.
 - Roles: `owner` (billing, products, members), `manager` (review, approve, settings), `agent`
   (own drafts, own leads, Studio), `viewer`. Product-specific permissions map onto these roles; no
   custom role editor in v1.
@@ -198,8 +225,10 @@ flowchart LR
   in its settings (for example "two letters then digits, letters = agent") or none; when set, Fix
   can split exports per agent and Assistant can route by listing owner (§7.4). Agencies whose REFs
   carry no meaning simply leave it empty.
-- Staff invitations are `wa.me` links with a ready message (homereel pattern), sent by hand; no
-  automated outbound messages beyond the OTP and Assistant templates.
+- Staff are added by their work email (`POST /api/agency/members`, an owner; the agency owner when
+  an admin creates the agency). BaytReel sends no invitation email: the owner tells the person, who
+  signs in with a code sent to that address. No automated outbound messages beyond sign-in codes and
+  Assistant templates.
 
 ### 4.3 Products and limits
 
@@ -490,7 +519,9 @@ suggested_value, explanation (ar/en), evidence, confidence, source [rule|ai], ch
 - **confirmed**: a deterministic rule proves an inconsistency (same REF twice; title says rent,
   field says sale and the price fits rent). Usually has a suggested value; eligible for bulk approve.
 - **likely**: the AI or a statistical rule suspects a problem (price outlier, description and fields
-  disagree). Has a suggestion where one can be derived; always reviewed one by one.
+  disagree). Has a suggestion where one can be derived. Reviewed one by one until the reviewers have
+  decided a sample of that check (20 one-by-one decisions, at least 90% approved as suggested); then
+  the check's likely findings that carry a suggestion can be bulk-approved too (`BulkPolicy`).
 - **verify**: the system can't know the right value and asks a person to check (old listing still
   active: "possibly outdated, verify availability"). No suggested value; never marks anything sold
   or removed by itself.
@@ -516,8 +547,8 @@ Two kinds of checks, run in this order:
      units inside a building: apartments, offices, shops and similar, never land or villas). A floor
      the description states plainly for the unit ("3rd floor", "first floor", "الطابق الأول") becomes
      a `likely` suggestion, leaving out lines about parking, storage or the building ("parking in the
-     basement and ground floor", "one apartment per floor"); otherwise the agency is asked. Condition
-     is not checked or shown.
+     basement and ground floor", "one apartment per floor"); otherwise the agency is asked. A missing
+     condition is not asked for (the title-vs-details check below compares it when both state it).
    - *Title format*: slash-separated keyword lists, all caps, repeated words, REF inside the title,
      mixed scripts; the suggested title is built from facts by the vertical's title template (as in
      the listing-writer demo). Without a deal type (common for website listings) it leaves out
@@ -530,6 +561,24 @@ Two kinds of checks, run in this order:
      own choice, in months (`AgencyProfile.OutdatedAfterMonths`, Settings → Rules; default 6, 0 turns
      the check off).
    - *Exact duplicate*: same normalised REF twice.
+   - *Text rules from reading the listing* (Dec 7, `RealEstateTextRules.cs`). A prototype review
+     found many issues by reading listings alone, so they are rules, not AI: *size format*
+     ("200sqm", "160SQM" → "200 m²", `confirmed`); *known typos* (a word list: "paint houses" →
+     "penthouses", "appartment", "sea veiw", `confirmed`); *contact in text* (a phone number or
+     commission line in the title or description belongs in its own field; the suggestion removes
+     that text, phones are masked in the finding as "81••••60" and never sent to the AI,
+     `confirmed`); *title vs details* (title says "under construction" while condition is ready,
+     furnished vs unfurnished, bedrooms, `verify`); *vague location* ("Other in Batroun": `likely`
+     with the agency's own area when the text names exactly one in that region, else `verify`);
+     *starting price* ("starting from", "ابتداءً من": the price is not this unit's, `verify`);
+     *English/Arabic mismatch* (bedrooms, size or price differ between the two texts, `verify`);
+     *photo labels* (every photo captioned the same, a filler word such as "GREAT" or a file name;
+     suggests "{title} – photo N", `confirmed`). Part-of-field findings (`params.part`) replace or
+     remove only the quoted text, and the export says so. Website syncs keep each photo's `alt`
+     as its caption (`listing_photos.caption`). *Shared cover photo* v2 also flags a cover whose
+     file name is a banner or logo ("OLX SALE", watermark) and suggests the first photo that is
+     neither shared nor a banner. Meaning differences between the English and Arabic texts are left
+     to the AI review.
 2. **AI review** (`fix.check_listing`): reads title, fields and description together and reports
    disagreements (description says 3 bedrooms, field says 2), missing details stated in the text,
    wrong category, typos and quality, in the shape of the listing-audit demo. It receives the rule
@@ -658,7 +707,9 @@ website or CRM; the output is an export the agency applies, which the next night
      a structured field is picked from the vertical's choices or typed as a number, and the API checks
      it against the vertical (`EditedValue`) before it is saved, so the export never carries a typo
      as a deal type or price. Bulk
-     approve is allowed only within one check type on a filtered list, and only for rule-based fixes.
+     approve is allowed only within one check type: always for confirmed rule fixes, and for likely
+     fixes with a suggestion once a reviewed sample unlocks it (§4.8); never for verify findings or
+     duplicates.
    - Duplicate groups: choose the listing to keep and mark the others "remove" or "not a duplicate".
    - Assignment to a reviewer, comments, and a full history per proposal (audit log).
    - Live updates for everyone reviewing (simple polling first; SignalR later if needed).
@@ -684,6 +735,14 @@ website or CRM; the output is an export the agency applies, which the next night
    properties" rejects them all. Nothing on a listing changes; the decision is audited and can be
    undone until exported. A near-duplicate finding in the listing review links to its group.
    Assignment, comments, area/agent filters and live updates are still to come.
+   *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
+   an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
+   Sure / Likely / Needs checking, and one card per check with a before/after example from a real
+   listing, its count, "Approve all" where `BulkPolicy` allows it (with how far the sample is) and
+   "Review one by one" (`/fix/review/issues/{kind}/{code}`, a stepper over that check's findings).
+   A recent decisions panel lists the latest decisions and bulk batches with undo. The listing queue
+   moved to `/fix/review/listings`. `POST /api/fix/bulk-approve` takes `kind` (default confirmed)
+   and answers 409 `bulk_not_allowed` when the policy or the sample refuses it.
    *Export built in Phase 1:* `POST /api/fix/exports` (managers and up) claims every approved or
    edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
    writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to
@@ -780,8 +839,8 @@ above the channel (understanding, search, replies, handoff, agent inbox) is buil
 chat, so adding WhatsApp is only an adapter plus a setup screen.
 
 **Why:** BaytReel is not a Meta Tech Provider yet, so it can't offer Embedded Signup (the
-"connect your number" button), and the number BaytReel uses for sign-in codes can't double as an
-agency's assistant number. Neither blocks web chat.
+"connect your number" button), and BaytReel's own number can't double as an agency's assistant
+number (sign-in codes now go by email, §4.2). Neither blocks web chat.
 
 **WhatsApp adapter (later)**, two ways to connect an agency number, both through the official Cloud
 API:
@@ -875,7 +934,7 @@ link to the agency's current number; no API needed).
 | Area | Requirement | Phase |
 | --- | --- | --- |
 | Tenant isolation | Postgres RLS + EF filters; composite tenant keys; cross-agency leak tests on every endpoint (§4.1) | 0 |
-| Sign-in | OTP hashed, single use, expires in 5 minutes, max 5 attempts per code, rate limits per phone and IP (homereel); sessions revocable; new-device sign-ins logged | 0 |
+| Sign-in | Emailed OTP hashed, single use, expires in 5 minutes, max 5 attempts per code, rate limits per address and IP (homereel); codes only to known addresses, same answers for unknown ones; SMTP over TLS; sessions revocable; new-device sign-ins logged | 0 |
 | Roles | Server-side role checks on every endpoint; another agency's resource answers 404 | 0 |
 | Admin impersonation | Only platform admins listed in config; a reason is required; banner shown while active; every action in the audit log; read-only by default. Built: `core.impersonations` rows (one open view per admin and agency, several agencies at once, 1 hour each), any write answers 403 `impersonation_read_only`, the start, end and every request (method and path only) go to the agency's audit log; account and admin endpoints ignore the agency header | 0 |
 | API abuse | Rate limits per user, per agency and per IP (ASP.NET rate limiter); stricter on sign-in, uploads, web chat and webhooks | 0 |
@@ -938,14 +997,14 @@ the privacy page says so. When an agency leaves, its data is exported on request
   images, deploy `main` to staging automatically and production on a manual approval, health check
   after deploy (homereel pattern).
 - **Environments:** local, staging (pilot data copy), production.
-- **Demo account (staging only):** reviewers who can't receive a WhatsApp code (people outside the team,
-  AI agents browsing the app) sign in with a fixed demo number and code (`Demo:*`, `DemoAccount`; set
-  by the CI deploy step). It is never a platform admin (startup refuses a demo number in
-  `Admin:PhoneNumbers`) and is the owner of one demo agency only, which `DemoSeeder` creates on API
-  start when its slug (`baytreel-demo`) is missing; an agency that already has that slug and isn't owned by the demo user is never touched: Fix enabled with a small AI budget and a file source of fictional
+- **Demo account (staging only):** reviewers who can't receive a sign-in email (people outside the team,
+  AI agents browsing the app) sign in with a fixed demo email and code (`Demo:Email`, `Demo:Code`,
+  `DemoAccount`; set by the CI deploy step). It is never a platform admin (startup refuses a demo email in
+  `Admin:Emails`) and is the owner of one demo agency only, which `DemoSeeder` creates on API
+  start when its slug (`baytreel-demo`) is missing; an agency that already has that slug and isn't owned by the demo user is never touched, unless the seeder made it (its `demo.agency_created` audit entry), in which case the demo email is added as its owner: Fix enabled with a small AI budget and a file source of fictional
   listings with deliberate problems (`Features/Demo/demo-listings.jsonl`, dates relative to the seed
   day, placeholder photos served at `/demo-photos/`), synced and checked by the normal pipeline. The
-  demo number skips sending and resend limits; guesses are bounded by the per-IP sign-in limit. To
+  demo email skips sending and resend limits; guesses are bounded by the per-IP sign-in limit. To
   start the demo over, delete the demo agency in /admin; the next API start recreates it. Never on in
   production.
 - **Why Container Apps over App Service:** both run our Docker images on Azure. Container Apps is
@@ -962,7 +1021,7 @@ Phase 0 is cut down to what Fix needs; anything only Studio or Assistant uses is
 | Phase | Scope | Done when |
 | --- | --- | --- |
 | **0a Extraction check** (days, before the platform) | Read a sample of the pilot agency's site (a few hundred listings) with the generic adapter config; measure field coverage, REF format, price formats, photo URLs | We know the site can be read reliably, or we know to ask for a CSV |
-| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, WhatsApp OTP; RLS tenancy; products per agency; agency profile (basic); job queue + scheduler; AI service with cost caps and call ledger; object storage; listing model + vertical schema (real estate); website source with completeness checks, source health and SSRF protection; nightly sync; shared rule checks; admin page; security items marked 0 (§9) | The pilot agency's listings synced nightly with versions and rule findings, source health green, leak tests passing |
+| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, sign-in OTP (WhatsApp, moved to email in Dec 2026, §4.2); RLS tenancy; products per agency; agency profile (basic); job queue + scheduler; AI service with cost caps and call ledger; object storage; listing model + vertical schema (real estate); website source with completeness checks, source health and SSRF protection; nightly sync; shared rule checks; admin page; security items marked 0 (§9) | The pilot agency's listings synced nightly with versions and rule findings, source health green, leak tests passing |
 | **1 Fix** | AI review (batches), basic near-duplicates (structured + photo hashes + trigram), Fix engagements/runs, review screen with finding kinds, export, verification, summary report, quote calculator; CSV/XLSX upload as an optional source | The pilot agency completes a cleanup: findings reviewed, export delivered, applied fixes verified by the next sync. First revenue |
 | **2 Studio** | Inbound email + notes → drafts → checks → approve → export; agency profile (voice, templates); feature tagging; file scanning; social studio (posts, plan, browser reels) | Agents create real listings from email and staff approve them; first subscriptions |
 | **2b Documents** | Lawyer-reviewed or agency templates, versioned documents, approval status | An agency produces a real reservation or lease from a listing |
@@ -1007,11 +1066,14 @@ embeddings.
     a `file` source; the source is swapped for the vendor's API or feed once the agency provides it.
     *Dec 3:* replaced by a website source whose sync renders the site in the worker's headless
     browser (§4.5, "Sites that need JavaScript"); the file source stays as a fallback.
+11. **Email provider for sign-in codes** (§4.2): which SMTP provider sends from baytreel.com
+    (recommended: Resend, the least setup; Azure Communication Services keeps everything in Azure),
+    and its DNS records (SPF, DKIM, DMARC) on the domain. Staging can't email codes until it is set.
 
 ## 13. Reuse from homereel
 
-Port (copy and adapt, not a shared package, since the repos evolve separately): WhatsApp OTP sender,
-OTP service and token service; `PhoneNumberNormalizer`; problem-details helpers and validation codes;
+Port (copy and adapt, not a shared package, since the repos evolve separately): OTP service and
+token service (the WhatsApp OTP sender was ported too, then replaced by email, §4.2); `PhoneNumberNormalizer`; problem-details helpers and validation codes;
 S3 storage with pre-signed URLs; Claude structured-output extractor pattern; Azure Speech
 transcriber with retry; Mediabunny loading and browser video pipeline; web `api/` client and error
 mapping; i18n setup; CI workflow and Azure setup scripts; Testcontainers fixtures.

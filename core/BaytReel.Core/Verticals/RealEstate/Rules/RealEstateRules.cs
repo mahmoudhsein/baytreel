@@ -522,29 +522,59 @@ public sealed class DuplicateRefRule : IListingRule
     }
 }
 
-/// <summary>The cover photo is a template image shared by many listings, not the property.</summary>
-public sealed class SharedCoverPhotoRule : IListingRule
+/// <summary>
+/// The cover photo is a template image, not the property: shared by many listings, or named as a banner or logo
+/// ("OLX SALE-01.jpg"). The suggestion is the first photo that is neither, so the agency can make it the cover.
+/// </summary>
+public sealed partial class SharedCoverPhotoRule : IListingRule
 {
     public string Code => "shared_cover_photo";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        if (CheckContext.CoverKey(l) is not { } key || context.CoverPhotoUse.GetValueOrDefault(key) < context.Options.SharedCoverMinListings)
+        if (CheckContext.CoverKey(l) is not { } key)
         {
             yield break;
+        }
+
+        var shared = context.CoverPhotoUse.GetValueOrDefault(key);
+        var banner = IsBanner(key);
+        if (shared < context.Options.SharedCoverMinListings && !banner)
+        {
+            yield break;
+        }
+
+        var photos = l.Photos.OrderBy(p => p.Position).ToList();
+        var better = photos.Skip(1).FirstOrDefault(p => CheckContext.PhotoKey(p.SourceUrl) is { } k
+            && context.CoverPhotoUse.GetValueOrDefault(k) < context.Options.SharedCoverMinListings && !IsBanner(k));
+        var parameters = new Dictionary<string, string>
+        {
+            ["count"] = Math.Max(shared, 1).ToString(CultureInfo.InvariantCulture),
+            ["reason"] = shared >= context.Options.SharedCoverMinListings ? "shared" : "banner",
+        };
+        if (better is not null)
+        {
+            parameters["position"] = (photos.IndexOf(better) + 1).ToString(CultureInfo.InvariantCulture);
         }
 
         yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Polish)
         {
             Field = "photos",
-            CurrentValue = l.Photos.OrderBy(p => p.Position).First().SourceUrl,
-            Params = new() { ["count"] = context.CoverPhotoUse[key].ToString(CultureInfo.InvariantCulture) },
+            CurrentValue = photos[0].SourceUrl,
+            SuggestedValue = better?.SourceUrl,
+            Params = parameters,
         };
     }
+
+    private static bool IsBanner(string key) => Banner().IsMatch(Uri.UnescapeDataString(key));
+
+    // Words a portal banner, a logo or a "for sale" card carries in its file name. Image text itself needs the AI.
+    [GeneratedRegex(@"(?:^|[\s_-])(?:olx|banner|logo|watermark|for[\s_-]?sale|for[\s_-]?rent|sold|placeholder|coming[\s_-]?soon)(?:$|[\s_-]|\d)", RegexOptions.IgnoreCase)]
+    private static partial Regex Banner();
 }
 
 /// <summary>
@@ -590,5 +620,7 @@ public static class RealEstateRules
         new DealTypePriceRule(), new PricePerSqmRule(), new InstalmentPriceRule(), new PriceOutlierRule(), new MissingFieldsRule(),
         new TitleFormatRule(), new RefMismatchRule(), new DuplicateRefRule(), new SharedCoverPhotoRule(), new PossiblyOutdatedRule(),
         new NearDuplicateRule(Re.Vertical),
+        new SizeFormatRule(), new KnownTypoRule(), new ContactInTextRule(), new DetailsContradictRule(), new VagueLocationRule(),
+        new StartingPriceRule(), new LanguageMismatchRule(), new PhotoLabelRule(),
     ];
 }

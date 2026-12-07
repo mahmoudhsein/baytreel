@@ -1,4 +1,4 @@
-import type { Impersonation } from './auth'
+import type { Impersonation, MemberRole } from './auth'
 import { ApiError, deleteJson, getJson, postJson, putJson, request } from './client'
 
 export type Product = 'fix' | 'studio' | 'assistant'
@@ -19,7 +19,7 @@ export interface AdminAgency {
 export interface CreateAgencyInput {
   name: string
   slug: string
-  ownerPhoneNumber: string
+  ownerEmail: string
   ownerName?: string
   products: Product[]
 }
@@ -112,6 +112,24 @@ export const listAgencies = () => getJson<AdminAgency[]>('/api/admin/agencies')
 
 export const createAgency = (input: CreateAgencyInput) =>
   postJson<AdminAgency>('/api/admin/agencies', input)
+
+/** Someone added before sign-in moved to email: they can't sign in until an admin gives them an email. */
+export interface UserWithoutEmail {
+  id: string
+  phoneNumber: string | null
+  name: string | null
+  createdAt: string
+  lastSignInAt: string | null
+  agencies: { id: string; name: string; role: MemberRole }[]
+}
+
+export const listUsersWithoutEmail = () =>
+  getJson<UserWithoutEmail[]>('/api/admin/users/without-email')
+
+export const setUserEmail = (userId: string, email: string) =>
+  putJson<{ id: string; email: string; name: string | null }>(`/api/admin/users/${userId}/email`, {
+    email,
+  })
 
 export async function setProduct(
   agencyId: string,

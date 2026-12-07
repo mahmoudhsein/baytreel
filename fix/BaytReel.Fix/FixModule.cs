@@ -4,6 +4,7 @@ using BaytReel.Fix.AiReview;
 using BaytReel.Fix.Data;
 using BaytReel.Fix.Duplicates;
 using BaytReel.Fix.Exports;
+using BaytReel.Fix.Overview;
 using BaytReel.Fix.Proposals;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,7 @@ public static class FixModule
         app.MapExportEndpoints();
         app.MapDuplicateEndpoints();
         app.MapAiReviewEndpoints();
+        app.MapOverviewEndpoints();
         return app;
     }
 }

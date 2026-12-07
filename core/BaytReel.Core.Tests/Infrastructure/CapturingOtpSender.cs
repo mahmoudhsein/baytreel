@@ -10,19 +10,21 @@ public sealed class CapturingOtpSender : IOtpSender
 
     public bool FailDelivery { get; set; }
 
-    public string LastCodeFor(string phoneNumber) =>
-        _lastCodes.TryGetValue(phoneNumber, out var code)
+    public string LastCodeFor(string email) =>
+        _lastCodes.TryGetValue(email, out var code)
             ? code
-            : throw new InvalidOperationException($"No code was sent to {phoneNumber}.");
+            : throw new InvalidOperationException($"No code was sent to {email}.");
 
-    public Task SendAsync(string phoneNumber, string code, string language, CancellationToken cancellationToken)
+    public bool WasSentTo(string email) => _lastCodes.ContainsKey(email);
+
+    public Task SendAsync(string email, string code, string language, CancellationToken cancellationToken)
     {
         if (FailDelivery)
         {
             throw new OtpDeliveryException("Simulated delivery failure.");
         }
 
-        _lastCodes[phoneNumber] = code;
+        _lastCodes[email] = code;
         return Task.CompletedTask;
     }
 }

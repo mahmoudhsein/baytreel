@@ -7,6 +7,8 @@ import { configureAuth } from '@/api/client'
 import type { Me, MemberRole } from '@/api/auth'
 import { useAuthStore } from '@/core/stores/auth'
 import FixQueueView from '../FixQueueView.vue'
+import FixOverviewView from '../FixOverviewView.vue'
+import FixGroupView from '../FixGroupView.vue'
 import FixReviewView from '../FixReviewView.vue'
 import FixExportsView from '../FixExportsView.vue'
 import FixDuplicatesView from '../FixDuplicatesView.vue'
@@ -30,7 +32,7 @@ function signIn(role: MemberRole, extra: Partial<Me> = {}) {
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     me: {
       id: 'u1',
-      phoneNumber: '+96170000101',
+      email: 'person@agency.com',
       name: 'Rana Khoury',
       language: 'en',
       isPlatformAdmin: false,
@@ -125,11 +127,108 @@ const proposal = (
   exported: false,
 })
 
+const emptyOverview = {
+  totals: { listingsChecked: 0, listingsFine: 0, listingsWithIssues: 0, openChanges: 0 },
+  progress: { handled: 0, total: 0, approved: 0, edited: 0, rejected: 0, exported: 0 },
+  kinds: [
+    { kind: 'confirmed', count: 0, groups: 0 },
+    { kind: 'likely', count: 0, groups: 0 },
+    { kind: 'verify', count: 0, groups: 0 },
+  ],
+  groups: [],
+}
+
+const sizeGroup = {
+  checkCode: 'size_format',
+  kind: 'confirmed',
+  severity: 'polish',
+  count: 326,
+  listings: 230,
+  example: {
+    findingId: 'f9',
+    listingId: 'l1',
+    listingRef: 'CD143282',
+    listingTitle: 'Apartment in Batroun',
+    photoUrl: null,
+    field: 'description',
+    currentValue: '175 sqm',
+    suggestedValue: '175 m²',
+    params: { part: 'true', quote: '175 sqm' },
+  },
+  bulk: {
+    mode: 'allowed',
+    unlocked: true,
+    count: 326,
+    sampleDecided: 0,
+    sampleApproved: 0,
+    sampleNeeded: 0,
+  },
+}
+
+const typoGroup = {
+  ...sizeGroup,
+  checkCode: 'ai_typo',
+  kind: 'likely',
+  count: 30,
+  listings: 30,
+  example: {
+    ...sizeGroup.example,
+    field: 'title',
+    currentValue: 'Paint houses',
+    suggestedValue: 'Penthouses',
+  },
+  bulk: {
+    mode: 'after_sample',
+    unlocked: false,
+    count: 30,
+    sampleDecided: 8,
+    sampleApproved: 8,
+    sampleNeeded: 20,
+  },
+}
+
+const vagueGroup = {
+  ...sizeGroup,
+  checkCode: 'vague_location',
+  kind: 'verify',
+  severity: 'missing',
+  count: 16,
+  listings: 16,
+  example: {
+    ...sizeGroup.example,
+    field: 'location',
+    currentValue: 'Other in Batroun',
+    suggestedValue: null,
+    params: { region: 'Batroun' },
+  },
+  bulk: {
+    mode: 'never',
+    unlocked: false,
+    count: 0,
+    sampleDecided: 0,
+    sampleApproved: 0,
+    sampleNeeded: 0,
+  },
+}
+
+const overview = {
+  totals: { listingsChecked: 1240, listingsFine: 860, listingsWithIssues: 380, openChanges: 372 },
+  progress: { handled: 128, total: 500, approved: 100, edited: 8, rejected: 20, exported: 40 },
+  kinds: [
+    { kind: 'confirmed', count: 326, groups: 1 },
+    { kind: 'likely', count: 30, groups: 1 },
+    { kind: 'verify', count: 16, groups: 1 },
+  ],
+  groups: [sizeGroup, typoGroup, vagueGroup],
+}
+
 async function mountView(component: object, path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/fix/review', name: 'fix-queue', component: FixQueueView },
+      { path: '/fix/review', name: 'fix-queue', component: FixOverviewView },
+      { path: '/fix/review/listings', name: 'fix-listings', component: FixQueueView },
+      { path: '/fix/review/issues/:kind/:code', name: 'fix-group', component: FixGroupView },
       { path: '/fix/review/:id', name: 'fix-review', component: FixReviewView },
       { path: '/fix/exports', name: 'fix-exports', component: FixExportsView },
       { path: '/fix/duplicates', name: 'fix-duplicates', component: FixDuplicatesView },
@@ -197,7 +296,7 @@ describe('Fix review', () => {
     answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
       json(200, { ...page, items: [], total: 0 })
 
-    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
 
     expect(wrapper.find('[data-test=summary]').text()).toContain('320')
     const row = wrapper.find('[data-test=queue-l1]')
@@ -239,7 +338,7 @@ describe('Fix review', () => {
       return json(204)
     }
 
-    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
     await wrapper.find('[data-test=kind-confirmed]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
@@ -253,7 +352,7 @@ describe('Fix review', () => {
     await flushPromises()
 
     const post = calls.find((c) => c.key === 'POST /api/fix/bulk-approve')
-    expect(post?.body).toEqual({ code: 'title_format', expectedCount: 312 })
+    expect(post?.body).toEqual({ code: 'title_format', expectedCount: 312, kind: 'confirmed' })
     expect(wrapper.find('[data-test=bulk-done]').text()).toContain('312 fixes approved')
     expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
 
@@ -275,7 +374,7 @@ describe('Fix review', () => {
     answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
     answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () => json(200, empty)
 
-    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
     await wrapper.find('[data-test=kind-confirmed]').trigger('click')
     await wrapper.find('[data-test=check]').setValue('title_format')
     await flushPromises()
@@ -719,11 +818,13 @@ describe('Fix review', () => {
       submittedAt: '2026-12-02T10:01:00Z',
       completedAt: '2026-12-02T11:00:00Z',
     }
+    answers['GET /api/fix/overview'] = () => json(200, emptyOverview)
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
     answers['GET /api/fix/ai-review'] = () => json(200, { latest: done })
     answers['POST /api/fix/ai-review'] = () =>
       json(200, { ...done, id: 'r2', status: 'queued', limit: 25, listings: 0, completedAt: null })
 
-    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
     const card = wrapper.find('[data-test=ai-review]')
     expect(card.find('[data-test=ai-review-status]').text()).toContain(
@@ -765,7 +866,9 @@ describe('Fix review', () => {
         },
       })
 
-    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    answers['GET /api/fix/overview'] = () => json(200, emptyOverview)
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
     expect(wrapper.find('[data-test=ai-review-status]').text()).toContain(
       'monthly AI budget is used up',
@@ -796,7 +899,7 @@ describe('Fix review', () => {
     answers['GET /api/fix/queue?aiReviewed=false&page=1'] = () =>
       json(200, { items: [], total: 0, page: 1, pageSize: 50 })
 
-    const { wrapper } = await mountView(FixQueueView, '/fix/review')
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
 
     expect(wrapper.find('[data-test=queue-l1] [data-test=ai-reviewed-tag]').text()).toBe(
       'AI reviewed',
@@ -806,5 +909,178 @@ describe('Fix review', () => {
     await wrapper.find('[data-test=ai-reviewed]').setValue('no')
     await flushPromises()
     expect(last()!.key).toBe('GET /api/fix/queue?aiReviewed=false&page=1')
+  })
+
+  it('opens the review home with totals, progress and issue groups with an example', async () => {
+    signIn('agent')
+    answers['GET /api/fix/overview'] = () => json(200, overview)
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+
+    const totals = wrapper.find('[data-test=totals]').text()
+    expect(totals).toContain('1,240')
+    expect(totals).toContain('860')
+    expect(wrapper.find('[data-test=progress]').text()).toContain('128 of 500 handled')
+    expect(wrapper.find('[data-test=progress]').text()).toContain('25%')
+    expect(wrapper.find('[data-test=tab-confirmed]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=tab-confirmed]').text()).toContain('326 changes left')
+
+    const card = wrapper.find('[data-test=group-confirmed-size_format]')
+    expect(card.text()).toContain('Size written differently')
+    expect(card.text()).toContain('CD143282')
+    expect(card.text()).toContain('175 sqm')
+    expect(card.text()).toContain('175 m²')
+    expect(card.text()).toContain('in 230 listings')
+    expect(card.find('[data-test=review-size_format]').attributes('href')).toBe(
+      '/fix/review/issues/confirmed/size_format',
+    )
+    expect(card.find('[data-test=see-size_format]').attributes('href')).toBe(
+      '/fix/review/listings?kind=confirmed&code=size_format',
+    )
+    // Approving all is for managers and owners.
+    expect(card.find('[data-test=approve-all-size_format]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=history-empty]').exists()).toBe(true)
+
+    await wrapper.find('[data-test=tab-verify]').trigger('click')
+    const vague = wrapper.find('[data-test=group-verify-vague_location]')
+    expect(vague.text()).toContain('“Other in Batroun”')
+    expect(wrapper.find('[data-test=group-confirmed-size_format]').exists()).toBe(false)
+  })
+
+  it('approves a sure group at once for managers, sending the count and kind, and undoes', async () => {
+    signIn('manager')
+    answers['GET /api/fix/overview'] = () => json(200, overview)
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+    answers['POST /api/fix/bulk-approve'] = () => json(200, { batchId: 'b1', approved: 326 })
+    answers['DELETE /api/fix/bulk/b1'] = () => json(200, { batchId: 'b1', approved: 326 })
+
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+    await wrapper.find('[data-test=approve-all-size_format]').trigger('click')
+    expect(wrapper.find('[data-test=confirm]').text()).toContain('A rule proves each one')
+    await wrapper.find('[data-test=confirm-yes]').trigger('click')
+    await flushPromises()
+
+    expect(calls.find((c) => c.key === 'POST /api/fix/bulk-approve')!.body).toEqual({
+      code: 'size_format',
+      expectedCount: 326,
+      kind: 'confirmed',
+    })
+    expect(wrapper.find('[data-test=bulk-done]').text()).toContain('326 approved')
+    await wrapper.find('[data-test=bulk-undo]').trigger('click')
+    await flushPromises()
+    expect(calls.map((c) => c.key)).toContain('DELETE /api/fix/bulk/b1')
+  })
+
+  it('keeps a likely group one by one until its sample is approved', async () => {
+    signIn('manager')
+    answers['GET /api/fix/overview'] = () => json(200, overview)
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+    await wrapper.find('[data-test=tab-likely]').trigger('click')
+
+    const card = wrapper.find('[data-test=group-likely-ai_typo]')
+    expect(card.find('[data-test=approve-all-ai_typo]').exists()).toBe(false)
+    expect(card.find('[data-test=unlock-hint]').text()).toContain('Decide 12 more one by one')
+    expect(card.find('[data-test=unlock-hint]').text()).toContain('8 of 8 approved so far')
+  })
+
+  it('shows the review history and undoes a decision from it', async () => {
+    signIn('agent')
+    answers['GET /api/fix/overview'] = () => json(200, overview)
+    answers['GET /api/fix/decisions?limit=15'] = () =>
+      json(200, [
+        {
+          findingId: null,
+          batchId: 'b1',
+          listingId: null,
+          listingRef: null,
+          checkCode: 'size_format',
+          status: 'approved',
+          count: 326,
+          newValue: null,
+          decidedByName: 'Maya Saab',
+          decidedAt: '2026-12-07T08:00:00Z',
+          exported: false,
+        },
+        {
+          findingId: 'f1',
+          batchId: null,
+          listingId: 'l1',
+          listingRef: 'RH19950',
+          checkCode: 'title_format',
+          status: 'rejected',
+          count: 1,
+          newValue: null,
+          decidedByName: 'Rana Khoury',
+          decidedAt: '2026-12-07T07:00:00Z',
+          exported: false,
+        },
+      ])
+    answers['DELETE /api/fix/findings/f1/decision'] = () => json(204)
+
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+
+    const bulk = wrapper.find('[data-test=decision-b1]')
+    expect(bulk.text()).toContain('Approved 326 at once')
+    expect(bulk.text()).toContain('Maya Saab')
+    // Agents can't undo a bulk approval, only their own kind of decision.
+    expect(bulk.find('[data-test=undo-b1]').exists()).toBe(false)
+    const single = wrapper.find('[data-test=decision-f1]')
+    expect(single.text()).toContain('Kept as is')
+    expect(single.text()).toContain('RH19950')
+    await single.find('[data-test=undo-f1]').trigger('click')
+    await flushPromises()
+    expect(calls.map((c) => c.key)).toContain('DELETE /api/fix/findings/f1/decision')
+  })
+
+  it('reviews a group one finding at a time and moves on after a decision', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    signIn('agent')
+    const contact = {
+      ...titleFinding,
+      id: 'c1',
+      checkCode: 'contact_in_text',
+      field: 'description',
+      currentValue: 'Call 81••••60',
+      suggestedValue: '',
+      params: { part: 'true', what: 'phone', lines: '1' },
+    }
+    answers[
+      'GET /api/findings?status=open&code=contact_in_text&kind=confirmed&page=1&pageSize=100'
+    ] = () =>
+      json(200, {
+        items: [contact, { ...contact, id: 'c2', listingId: 'l2', listingRef: 'RH2' }],
+        total: 2,
+        page: 1,
+        pageSize: 100,
+      })
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l2'] = () => json(200, { ...listing, id: 'l2', ref: 'RH2' })
+    answers['POST /api/fix/findings/c1/decision'] = () =>
+      json(200, { ...proposal('c1', 'approved', ''), field: 'description' })
+
+    const { wrapper } = await mountView(
+      FixGroupView,
+      '/fix/review/issues/confirmed/contact_in_text',
+    )
+
+    expect(wrapper.find('[data-test=position]').text()).toContain('1 of 2')
+    const card = wrapper.find('[data-test=finding-c1]')
+    expect(card.text()).toContain('phone number')
+    expect(card.text()).toContain('In Description')
+    expect(card.text()).toContain('Remove this text')
+    expect(wrapper.find('[data-test=listing]').text()).toContain('Mar Mikhael')
+
+    await card.find('[data-test=approve]').trigger('click')
+    await flushPromises()
+    vi.advanceTimersByTime(600)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=finding-c2]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=position]').text()).toContain('2 of 2')
+    expect(wrapper.find('[data-test=position]').text()).toContain('1 left')
+    vi.useRealTimers()
   })
 })

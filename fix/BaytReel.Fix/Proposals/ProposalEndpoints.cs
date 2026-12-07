@@ -37,8 +37,11 @@ public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int O
 
 public sealed record QueuePage(IReadOnlyList<QueueItem> Items, int Total, int Page, int PageSize);
 
-/// <summary>Approve every open confirmed rule finding of one check; <c>ExpectedCount</c> is what the reviewer saw.</summary>
-public sealed record BulkApproveRequest(string? Code, int? ExpectedCount);
+/// <summary>
+/// Approve every open finding of one check and kind (confirmed when left out) that <see cref="BulkPolicy"/> allows;
+/// <c>ExpectedCount</c> is what the reviewer saw.
+/// </summary>
+public sealed record BulkApproveRequest(string? Code, int? ExpectedCount, string? Kind = null);
 
 public sealed record BulkApproveResponse(Guid BatchId, int Approved);
 
@@ -55,6 +58,9 @@ public static class FixErrorCodes
 
     /// <summary>No approved fix is waiting for an export.</summary>
     public const string NothingToExport = "nothing_to_export";
+
+    /// <summary>This check can't be approved all at once (verify findings, duplicates), or not yet (a likely check before its sample).</summary>
+    public const string BulkNotAllowed = "bulk_not_allowed";
 
     internal static ProblemHttpResult Exported() =>
         Problems.WithCode(StatusCodes.Status409Conflict, AlreadyExported, "This decision was already exported.");
@@ -326,8 +332,9 @@ public static class ProposalEndpoints
     }
 
     /// <summary>
-    /// Bulk approve (architecture §5): only within one check, only confirmed findings from rules, and
-    /// only as many as the reviewer saw. Managers and up.
+    /// Bulk approve (architecture §5): only within one check and kind, as <see cref="BulkPolicy"/> allows (confirmed rule
+    /// findings; likely findings with a suggestion once a sample was approved one by one), and only as many as the
+    /// reviewer saw. Managers and up.
     /// </summary>
     private static async Task<Results<Ok<BulkApproveResponse>, ValidationProblem, ProblemHttpResult>> BulkApprove(
         BulkApproveRequest request,
@@ -339,27 +346,45 @@ public static class ProposalEndpoints
         CancellationToken cancellationToken)
     {
         var code = request.Code?.Trim();
-        if (string.IsNullOrEmpty(code) || request.ExpectedCount is not > 0)
+        var errors = new Dictionary<string, string[]>();
+        var kind = request.Kind is null ? FindingKind.Confirmed : ParseEnum<FindingKind>(request.Kind, "kind", errors);
+        if (string.IsNullOrEmpty(code))
         {
-            var errors = new Dictionary<string, string[]>();
-            if (string.IsNullOrEmpty(code))
-            {
-                errors["code"] = [ValidationCodes.Required];
-            }
+            errors["code"] = [ValidationCodes.Required];
+        }
 
-            if (request.ExpectedCount is not > 0)
-            {
-                errors["expectedCount"] = [request.ExpectedCount is null ? ValidationCodes.Required : ValidationCodes.OutOfRange];
-            }
+        if (request.ExpectedCount is not > 0)
+        {
+            errors["expectedCount"] = [request.ExpectedCount is null ? ValidationCodes.Required : ValidationCodes.OutOfRange];
+        }
 
+        if (errors.Count > 0)
+        {
             return TypedResults.ValidationProblem(errors);
+        }
+
+        var mode = BulkPolicy.ModeFor(code!, kind!.Value);
+        if (mode == BulkMode.AfterSample)
+        {
+            var sample = await SampleAsync(core, fix, code!, kind.Value, cancellationToken);
+            if (!BulkPolicy.SampleUnlocks(sample.Decided, sample.Approved))
+            {
+                mode = BulkMode.Never;
+            }
+        }
+
+        if (mode == BulkMode.Never)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, FixErrorCodes.BulkNotAllowed, "This check can't be approved all at once.");
         }
 
         var now = time.GetUtcNow();
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
-        var findings = await core.Findings
-            .Where(f => f.Status == FindingStatus.Open && f.Kind == FindingKind.Confirmed && f.Source == FindingSource.Rule && f.CheckCode == code)
-            .ToListAsync(cancellationToken);
+        var matching = core.Findings.Where(f => f.Status == FindingStatus.Open && f.Kind == kind && f.CheckCode == code);
+        matching = kind == FindingKind.Confirmed
+            ? matching.Where(f => f.Source == FindingSource.Rule)
+            : matching.Where(f => f.SuggestedValue != null);
+        var findings = await matching.ToListAsync(cancellationToken);
         if (findings.Count != request.ExpectedCount)
         {
             return Problems.WithCode(StatusCodes.Status409Conflict, FixErrorCodes.CountChanged, "The number of matching findings changed. Look again.");
@@ -389,7 +414,7 @@ public static class ProposalEndpoints
         }
 
         audit.Record(core, "fix.bulk_approved", "fix_batch", batchId.ToString(),
-            after: new { CheckCode = code, Count = findings.Count, FindingIds = ids });
+            after: new { CheckCode = code, Kind = kind, Count = findings.Count, FindingIds = ids });
         await fix.SaveChangesAsync(cancellationToken);
         await core.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -431,6 +456,23 @@ public static class ProposalEndpoints
         await core.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return TypedResults.Ok(new BulkApproveResponse(batchId, proposals.Count));
+    }
+
+    /// <summary>
+    /// One-by-one decisions on findings of this check and kind (not made by a bulk approval), and how many of them
+    /// approved the suggestion as it was. Decisions undone are gone, so they don't count.
+    /// </summary>
+    internal static async Task<(int Decided, int Approved)> SampleAsync(
+        CoreDbContext core, FixDbContext fix, string code, FindingKind kind, CancellationToken cancellationToken)
+    {
+        var findingIds = await core.Findings.AsNoTracking()
+            .Where(f => f.CheckCode == code && f.Kind == kind && f.Status != FindingStatus.Open && f.Status != FindingStatus.Resolved)
+            .Select(f => f.Id).ToListAsync(cancellationToken);
+        var decisions = await fix.Proposals.AsNoTracking()
+            .Where(p => p.BatchId == null && findingIds.Contains(p.FindingId))
+            .GroupBy(p => p.Status).Select(g => new { g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        return (decisions.Sum(d => d.Count), decisions.Where(d => d.Key == ProposalStatus.Approved).Sum(d => d.Count));
     }
 
     internal static async Task<Dictionary<Guid, string?>> NamesAsync(CoreDbContext core, IEnumerable<Guid> userIds, CancellationToken cancellationToken)

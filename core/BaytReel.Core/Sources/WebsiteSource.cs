@@ -578,9 +578,9 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
         }
 
         var photos = config.Fields.TryGetValue("photos", out var photoSelector)
-            ? Read(document, photoSelector with { All = true })
-                .Select(src => Uri.TryCreate(pageUrl, src, out var u) ? u.AbsoluteUri : null)
-                .OfType<string>()
+            ? ReadPhotos(document, photoSelector)
+                .Select(p => (Url: Uri.TryCreate(pageUrl, p.Src, out var u) ? u.AbsoluteUri : null, p.Alt))
+                .Where(p => p.Url is not null)
                 .ToList()
             : [];
 
@@ -596,7 +596,8 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
             PricePeriod = amount is null ? null : dealType == "rent" ? PricePeriod.Monthly : PricePeriod.Total,
             Location = One("location"),
             Attributes = attributes,
-            PhotoUrls = photos,
+            PhotoUrls = photos.Select(p => p.Url!).ToList(),
+            PhotoCaptions = photos.Any(p => p.Alt is not null) ? photos.Select(p => p.Alt).ToList() : null,
         };
     }
 
@@ -629,6 +630,46 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
     {
         using var document = Parser.ParseDocument(html);
         return Read(document, selector);
+    }
+
+    /// <summary>
+    /// The gallery's photos: each element's value as <see cref="Read"/> takes it, with the image's alt text (the element's
+    /// own, or that of the image inside a gallery link), which photo-label checks read.
+    /// </summary>
+    private static List<(string Src, string? Alt)> ReadPhotos(IParentNode document, FieldSelector selector)
+    {
+        IEnumerable<IElement> elements;
+        try
+        {
+            elements = document.QuerySelectorAll(selector.Selector);
+        }
+        catch (DomException)
+        {
+            return [];
+        }
+
+        var photos = new List<(string, string?)>();
+        foreach (var element in elements)
+        {
+            var value = selector.Attribute is not null ? element.GetAttribute(selector.Attribute) : element.TextContent;
+            value = value is null ? null : Whitespace().Replace(value, " ").Trim();
+            if (value is { Length: > 0 } && selector.Pattern is not null)
+            {
+                var match = Regex.Match(value, selector.Pattern, RegexOptions.None, TimeSpan.FromSeconds(1));
+                value = match.Success ? (match.Groups.Count > 1 ? match.Groups[1].Value : match.Value).Trim() : null;
+            }
+
+            if (string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+
+            var image = element.LocalName == "img" ? element : element.QuerySelector("img");
+            var alt = image?.GetAttribute("alt") is { } a ? Whitespace().Replace(a, " ").Trim() : null;
+            photos.Add((value, string.IsNullOrEmpty(alt) ? null : alt));
+        }
+
+        return photos;
     }
 
     private static List<string> Read(IParentNode document, FieldSelector selector)
