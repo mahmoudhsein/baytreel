@@ -70,9 +70,7 @@ const listingsNav: NavItem = { name: 'listings', icon: 'list', labelKey: 'nav.li
 const reviewNav: NavItem = { name: 'fix-queue', icon: 'check', labelKey: 'nav.review' }
 /** The agency's own pages, in menu order. */
 const agencyPages = computed<NavItem[]>(() =>
-  auth.currentAgency
-    ? [listingsNav, ...(agencyStore.has('fix') ? [reviewNav] : [])]
-    : [],
+  auth.currentAgency ? [listingsNav, ...(agencyStore.has('fix') ? [reviewNav] : [])] : [],
 )
 const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
 const settingsNav: NavItem = { name: 'settings-profile', icon: 'gear', labelKey: 'nav.settings' }
@@ -190,12 +188,17 @@ async function signOut() {
             ><template v-if="initials">{{ initials }}</template
             ><AppIcon v-else name="user" small
           /></span>
-          <span class="me-text label">
+          <RouterLink
+            :to="{ name: 'more' }"
+            class="me-text label"
+            :title="t('account.title')"
+            data-test="account-link"
+          >
             <span v-if="auth.me?.name">{{ auth.me.name }}</span>
             <small class="muted"
               ><bdi dir="ltr">{{ auth.me?.email }}</bdi></small
             >
-          </span>
+          </RouterLink>
         </div>
         <div class="row wrap me-actions">
           <LanguageSwitch class="label" />
@@ -332,6 +335,8 @@ async function signOut() {
 }
 
 .me-text {
+  color: inherit;
+  text-decoration: none;
   display: flex;
   flex-direction: column;
   min-width: 0;

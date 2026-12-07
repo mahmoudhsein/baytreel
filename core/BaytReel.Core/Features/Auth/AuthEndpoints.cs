@@ -26,6 +26,9 @@ public sealed record MeResponse(Guid Id, string? Email, string? Name, string Lan
 {
     /// <summary>The admin's open support views (one per agency), listed in the web app's side menu.</summary>
     public IReadOnlyList<ImpersonationResponse> Impersonations { get; init; } = [];
+
+    /// <summary>False until the account has a password (a platform admin who signs in with a code sets one without a current one).</summary>
+    public bool HasPassword { get; init; }
 }
 
 public sealed record MyAgency(Guid Id, string Name, string Slug, MemberRole Role);
@@ -41,14 +44,14 @@ public static class AuthErrorCodes
 }
 
 /// <summary>
-/// Sign-in with a code sent by email. Only people who were added to an agency (or are platform admins)
-/// can sign in, and signing in never creates agency access: a user sees only the agencies they were
-/// added to. An address without an account gets the same answers and limits, but no email, so the
-/// form reveals nothing about who has an account. Sign-in is platform work (it spans agencies), so
-/// it uses the platform role.
+/// Sign-in for platform staff with a code sent by email (agency users sign in with a password, see
+/// <see cref="PasswordEndpoints"/>). Only platform admins and the staging demo get a code; any other address gets
+/// the same answers and limits, but no email, so the form reveals nothing. Sign-in is platform work (it spans
+/// agencies), so it uses the platform role.
 /// </summary>
 public static class AuthEndpoints
 {
+    /// <summary>Per-IP limit on everything under /api/auth (codes, password sign-in, sign-up).</summary>
     public const string OtpRateLimitPolicy = "otp";
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
@@ -57,6 +60,7 @@ public static class AuthEndpoints
         auth.MapPost("/otp/request", RequestOtp).WithName("RequestOtp");
         auth.MapPost("/otp/verify", VerifyOtp).WithName("VerifyOtp");
 
+        app.MapPasswordEndpoints(auth);
         app.MapGet("/api/me", GetMe).WithTags("Auth").RequireAuthorization().WithName("GetMe");
         app.MapSessionEndpoints();
         return app;
@@ -80,10 +84,8 @@ public static class AuthEndpoints
         }
 
         bool hasAccount;
-        await using (var db = platformDb.Create())
-        {
-            hasAccount = admin.IsAdmin(email) || await db.Users.AnyAsync(u => u.Email == email, cancellationToken);
-        }
+        // Codes are only for platform admins (and the demo); agency users sign in with their password.
+        hasAccount = admin.IsAdmin(email);
 
         OtpRequestResult result;
         try
@@ -148,16 +150,23 @@ public static class AuthEndpoints
         }
 
         await using var db = platformDb.Create();
-        // Platform admins get an account on their first sign-in, and so does the demo before its agency exists;
-        // everyone else must have been added to an agency first (no code was ever sent to them otherwise).
+        // Platform admins get an account on their first sign-in, and so does the demo before its agency exists.
+        // Nobody else signs in with a code (none was ever sent to them).
         var user = admin.IsAdmin(email) || demo.IsDemo(email)
             ? await UserDirectory.FindOrCreateAsync(db, email, time, cancellationToken)
-            : await UserDirectory.FindAsync(db, email, cancellationToken);
+            : null;
         if (user is null)
         {
             return Problems.WithCode(StatusCodes.Status400BadRequest, AuthErrorCodes.OtpInvalid, "The code is not correct.");
         }
 
+        return TypedResults.Ok(await StartSessionAsync(db, user, tokens, admin, audit, time, http, cancellationToken));
+    }
+
+    /// <summary>Signs the user in on this device: a new session (audited when the device is new) and its token.</summary>
+    internal static async Task<VerifyOtpResponse> StartSessionAsync(
+        CoreDbContext db, User user, TokenService tokens, AdminAccess admin, AuditLog audit, TimeProvider time, HttpContext http, CancellationToken cancellationToken)
+    {
         var now = time.GetUtcNow();
         user.LastSignInAt = now;
 
@@ -181,7 +190,7 @@ public static class AuthEndpoints
         await db.SaveChangesAsync(cancellationToken);
 
         var token = tokens.CreateFor(user.Id, session.Id, session.ExpiresAt);
-        return TypedResults.Ok(new VerifyOtpResponse(token.Token, token.ExpiresAt, await LoadMeAsync(db, user, admin, now, cancellationToken)));
+        return new VerifyOtpResponse(token.Token, token.ExpiresAt, await LoadMeAsync(db, user, admin, now, cancellationToken));
     }
 
     private static async Task<Results<Ok<MeResponse>, ProblemHttpResult>> GetMe(
@@ -205,6 +214,7 @@ public static class AuthEndpoints
         return new MeResponse(user.Id, user.Email, user.Name, user.Language, isAdmin, agencies)
         {
             Impersonations = isAdmin ? await ImpersonationAccess.ListForAsync(db, user.Id, now, cancellationToken) : [],
+            HasPassword = user.PasswordHash is not null,
         };
     }
 }

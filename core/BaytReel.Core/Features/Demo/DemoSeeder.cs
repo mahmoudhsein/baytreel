@@ -75,7 +75,7 @@ public sealed partial class DemoSeeder(
         var user = await UserDirectory.FindOrCreateAsync(db, email, time, cancellationToken);
         user.Name ??= "Demo user";
 
-        var agency = new Agency { Id = Guid.CreateVersion7(now), Name = settings.AgencyName, Slug = settings.AgencySlug, CreatedAt = now };
+        var agency = new Agency { Id = Guid.CreateVersion7(now), Name = settings.AgencyName, Slug = settings.AgencySlug, SignUpCode = Auth.AgencyCodes.New(settings.AgencySlug), CreatedAt = now };
         db.Agencies.Add(agency);
         db.AgencyProfiles.Add(new AgencyProfile
         {

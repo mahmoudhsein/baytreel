@@ -314,7 +314,11 @@ async function submit() {
                 v-if="row.source.testLimit"
                 class="badge badge-amber"
                 :data-test="`limit-${row.source.id}`"
-                >{{ t('admin.sources.testLimitBadge', { n: formatNumber(row.source.testLimit, locale) }) }}</span
+                >{{
+                  t('admin.sources.testLimitBadge', {
+                    n: formatNumber(row.source.testLimit, locale),
+                  })
+                }}</span
               >
               <span v-if="!row.source.enabled" class="badge">{{
                 t('admin.sources.disabled')

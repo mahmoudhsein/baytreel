@@ -25,6 +25,16 @@ public class User
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? LastSignInAt { get; set; }
+
+    /// <summary>The password hash (<see cref="Auth.PasswordHasher"/>); null for an account that has none yet (platform
+    /// admins, who can still sign in with an emailed code, and people from before passwords).</summary>
+    public string? PasswordHash { get; set; }
+
+    /// <summary>Wrong passwords in a row since the last good one or lockout.</summary>
+    public int FailedSignIns { get; set; }
+
+    /// <summary>Password sign-in is refused until then after too many wrong passwords.</summary>
+    public DateTimeOffset? LockedUntil { get; set; }
 }
 
 public class UserConfiguration : IEntityTypeConfiguration<User>
@@ -36,6 +46,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(u => u.PhoneNumber).IsUnique();
         builder.Property(u => u.PhoneNumber).HasMaxLength(16);
         builder.Property(u => u.Name).HasMaxLength(120);
+        builder.Property(u => u.PasswordHash).HasMaxLength(200);
         builder.Property(u => u.Language).HasMaxLength(2);
     }
 }

@@ -85,9 +85,13 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OtherEmails_StillGetARealCode()
+    public async Task TheDemoSignsInWithItsCodeAsThePassword_AndAdminsStillGetARealCode()
     {
-        var email = await _factory.CreateUserAsync();
+        var demo = await (await _factory.CreateClient().PasswordSignInAsync(_email, Code)).Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options);
+        Assert.False(demo!.Me.IsPlatformAdmin);
+        await (await _factory.CreateClient().PasswordSignInAsync(_email, "135791")).AssertProblemAsync(HttpStatusCode.BadRequest, PasswordErrorCodes.InvalidCredentials);
+
+        var email = _factory.AdminEmail;
         var client = _factory.CreateClient();
         Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(email)).StatusCode);
         await (await client.VerifyOtpAsync(email, Code)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);

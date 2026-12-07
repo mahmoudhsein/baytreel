@@ -27,17 +27,31 @@ public class AuthTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task RequestOtp_NormalizesTheEmail_AndEmailsTheCode()
+    public async Task RequestOtp_NormalizesTheEmail_AndEmailsAPlatformAdminTheCode()
     {
-        var email = await _factory.CreateUserAsync();
+        await using var factory = fixture.CreateFactory();
+        var email = factory.AdminEmail;
 
-        var response = await _factory.CreateClient().RequestOtpAsync("  " + email.ToUpperInvariant() + " ");
+        var response = await factory.CreateClient().RequestOtpAsync("  " + email.ToUpperInvariant() + " ");
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<RequestOtpResponse>();
         Assert.Equal(email, body!.Email);
         Assert.Equal(300, body.ExpiresInSeconds);
-        Assert.True(_factory.OtpSender.WasSentTo(email));
+        Assert.True(factory.OtpSender.WasSentTo(email));
+    }
+
+    [Fact]
+    public async Task AgencyUsers_GetNoCode_TheySignInWithTheirPassword()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var client = _factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(agency.OwnerEmail)).StatusCode);
+        Assert.False(_factory.OtpSender.WasSentTo(agency.OwnerEmail));
+        var signIn = await (await client.PasswordSignInAsync(" " + agency.OwnerEmail.ToUpperInvariant())).Content
+            .ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options);
+        Assert.Equal(agency.Id, Assert.Single(signIn!.Me.Agencies).Id);
     }
 
     [Fact]
@@ -83,26 +97,108 @@ public class AuthTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task SignIn_AddedUser_SignsInWithTheEmailTheAdminTyped()
+    public async Task SignUp_WithTheAgencyCode_JoinsItAsStaff_AndSignsIn()
     {
         var agency = await _factory.CreateAgencyAsync();
+        var client = _factory.CreateClient();
         var email = TestEmails.Next();
-        var admin = await _factory.AdminClientAsync();
-        (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/users", new { email = email.ToUpperInvariant() }))
-            .EnsureSuccessStatusCode();
 
-        var signIn = await _factory.CreateClient().SignInAsync(_factory, email);
+        var response = await client.PostAsJsonAsync("/api/auth/sign-up",
+            new { agencyCode = agency.Code, email = email.ToUpperInvariant(), password = TestClients.Password, name = " Rana ", language = "ar" });
 
-        Assert.Equal(agency.Id, Assert.Single(signIn.Me.Agencies).Id);
+        response.EnsureSuccessStatusCode();
+        var signUp = (await response.Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!;
+        Assert.Equal((email, "Rana", "ar"), (signUp.Me.Email, signUp.Me.Name, signUp.Me.Language));
+        var mine = Assert.Single(signUp.Me.Agencies);
+        Assert.Equal((agency.Id, Tenancy.MemberRole.Staff), (mine.Id, mine.Role));
+        // Joining twice says to sign in instead.
+        await (await client.SignUpAsync(agency.Code, email, "Rana")).AssertProblemAsync(HttpStatusCode.Conflict, Features.Members.MemberErrorCodes.AlreadyMember);
+    }
+
+    [Fact]
+    public async Task SignUp_ChecksEveryField()
+    {
+        var response = await _factory.CreateClient().PostAsJsonAsync("/api/auth/sign-up", new { agencyCode = " ", email = "nope", password = "short", name = "" });
+
+        await response.AssertValidationErrorAsync("agencyCode", ValidationCodes.Required);
+        await response.AssertValidationErrorAsync("email", ValidationCodes.InvalidEmail);
+        await response.AssertValidationErrorAsync("password", ValidationCodes.TooShort);
+        await response.AssertValidationErrorAsync("name", ValidationCodes.Required);
+        await (await _factory.CreateClient().SignUpAsync("NOPE-222222", TestEmails.Next(), "X"))
+            .AssertProblemAsync(HttpStatusCode.BadRequest, PasswordErrorCodes.AgencyCodeInvalid);
+    }
+
+    [Fact]
+    public async Task SignUp_NeverTakesOverAnExistingAccount_OrAnAdminsEmail()
+    {
+        var first = await _factory.CreateAgencyAsync();
+        var second = await _factory.CreateAgencyAsync();
+        var client = _factory.CreateClient();
+
+        // Someone else's email: only with that account's password does it join a second agency.
+        await (await client.SignUpAsync(second.Code, first.OwnerEmail, "Impostor", "another long password"))
+            .AssertProblemAsync(HttpStatusCode.Conflict, PasswordErrorCodes.EmailTaken);
+        var joined = await (await client.SignUpAsync(second.Code, first.OwnerEmail, "Owner")).Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options);
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), joined!.Me.Agencies.Select(a => a.Id).Order());
+
+        // A platform admin's address comes from configuration and can't be claimed with an agency code.
+        await (await client.SignUpAsync(first.Code, _factory.AdminEmail, "Admin")).AssertProblemAsync(HttpStatusCode.Conflict, PasswordErrorCodes.EmailTaken);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        Assert.False(await db.Memberships.AnyAsync(m => m.AgencyId == first.Id && m.User!.Email == _factory.AdminEmail));
+    }
+
+    [Fact]
+    public async Task SignIn_AWrongPasswordAndAnUnknownEmail_GetTheSameAnswer_AndTooManyLockTheAccount()
+    {
+        await using var factory = fixture.CreateFactory();
+        var email = await factory.CreateUserAsync();
+        var client = factory.CreateClient();
+
+        await (await client.PasswordSignInAsync(TestEmails.Next())).AssertProblemAsync(HttpStatusCode.BadRequest, PasswordErrorCodes.InvalidCredentials);
+        await (await client.PostAsJsonAsync("/api/auth/sign-in", new { email, password = "" })).AssertValidationErrorAsync("password", ValidationCodes.Required);
+        for (var i = 0; i < 5; i++)
+        {
+            await (await client.PasswordSignInAsync(email, "wrong password " + i)).AssertProblemAsync(HttpStatusCode.BadRequest, PasswordErrorCodes.InvalidCredentials);
+        }
+
+        // Locked: even the right password waits.
+        var locked = await client.PasswordSignInAsync(email);
+        await locked.AssertProblemAsync(HttpStatusCode.TooManyRequests, PasswordErrorCodes.SignInLocked);
+        Assert.Equal("900", locked.Headers.GetValues("Retry-After").Single());
+
+        factory.Time.Advance(TimeSpan.FromMinutes(16));
+        (await client.PasswordSignInAsync(email)).EnsureSuccessStatusCode();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        Assert.True(await db.AuditLog.AnyAsync(a => a.Action == "auth.sign_in_locked"));
+        Assert.StartsWith("pbkdf2-sha256$1000$", await db.Users.Where(u => u.Email == email).Select(u => u.PasswordHash).SingleAsync());
+    }
+
+    [Fact]
+    public async Task APlatformAdmin_SetsAPasswordOnce_AndThenSignsInWithIt()
+    {
+        await using var factory = fixture.CreateFactory();
+        var admin = await factory.AdminClientAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync("/api/me/password", new { newPassword = "admin long password" })).StatusCode);
+        var signIn = await (await factory.CreateClient().PasswordSignInAsync(factory.AdminEmail, "admin long password")).Content
+            .ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options);
+        Assert.True(signIn!.Me.IsPlatformAdmin);
+        // From then on the current password is needed to change it.
+        await (await admin.PutAsJsonAsync("/api/me/password", new { newPassword = "another long password" }))
+            .AssertValidationErrorAsync("currentPassword", ValidationCodes.NotAllowed);
     }
 
     [Fact]
     public async Task SignIn_WrongCode_IsRejected_AndCodeIsSingleUse()
     {
-        var client = _factory.CreateClient();
-        var email = await _factory.CreateUserAsync();
+        await using var factory = fixture.CreateFactory();
+        var client = factory.CreateClient();
+        var email = factory.AdminEmail;
         (await client.RequestOtpAsync(email)).EnsureSuccessStatusCode();
-        var code = _factory.OtpSender.LastCodeFor(email);
+        var code = factory.OtpSender.LastCodeFor(email);
         var wrong = code == "000000" ? "111111" : "000000";
 
         await (await client.VerifyOtpAsync(email, wrong)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
@@ -115,7 +211,7 @@ public class AuthTests(ApiFixture fixture)
     {
         await using var factory = fixture.CreateFactory();
         var client = factory.CreateClient();
-        var email = await factory.CreateUserAsync();
+        var email = factory.AdminEmail;
         (await client.RequestOtpAsync(email)).EnsureSuccessStatusCode();
 
         factory.Time.Advance(TimeSpan.FromMinutes(6));

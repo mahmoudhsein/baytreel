@@ -16,6 +16,8 @@ export interface AdminAgency {
   openFindings: number
   /** How many users the agency may have; null means no limit. */
   maxUsers?: number | null
+  /** The code people type to join the agency when they create their account. */
+  signUpCode?: string | null
 }
 
 /** One of an agency's users. Everyone is staff; only a platform admin adds or removes them. */
@@ -33,12 +35,12 @@ export interface AgencyUsers {
   users: AgencyUser[]
 }
 
+/** An agency starts with no users: its people create their accounts with its code. */
 export interface CreateAgencyInput {
   name: string
   slug: string
-  ownerEmail: string
-  ownerName?: string
   products: Product[]
+  maxUsers?: number | null
 }
 
 export interface SyncRun {
@@ -131,8 +133,13 @@ const usersUrl = (agencyId: string) => `/api/admin/agencies/${agencyId}/users`
 
 export const getAgencyUsers = (agencyId: string) => getJson<AgencyUsers>(usersUrl(agencyId))
 
-export const addAgencyUser = (agencyId: string, input: { email: string; displayName?: string }) =>
-  postJson<AgencyUser>(usersUrl(agencyId), input)
+/** A temporary password for someone who forgot theirs; their sessions end. Shown once. */
+export const resetUserPassword = (agencyId: string, id: string) =>
+  postJson<{ temporaryPassword: string }>(`${usersUrl(agencyId)}/${id}/password`, {})
+
+/** Replaces the agency's code; the old one stops working. */
+export const newAgencyCode = (agencyId: string) =>
+  postJson<{ signUpCode: string }>(`/api/admin/agencies/${agencyId}/code`, {})
 
 export const renameAgencyUser = (agencyId: string, id: string, displayName: string) =>
   putJson<AgencyUser>(`${usersUrl(agencyId)}/${id}`, { displayName })

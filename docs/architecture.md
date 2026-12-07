@@ -186,7 +186,34 @@ flowchart LR
 
 ### 4.2 Accounts and sign-in
 
-- Sign-in with a one-time code sent by **email** (decided Dec 2026: agencies trust a work email
+- **Email and password, with an agency code (decided Dec 7, 2026; replaces the emailed code for
+  agency users).** The platform admin creates the agency (no users yet) and gets its code, four
+  letters of its link name and six random characters without look-alikes (`AgencyCodes`, like
+  `CEDA-7K4Q9M`; `agencies.sign_up_code`, unique). Each person at the agency creates their own
+  account at `/sign-in` → "Create your account" with the code, their name, work email and a password
+  (`POST /api/auth/sign-up`): they join as staff and are signed in. The code is typed in any case,
+  spaces ignored; a wrong one answers `agency_code_invalid`. An email that already has an account
+  joins a second agency only with that account's password (otherwise 409 `email_taken`), so a code
+  never lets anyone take over an account; platform admins' and the demo's emails can never sign up.
+  Sign-in is `POST /api/auth/sign-in` (email, password); a wrong password and an unknown email get
+  the same 400 `invalid_credentials` and take as long (a dummy hash is checked). Five wrong passwords
+  in a row lock password sign-in for 15 minutes (429 `sign_in_locked` with Retry-After, audited);
+  everything under `/api/auth` is also limited per IP (`Otp:IpPermitLimit` per `Otp:IpWindow`).
+  Passwords are 10 to 128 characters, hashed with PBKDF2-SHA256, 600,000 iterations, a 16-byte salt
+  per password (`PasswordHasher`, `Auth:Password:*`; older hashes are upgraded at sign-in) and never
+  logged. There is no email reset and no email service for agency users: someone who forgot their
+  password asks BaytReel, and the admin's users panel gives a temporary password (12 characters,
+  shown once, `POST /api/admin/agencies/{id}/users/{membershipId}/password`, ends their sessions,
+  audited); they change it under Your account (`PUT /api/me/password`, current password needed).
+  The admin can replace the code (`POST /api/admin/agencies/{id}/code`, audited without the code):
+  the old one stops working and people already in keep their access. People who signed in with an
+  emailed code before Dec 7 get a temporary password the same way; migration `PasswordSignIn` gave
+  every existing agency a code. The staging demo signs in with its fixed code as the password.
+- **Platform staff** (`Admin:Emails`) still sign in with a one-time code sent by email ("BaytReel
+  staff: sign in with an email code" under the form), as below, and can set a password under Your
+  account (no current one needed the first time) to use the password form instead. Codes go only to
+  platform admins and the demo; any other address gets the same answer and no email.
+- *Earlier (Dec 2026 to Dec 7):* sign-in with a one-time code sent by **email** (decided Dec 2026: agencies trust a work email
   more than a WhatsApp number, and staff already share work addresses). The flow is the one ported
   from homereel, with email as the channel: a 6-digit code, hashed (HMAC), single use, 5 minutes,
   5 attempts, rate-limited per address and per IP; no passwords. Addresses are normalized
@@ -196,11 +223,10 @@ flowchart LR
   or tracking) or the `Log` sender in Development. Without `Email:Host` the API still starts and
   every code answers `otp_delivery_failed`, so a new environment is usable (demo, open sessions)
   before its mail provider is set.
-- **Only known addresses get a code.** A code is emailed only to someone an agency added (or a
-  platform admin in `Admin:Emails`); any other address gets the same 202 answer and the same resend
-  limits but no email, and can't sign in, so the form neither reveals who has an account nor sends
-  mail to strangers. Platform admins and the demo get their account on first sign-in; everyone else
-  is created when a platform admin adds them.
+- **Only staff addresses get a code.** A code is emailed only to a platform admin in
+  `Admin:Emails`; any other address gets the same 202 answer and the same resend limits but no
+  email, so the form neither reveals who has an account nor sends mail to strangers. Platform admins
+  and the demo get their account on first sign-in; everyone else creates theirs with an agency code.
 - **User** (a sign-in email, name, language) ↔ **Membership** (user, agency, role) ↔ **Agency**. One
   person can belong to several agencies and picks one after sign-in. `users.phone_number` is kept
   (nullable, no longer used to sign in) only for accounts created by phone sign-in.
@@ -228,19 +254,21 @@ flowchart LR
   in its settings (for example "two letters then digits, letters = agent") or none; when set, Fix
   can split exports per agent and Assistant can route by listing owner (§7.4). Agencies whose REFs
   carry no meaning simply leave it empty.
-- **Only the platform admin manages users.** The agency side has no team page. The admin creates
-  the agency with its first user and adds, renames and removes users by work email on /admin
-  (`/api/admin/agencies/{id}/users`: GET, POST, PUT `{id}`, DELETE `{id}`; the last user can't be
-  removed, 409 `last_member`; audited with `byPlatformAdmin`). BaytReel sends no invitation email:
-  the admin tells the person, who signs in with a code sent to that address. No automated outbound
-  messages beyond sign-in codes and Assistant templates.
+- **People join with the code; only the platform admin manages users.** The agency side has no team
+  page and no "Add member". The admin's users panel on /admin (`/api/admin/agencies/{id}/users`:
+  GET, PUT `{id}` to rename, DELETE `{id}` to remove and free the place, POST `{id}/password`)
+  shows the code with Copy and New code, "N of limit users", and each user; every change is audited
+  with `byPlatformAdmin`. BaytReel sends no invitation email: the admin shares the code (a link
+  `/sign-in?code=…` opens the form with it filled in). No automated outbound messages beyond staff
+  sign-in codes and Assistant templates.
 - **User limit per agency.** The admin sets how many users an agency may have
   (`agencies.max_users`, `PUT /api/admin/agencies/{id}/users/limit`, null for no limit, audited as
-  `admin.user_limit_set`). Past the limit nobody more can be added (409 `user_limit_reached`), so
-  nobody more gets in; the limit can't go below the users there are (409 `user_limit_below_users`).
-  The admin's agency table shows users as "2 / 3". The count may later set the subscription price;
-  no pricing is built for it yet. *Open:* whether agency users may add colleagues themselves up to
-  the limit (for now only the admin adds).
+  `admin.user_limit_set`; also settable when creating the agency). A sign-up past the limit is
+  refused (409 `user_limit_reached`, no account is created), so the fourth person of a three-user
+  agency can't get in; the agency row is locked during sign-up so two people can't both take the
+  last place. The limit can't go below the users there are (409 `user_limit_below_users`); removing
+  someone frees their place. The admin's agency table shows users as "2 / 3". The count may later
+  set the subscription price; no pricing is built for it yet.
 *Choose agency (Dec 7):* someone in more than one agency picks one after signing in (web
 `/choose-agency`, keeping where they were heading); the choice is remembered on the device and
 changed from "Switch agency" in the side menu or "Your other agencies" on Today. The API still takes
@@ -1090,7 +1118,7 @@ Phase 0 is cut down to what Fix needs; anything only Studio or Assistant uses is
 | Phase | Scope | Done when |
 | --- | --- | --- |
 | **0a Extraction check** (days, before the platform) | Read a sample of the pilot agency's site (a few hundred listings) with the generic adapter config; measure field coverage, REF format, price formats, photo URLs | We know the site can be read reliably, or we know to ask for a CSV |
-| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, sign-in OTP (WhatsApp, moved to email in Dec 2026, §4.2); RLS tenancy; products per agency; agency profile (basic); job queue + scheduler; AI service with cost caps and call ledger; object storage; listing model + vertical schema (real estate); website source with completeness checks, source health and SSRF protection; nightly sync; shared rule checks; admin page; security items marked 0 (§9) | The pilot agency's listings synced nightly with versions and rule findings, source health green, leak tests passing |
+| **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, sign-in OTP (WhatsApp, moved to email in Dec 2026, then to email and password with an agency code on Dec 7, §4.2); RLS tenancy; products per agency; agency profile (basic); job queue + scheduler; AI service with cost caps and call ledger; object storage; listing model + vertical schema (real estate); website source with completeness checks, source health and SSRF protection; nightly sync; shared rule checks; admin page; security items marked 0 (§9) | The pilot agency's listings synced nightly with versions and rule findings, source health green, leak tests passing |
 | **1 Fix** | AI review (batches), basic near-duplicates (structured + photo hashes + trigram), Fix engagements/runs, review screen with finding kinds, export, verification, summary report, quote calculator; CSV/XLSX upload as an optional source | The pilot agency completes a cleanup: findings reviewed, export delivered, applied fixes verified by the next sync. First revenue |
 | **2 Studio** | Inbound email + notes → drafts → checks → approve → export; agency profile (voice, templates); feature tagging; file scanning; social studio (posts, plan, browser reels) | Agents create real listings from email and staff approve them; first subscriptions |
 | **2b Documents** | Lawyer-reviewed or agency templates, versioned documents, approval status | An agency produces a real reservation or lease from a listing |

@@ -27,18 +27,18 @@ const errorKey = ref<string | null>(null)
 const form = reactive({
   name: '',
   slug: '',
-  ownerEmail: '',
-  ownerName: '',
+  maxUsers: '' as string | number,
   products: ['fix'] as Product[],
 })
 const formErrors = ref<Record<string, string>>({})
 const saving = ref(false)
-const createdNotice = ref(false)
+/** The new agency's name and code, to pass on to its people. */
+const createdNotice = ref<{ name: string; code: string | null } | null>(null)
 /** The new-agency form stays closed until asked for, so the page leads with the agencies. */
 const creating = ref(false)
 
 function openCreate() {
-  createdNotice.value = false
+  createdNotice.value = null
   formErrors.value = {}
   creating.value = true
 }
@@ -151,17 +151,17 @@ async function submit() {
   saving.value = true
   formErrors.value = {}
   errorKey.value = null
-  createdNotice.value = false
+  createdNotice.value = null
   try {
-    await createAgency({ ...form, ownerName: form.ownerName.trim() || undefined })
-    Object.assign(form, {
-      name: '',
-      slug: '',
-      ownerEmail: '',
-      ownerName: '',
-      products: ['fix'],
+    const limit = String(form.maxUsers).trim()
+    const created = await createAgency({
+      name: form.name,
+      slug: form.slug,
+      products: form.products,
+      maxUsers: limit === '' ? null : Number(limit),
     })
-    createdNotice.value = true
+    Object.assign(form, { name: '', slug: '', maxUsers: '', products: ['fix'] })
+    createdNotice.value = { name: created.name, code: created.signUpCode ?? null }
     creating.value = false
     await load()
   } catch (error) {
@@ -293,6 +293,8 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
       v-if="usersAgency"
       :agency-id="usersAgency.id"
       :agency-name="usersAgency.name"
+      :code="usersAgency.signUpCode ?? null"
+      @code="(code) => usersAgency && (usersAgency.signUpCode = code)"
       @changed="usersChanged"
       @close="usersFor = null"
     />
@@ -377,7 +379,8 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
     </p>
 
     <p v-if="createdNotice" class="banner banner-ok" data-test="agency-created">
-      {{ t('admin.agencies.created') }}
+      {{ t('admin.agencies.created', { name: createdNotice.name }) }}
+      <bdi v-if="createdNotice.code" dir="ltr" class="code">{{ createdNotice.code }}</bdi>
     </p>
     <div v-if="!creating">
       <button
@@ -415,25 +418,20 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
           <p v-if="formErrors.slug" class="error-text">{{ t(formErrors.slug) }}</p>
         </div>
         <div class="field">
-          <label for="agency-owner-email">{{ t('admin.agencies.ownerEmail') }}</label>
+          <label for="agency-max-users">{{ t('admin.users.limit') }}</label>
           <input
-            id="agency-owner-email"
-            v-model="form.ownerEmail"
+            id="agency-max-users"
+            v-model="form.maxUsers"
             class="input"
-            type="email"
+            type="number"
+            min="1"
+            inputmode="numeric"
             dir="ltr"
-            autocapitalize="none"
-            spellcheck="false"
-            :aria-invalid="!!formErrors.ownerEmail"
-            data-test="owner-email"
+            :aria-invalid="!!formErrors.maxUsers"
+            data-test="agency-max-users"
           />
-          <p v-if="formErrors.ownerEmail" class="error-text">
-            {{ t(formErrors.ownerEmail) }}
-          </p>
-        </div>
-        <div class="field">
-          <label for="agency-owner-name">{{ t('admin.agencies.ownerName') }}</label>
-          <input id="agency-owner-name" v-model="form.ownerName" class="input" />
+          <p class="hint">{{ t('admin.users.limitHint') }}</p>
+          <p v-if="formErrors.maxUsers" class="error-text">{{ t(formErrors.maxUsers) }}</p>
         </div>
       </div>
       <fieldset class="products">
@@ -461,6 +459,12 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
 </template>
 
 <style scoped>
+.code {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin-inline-start: 6px;
+}
+
 .agency-name {
   display: flex;
   flex-direction: column;

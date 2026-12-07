@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Admin;
+using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
@@ -68,7 +69,13 @@ public class AdminUserTests(ApiFixture fixture)
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         Assert.Equal(email, (await set.Content.ReadFromJsonAsync<AdminUserResponse>(JsonDefaults.Options))!.Email);
 
-        var signIn = await _factory.CreateClient().SignInAsync(_factory, email);
+        // They also need a password (sign-in moved on to passwords): the admin gives a temporary one.
+        var users = await admin.GetFromJsonAsync<AgencyUsersResponse>($"/api/admin/agencies/{agency.Id}/users", JsonDefaults.Options);
+        var membership = users!.Users.Single(u => u.UserId == legacy.Id);
+        var reset = await (await admin.PostAsync($"/api/admin/agencies/{agency.Id}/users/{membership.Id}/password", null)).Content
+            .ReadFromJsonAsync<TemporaryPasswordResponse>(JsonDefaults.Options);
+        var signIn = (await (await _factory.CreateClient().PasswordSignInAsync(email, reset!.TemporaryPassword)).Content
+            .ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!;
         Assert.Equal(legacy.Id, signIn.Me.Id);
         var mine = Assert.Single(signIn.Me.Agencies);
         Assert.Equal((agency.Id, MemberRole.Staff), (mine.Id, mine.Role));

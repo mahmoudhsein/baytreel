@@ -22,6 +22,7 @@ const agency = {
   createdAt: '2026-11-30T10:00:00Z',
   activeListings: 8595,
   openFindings: 412,
+  signUpCode: 'PILO-7K4Q9M',
 }
 
 const source = {
@@ -170,6 +171,14 @@ function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
         role: 'staff',
         createdAt: '2026-11-30T10:00:00Z',
       },
+      {
+        id: 'm2',
+        userId: 'u2',
+        email: 'rana@pilot.example',
+        displayName: 'Rana' as string | null,
+        role: 'staff',
+        createdAt: '2026-12-01T10:00:00Z',
+      },
     ],
   }
   return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url, init) => {
@@ -178,21 +187,10 @@ function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
     if (init?.body && typeof init.body === 'string') bodies[key] = JSON.parse(init.body)
     if (key === 'GET /api/admin/agencies/a1/fix') return Promise.resolve(json(200, fix))
     if (key === 'GET /api/admin/agencies/a1/users') return Promise.resolve(json(200, users))
-    if (key === 'POST /api/admin/agencies/a1/users') {
-      const body = JSON.parse(String(init?.body)) as { email: string; displayName?: string }
-      if (users.maxUsers !== null && users.users.length >= users.maxUsers)
-        return Promise.resolve(json(409, { errorCode: 'user_limit_reached' }))
-      const user = {
-        id: `m${users.users.length + 1}`,
-        userId: `u${users.users.length + 1}`,
-        email: body.email,
-        displayName: body.displayName ?? null,
-        role: 'staff',
-        createdAt: '2026-12-07T10:00:00Z',
-      }
-      users.users.push(user)
-      return Promise.resolve(json(201, user))
-    }
+    if (key === 'POST /api/admin/agencies/a1/users/m2/password')
+      return Promise.resolve(json(200, { temporaryPassword: 'K7M2Q9XRT4PZ' }))
+    if (key === 'POST /api/admin/agencies/a1/code')
+      return Promise.resolve(json(200, { signUpCode: 'PILO-NEW222' }))
     if (key === 'PUT /api/admin/agencies/a1/users/limit') {
       const { maxUsers } = JSON.parse(String(init?.body)) as { maxUsers: number | null }
       if (maxUsers !== null && maxUsers < users.users.length)
@@ -218,10 +216,12 @@ function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
     }
     if (key === 'GET /api/admin/agencies') return Promise.resolve(json(200, [agency]))
     if (key === 'POST /api/admin/agencies') {
-      const body = JSON.parse(String(init?.body)) as { ownerEmail: string }
-      if (!body.ownerEmail.includes('@'))
-        return Promise.resolve(json(400, { errors: { ownerEmail: ['invalid_email'] } }))
-      return Promise.resolve(json(201, agency))
+      const body = JSON.parse(String(init?.body)) as { name: string; maxUsers: number | null }
+      if (body.maxUsers !== null && body.maxUsers < 1)
+        return Promise.resolve(json(400, { errors: { maxUsers: ['out_of_range'] } }))
+      return Promise.resolve(
+        json(201, { ...agency, id: 'a2', name: body.name, members: 0, signUpCode: 'NEWA-7K4Q9M' }),
+      )
     }
     if (key === 'GET /api/admin/users/without-email')
       return Promise.resolve(json(200, withoutEmail))
@@ -565,25 +565,32 @@ describe('AdminView', () => {
     expect(wrapper.find('[data-test=open-create-agency]').exists()).toBe(true)
   })
 
-  it("creates an agency with its owner's email", async () => {
+  it('creates an agency with a user limit and shows the code its people join with', async () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.find('[data-test=open-create-agency]').trigger('click')
 
     const form = wrapper.find('[data-test=create-agency]')
+    expect(form.find('[data-test=owner-email]').exists()).toBe(false)
     await form.find('#agency-name').setValue('New agency')
     await form.find('#agency-slug').setValue('new-agency')
-    const owner = form.find('[data-test=owner-email]')
-    expect(owner.attributes('type')).toBe('email')
-    await owner.setValue('owner')
+    await form.find('[data-test=agency-max-users]').setValue('0')
     await form.trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('Enter an email address such as name@agency.com.')
+    expect(wrapper.text()).toContain('Out of range.')
 
-    await wrapper.find('[data-test=owner-email]').setValue('owner@agency.com')
+    await wrapper.find('[data-test=agency-max-users]').setValue('3')
     await wrapper.find('[data-test=create-agency]').trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('The owner can sign in with their email.')
+    expect(bodies['POST /api/admin/agencies']).toEqual({
+      name: 'New agency',
+      slug: 'new-agency',
+      products: ['fix'],
+      maxUsers: 3,
+    })
+    const created = wrapper.find('[data-test=agency-created]')
+    expect(created.text()).toContain('New agency was created')
+    expect(created.text()).toContain('NEWA-7K4Q9M')
   })
 
   it('shows nothing about sign-in emails once everyone has one', async () => {
@@ -647,7 +654,7 @@ describe('AdminView', () => {
     expect(wrapper.find('[data-test=support-started]').exists()).toBe(true)
   })
 
-  it("adds an agency's users up to the limit the admin sets, and removes one", async () => {
+  it('shows the agency code and its users against the limit, resets a password and frees a place', async () => {
     const calls: string[] = []
     vi.stubGlobal('fetch', fakeApi(calls))
     const wrapper = mountView()
@@ -657,21 +664,10 @@ describe('AdminView', () => {
     await wrapper.find('[data-test=users-a1]').trigger('click')
     await flushPromises()
     const panel = () => wrapper.find('[data-test=agency-users]')
-    expect(panel().find('[data-test=users-count]').text()).toBe('1 user')
+    expect(panel().find('[data-test=agency-code-value]').text()).toBe('PILO-7K4Q9M')
+    expect(panel().find('[data-test=users-count]').text()).toBe('2 users')
     expect(panel().find('[data-test=user-m1]').text()).toContain('owner@pilot.example')
-    expect(panel().find('[data-test=remove-m1]').exists()).toBe(false) // an agency keeps one user
-
-    await panel().find('[data-test=add-user-email]').setValue('rana@pilot.example')
-    await panel().find('[data-test=add-user-name]').setValue('Rana')
-    await panel().find('[data-test=add-user]').trigger('submit')
-    await flushPromises()
-    expect(bodies['POST /api/admin/agencies/a1/users']).toEqual({
-      email: 'rana@pilot.example',
-      displayName: 'Rana',
-    })
-    expect(panel().find('[data-test=users-notice]').text()).toBe(
-      'rana@pilot.example can now sign in.',
-    )
+    expect(panel().find('[data-test=add-user]').exists()).toBe(false) // people join with the code
 
     await panel().find('[data-test=user-limit-input]').setValue('1')
     await panel().find('[data-test=user-limit]').trigger('submit')
@@ -684,17 +680,26 @@ describe('AdminView', () => {
     expect(bodies['PUT /api/admin/agencies/a1/users/limit']).toEqual({ maxUsers: 2 })
     expect(panel().find('[data-test=users-count]').text()).toBe('2 of 2 users')
     expect(wrapper.find('[data-test=users-count-a1]').text()).toBe('2 / 2')
-    // At the limit nobody more can be added.
-    expect(panel().find('[data-test=add-user]').exists()).toBe(false)
     expect(panel().find('[data-test=users-full]').exists()).toBe(true)
 
+    await panel().find('[data-test=reset-m2]').trigger('click')
+    expect(calls).not.toContain('POST /api/admin/agencies/a1/users/m2/password')
+    await panel().find('[data-test=reset-confirm-m2]').trigger('click')
+    await flushPromises()
+    expect(panel().find('[data-test=temporary-password]').text()).toContain('K7M2Q9XRT4PZ')
+
+    await panel().find('[data-test=new-code]').trigger('click')
+    expect(calls).not.toContain('POST /api/admin/agencies/a1/code')
+    await panel().find('[data-test=new-code-confirm]').trigger('click')
+    await flushPromises()
+    expect(panel().find('[data-test=agency-code-value]').text()).toBe('PILO-NEW222')
+
     await panel().find('[data-test=remove-m2]').trigger('click')
-    expect(calls).not.toContain('DELETE /api/admin/agencies/a1/users/m2')
     await panel().find('[data-test=remove-confirm-m2]').trigger('click')
     await flushPromises()
     expect(calls).toContain('DELETE /api/admin/agencies/a1/users/m2')
     expect(panel().find('[data-test=users-count]').text()).toBe('1 of 2 users')
-    expect(panel().find('[data-test=add-user]').exists()).toBe(true)
+    expect(panel().find('[data-test=users-full]').exists()).toBe(false)
   })
 
   it('quotes a Fix cleanup, records what was agreed, and closes it', async () => {

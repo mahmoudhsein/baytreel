@@ -4,6 +4,7 @@ using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Agencies;
+using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Features.Members;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
@@ -27,11 +28,17 @@ public sealed record AdminAgencyResponse(Guid Id, string Name, string Slug, Agen
 
     /// <summary>How many users the agency may have; null means no limit.</summary>
     public int? MaxUsers { get; init; }
+
+    /// <summary>The code people type to join the agency when they create their account.</summary>
+    public string? SignUpCode { get; init; }
 }
 
-public sealed record CreateAgencyRequest(string? Name, string? Slug, string? OwnerEmail, string? OwnerName, IReadOnlyList<Product>? Products);
+/// <summary>An agency starts with no users: its people create their accounts with its code (architecture §4.2).</summary>
+public sealed record CreateAgencyRequest(string? Name, string? Slug, IReadOnlyList<Product>? Products, int? MaxUsers = null);
 
 public sealed record SetProductRequest(bool Enabled, string? Plan, Dictionary<string, decimal>? Limits, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt);
+
+public sealed record AgencyCodeResponse(string SignUpCode);
 
 public static class AdminErrorCodes
 {
@@ -51,6 +58,7 @@ public static partial class AdminEndpoints
         group.MapPost("/agencies", CreateAgency).WithName("AdminCreateAgency");
         group.MapPut("/agencies/{id:guid}/products/{product}", SetProduct).WithName("AdminSetProduct");
         group.MapDelete("/agencies/{id:guid}", DeleteAgency).WithName("AdminDeleteAgency");
+        group.MapPost("/agencies/{id:guid}/code", NewCode).WithName("AdminNewAgencyCode");
         return app;
     }
 
@@ -72,6 +80,7 @@ public static partial class AdminEndpoints
                 ActiveListings = listings.GetValueOrDefault(a.Id),
                 OpenFindings = findings.GetValueOrDefault(a.Id),
                 MaxUsers = a.MaxUsers,
+                SignUpCode = a.SignUpCode,
             })
             .ToList());
     }
@@ -91,10 +100,7 @@ public static partial class AdminEndpoints
         var slug = request.Slug?.Trim().ToLowerInvariant() ?? "";
         if (slug.Length is < 3 or > 40 || !SlugPattern().IsMatch(slug)) errors["slug"] = [ValidationCodes.Unsupported];
 
-        if (!EmailAddress.TryNormalize(request.OwnerEmail, out var ownerEmail))
-        {
-            errors["ownerEmail"] = [string.IsNullOrWhiteSpace(request.OwnerEmail) ? ValidationCodes.Required : ValidationCodes.InvalidEmail];
-        }
+        if (request.MaxUsers is < 1 or > MemberEndpoints.MaxUserLimit) errors["maxUsers"] = [ValidationCodes.OutOfRange];
 
         if (errors.Count > 0)
         {
@@ -108,19 +114,12 @@ public static partial class AdminEndpoints
         }
 
         var now = time.GetUtcNow();
-        var owner = await UserDirectory.FindOrCreateAsync(db, ownerEmail, time, cancellationToken);
-        var agency = new Agency { Id = Guid.CreateVersion7(now), Name = name, Slug = slug, CreatedAt = now };
+        var agency = new Agency
+        {
+            Id = Guid.CreateVersion7(now), Name = name, Slug = slug, MaxUsers = request.MaxUsers, SignUpCode = AgencyCodes.New(slug), CreatedAt = now,
+        };
         db.Agencies.Add(agency);
         db.AgencyProfiles.Add(new AgencyProfile { AgencyId = agency.Id, DisplayNameEn = name, UpdatedAt = now });
-        db.Memberships.Add(new Membership
-        {
-            AgencyId = agency.Id,
-            Id = Guid.CreateVersion7(now),
-            UserId = owner.Id,
-            Role = MemberRole.Staff,
-            DisplayName = request.OwnerName?.Trim() is { Length: > 0 and <= 120 } ownerName ? ownerName : null,
-            CreatedAt = now,
-        });
         var products = (request.Products ?? []).Distinct().Order().ToList();
         foreach (var product in products)
         {
@@ -128,11 +127,33 @@ public static partial class AdminEndpoints
         }
 
         audit.Record(db, "admin.agency_created", "agency", agency.Id.ToString(),
-            after: new { agency.Name, agency.Slug, OwnerUserId = owner.Id, Products = products }, agencyId: agency.Id, byPlatformAdmin: true);
+            after: new { agency.Name, agency.Slug, agency.MaxUsers, Products = products }, agencyId: agency.Id, byPlatformAdmin: true);
         await db.SaveChangesAsync(cancellationToken);
 
         return TypedResults.Created($"/api/admin/agencies/{agency.Id}",
-            new AdminAgencyResponse(agency.Id, agency.Name, agency.Slug, agency.Status, 1, products, agency.CreatedAt));
+            new AdminAgencyResponse(agency.Id, agency.Name, agency.Slug, agency.Status, 0, products, agency.CreatedAt)
+            {
+                MaxUsers = agency.MaxUsers,
+                SignUpCode = agency.SignUpCode,
+            });
+    }
+
+    /// <summary>Replaces the agency's sign-up code; the old one stops working. People already in keep their access.</summary>
+    private static async Task<Results<Ok<AgencyCodeResponse>, ProblemHttpResult>> NewCode(
+        Guid id, IPlatformDb platformDb, AuditLog audit, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var agency = await db.Agencies.SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+        if (agency is null)
+        {
+            return Problems.NotFound();
+        }
+
+        agency.SignUpCode = AgencyCodes.New(agency.Slug);
+        // The code itself stays out of the log: it lets people in.
+        audit.Record(db, "admin.agency_code_replaced", "agency", id.ToString(), agencyId: id, byPlatformAdmin: true);
+        await db.SaveChangesAsync(cancellationToken);
+        return TypedResults.Ok(new AgencyCodeResponse(agency.SignUpCode));
     }
 
     /// <summary>

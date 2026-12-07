@@ -21,6 +21,12 @@ public class Agency
     /// </summary>
     public int? MaxUsers { get; set; }
 
+    /// <summary>
+    /// The code people type to join this agency when they create their account (<see cref="Auth.AgencyCodes"/>). The
+    /// platform admin shares it and can replace it; the old one then stops working.
+    /// </summary>
+    public string? SignUpCode { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -37,6 +43,8 @@ public class AgencyConfiguration : IEntityTypeConfiguration<Agency>
         builder.HasIndex(a => a.Slug).IsUnique();
         builder.Property(a => a.Slug).HasMaxLength(40);
         builder.Property(a => a.Name).HasMaxLength(120);
+        builder.HasIndex(a => a.SignUpCode).IsUnique();
+        builder.Property(a => a.SignUpCode).HasMaxLength(Auth.AgencyCodes.MaxLength);
         builder.Property(a => a.Status).HasConversion<string>().HasMaxLength(20);
     }
 }

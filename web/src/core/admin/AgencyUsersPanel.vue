@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  addAgencyUser,
   getAgencyUsers,
+  newAgencyCode,
+  resetUserPassword,
   removeAgencyUser,
   renameAgencyUser,
   setUserLimit,
@@ -15,12 +16,17 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
 
 /**
- * A platform admin's list of one agency's users (architecture §4.2): add someone by email, rename,
- * remove, and set how many users the agency may have. Agencies have one role and no team page, so
- * this is the only place users are managed. Every change is in the agency's audit log.
+ * A platform admin's view of one agency's users (architecture §4.2). People join by creating their
+ * account with the agency's code, shown here to pass on (and replaced if it leaks). The admin sets how
+ * many users the agency may have, renames and removes users (freeing their place) and gives a temporary
+ * password to someone who forgot theirs. Every change is in the agency's audit log.
  */
-const props = defineProps<{ agencyId: string; agencyName: string }>()
-const emit = defineEmits<{ close: []; changed: [count: number, maxUsers: number | null] }>()
+const props = defineProps<{ agencyId: string; agencyName: string; code: string | null }>()
+const emit = defineEmits<{
+  close: []
+  changed: [count: number, maxUsers: number | null]
+  code: [code: string]
+}>()
 const { t, locale } = useI18n()
 
 const data = ref<AgencyUsers | null>(null)
@@ -28,9 +34,12 @@ const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
-const form = reactive({ email: '', displayName: '' })
-const formErrors = ref<Record<string, string>>({})
-const adding = ref(false)
+const confirmingCode = ref(false)
+const codeBusy = ref(false)
+const copied = ref(false)
+/** The temporary password just given, shown once next to its person. */
+const temporary = ref<{ id: string; password: string } | null>(null)
+const resettingId = ref<string | null>(null)
 
 const limitInput = ref('')
 const limitError = ref<string | null>(null)
@@ -75,26 +84,42 @@ async function load() {
 
 watch(() => props.agencyId, load, { immediate: true })
 
-async function add() {
-  adding.value = true
-  formErrors.value = {}
-  errorKey.value = null
-  notice.value = null
+async function copyCode() {
+  if (!props.code) return
   try {
-    const name = form.displayName.trim()
-    const added = await addAgencyUser(props.agencyId, {
-      email: form.email.trim(),
-      ...(name ? { displayName: name } : {}),
-    })
-    notice.value = t('admin.users.added', { email: added.email ?? '' })
-    form.email = ''
-    form.displayName = ''
-    await load()
+    await navigator.clipboard.writeText(props.code)
+    copied.value = true
+  } catch {
+    // Copying is a help; the code is on screen.
+  }
+}
+
+async function replaceCode() {
+  codeBusy.value = true
+  errorKey.value = null
+  try {
+    emit('code', (await newAgencyCode(props.agencyId)).signUpCode)
+    confirmingCode.value = false
+    copied.value = false
+    notice.value = t('admin.users.codeReplaced')
   } catch (error) {
-    formErrors.value = fieldErrorKeys(error)
-    if (Object.keys(formErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+    errorKey.value = errorMessageKey(error)
   } finally {
-    adding.value = false
+    codeBusy.value = false
+  }
+}
+
+async function resetPassword(user: AgencyUser) {
+  busyId.value = user.id
+  errorKey.value = null
+  try {
+    const { temporaryPassword } = await resetUserPassword(props.agencyId, user.id)
+    temporary.value = { id: user.id, password: temporaryPassword }
+    resettingId.value = null
+  } catch (error) {
+    errorKey.value = errorMessageKey(error)
+  } finally {
+    busyId.value = null
   }
 }
 
@@ -168,7 +193,45 @@ async function remove(user: AgencyUser) {
     </p>
 
     <template v-if="data">
+      <div class="code-box" data-test="agency-code">
+        <span class="muted small">{{ t('admin.users.code') }}</span>
+        <div class="row wrap">
+          <bdi dir="ltr" class="code" data-test="agency-code-value">{{ code ?? '—' }}</bdi>
+          <button v-if="code" type="button" class="btn btn-small" @click="copyCode">
+            {{ copied ? t('admin.users.copied') : t('admin.users.copy') }}
+          </button>
+          <button
+            v-if="!confirmingCode"
+            type="button"
+            class="btn btn-small btn-ghost"
+            data-test="new-code"
+            @click="confirmingCode = true"
+          >
+            {{ t('admin.users.newCode') }}
+          </button>
+        </div>
+        <p class="muted small">{{ t('admin.users.codeHint') }}</p>
+        <div v-if="confirmingCode" class="confirm row wrap" role="group">
+          <span class="small">{{ t('admin.users.newCodeConfirm') }}</span>
+          <button
+            type="button"
+            class="btn btn-small btn-danger"
+            :disabled="codeBusy"
+            data-test="new-code-confirm"
+            @click="replaceCode"
+          >
+            {{ t('admin.users.newCode') }}
+          </button>
+          <button type="button" class="btn btn-small btn-ghost" @click="confirmingCode = false">
+            {{ t('admin.cancel') }}
+          </button>
+        </div>
+      </div>
+
       <p class="count" data-test="users-count"><AppIcon name="users" small />{{ countText }}</p>
+      <p v-if="data.users.length === 0" class="muted" data-test="users-empty">
+        {{ t('admin.users.empty') }}
+      </p>
 
       <ul class="users" data-test="users-list">
         <li v-for="user in data.users" :key="user.id" class="user" :data-test="`user-${user.id}`">
@@ -210,7 +273,15 @@ async function remove(user: AgencyUser) {
                 {{ t('admin.users.rename') }}
               </button>
               <button
-                v-if="data.users.length > 1 && removingId !== user.id"
+                type="button"
+                class="btn btn-small btn-ghost"
+                :data-test="`reset-${user.id}`"
+                @click="resettingId = user.id"
+              >
+                {{ t('admin.users.resetPassword') }}
+              </button>
+              <button
+                v-if="removingId !== user.id"
                 type="button"
                 class="btn btn-small btn-ghost"
                 :data-test="`remove-${user.id}`"
@@ -220,6 +291,30 @@ async function remove(user: AgencyUser) {
               </button>
             </div>
           </template>
+          <div v-if="resettingId === user.id" class="confirm row wrap" role="group">
+            <span class="small">{{ t('admin.users.resetConfirm') }}</span>
+            <button
+              type="button"
+              class="btn btn-small btn-primary"
+              :disabled="busyId === user.id"
+              :data-test="`reset-confirm-${user.id}`"
+              @click="resetPassword(user)"
+            >
+              {{ t('admin.users.resetPassword') }}
+            </button>
+            <button type="button" class="btn btn-small btn-ghost" @click="resettingId = null">
+              {{ t('admin.cancel') }}
+            </button>
+          </div>
+          <div
+            v-if="temporary?.id === user.id"
+            class="confirm temporary"
+            role="status"
+            data-test="temporary-password"
+          >
+            <span class="small">{{ t('admin.users.temporary') }}</span>
+            <bdi dir="ltr" class="code">{{ temporary.password }}</bdi>
+          </div>
           <div v-if="removingId === user.id" class="confirm row wrap" role="group">
             <span class="small">{{
               t('admin.users.removeConfirm', {
@@ -245,46 +340,6 @@ async function remove(user: AgencyUser) {
       <p v-if="full" class="banner banner-sea small" data-test="users-full">
         {{ t('admin.users.full') }}
       </p>
-      <form v-else class="stack add" novalidate data-test="add-user" @submit.prevent="add">
-        <div class="row wrap fields">
-          <div class="field">
-            <label for="add-user-email">{{ t('admin.users.email') }}</label>
-            <input
-              id="add-user-email"
-              v-model="form.email"
-              class="input"
-              type="email"
-              dir="ltr"
-              autocomplete="off"
-              data-test="add-user-email"
-            />
-            <p v-if="formErrors.email" class="error-text small">{{ t(formErrors.email) }}</p>
-          </div>
-          <div class="field">
-            <label for="add-user-name">{{ t('admin.users.name') }}</label>
-            <input
-              id="add-user-name"
-              v-model="form.displayName"
-              class="input"
-              maxlength="120"
-              data-test="add-user-name"
-            />
-            <p v-if="formErrors.displayName" class="error-text small">
-              {{ t(formErrors.displayName) }}
-            </p>
-          </div>
-        </div>
-        <div>
-          <button
-            type="submit"
-            class="btn btn-primary"
-            :disabled="adding"
-            data-test="add-user-submit"
-          >
-            <AppIcon name="plus" small />{{ t('admin.users.add') }}
-          </button>
-        </div>
-      </form>
 
       <form class="stack limit" novalidate data-test="user-limit" @submit.prevent="saveLimit">
         <div class="field">
@@ -362,12 +417,30 @@ async function remove(user: AgencyUser) {
   align-items: center;
 }
 
-.fields {
-  gap: 12px;
+.code-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
 }
 
-.fields .field {
-  flex: 1 1 220px;
+.code-box p {
+  margin: 0;
+}
+
+.code {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.temporary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .limit-input {

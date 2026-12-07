@@ -3,6 +3,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '@/core/components/AppIcon.vue'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
+import ChangePasswordCard from '@/core/components/ChangePasswordCard.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { signOutSession } from '@/api/auth'
 
@@ -25,6 +26,8 @@ async function signOut() {
         ><bdi dir="ltr">{{ auth.me?.email }}</bdi></span
       >
     </div>
+
+    <ChangePasswordCard />
 
     <div class="card list">
       <RouterLink
