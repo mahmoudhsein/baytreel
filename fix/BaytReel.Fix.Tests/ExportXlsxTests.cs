@@ -40,22 +40,6 @@ public sealed class ExportXlsxTests(ApiFixture fixture)
         return reader.ReadToEnd();
     }
 
-    private async Task SetRefPatternAsync(Guid agencyId, string pattern)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
-        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
-        var profile = await db.AgencyProfiles.SingleOrDefaultAsync();
-        if (profile is null)
-        {
-            profile = new AgencyProfile { AgencyId = agencyId };
-            db.AgencyProfiles.Add(profile);
-        }
-
-        profile.RefPattern = pattern;
-        await db.SaveChangesAsync();
-    }
-
     [Fact]
     public async Task AnXlsxExport_HasASheetOfChanges_InArabicRightToLeft()
     {
@@ -88,7 +72,7 @@ public sealed class ExportXlsxTests(ApiFixture fixture)
     public async Task AnExportByAgent_IsAZipWithOneFilePerAgent()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        await SetRefPatternAsync(agency.Id, @"^(?<agent>[A-Z]{2})\d{4}$");
+        await _factory.SetRefPatternAsync(agency.Id, @"^(?<agent>[A-Z]{2})\d{4}$");
         foreach (var reference in new[] { "CD1001", "RH1002", "RH1003", "x-9" })
         {
             var (_, title, _) = await _factory.SeedFixAsync(agency.Id, reference);

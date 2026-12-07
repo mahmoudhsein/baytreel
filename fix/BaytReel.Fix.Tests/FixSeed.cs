@@ -1,10 +1,12 @@
 using System.Text.Json;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Sources;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BaytReel.Fix.Tests;
@@ -49,5 +51,22 @@ public static class FixSeed
         db.Findings.AddRange(title, outdated);
         await db.SaveChangesAsync();
         return (listing, title.Id, outdated.Id);
+    }
+
+    /// <summary>Sets the agency's REF pattern (e.g. one with an <c>agent</c> group).</summary>
+    public static async Task SetRefPatternAsync(this BaytReelApiFactory factory, Guid agencyId, string pattern)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
+        var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+        var profile = await db.AgencyProfiles.SingleOrDefaultAsync();
+        if (profile is null)
+        {
+            profile = new AgencyProfile { AgencyId = agencyId };
+            db.AgencyProfiles.Add(profile);
+        }
+
+        profile.RefPattern = pattern;
+        await db.SaveChangesAsync();
     }
 }

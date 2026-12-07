@@ -741,7 +741,11 @@ website or CRM; the output is an export the agency applies, which the next night
    *Comments built Dec 7* (`fix.comments`, `GET/POST /api/fix/listings/{id}/comments`,
    `DELETE /api/fix/comments/{id}`): team notes under a listing's findings; everyone reads, agents
    and up write, the author or a manager deletes; adding and deleting are audited with the text.
-   Assignment, area/agent filters and live updates are still to come.
+   *Agent filter since Dec 7:* when the REF pattern has an `agent` group, `GET /api/fix/queue` tags
+   each listing with its agent, lists the agents with their listing counts (`agents`, unaffected by
+   the agent filter itself) and takes `agent=<code>` or `agent=_none`; without such a pattern the
+   filter fails validation (`not_allowed`). The agent is read with the pattern in memory, since SQL
+   can't run it. Assignment, an area filter and live updates are still to come.
    *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
    an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
    Sure / Likely / Needs checking, and one card per check with a before/after example from a real

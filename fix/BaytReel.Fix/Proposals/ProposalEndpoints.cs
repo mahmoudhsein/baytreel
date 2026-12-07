@@ -33,9 +33,13 @@ public sealed record ProposalResponse(
     bool Exported);
 
 /// <summary>A listing with open findings, for the review queue; <c>AiReviewed</c> once the AI review has read it.</summary>
-public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish, string? PhotoUrl = null, bool AiReviewed = false);
+public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish, string? PhotoUrl = null, bool AiReviewed = false, string? Agent = null);
 
-public sealed record QueuePage(IReadOnlyList<QueueItem> Items, int Total, int Page, int PageSize);
+/// <summary>An agent named in REFs and how many listings in the queue are theirs; <c>Agent</c> null for REFs that name none.</summary>
+public sealed record QueueAgent(string? Agent, int Listings);
+
+/// <summary><c>Agents</c> is empty when the agency's REF pattern names no agent; it ignores the agent filter itself.</summary>
+public sealed record QueuePage(IReadOnlyList<QueueItem> Items, int Total, int Page, int PageSize, IReadOnlyList<QueueAgent>? Agents = null);
 
 /// <summary>
 /// Approve every open finding of one check and kind (confirmed when left out) that <see cref="BulkPolicy"/> allows;
@@ -74,6 +78,9 @@ public static class FixErrorCodes
 public static class ProposalEndpoints
 {
     public const int MaxPageSize = 100;
+
+    /// <summary>The <c>agent</c> filter value for listings whose REF names no agent.</summary>
+    public const string NoAgent = "_none";
     public const int MaxValueLength = 4000;
     public const int MaxReasonLength = 500;
 
@@ -96,6 +103,7 @@ public static class ProposalEndpoints
         string? severity,
         string? code,
         bool? aiReviewed,
+        string? agent,
         int page = 1,
         int pageSize = 50,
         CancellationToken cancellationToken = default)
@@ -111,6 +119,12 @@ public static class ProposalEndpoints
         if (pageSize is < 1 or > MaxPageSize)
         {
             errors["pageSize"] = [ValidationCodes.OutOfRange];
+        }
+
+        var agents = await Exports.AgentRefs.ForAgencyAsync(db, cancellationToken);
+        if (agent is not null && !agents.NamesAgents)
+        {
+            errors["agent"] = [ValidationCodes.NotAllowed];
         }
 
         if (errors.Count > 0)
@@ -141,6 +155,28 @@ public static class ProposalEndpoints
             open = wanted ? open.Where(f => reviewed.Contains(f.ListingId)) : open.Where(f => !reviewed.Contains(f.ListingId));
         }
 
+        // The agent is read from the REF with the agency's pattern, which SQL can't run: work out each queued
+        // listing's agent in memory (a queue is at most a few thousand listings), then filter by id.
+        List<QueueAgent> agentCounts = [];
+        Dictionary<Guid, string?> agentOf = [];
+        if (agents.NamesAgents)
+        {
+            var refs = await (from id in open.Select(f => f.ListingId).Distinct()
+                              join l in db.Listings.AsNoTracking() on id equals l.Id
+                              select new { l.Id, l.Ref }).ToListAsync(cancellationToken);
+            agentOf = refs.ToDictionary(r => r.Id, r => agents.AgentOf(r.Ref));
+            agentCounts = agentOf.Values.GroupBy(a => a)
+                .Select(g => new QueueAgent(g.Key, g.Count()))
+                .OrderBy(a => a.Agent is null).ThenByDescending(a => a.Listings).ThenBy(a => a.Agent, StringComparer.Ordinal)
+                .ToList();
+            if (agent is not null)
+            {
+                var wantedAgent = agent == NoAgent ? null : agent.Trim().ToUpperInvariant();
+                var ids = agentOf.Where(p => p.Value == wantedAgent).Select(p => p.Key).ToList();
+                open = open.Where(f => ids.Contains(f.ListingId));
+            }
+        }
+
         var grouped = open.GroupBy(f => f.ListingId).Select(g => new
         {
             ListingId = g.Key,
@@ -158,8 +194,12 @@ public static class ProposalEndpoints
                               l.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).FirstOrDefault()))
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
         var reviewedSet = reviewed.ToHashSet();
-        rows = rows.Select(r => r with { AiReviewed = reviewedSet.Contains(r.ListingId) }).ToList();
-        return TypedResults.Ok(new QueuePage(rows, total, page, pageSize));
+        rows = rows.Select(r => r with
+        {
+            AiReviewed = reviewedSet.Contains(r.ListingId),
+            Agent = agentOf.GetValueOrDefault(r.ListingId),
+        }).ToList();
+        return TypedResults.Ok(new QueuePage(rows, total, page, pageSize, agentCounts));
     }
 
     private static async Task<Results<Ok<List<ProposalResponse>>, ProblemHttpResult>> ForListing(

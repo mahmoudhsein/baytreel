@@ -983,6 +983,47 @@ describe('Fix review', () => {
     expect(last()!.key).toBe('GET /api/fix/queue?aiReviewed=false&page=1')
   })
 
+  it('filters the queue by the agent named in REFs', async () => {
+    signIn('agent')
+    const item = {
+      listingId: 'l1',
+      ref: 'RH19950',
+      title: listing.title,
+      openFindings: 1,
+      serious: 0,
+      missing: 0,
+      polish: 1,
+      agent: 'RH',
+    }
+    const agents = [
+      { agent: 'RH', listings: 3 },
+      { agent: 'CD', listings: 1 },
+      { agent: null, listings: 2 },
+    ]
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, { items: [item], total: 6, page: 1, pageSize: 50, agents })
+    answers['GET /api/fix/queue?agent=_none&page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50, agents })
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
+    const options = wrapper.findAll('[data-test=agent] option').map((o) => o.text())
+    expect(options).toEqual(['All agents', 'RH (3)', 'CD (1)', 'No agent in REF (2)'])
+
+    await wrapper.find('[data-test=agent]').setValue('_none')
+    await flushPromises()
+    expect(last()!.key).toBe('GET /api/fix/queue?agent=_none&page=1')
+    // The choice stays available while the filtered page is empty.
+    expect(wrapper.find('[data-test=agent]').exists()).toBe(true)
+  })
+
+  it('shows no agent filter when REFs name no agent', async () => {
+    signIn('agent')
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50, agents: [] })
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
+    expect(wrapper.find('[data-test=agent]').exists()).toBe(false)
+  })
+
   it('opens the review home with totals, progress and issue groups with an example', async () => {
     signIn('agent')
     answers['GET /api/fix/overview'] = () => json(200, overview)

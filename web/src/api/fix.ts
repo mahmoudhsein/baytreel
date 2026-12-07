@@ -13,6 +13,14 @@ export interface QueueItem {
   photoUrl?: string | null
   /** The AI review has read this listing. */
   aiReviewed?: boolean
+  /** The agent named in the REF, when the agency's REF pattern names agents. */
+  agent?: string | null
+}
+
+/** An agent named in REFs and how many queued listings are theirs; null for REFs that name none. */
+export interface QueueAgent {
+  agent: string | null
+  listings: number
 }
 
 export interface QueuePage {
@@ -20,13 +28,19 @@ export interface QueuePage {
   total: number
   page: number
   pageSize: number
+  /** Empty when REFs name no agent; ignores the agent filter, so every choice stays listed. */
+  agents?: QueueAgent[]
 }
+
+/** The `agent` filter value for listings whose REF names no agent. */
+export const NO_AGENT = '_none'
 
 export interface QueueQuery {
   kind?: FindingKind
   severity?: FindingSeverity
   code?: string
   aiReviewed?: boolean
+  agent?: string
   page?: number
 }
 

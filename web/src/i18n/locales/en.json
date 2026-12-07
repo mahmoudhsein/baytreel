@@ -609,6 +609,11 @@
         "yes": "AI reviewed",
         "no": "Not AI reviewed yet",
         "tag": "AI reviewed"
+      },
+      "agent": {
+        "label": "Agent",
+        "all": "All agents",
+        "none": "No agent in REF"
       }
     },
     "review": {
