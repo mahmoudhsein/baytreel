@@ -289,8 +289,9 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.GetAsync($"/api/sources/{source.Id}/runs")).StatusCode);
         Assert.Empty((await other.Owner.GetFromJsonAsync<List<SourceHealthResponse>>("/api/sources", JsonDefaults.Options))!);
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
-        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
+        // Every user of the agency may sync (one role); a teammate sees the sync already queued.
+        var teammate = await _factory.AddMemberAsync(agency);
+        Assert.Equal(HttpStatusCode.Conflict, (await teammate.PostAsync($"/api/sources/{source.Id}/sync", null)).StatusCode);
     }
 
     [Fact]

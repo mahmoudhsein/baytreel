@@ -6,6 +6,7 @@ using BaytReel.Fix.Assignments;
 using BaytReel.Fix.Comments;
 using BaytReel.Fix.Data;
 using BaytReel.Fix.Duplicates;
+using BaytReel.Fix.Engagements;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Overview;
 using BaytReel.Fix.Proposals;
@@ -27,6 +28,7 @@ public static class FixModule
         services.AddJobHandler<CollectAiReview, CollectAiReviewHandler>(CollectAiReviewHandler.JobType, JobPriority.Bulk);
         services.AddJobHandler<VerifyFixes, VerifyFixesHandler>(VerifyFixesHandler.JobType, JobPriority.Bulk);
         services.AddScoped<ISyncFinishedListener, VerifyAfterSync>();
+        services.AddOptions<FixPricingOptions>().BindConfiguration(FixPricingOptions.SectionName);
         return services;
     }
 
@@ -41,6 +43,7 @@ public static class FixModule
         app.MapReportEndpoints();
         app.MapCommentEndpoints();
         app.MapAssignmentEndpoints();
+        app.MapEngagementEndpoints();
         return app;
     }
 }

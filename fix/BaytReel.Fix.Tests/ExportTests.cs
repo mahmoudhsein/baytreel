@@ -56,17 +56,14 @@ public sealed class ExportTests(ApiFixture fixture)
 
         var before = await agency.Owner.GetFromJsonAsync<ExportsOverview>("/api/fix/exports", JsonDefaults.Options);
         Assert.Equal(3, before!.Waiting);
-        // What the export would carry, listed before anyone presses Export; agents can look too.
-        var pending = await (await _factory.AddMemberAsync(agency, MemberRole.Viewer)).GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options);
+        // What the export would carry, listed before anyone presses Export; teammates can look too.
+        var pending = await (await _factory.AddMemberAsync(agency)).GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options);
         Assert.Equal(3, pending!.Total);
         Assert.Equal(["EX1001", "EX1002", "EX1002"], pending.Items.Select(i => i.Ref));
         Assert.Contains(pending.Items, i => i is { Status: ProposalStatus.Edited, Field: "title", NewValue: "=HYPERLINK(\"x\"), sea view" });
         Assert.DoesNotContain(pending.Items, i => i.FindingId == outdated);
         var other = await _factory.CreateAgencyAsync(Product.Fix);
         Assert.Equal(0, (await other.Owner.GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options))!.Total);
-
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        await (await agent.PostAsJsonAsync("/api/fix/exports", new { })).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
 
         var response = await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { language = "en" });
         var export = (await response.Content.ReadFromJsonAsync<ExportResponse>(JsonDefaults.Options))!;
@@ -93,7 +90,7 @@ public sealed class ExportTests(ApiFixture fixture)
         Assert.DoesNotContain("Still available", csv);
 
         // Everyone in the agency can download; the link is short-lived and signed.
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
+        var viewer = await _factory.AddMemberAsync(agency);
         var download = await viewer.GetFromJsonAsync<DownloadResponse>($"/api/fix/exports/{export.Id}/download", JsonDefaults.Options);
         Assert.Contains("X-Amz-Signature", download!.Url);
         Assert.EndsWith(".csv", download.FileName);

@@ -31,7 +31,7 @@ public sealed class RequireProductTests(ApiFixture fixture)
         {
             if (Guid.TryParse(http.Request.Headers[TenantMiddleware.AgencyHeader], out var id))
             {
-                http.RequestServices.GetRequiredService<TenantContext>().SetAgency(id, MemberRole.Owner);
+                http.RequestServices.GetRequiredService<TenantContext>().SetAgency(id, MemberRole.Staff);
             }
 
             await next(http);

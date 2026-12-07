@@ -285,7 +285,7 @@ describe('Fix review', () => {
   const last = () => calls[calls.length - 1]
 
   it('lists listings worst first and filters by kind and check', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/findings/summary'] = () =>
       json(200, {
         counts: [
@@ -334,7 +334,7 @@ describe('Fix review', () => {
   })
 
   it('bulk-approves one confirmed check for managers, sends the count seen, and undoes', async () => {
-    signIn('manager')
+    signIn('staff')
     let open = 312
     answers['GET /api/findings/summary'] = () =>
       json(200, {
@@ -381,26 +381,8 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=bulk]').exists()).toBe(true)
   })
 
-  it('does not offer bulk approval to agents', async () => {
-    signIn('agent')
-    answers['GET /api/findings/summary'] = () =>
-      json(200, {
-        counts: [{ checkCode: 'title_format', kind: 'confirmed', severity: 'polish', count: 5 }],
-        listings: 5,
-      })
-    const empty = { items: [], total: 0, page: 1, pageSize: 50 }
-    answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
-    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () => json(200, empty)
-
-    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
-    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
-    await wrapper.find('[data-test=check]').setValue('title_format')
-    await flushPromises()
-    expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
-  })
-
   it('approves a suggestion, edits another value, undoes, and dismisses a verify finding with a reason', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () =>
       json(200, [titleFinding, outdatedFinding])
@@ -462,7 +444,7 @@ describe('Fix review', () => {
   })
 
   it('edits a structured field with a dropdown or a number box, and shows prices with $', async () => {
-    signIn('agent')
+    signIn('staff')
     const dealFinding = {
       ...titleFinding,
       id: 'f3',
@@ -521,7 +503,7 @@ describe('Fix review', () => {
   })
 
   it('says what approving a finding without a value does', async () => {
-    signIn('agent')
+    signIn('staff')
     const cover = {
       ...titleFinding,
       id: 'f5',
@@ -540,7 +522,7 @@ describe('Fix review', () => {
   })
 
   it('shows the API field error when an edit is empty', async () => {
-    signIn('manager')
+    signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
     answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
@@ -573,7 +555,7 @@ describe('Fix review', () => {
   })
 
   it('opens the next listing in the queue once everything is decided', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () =>
       json(200, [{ ...titleFinding, status: 'accepted' }])
@@ -609,7 +591,7 @@ describe('Fix review', () => {
   it('exports approved fixes, waits for the file, and downloads it', async () => {
     vi.useFakeTimers()
     try {
-      signIn('manager')
+      signIn('staff')
       const pending = {
         id: 'e1',
         status: 'pending',
@@ -697,7 +679,7 @@ describe('Fix review', () => {
   })
 
   it('exports a CSV split per agent and shows how many fixes are live', async () => {
-    signIn('manager')
+    signIn('staff')
     answers['GET /api/fix/exports'] = () =>
       json(200, {
         waiting: 2,
@@ -738,20 +720,12 @@ describe('Fix review', () => {
   })
 
   it('hides the per-agent option when REFs name no agent', async () => {
-    signIn('manager')
+    signIn('staff')
     answers['GET /api/fix/exports'] = () => json(200, { waiting: 1, items: [] })
     answers['GET /api/fix/exports/pending'] = () => json(200, { total: 1, items: [] })
     const { wrapper } = await mountView(FixExportsView, '/fix/exports')
     expect(wrapper.find('[data-test=format-xlsx]').exists()).toBe(true)
     expect(wrapper.find('[data-test=by-agent]').exists()).toBe(false)
-  })
-
-  it('lets agents download exports but not create them', async () => {
-    signIn('agent')
-    answers['GET /api/fix/exports'] = () => json(200, { waiting: 2, items: [] })
-    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
-    expect(wrapper.find('[data-test=create]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=managers-only]').exists()).toBe(true)
   })
 
   const assignment = (over: Record<string, unknown> = {}) => ({
@@ -765,8 +739,8 @@ describe('Fix review', () => {
     ...over,
   })
 
-  it('lets an agent take a free listing, shows who else has it open, and let it go', async () => {
-    signIn('agent')
+  it('takes a free listing with one tap and shows who else has it open', async () => {
+    signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
     answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
@@ -778,28 +752,21 @@ describe('Fix review', () => {
 
     const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
     const box = () => wrapper.find('[data-test=assignment]')
-    expect(box().find('[data-test=assigned-to]').text()).toBe('Not assigned')
+    expect((box().find('[data-test=assign-select]').element as HTMLSelectElement).value).toBe('')
     expect(box().find('[data-test=reviewing]').text()).toBe('Maya Haddad has this listing open too')
-    expect(box().find('[data-test=assign-select]').exists()).toBe(false)
 
     await box().find('[data-test=take]').trigger('click')
     await flushPromises()
     expect(calls.find((c) => c.key === 'PUT /api/fix/listings/l1/assignment')?.body).toEqual({
       userId: 'u1',
     })
-    expect(box().find('[data-test=assigned-to]').text()).toBe('Assigned to you')
+    expect((box().find('[data-test=assign-select]').element as HTMLSelectElement).value).toBe('u1')
     expect(box().find('[data-test=take]').exists()).toBe(false)
-
-    answers['PUT /api/fix/listings/l1/assignment'] = () => json(200, assignment())
-    await box().find('[data-test=let-go]').trigger('click')
-    await flushPromises()
-    expect(last()!.body).toEqual({ userId: null })
-    expect(box().find('[data-test=assigned-to]').text()).toBe('Not assigned')
     wrapper.unmount()
   })
 
-  it('lets a manager give the listing to anyone on the team', async () => {
-    signIn('manager')
+  it('gives the listing to anyone on the team, or to nobody', async () => {
+    signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
     answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
@@ -837,7 +804,7 @@ describe('Fix review', () => {
   })
 
   it('shows who has each queued listing, filters to mine, and who is reviewing', async () => {
-    signIn('agent')
+    signIn('staff')
     const item = {
       listingId: 'l1',
       ref: 'RH19950',
@@ -879,7 +846,7 @@ describe('Fix review', () => {
   })
 
   it('shows exported decisions as final', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
     answers['GET /api/fix/listings/l1/proposals'] = () =>
@@ -917,7 +884,7 @@ describe('Fix review', () => {
   }
 
   it('shows possible duplicates side by side, keeps one, and undoes', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/fix/duplicates'] = () => json(200, [group])
     answers['POST /api/fix/duplicates/g1/decision'] = () =>
       json(200, { ...group, status: 'kept', keptListingId: 'd1' })
@@ -950,7 +917,7 @@ describe('Fix review', () => {
   })
 
   it('marks a group as different properties, and viewers only compare', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/fix/duplicates/g1'] = () => json(200, group)
     answers['POST /api/fix/duplicates/g1/decision'] = () =>
       json(200, { ...group, status: 'not_duplicates' })
@@ -969,7 +936,7 @@ describe('Fix review', () => {
   })
 
   it('sends a near-duplicate finding to its group instead of approve or reject', async () => {
-    signIn('agent')
+    signIn('staff')
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -996,8 +963,8 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=reject]').exists()).toBe(false)
   })
 
-  it('starts an AI review on a sample for managers and shows how it goes', async () => {
-    signIn('manager')
+  it('starts an AI review on a sample and shows how it goes', async () => {
+    signIn('staff')
     answers['GET /api/fix/queue?page=1'] = () =>
       json(200, { items: [], total: 0, page: 1, pageSize: 50 })
     const done = {
@@ -1040,8 +1007,8 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(false)
   })
 
-  it('shows agents the AI review without the start button, and why one stopped', async () => {
-    signIn('agent')
+  it('says why the last AI review stopped and offers to start another', async () => {
+    signIn('staff')
     answers['GET /api/fix/queue?page=1'] = () =>
       json(200, { items: [], total: 0, page: 1, pageSize: 50 })
     answers['GET /api/fix/ai-review'] = () =>
@@ -1069,11 +1036,11 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=ai-review-status]').text()).toContain(
       'monthly AI budget is used up',
     )
-    expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(true)
   })
 
   it('tags AI-reviewed listings and filters by them', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/findings/summary'] = () => json(200, { counts: [], listings: 1 })
     const item = {
       listingId: 'l1',
@@ -1108,7 +1075,7 @@ describe('Fix review', () => {
   })
 
   it('filters the queue by the agent named in REFs', async () => {
-    signIn('agent')
+    signIn('staff')
     const item = {
       listingId: 'l1',
       ref: 'RH19950',
@@ -1141,7 +1108,7 @@ describe('Fix review', () => {
   })
 
   it('shows no agent filter when REFs name no agent', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/fix/queue?page=1'] = () =>
       json(200, { items: [], total: 0, page: 1, pageSize: 50, agents: [] })
     const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
@@ -1149,7 +1116,7 @@ describe('Fix review', () => {
   })
 
   it('opens the review home with totals, progress and issue groups with an example', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
 
@@ -1175,8 +1142,8 @@ describe('Fix review', () => {
     expect(card.find('[data-test=see-size_format]').attributes('href')).toBe(
       '/fix/review/listings?kind=confirmed&code=size_format',
     )
-    // Approving all is for managers and owners.
-    expect(card.find('[data-test=approve-all-size_format]').exists()).toBe(false)
+    // Everyone in the agency can approve all of a confirmed check.
+    expect(card.find('[data-test=approve-all-size_format]').exists()).toBe(true)
     expect(wrapper.find('[data-test=history-empty]').exists()).toBe(true)
 
     await wrapper.find('[data-test=tab-verify]').trigger('click')
@@ -1186,7 +1153,7 @@ describe('Fix review', () => {
   })
 
   it('approves a sure group at once for managers, sending the count and kind, and undoes', async () => {
-    signIn('manager')
+    signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
     answers['POST /api/fix/bulk-approve'] = () => json(200, { batchId: 'b1', approved: 326 })
@@ -1210,7 +1177,7 @@ describe('Fix review', () => {
   })
 
   it('keeps a likely group one by one until its sample is approved', async () => {
-    signIn('manager')
+    signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
 
@@ -1224,7 +1191,7 @@ describe('Fix review', () => {
   })
 
   it('shows the review history and undoes a decision from it', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () =>
       json(200, [
@@ -1262,8 +1229,7 @@ describe('Fix review', () => {
     const bulk = wrapper.find('[data-test=decision-b1]')
     expect(bulk.text()).toContain('Approved 326 at once')
     expect(bulk.text()).toContain('Maya Saab')
-    // Agents can't undo a bulk approval, only their own kind of decision.
-    expect(bulk.find('[data-test=undo-b1]').exists()).toBe(false)
+    expect(bulk.find('[data-test=undo-b1]').exists()).toBe(true)
     const single = wrapper.find('[data-test=decision-f1]')
     expect(single.text()).toContain('Kept as is')
     expect(single.text()).toContain('RH19950')
@@ -1274,7 +1240,7 @@ describe('Fix review', () => {
 
   it('reviews a group one finding at a time and moves on after a decision', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    signIn('agent')
+    signIn('staff')
     const contact = {
       ...titleFinding,
       id: 'c1',

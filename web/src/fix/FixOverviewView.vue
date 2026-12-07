@@ -18,6 +18,7 @@ import AiReviewCard from './AiReviewCard.vue'
 import FixHistory from './FixHistory.vue'
 import IssueGroupCard from './IssueGroupCard.vue'
 import LiveCard from './LiveCard.vue'
+import EngagementCard from './EngagementCard.vue'
 
 /**
  * The Fix review home (architecture §5, step 4): the catalogue at a glance, cleanup progress, and the
@@ -124,6 +125,7 @@ async function refresh() {
 
 <template>
   <div class="overview">
+    <EngagementCard />
     <section class="card hero" data-test="hero">
       <p class="eyebrow"><AppIcon name="sparkle" small />{{ t('fix.overview.eyebrow') }}</p>
       <h2 class="headline">{{ t('fix.overview.headline') }}</h2>
@@ -293,7 +295,7 @@ async function refresh() {
           v-for="group in groups"
           :key="`${group.kind}-${group.checkCode}`"
           :group="group"
-          :can-bulk="auth.canManageAgency"
+          :can-bulk="auth.canReview"
           :busy="bulkBusy"
           @approve-all="approveAll(group.checkCode, group.kind, group.bulk.count)"
         />

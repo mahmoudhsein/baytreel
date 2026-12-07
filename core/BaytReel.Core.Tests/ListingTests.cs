@@ -174,7 +174,7 @@ public sealed class ListingTests(ApiFixture fixture) : IAsyncLifetime
             id = (await store.UpsertFromSourceAsync(source, new SourceItem("50272", null, null, Apartment()), default)).ListingId;
         }
 
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
+        var viewer = await _factory.AddMemberAsync(agency);
         var page = await viewer.GetFromJsonAsync<ListingPage>("/api/listings?ref=cd1432", JsonDefaults.Options);
         Assert.Equal(id, Assert.Single(page!.Items).Id);
         var detail = await viewer.GetFromJsonAsync<ListingDetail>($"/api/listings/{id}", JsonDefaults.Options);
@@ -213,7 +213,7 @@ public sealed class ListingTests(ApiFixture fixture) : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        var owner = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+        var owner = await _factory.AddMemberAsync(agency);
         async Task<List<Guid>> Ids(string query) =>
             (await owner.GetFromJsonAsync<ListingPage>($"/api/listings?{query}", JsonDefaults.Options))!.Items.Select(i => i.Id).ToList();
 

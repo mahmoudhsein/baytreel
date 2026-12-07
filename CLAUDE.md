@@ -76,11 +76,19 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   request body; `TenantCommandInterceptor` sets it on the connection while EF holds it and clears it
   on close, so pooled connections never leak it. New tenant tables get their policies in the
   migration with `Rls.TenantTable(...)`; `TenancyTests` fails for any table without RLS. Platform
-  code (sign-in, admin, scheduler) uses `IPlatformDb` (role `baytreel_platform`). EF Core query
+  code (sign-in, admin, scheduler) uses `IPlatformDb` (role `baytreel_platform`). A product module's platform-admin
+  endpoints (under `/api/admin`, e.g. the Fix quote) enter one agency with `AdminAgencyScope`, as a
+  job does, so RLS still applies; modules never use `IPlatformDb`. EF Core query
   filters sit on top; never use `IgnoreQueryFilters` outside platform-admin code paths, and never in
   a product module.
 - Unique constraints include `agency_id`; foreign keys between tenant tables are composite
   `(agency_id, id)` where practical.
+- Agencies have one role, `staff`: every user syncs, reviews, approves, exports and shares (`MemberRole.Viewer` is only
+  a platform admin's support view, never stored). Agency users create their own account with the agency's code
+  (`agencies.sign_up_code`, `POST /api/auth/sign-up`) and sign in with email and password (`PasswordHasher`, PBKDF2;
+  lockout after 5 wrong passwords; no email reset: the admin gives a temporary password). Platform admins still sign
+  in with an emailed code. The admin renames and removes users (`/api/admin/agencies/{id}/users`), replaces the code
+  and sets the user limit (`agencies.max_users`; a sign-up past it is refused); there is no team page on the agency side.
 - Another agency's resource answers 404, not 403.
 - Object storage keys start with `agencies/{agencyId}/`.
 - Never commit secrets. Agency WhatsApp tokens are stored encrypted (Data Protection).

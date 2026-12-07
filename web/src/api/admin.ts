@@ -14,14 +14,33 @@ export interface AdminAgency {
   createdAt: string
   activeListings: number
   openFindings: number
+  /** How many users the agency may have; null means no limit. */
+  maxUsers?: number | null
+  /** The code people type to join the agency when they create their account. */
+  signUpCode?: string | null
 }
 
+/** One of an agency's users. Everyone is staff; only a platform admin adds or removes them. */
+export interface AgencyUser {
+  id: string
+  userId: string
+  email: string | null
+  displayName: string | null
+  role: MemberRole
+  createdAt: string
+}
+
+export interface AgencyUsers {
+  maxUsers: number | null
+  users: AgencyUser[]
+}
+
+/** An agency starts with no users: its people create their accounts with its code. */
 export interface CreateAgencyInput {
   name: string
   slug: string
-  ownerEmail: string
-  ownerName?: string
   products: Product[]
+  maxUsers?: number | null
 }
 
 export interface SyncRun {
@@ -109,6 +128,28 @@ export interface AiUsage {
 }
 
 export const listAgencies = () => getJson<AdminAgency[]>('/api/admin/agencies')
+
+const usersUrl = (agencyId: string) => `/api/admin/agencies/${agencyId}/users`
+
+export const getAgencyUsers = (agencyId: string) => getJson<AgencyUsers>(usersUrl(agencyId))
+
+/** A temporary password for someone who forgot theirs; their sessions end. Shown once. */
+export const resetUserPassword = (agencyId: string, id: string) =>
+  postJson<{ temporaryPassword: string }>(`${usersUrl(agencyId)}/${id}/password`, {})
+
+/** Replaces the agency's code; the old one stops working. */
+export const newAgencyCode = (agencyId: string) =>
+  postJson<{ signUpCode: string }>(`/api/admin/agencies/${agencyId}/code`, {})
+
+export const renameAgencyUser = (agencyId: string, id: string, displayName: string) =>
+  putJson<AgencyUser>(`${usersUrl(agencyId)}/${id}`, { displayName })
+
+export const removeAgencyUser = (agencyId: string, id: string) =>
+  deleteJson(`${usersUrl(agencyId)}/${id}`)
+
+/** null removes the limit. */
+export const setUserLimit = (agencyId: string, maxUsers: number | null) =>
+  putJson<AgencyUsers>(`${usersUrl(agencyId)}/limit`, { maxUsers })
 
 export const createAgency = (input: CreateAgencyInput) =>
   postJson<AdminAgency>('/api/admin/agencies', input)

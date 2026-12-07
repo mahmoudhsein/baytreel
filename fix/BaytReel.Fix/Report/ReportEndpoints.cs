@@ -62,7 +62,11 @@ public static class ReportEndpoints
         return app;
     }
 
-    private static async Task<Ok<FixReport>> Get(CoreDbContext core, FixDbContext fix, TimeProvider time, CancellationToken cancellationToken)
+    private static async Task<Ok<FixReport>> Get(CoreDbContext core, FixDbContext fix, TimeProvider time, CancellationToken cancellationToken) =>
+        TypedResults.Ok(await BuildAsync(core, fix, time, cancellationToken));
+
+    /// <summary>The report as of now, for the current agency; closing an engagement keeps a copy.</summary>
+    public static async Task<FixReport> BuildAsync(CoreDbContext core, FixDbContext fix, TimeProvider time, CancellationToken cancellationToken)
     {
         var findings = core.Findings.AsNoTracking().Where(f => f.Status != FindingStatus.Resolved);
         var found = await findings
@@ -118,13 +122,13 @@ public static class ReportEndpoints
             proposals.Count(p => p.LiveCheck == LiveCheck.Live));
 
         var lastExport = await fix.Exports.AsNoTracking().MaxAsync(e => (DateTimeOffset?)e.RequestedAt, cancellationToken);
-        return TypedResults.Ok(new FixReport(
+        return new FixReport(
             time.GetUtcNow(),
             proposals.Count == 0 ? null : proposals.Min(p => p.DecidedAt),
             lastExport,
             totals,
             checks,
-            await ExamplesAsync(core, fix, cancellationToken)));
+            await ExamplesAsync(core, fix, cancellationToken));
     }
 
     /// <summary>One example per check, from fixes with a value to show: live first, then exported, then approved.</summary>

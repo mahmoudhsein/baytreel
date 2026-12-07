@@ -76,7 +76,7 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
         Assert.False(me.IsPlatformAdmin);
         var agency = Assert.Single(me.Agencies);
         Assert.Equal(agencyId, agency.Id);
-        Assert.Equal(MemberRole.Owner, agency.Role);
+        Assert.Equal(MemberRole.Staff, agency.Role);
         Assert.Equal(HttpStatusCode.NotFound, (await demo.GetAsync("/api/admin/agencies")).StatusCode);
 
         // Any other agency stays out of reach.
@@ -85,9 +85,13 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OtherEmails_StillGetARealCode()
+    public async Task TheDemoSignsInWithItsCodeAsThePassword_AndAdminsStillGetARealCode()
     {
-        var email = await _factory.CreateUserAsync();
+        var demo = await (await _factory.CreateClient().PasswordSignInAsync(_email, Code)).Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options);
+        Assert.False(demo!.Me.IsPlatformAdmin);
+        await (await _factory.CreateClient().PasswordSignInAsync(_email, "135791")).AssertProblemAsync(HttpStatusCode.BadRequest, PasswordErrorCodes.InvalidCredentials);
+
+        var email = _factory.AdminEmail;
         var client = _factory.CreateClient();
         Assert.Equal(HttpStatusCode.Accepted, (await client.RequestOtpAsync(email)).StatusCode);
         await (await client.VerifyOtpAsync(email, Code)).AssertProblemAsync(HttpStatusCode.BadRequest, AuthErrorCodes.OtpInvalid);
@@ -159,7 +163,7 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
             signIn.EnsureSuccessStatusCode();
             var me = (await signIn.Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!.Me;
             Assert.Equal(agencyId, Assert.Single(me.Agencies).Id);
-            Assert.Equal(MemberRole.Owner, me.Agencies[0].Role);
+            Assert.Equal(MemberRole.Staff, me.Agencies[0].Role);
         }
     }
 

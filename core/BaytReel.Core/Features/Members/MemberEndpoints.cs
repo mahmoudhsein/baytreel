@@ -1,6 +1,8 @@
 using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Admin;
+using BaytReel.Core.Features.Auth;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Web;
 using Microsoft.AspNetCore.Builder;
@@ -11,157 +13,165 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Core.Features.Members;
 
-/// <param name="Email">The member's sign-in email; null for someone added before sign-in moved to email, who
-/// can't sign in until a platform admin gives them one.</param>
+/// <param name="Email">The user's sign-in email; null for someone added before sign-in moved to email, who can't sign
+/// in until a platform admin gives them one.</param>
 public sealed record MemberResponse(Guid Id, Guid UserId, string? Email, string? DisplayName, MemberRole Role, DateTimeOffset CreatedAt);
 
-public sealed record AddMemberRequest(string? Email, string? DisplayName, MemberRole? Role);
+public sealed record UpdateMemberRequest(string? DisplayName);
 
-public sealed record UpdateMemberRequest(string? DisplayName, MemberRole? Role);
+/// <param name="MaxUsers">How many users the agency may have; null means no limit.</param>
+public sealed record AgencyUsersResponse(int? MaxUsers, List<MemberResponse> Users);
+
+public sealed record SetUserLimitRequest(int? MaxUsers);
+
+/// <summary>Shown to the platform admin once, to pass on; the person changes it after signing in.</summary>
+public sealed record TemporaryPasswordResponse(string TemporaryPassword);
 
 public static class MemberErrorCodes
 {
     public const string AlreadyMember = "already_member";
-    public const string LastOwner = "last_owner";
+
+    /// <summary>The agency already has as many users as its limit allows.</summary>
+    public const string UserLimitReached = "user_limit_reached";
+
+    /// <summary>The new limit is below the agency's current number of users; remove users first.</summary>
+    public const string UserLimitBelowUsers = "user_limit_below_users";
 }
 
-/// <summary>Members of the current agency. Owners add and remove members by sign-in email; BaytReel sends no invitation
-/// email, the owner tells the person (they sign in with a code sent to that address).</summary>
+/// <summary>
+/// An agency's users (architecture §4.2), as the platform admin sees them. People join by creating their account with
+/// the agency's code (<see cref="Auth.PasswordEndpoints"/>); agencies have no team page. All users are equal (staff).
+/// The admin renames and removes users, caps how many an agency may have (<see cref="Agencies.Agency.MaxUsers"/>:
+/// past it nobody more can sign up) and gives a temporary password to someone who forgot theirs. Every change is in
+/// the agency's audit log.
+/// </summary>
 public static class MemberEndpoints
 {
+    public const int MaxNameLength = 120;
+
+    public const int MaxUserLimit = 1000;
+
     public static IEndpointRouteBuilder MapMemberEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/agency/members").WithTags("Members");
-        group.MapGet("", ListMembers).RequireAgency(MemberRole.Manager).WithName("ListMembers");
-        group.MapPost("", AddMember).RequireAgency(MemberRole.Owner).WithName("AddMember");
-        group.MapPut("/{id:guid}", UpdateMember).RequireAgency(MemberRole.Owner).WithName("UpdateMember");
-        group.MapDelete("/{id:guid}", RemoveMember).RequireAgency(MemberRole.Owner).WithName("RemoveMember");
+        var group = app.MapGroup("/api/admin/agencies/{agencyId:guid}/users").WithTags("Admin").RequirePlatformAdmin();
+        group.MapGet("", ListMembers).WithName("AdminListAgencyUsers");
+        group.MapPut("/{id:guid}", UpdateMember).WithName("AdminUpdateAgencyUser");
+        group.MapDelete("/{id:guid}", RemoveMember).WithName("AdminRemoveAgencyUser");
+        group.MapPut("/limit", SetLimit).WithName("AdminSetAgencyUserLimit");
+        group.MapPost("/{id:guid}/password", ResetPassword).WithName("AdminResetAgencyUserPassword");
         return app;
     }
 
-    private static async Task<Ok<List<MemberResponse>>> ListMembers(CoreDbContext db, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<AgencyUsersResponse>, ProblemHttpResult>> ListMembers(
+        Guid agencyId, IPlatformDb platformDb, CancellationToken cancellationToken)
     {
-        var members = await db.Memberships.AsNoTracking()
-            .OrderBy(m => m.Role).ThenBy(m => m.DisplayName)
-            .Select(m => new MemberResponse(m.Id, m.UserId, m.User!.Email, m.DisplayName, m.Role, m.CreatedAt))
-            .ToListAsync(cancellationToken);
-        return TypedResults.Ok(members);
+        await using var db = platformDb.Create();
+        var agency = await db.Agencies.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agencyId, cancellationToken);
+        if (agency is null)
+        {
+            return Problems.NotFound();
+        }
+
+        return TypedResults.Ok(new AgencyUsersResponse(agency.MaxUsers, await UsersAsync(db, agencyId, cancellationToken)));
     }
 
-    private static async Task<Results<Created<MemberResponse>, ValidationProblem, ProblemHttpResult>> AddMember(
-        AddMemberRequest request,
-        CoreDbContext db,
-        IPlatformDb platformDb,
-        AuditLog audit,
-        TimeProvider time,
-        CancellationToken cancellationToken)
+    private static Task<List<MemberResponse>> UsersAsync(CoreDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        db.Memberships.AsNoTracking().Where(m => m.AgencyId == agencyId)
+            .OrderBy(m => m.DisplayName).ThenBy(m => m.CreatedAt)
+            .Select(m => new MemberResponse(m.Id, m.UserId, m.User!.Email, m.DisplayName, m.Role, m.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+    private static async Task<Results<Ok<AgencyUsersResponse>, ValidationProblem, ProblemHttpResult>> SetLimit(
+        Guid agencyId, SetUserLimitRequest request, IPlatformDb platformDb, AuditLog audit, CancellationToken cancellationToken)
     {
-        var errors = new Dictionary<string, string[]>();
-        if (!EmailAddress.TryNormalize(request.Email, out var email))
+        if (request.MaxUsers is < 1 or > MaxUserLimit)
         {
-            errors["email"] = [string.IsNullOrWhiteSpace(request.Email) ? ValidationCodes.Required : ValidationCodes.InvalidEmail];
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["maxUsers"] = [ValidationCodes.OutOfRange] });
         }
 
-        if (request.Role is null)
+        await using var db = platformDb.Create();
+        var agency = await db.Agencies.SingleOrDefaultAsync(a => a.Id == agencyId, cancellationToken);
+        if (agency is null)
         {
-            errors["role"] = [ValidationCodes.Required];
+            return Problems.NotFound();
         }
 
-        var name = request.DisplayName?.Trim();
-        if (name?.Length > 120)
+        var count = await db.Memberships.CountAsync(m => m.AgencyId == agencyId, cancellationToken);
+        if (request.MaxUsers < count)
         {
-            errors["displayName"] = [ValidationCodes.TooLong];
+            return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.UserLimitBelowUsers,
+                "The agency has more users than this limit. Remove users first.");
         }
 
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-
-        User user;
-        await using (var platform = platformDb.Create())
-        {
-            user = await UserDirectory.FindOrCreateAsync(platform, email, time, cancellationToken);
-        }
-
-        if (await db.Memberships.AnyAsync(m => m.UserId == user.Id, cancellationToken))
-        {
-            return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.AlreadyMember, "This person is already a member.");
-        }
-
-        var membership = new Membership
-        {
-            Id = Guid.CreateVersion7(time.GetUtcNow()),
-            UserId = user.Id,
-            Role = request.Role!.Value,
-            DisplayName = string.IsNullOrEmpty(name) ? null : name,
-            CreatedAt = time.GetUtcNow(),
-        };
-        db.Memberships.Add(membership);
-        audit.Record(db, "member.added", "membership", membership.Id.ToString(), after: new { membership.UserId, membership.Role, membership.DisplayName });
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
-        {
-            return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.AlreadyMember, "This person is already a member.");
-        }
-
-        return TypedResults.Created(
-            $"/api/agency/members/{membership.Id}",
-            new MemberResponse(membership.Id, user.Id, user.Email, membership.DisplayName, membership.Role, membership.CreatedAt));
+        var before = new { agency.MaxUsers };
+        agency.MaxUsers = request.MaxUsers;
+        audit.Record(db, "admin.user_limit_set", "agency", agencyId.ToString(), before, new { agency.MaxUsers },
+            agencyId: agencyId, byPlatformAdmin: true);
+        await db.SaveChangesAsync(cancellationToken);
+        return TypedResults.Ok(new AgencyUsersResponse(agency.MaxUsers, await UsersAsync(db, agencyId, cancellationToken)));
     }
 
     private static async Task<Results<Ok<MemberResponse>, ValidationProblem, ProblemHttpResult>> UpdateMember(
-        Guid id, UpdateMemberRequest request, CoreDbContext db, AuditLog audit, CancellationToken cancellationToken)
+        Guid agencyId, Guid id, UpdateMemberRequest request, IPlatformDb platformDb, AuditLog audit, CancellationToken cancellationToken)
     {
-        var membership = await db.Memberships.Include(m => m.User).SingleOrDefaultAsync(m => m.Id == id, cancellationToken);
+        await using var db = platformDb.Create();
+        var membership = await db.Memberships.Include(m => m.User).SingleOrDefaultAsync(m => m.AgencyId == agencyId && m.Id == id, cancellationToken);
         if (membership is null)
         {
             return Problems.NotFound();
         }
 
         var name = request.DisplayName?.Trim();
-        if (name?.Length > 120)
+        if (name?.Length > MaxNameLength)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["displayName"] = [ValidationCodes.TooLong] });
         }
 
-        var before = new { membership.Role, membership.DisplayName };
-        var role = request.Role ?? membership.Role;
-        if (membership.Role == MemberRole.Owner && role != MemberRole.Owner && !await HasAnotherOwnerAsync(db, id, cancellationToken))
-        {
-            return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.LastOwner, "An agency needs at least one owner.");
-        }
-
-        membership.Role = role;
+        var before = new { membership.DisplayName };
         membership.DisplayName = string.IsNullOrEmpty(name) ? null : name;
-        audit.Record(db, "member.updated", "membership", id.ToString(), before, new { membership.Role, membership.DisplayName });
+        audit.Record(db, "member.updated", "membership", id.ToString(), before, new { membership.DisplayName }, agencyId: agencyId, byPlatformAdmin: true);
         await db.SaveChangesAsync(cancellationToken);
         return TypedResults.Ok(new MemberResponse(membership.Id, membership.UserId, membership.User!.Email, membership.DisplayName, membership.Role, membership.CreatedAt));
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> RemoveMember(
-        Guid id, CoreDbContext db, AuditLog audit, CancellationToken cancellationToken)
+        Guid agencyId, Guid id, IPlatformDb platformDb, AuditLog audit, CancellationToken cancellationToken)
     {
-        var membership = await db.Memberships.SingleOrDefaultAsync(m => m.Id == id, cancellationToken);
+        await using var db = platformDb.Create();
+        var membership = await db.Memberships.SingleOrDefaultAsync(m => m.AgencyId == agencyId && m.Id == id, cancellationToken);
         if (membership is null)
         {
             return Problems.NotFound();
         }
 
-        if (membership.Role == MemberRole.Owner && !await HasAnotherOwnerAsync(db, id, cancellationToken))
-        {
-            return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.LastOwner, "An agency needs at least one owner.");
-        }
-
         db.Memberships.Remove(membership);
-        audit.Record(db, "member.removed", "membership", id.ToString(), before: new { membership.UserId, membership.Role, membership.DisplayName });
+        audit.Record(db, "member.removed", "membership", id.ToString(),
+            before: new { membership.UserId, membership.DisplayName }, agencyId: agencyId, byPlatformAdmin: true);
         await db.SaveChangesAsync(cancellationToken);
         return TypedResults.NoContent();
     }
 
-    private static Task<bool> HasAnotherOwnerAsync(CoreDbContext db, Guid exceptMembershipId, CancellationToken cancellationToken) =>
-        db.Memberships.AnyAsync(m => m.Role == MemberRole.Owner && m.Id != exceptMembershipId, cancellationToken);
+    /// <summary>
+    /// A forgotten password (there is no email reset): a temporary password for the admin to pass on. Every session of
+    /// the person ends, and the lockout is lifted.
+    /// </summary>
+    private static async Task<Results<Ok<TemporaryPasswordResponse>, ProblemHttpResult>> ResetPassword(
+        Guid agencyId, Guid id, IPlatformDb platformDb, PasswordHasher passwords, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var membership = await db.Memberships.Include(m => m.User).SingleOrDefaultAsync(m => m.AgencyId == agencyId && m.Id == id, cancellationToken);
+        if (membership?.User is not { } user)
+        {
+            return Problems.NotFound();
+        }
+
+        var temporary = PasswordHasher.Temporary();
+        user.PasswordHash = passwords.Hash(temporary);
+        user.FailedSignIns = 0;
+        user.LockedUntil = null;
+        audit.Record(db, "admin.password_reset", "membership", id.ToString(), after: new { membership.UserId }, agencyId: agencyId, byPlatformAdmin: true);
+        await db.SaveChangesAsync(cancellationToken);
+        await SessionEndpoints.RevokeAllAsync(platformDb, user.Id, time.GetUtcNow(), cancellationToken);
+        return TypedResults.Ok(new TemporaryPasswordResponse(temporary));
+    }
 }

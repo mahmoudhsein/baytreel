@@ -71,7 +71,7 @@ describe('AgencyProfileView', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('loads the profile for the current agency', async () => {
-    signIn(me('manager'))
+    signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
 
     const wrapper = await mountView()
@@ -84,7 +84,7 @@ describe('AgencyProfileView', () => {
   })
 
   it('saves the edited profile, leaving out empty phones', async () => {
-    signIn(me('owner'))
+    signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
     const wrapper = await mountView()
 
@@ -105,7 +105,7 @@ describe('AgencyProfileView', () => {
   })
 
   it('tries the REF pattern on a sample REF, naming the agent part', async () => {
-    signIn(me('manager'))
+    signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
     const wrapper = await mountView()
 
@@ -120,7 +120,7 @@ describe('AgencyProfileView', () => {
   })
 
   it('sets how old a listing is before it is checked, or turns the check off', async () => {
-    signIn(me('manager'))
+    signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 6 }))
     const wrapper = await mountView()
 
@@ -147,7 +147,7 @@ describe('AgencyProfileView', () => {
   })
 
   it('opens the tab with the first field error', async () => {
-    signIn(me('manager'))
+    signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
     const wrapper = await mountView()
 
@@ -162,19 +162,9 @@ describe('AgencyProfileView', () => {
     expect(wrapper.find('[data-test=saved]').exists()).toBe(false)
   })
 
-  it('shows agents the profile without letting them change it', async () => {
-    signIn(me('agent'))
-    fetchMock.mockResolvedValueOnce(json(200, profile))
-    const wrapper = await mountView()
-
-    expect(wrapper.find('[data-test=read-only]').text()).toContain('owner or a manager')
-    expect(wrapper.find('fieldset').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('[data-test=save]').exists()).toBe(false)
-  })
-
   it('keeps a support view read-only and sends the viewed agency', async () => {
     signIn(
-      me('owner', {
+      me('staff', {
         isPlatformAdmin: true,
         agencies: [],
         impersonations: [

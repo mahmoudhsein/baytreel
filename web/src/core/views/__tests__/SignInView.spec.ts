@@ -36,107 +36,149 @@ describe('SignInView', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('sends a code, signs in with it and returns to the page asked for', async () => {
-    const me = {
-      id: 'u1',
-      email: 'rami@agency.com',
-      name: null,
-      language: 'en',
-      isPlatformAdmin: true,
-      agencies: [],
-    }
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(
-        json(200, { email: 'rami@agency.com', resendAfterSeconds: 60, expiresInSeconds: 300 }),
-      )
-      .mockResolvedValueOnce(
-        json(200, { accessToken: 't', expiresAt: new Date(Date.now() + 60_000).toISOString(), me }),
-      )
+  const session = (me: Record<string, unknown>) =>
+    json(200, { accessToken: 't', expiresAt: new Date(Date.now() + 60_000).toISOString(), me })
+  const person = {
+    id: 'u1',
+    email: 'rana@agency.com',
+    name: 'Rana',
+    language: 'en',
+    isPlatformAdmin: false,
+    agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
+  }
+
+  it('signs in with email and password and returns to the page asked for', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(session(person))
     vi.stubGlobal('fetch', fetch)
     const { wrapper, router } = await mountAt('/sign-in?redirect=/admin')
 
-    await wrapper.find('[data-test=email]').setValue(' Rami@Agency.com ')
-    await wrapper.find('form').trigger('submit')
+    await wrapper.find('[data-test=email]').setValue(' Rana@Agency.com ')
+    await wrapper.find('[data-test=password]').setValue('correct horse battery')
+    await wrapper.find('[data-test=sign-in]').trigger('submit')
     await flushPromises()
+
+    expect(fetch.mock.calls[0]![0]).toBe('/api/auth/sign-in')
     expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({
-      email: 'Rami@Agency.com',
+      email: 'Rana@Agency.com',
+      password: 'correct horse battery',
+    })
+    expect(useAuthStore().currentAgency?.id).toBe('a1')
+    expect(router.currentRoute.value.fullPath).toBe('/admin')
+  })
+
+  it('says a wrong password plainly, and asks for both fields first', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(json(400, { errorCode: 'invalid_credentials' }))
+    vi.stubGlobal('fetch', fetch)
+    const { wrapper } = await mountAt('/sign-in')
+
+    await wrapper.find('[data-test=sign-in]').trigger('submit')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.error-text')).toHaveLength(2)
+
+    await wrapper.find('[data-test=email]').setValue('rana@agency.com')
+    await wrapper.find('[data-test=password]').setValue('wrong one')
+    await wrapper.find('[data-test=sign-in]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test=error]').text()).toBe('The email or password is not correct.')
+    expect((wrapper.find('[data-test=password]').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('creates an account with the agency code from the link, and sends several agencies to choose', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+      session({
+        ...person,
+        agencies: [
+          { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' },
+          { id: 'a2', name: 'Example Homes', slug: 'example', role: 'staff' },
+        ],
+      }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const { wrapper, router } = await mountAt('/sign-in?code=CEDA-7K4Q9M&redirect=/admin')
+
+    expect(wrapper.find('[data-test=sign-up]').exists()).toBe(true)
+    expect((wrapper.find('[data-test=agency-code]').element as HTMLInputElement).value).toBe(
+      'CEDA-7K4Q9M',
+    )
+    await wrapper.find('[data-test=name]').setValue(' Rana ')
+    await wrapper.find('[data-test=new-email]').setValue('rana@agency.com')
+    await wrapper.find('[data-test=new-password]').setValue('correct horse battery')
+    await wrapper.find('[data-test=sign-up]').trigger('submit')
+    await flushPromises()
+
+    expect(fetch.mock.calls[0]![0]).toBe('/api/auth/sign-up')
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({
+      agencyCode: 'CEDA-7K4Q9M',
+      name: 'Rana',
+      email: 'rana@agency.com',
+      password: 'correct horse battery',
       language: 'en',
     })
-    expect(wrapper.text()).toContain('rami@agency.com')
+    expect(router.currentRoute.value.fullPath).toBe('/choose-agency?redirect=/admin')
+  })
 
+  it('tells someone joining when the agency is full, in their own words', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(json(409, { errorCode: 'user_limit_reached' }))
+        .mockResolvedValueOnce(json(400, { errors: { password: ['too_short'] } })),
+    )
+    const { wrapper } = await mountAt('/sign-in')
+    await wrapper.find('[data-test=to-sign-up]').trigger('click')
+
+    await wrapper.find('[data-test=agency-code]').setValue('CEDA-7K4Q9M')
+    await wrapper.find('[data-test=name]').setValue('Rana')
+    await wrapper.find('[data-test=new-email]').setValue('rana@agency.com')
+    await wrapper.find('[data-test=new-password]').setValue('correct horse battery')
+    await wrapper.find('[data-test=sign-up]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test=error]').text()).toContain('used all its places')
+
+    await wrapper.find('[data-test=sign-up]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Too short.')
+  })
+
+  it('lets BaytReel staff sign in with an emailed code', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        json(200, { email: 'rami@baytreel.com', resendAfterSeconds: 60, expiresInSeconds: 300 }),
+      )
+      .mockResolvedValueOnce(session({ ...person, isPlatformAdmin: true, agencies: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const { wrapper, router } = await mountAt('/sign-in?redirect=/admin')
+
+    await wrapper.find('[data-test=to-staff]').trigger('click')
+    await wrapper.find('[data-test=staff-email]').setValue('rami@baytreel.com')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('rami@baytreel.com')
     await wrapper.find('[data-test=code]').setValue('123456')
     await flushPromises()
 
     expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({
-      email: 'rami@agency.com',
+      email: 'rami@baytreel.com',
       code: '123456',
     })
     expect(useAuthStore().isPlatformAdmin).toBe(true)
     expect(router.currentRoute.value.fullPath).toBe('/admin')
   })
 
-  it('sends members of several agencies to choose one, keeping where they were heading', async () => {
-    const me = {
-      id: 'u1',
-      email: 'rami@agency.com',
-      name: null,
-      language: 'en',
-      isPlatformAdmin: false,
-      agencies: [
-        { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'manager' },
-        { id: 'a2', name: 'Example Homes', slug: 'example', role: 'agent' },
-      ],
-    }
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValueOnce(
-          json(200, { email: 'rami@agency.com', resendAfterSeconds: 60, expiresInSeconds: 300 }),
-        )
-        .mockResolvedValueOnce(
-          json(200, {
-            accessToken: 't',
-            expiresAt: new Date(Date.now() + 60_000).toISOString(),
-            me,
-          }),
-        ),
-    )
-    const { wrapper, router } = await mountAt('/sign-in?redirect=/admin')
-
-    await wrapper.find('[data-test=email]').setValue('rami@agency.com')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    await wrapper.find('[data-test=code]').setValue('123456')
-    await flushPromises()
-
-    expect(router.currentRoute.value.fullPath).toBe('/choose-agency?redirect=/admin')
-  })
-
-  it('shows the field error the API returns for a bad address', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>().mockResolvedValue(json(400, { errors: { email: ['invalid_email'] } })),
-    )
-    const { wrapper } = await mountAt('/sign-in')
-
-    await wrapper.find('[data-test=email]').setValue('71 557 121')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('Enter an email address such as name@agency.com.')
-  })
-
-  it('asks for an email with an email keyboard, left to right in Arabic too', async () => {
+  it('keeps email and password left to right in Arabic too', async () => {
     i18n.global.locale.value = 'ar'
     const { wrapper } = await mountAt('/sign-in')
     const input = wrapper.find('[data-test=email]')
 
     expect(input.attributes('type')).toBe('email')
-    expect(input.attributes('autocomplete')).toBe('email')
+    expect(input.attributes('autocomplete')).toBe('username')
     expect(input.attributes('dir')).toBe('ltr')
-    expect(wrapper.text()).toContain('البريد الإلكتروني للعمل')
+    expect(wrapper.find('[data-test=password]').attributes('dir')).toBe('ltr')
+    expect(wrapper.text()).toContain('بريد العمل')
     i18n.global.locale.value = 'en'
   })
 })

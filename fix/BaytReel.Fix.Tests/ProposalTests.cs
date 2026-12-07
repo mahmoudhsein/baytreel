@@ -77,7 +77,7 @@ public sealed class ProposalTests(ApiFixture fixture)
     public async Task Approve_Edit_Reject_AndUndo_RecordProposals_AndCloseTheFinding()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+        var agent = await _factory.AddMemberAsync(agency, "Agent");
         var (listing, title, outdated) = await _factory.SeedFixAsync(agency.Id);
 
         var approved = await (await agent.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" }))
@@ -146,15 +146,10 @@ public sealed class ProposalTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task Viewers_AndSupportViews_OnlyRead()
+    public async Task SupportViews_OnlyRead()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         var (listing, title, _) = await _factory.SeedFixAsync(agency.Id);
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
-
-        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/fix/queue")).StatusCode);
-        await (await viewer.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" }))
-            .AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
 
         var admin = await _factory.AdminClientAsync();
         (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/impersonation", new { reason = "Checking the review queue" })).EnsureSuccessStatusCode();
@@ -209,10 +204,6 @@ public sealed class ProposalTests(ApiFixture fixture)
         var (_, otherTitle, _) = await _factory.SeedFixAsync(agency.Id, "CD3002");
         var (_, decidedTitle, _) = await _factory.SeedFixAsync(agency.Id, "CD3003");
         (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{decidedTitle}/decision", new { action = "reject" })).EnsureSuccessStatusCode();
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-
-        await (await agent.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", expectedCount = 2 }))
-            .AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", expectedCount = 3 }))
             .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.CountChanged);
         // Verify findings are never bulk-approved.
@@ -230,7 +221,7 @@ public sealed class ProposalTests(ApiFixture fixture)
         Assert.Equal("Apartment for sale in Achrafieh", proposal.NewValue);
 
         // One of them is then edited by hand: undoing the bulk approval leaves that one.
-        (await agent.PostAsJsonAsync($"/api/fix/findings/{otherTitle}/decision", new { action = "edit", value = "Apartment in Achrafieh" })).EnsureSuccessStatusCode();
+        (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{otherTitle}/decision", new { action = "edit", value = "Apartment in Achrafieh" })).EnsureSuccessStatusCode();
         var undone = await (await agency.Owner.DeleteAsync($"/api/fix/bulk/{bulk.BatchId}")).Content.ReadFromJsonAsync<BulkApproveResponse>(JsonDefaults.Options);
         Assert.Equal(1, undone!.Approved);
         Assert.Equal(FindingStatus.Open, (await FindingAsync(agency.Id, title)).Status);

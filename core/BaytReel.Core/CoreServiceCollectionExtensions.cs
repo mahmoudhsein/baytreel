@@ -45,6 +45,7 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<PhoneOptions>().BindConfiguration(PhoneOptions.SectionName);
         services.AddCoreDatabase();
         services.AddScoped<AuditLog>();
+        services.AddScoped<Features.Admin.AdminAgencyScope>();
         services.AddCoreDataProtection();
         services.AddCoreJobs();
         services.AddCoreAi();
@@ -130,6 +131,8 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<AdminOptions>().BindConfiguration(AdminOptions.SectionName);
         services.AddOptions<ImpersonationOptions>().BindConfiguration(ImpersonationOptions.SectionName);
         services.AddScoped<OtpService>();
+        services.AddOptions<PasswordOptions>().BindConfiguration(PasswordOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddSingleton<PasswordHasher>();
         services.AddSingleton<TokenService>();
         services.AddSingleton<AdminAccess>();
 

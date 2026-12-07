@@ -29,56 +29,48 @@ public sealed class AssignmentTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task AgentsTakeFreeListings_ManagersAssignAnyone_AndEveryChangeIsAudited()
+    public async Task EveryoneAssignsAnyTeammate_SupportViewsOnlyRead_AndEveryChangeIsAudited()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        var other = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
-        var (agentId, otherId, viewerId) = (await UserIdAsync(agent), await UserIdAsync(other), await UserIdAsync(viewer));
+        var agent = await _factory.AddMemberAsync(agency, "Agent");
+        var other = await _factory.AddMemberAsync(agency);
+        var (ownerId, agentId, otherId) = (await UserIdAsync(agency.Owner), await UserIdAsync(agent), await UserIdAsync(other));
         var (listing, _, _) = await _factory.SeedFixAsync(agency.Id, "AS1001");
         var url = $"/api/fix/listings/{listing}/assignment";
 
         var free = await agent.GetFromJsonAsync<AssignmentResponse>(url, JsonDefaults.Options);
         Assert.Null(free!.AssignedToUserId);
-        Assert.Equal([agentId], free.Candidates.Select(c => c.UserId)); // agents may only take it themselves
-        var asManager = await agency.Owner.GetFromJsonAsync<AssignmentResponse>(url, JsonDefaults.Options);
-        Assert.Contains(asManager!.Candidates, c => c.UserId == otherId);
-        Assert.DoesNotContain(asManager.Candidates, c => c.UserId == viewerId);
-        Assert.Empty((await viewer.GetFromJsonAsync<AssignmentResponse>(url, JsonDefaults.Options))!.Candidates);
+        Assert.Equal(new[] { ownerId, agentId, otherId }.Order(), free.Candidates.Select(c => c.UserId).Order());
 
         var taken = await AssignAsync(agent, listing, agentId);
         Assert.Equal((agentId, "Agent"), (taken.AssignedToUserId!.Value, taken.AssignedToName));
-        // Someone else's listing: an agent can neither take it nor let it go; nobody gives work to someone else but a manager.
-        await (await other.PutAsJsonAsync(url, new { userId = otherId })).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
-        await (await other.PutAsJsonAsync(url, new { userId = (Guid?)null })).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
-        await (await agent.PutAsJsonAsync(url, new { userId = otherId })).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
-        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync(url, new { userId = viewerId })).StatusCode);
-        await (await agency.Owner.PutAsJsonAsync(url, new { userId = viewerId })).AssertValidationErrorAsync("userId", ValidationCodes.NotAllowed);
+        // Someone else can move it to anyone in the team, or let it go.
+        var moved = await AssignAsync(other, listing, ownerId);
+        Assert.Equal((ownerId, "Teammate"), (moved.AssignedToUserId!.Value, moved.AssignedByName));
+        Assert.Equal(otherId, (await AssignAsync(agency.Owner, listing, otherId)).AssignedToUserId);
+        Assert.Null((await AssignAsync(agent, listing, null)).AssignedToUserId);
+        // Only the agency's users can be given work.
         await (await agency.Owner.PutAsJsonAsync(url, new { userId = Guid.NewGuid() })).AssertValidationErrorAsync("userId", ValidationCodes.NotAllowed);
 
-        var manager = await _factory.AddMemberAsync(agency, MemberRole.Manager);
-        var (ownerId, managerId) = (await UserIdAsync(agency.Owner), await UserIdAsync(manager));
-        Assert.Contains(asManager.Candidates, c => c.UserId == ownerId);
-        Assert.Equal(ownerId, (await AssignAsync(agency.Owner, listing, ownerId)).AssignedToUserId);
-        Assert.Equal(managerId, (await AssignAsync(manager, listing, managerId)).AssignedToUserId);
-
-        var moved = await AssignAsync(agency.Owner, listing, otherId);
-        Assert.Equal((otherId, "Owner"), (moved.AssignedToUserId!.Value, moved.AssignedByName));
-        Assert.Null((await AssignAsync(other, listing, null)).AssignedToUserId);
+        // A platform admin's support view reads, sees nobody to give it to, and can't change it.
+        var admin = await _factory.AdminClientAsync();
+        (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/impersonation", new { reason = "Checking assignments" })).EnsureSuccessStatusCode();
+        var support = admin.ForAgency(agency.Id);
+        Assert.Empty((await support.GetFromJsonAsync<AssignmentResponse>(url, JsonDefaults.Options))!.Candidates);
+        Assert.Equal(HttpStatusCode.Forbidden, (await support.PutAsJsonAsync(url, new { userId = ownerId })).StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
         var actions = await db.AuditLog.Where(a => a.AgencyId == agency.Id && a.EntityType == "listing" && a.EntityId == listing.ToString())
             .Select(a => a.Action).ToListAsync();
-        Assert.Equal(["fix.listing_assigned", "fix.listing_assigned", "fix.listing_assigned", "fix.listing_assigned", "fix.listing_unassigned"], actions.Order());
+        Assert.Equal(["fix.listing_assigned", "fix.listing_assigned", "fix.listing_assigned", "fix.listing_unassigned"], actions.Order());
     }
 
     [Fact]
     public async Task TheQueue_ShowsWhoHasEachListing_FiltersToMine_AndSaysWhoIsReviewing()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+        var agent = await _factory.AddMemberAsync(agency, "Agent");
         var agentId = await UserIdAsync(agent);
         var (mine, _, _) = await _factory.SeedFixAsync(agency.Id, "AS2001");
         var (free, _, _) = await _factory.SeedFixAsync(agency.Id, "AS2002");

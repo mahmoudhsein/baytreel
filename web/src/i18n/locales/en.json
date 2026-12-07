@@ -68,7 +68,16 @@
     "agency_required": "Open an agency first: this page belongs to an agency.",
     "ai_review_running": "An AI review is already running.",
     "email_taken": "Another account already signs in with this email.",
-    "email_already_set": "This person already signs in with an email."
+    "email_already_set": "This person already signs in with an email.",
+    "engagement_open": "This agency already has a cleanup in progress. Close or cancel it first.",
+    "engagement_closed": "This cleanup is closed and can no longer change.",
+    "already_member": "This person is already a user of this agency.",
+    "last_member": "An agency needs at least one user.",
+    "user_limit_reached": "This agency has reached its user limit.",
+    "user_limit_below_users": "The agency has more users than this limit. Remove users first.",
+    "invalid_credentials": "The email or password is not correct.",
+    "sign_in_locked": "Too many wrong passwords. Try again in 15 minutes, or ask BaytReel for a temporary password.",
+    "agency_code_invalid": "This agency code is not correct. Check it with your manager."
   },
   "validation": {
     "required": "Required.",
@@ -107,20 +116,44 @@
   },
   "signIn": {
     "title": "Sign in to your agency",
+    "subtitle": "Use the email and password you created your account with.",
     "email": "Work email",
     "emailPlaceholder": "name{'@'}agency.com",
-    "emailHint": "We email you a 6-digit code. Use the address your agency added you with.",
+    "password": "Password",
+    "show": "Show",
+    "hide": "Hide",
+    "forgot": "Forgot your password? Ask BaytReel for a temporary one.",
+    "submit": "Sign in",
+    "newHere": "New to BaytReel?",
+    "createAccount": "Create your account",
+    "staffLink": "BaytReel staff: sign in with an email code",
+    "staffTitle": "BaytReel staff sign-in",
+    "staffSubtitle": "We email you a 6-digit code.",
+    "backToPassword": "Sign in with a password",
     "sendCode": "Send code",
-    "codeSentTo": "If this email has a BaytReel account, we sent a code to",
+    "codeSentTo": "If this email belongs to BaytReel staff, we sent a code to",
     "code": "6-digit code",
     "verify": "Sign in",
     "resend": "Send a new code",
     "resendIn": "New code in {seconds} s",
     "codeResent": "A new code is on its way.",
     "changeEmail": "Use another email",
-    "subtitle": "We email you a sign-in code. No password to remember.",
     "codeTitle": "Enter the code",
     "codeHint": "It can take a minute. Check spam if it doesn't arrive."
+  },
+  "signUp": {
+    "title": "Create your account",
+    "subtitle": "Your agency got a code from BaytReel. Ask your manager for it.",
+    "agencyCode": "Agency code",
+    "agencyCodePlaceholder": "ABCD-123456",
+    "agencyCodeHint": "It looks like CEDA-7K4Q9M.",
+    "name": "Your name",
+    "passwordHint": "At least 10 characters.",
+    "submit": "Create account",
+    "haveAccount": "Already have an account?",
+    "emailTaken": "This email already has a BaytReel account. Sign in with its password, or use the same password here to join this agency too.",
+    "alreadyMember": "You already belong to this agency. Sign in instead.",
+    "full": "Your agency has used all its places. Ask BaytReel or your manager to free one."
   },
   "admin": {
     "title": "Admin",
@@ -136,16 +169,14 @@
       "name": "Name",
       "slug": "Link name",
       "slugHint": "Lowercase letters, numbers and dashes, 3 to 40 characters.",
-      "members": "Members",
+      "members": "Users",
       "listings": "Active listings",
       "findings": "Open findings",
       "suspended": "Suspended",
       "create": "New agency",
-      "ownerEmail": "Owner's email",
-      "ownerName": "Owner's name",
       "products": "Products",
       "createButton": "Create agency",
-      "created": "Agency created. The owner can sign in with their email.",
+      "created": "{name} was created. Give its people this code to create their accounts:",
       "add": "Add agency",
       "delete": "Delete",
       "deleteTitle": "Delete {name}?",
@@ -303,7 +334,7 @@
     "cancel": "Cancel",
     "signInEmails": {
       "title": "People to move to email sign-in",
-      "hint": "BaytReel now signs in by email. These people were added with a phone number and can’t sign in until you add their work email. They keep their agencies, roles and history.",
+      "hint": "BaytReel now signs in by email. These people were added with a phone number and can’t sign in until you add their work email. They keep their agencies and history.",
       "email": "Work email",
       "save": "Save email",
       "saved": "Email saved. They can sign in with it now.",
@@ -312,13 +343,35 @@
       "noAgency": "Not in any agency",
       "lastSignIn": "Last signed in {at}",
       "neverSignedIn": "Never signed in"
+    },
+    "users": {
+      "title": "Users of {agency}",
+      "intro": "Everyone here can sync, review, approve, export and share. People join with the agency code and sign in with their email and password.",
+      "count": "No users | {n} user | {n} users",
+      "countOf": "{n} of {max} users",
+      "limit": "User limit",
+      "limitHint": "Leave empty for no limit. Past the limit nobody more can join.",
+      "saveLimit": "Save limit",
+      "limitSaved": "Limit saved.",
+      "name": "Name",
+      "rename": "Rename",
+      "save": "Save",
+      "remove": "Remove",
+      "removeConfirm": "Remove {name}? They lose access to this agency.",
+      "noName": "No name",
+      "full": "This agency has reached its user limit. Raise it, or remove someone, to let another person join.",
+      "code": "Agency code",
+      "codeHint": "People type it when they create their account. Share it only with the agency.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "newCode": "New code",
+      "newCodeConfirm": "The current code stops working. People already in keep their access.",
+      "codeReplaced": "A new code was made. Share it instead of the old one.",
+      "resetPassword": "Reset password",
+      "resetConfirm": "Make a temporary password? They are signed out everywhere.",
+      "temporary": "Temporary password (shown once). Pass it on; they can change it under Your account.",
+      "empty": "Nobody has joined yet. Share the code with the agency."
     }
-  },
-  "roles": {
-    "owner": "Owner",
-    "manager": "Manager",
-    "agent": "Agent",
-    "viewer": "Viewer"
   },
   "settings": {
     "profile": {
@@ -329,7 +382,6 @@
         "rules": "Listing rules"
       },
       "hasErrors": "This tab has errors",
-      "managersOnly": "Only the agency owner or a manager can change the profile.",
       "nameEn": "Name in English",
       "nameAr": "Name in Arabic",
       "color": "Brand colour",
@@ -682,7 +734,7 @@
         "ar": "Arabic"
       },
       "create": "Nothing to export | Export 1 fix | Export {n} fixes",
-      "managersOnly": "Owners and managers create exports. You can download the ones below.",
+      "readOnly": "A support view can download the exports below but not create one.",
       "history": "Exports",
       "none": "No exports yet.",
       "rows": "No fixes | 1 fix | {n} fixes",
@@ -898,7 +950,10 @@
       "liveBadge": "Live",
       "footnote": "BaytReel never changes the website itself. \"Live\" means the last sync read the approved value on the site.",
       "openLeft": "1 issue still waits for a decision. | {n} issues still wait for a decision.",
-      "open": "Cleanup report"
+      "open": "Cleanup report",
+      "closedOn": "Closed on {when}",
+      "showToday": "See today's numbers",
+      "showClosing": "See the report as it was at closing"
     },
     "comments": {
       "title": "Comments",
@@ -915,9 +970,61 @@
       "to": "Assigned to {name}",
       "me": "Me",
       "take": "Take it",
-      "letGo": "Let go",
       "reviewing": "{names} has this listing open too | {names} have this listing open too",
       "separator": ", "
+    },
+    "engagement": {
+      "open": "Fix cleanup",
+      "title": "Cleanup",
+      "adminTitle": "Fix cleanup: {agency}",
+      "activeListings": "Active listings",
+      "lastSync": "Last complete sync",
+      "noSync": "No complete sync yet",
+      "quote": "Quote",
+      "howQuoted": "How the quote adds up",
+      "band": "Listings {from}–{to}",
+      "bandFrom": "Listings from {from}",
+      "minimum": "Below the minimum of {amount}, so the quote is the minimum.",
+      "defaultScope": "Full cleanup",
+      "agreeTitle": "Record the agreement",
+      "editTitle": "Change the agreement",
+      "scope": "Scope",
+      "agreedPrice": "Agreed price (USD)",
+      "priceHint": "The price table says {quote}. Set what was agreed.",
+      "reRunLabel": "Includes one more run after the agency applies the fixes",
+      "reRun": "Includes a re-run",
+      "notes": "Notes",
+      "agree": "Record agreement",
+      "save": "Save",
+      "edit": "Change",
+      "close": "Close the cleanup",
+      "cancel": "Cancel the cleanup",
+      "closeConfirm": "Close the cleanup? The summary report is kept as it stands now, and a new cleanup can be agreed later.",
+      "cancelConfirm": "Cancel the cleanup? No report is kept. Decisions and exports stay as they are.",
+      "agreedLine": "{price} agreed (quote {quoted}) for {listings} listings on {date}",
+      "past": "Earlier cleanups",
+      "listings": "{n} listings",
+      "price": "Agreed price {price}",
+      "agreedOn": "Agreed on {date}",
+      "closedOn": "Closed on {date}",
+      "closingReport": "Closing report",
+      "status": {
+        "agreed": "In progress",
+        "closed": "Closed",
+        "cancelled": "Cancelled"
+      },
+      "stages": {
+        "run": "Run",
+        "review": "Review",
+        "export": "Export",
+        "verify": "Verify",
+        "report": "Report"
+      },
+      "stageStates": {
+        "done": "done",
+        "now": "current step",
+        "todo": "to do"
+      }
     }
   },
   "chooseAgency": {
@@ -925,5 +1032,15 @@
     "subtitle": "You work with more than one agency. Pick the one to open; you can switch later.",
     "admin": "BaytReel admin",
     "switch": "Switch agency"
+  },
+  "account": {
+    "title": "Your account",
+    "password": "Password",
+    "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "savePassword": "Save password",
+    "passwordSaved": "Your password was changed.",
+    "wrongPassword": "This is not your current password."
   }
 }

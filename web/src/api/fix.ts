@@ -440,3 +440,74 @@ export const assignListing = (listingId: string, userId: string | null) =>
 /** Says the reader has this listing open; answers who else has. */
 export const sendPresence = (listingId: string) =>
   postJson<TeamMember[]>(`/api/fix/listings/${listingId}/presence`, {})
+
+export type EngagementStatus = 'agreed' | 'closed' | 'cancelled'
+export type EngagementStage = 'run' | 'review' | 'export' | 'verify' | 'report'
+export type StageState = 'done' | 'now' | 'todo'
+
+/**
+ * A Fix cleanup the agency agreed to. Prices and notes are null for readers below manager; the
+ * closing report is the summary report as it stood when the cleanup closed.
+ */
+export interface FixEngagement {
+  id: string
+  status: EngagementStatus
+  scope: string
+  listings: number
+  quotedPriceUsd: number | null
+  agreedPriceUsd: number | null
+  includesReRun: boolean
+  notes: string | null
+  createdAt: string
+  closedAt: string | null
+  stages: { stage: EngagementStage; state: StageState }[]
+  closingReport: FixReport | null
+}
+
+export const getEngagement = () => getJson<{ current: FixEngagement | null }>('/api/fix/engagement')
+
+/** One price band's share of a quote. */
+export interface QuoteLine {
+  from: number
+  upTo: number | null
+  listings: number
+  perListingUsd: number
+  usd: number
+}
+
+export interface FixQuote {
+  listings: number
+  lines: QuoteLine[]
+  subtotalUsd: number
+  minimumUsd: number
+  priceUsd: number
+}
+
+/** What a platform admin sees to quote and run an agency's cleanup. */
+export interface AdminFix {
+  activeListings: number
+  lastCompleteSyncAt: string | null
+  quote: FixQuote
+  current: FixEngagement | null
+  past: FixEngagement[]
+}
+
+export interface EngagementInput {
+  scope: string
+  agreedPriceUsd: number | null
+  includesReRun: boolean
+  notes?: string
+}
+
+const adminFix = (agencyId: string) => `/api/admin/agencies/${agencyId}/fix`
+
+export const getAdminFix = (agencyId: string) => getJson<AdminFix>(adminFix(agencyId))
+
+export const createEngagement = (agencyId: string, input: EngagementInput) =>
+  postJson<AdminFix>(`${adminFix(agencyId)}/engagements`, input)
+
+export const updateEngagement = (agencyId: string, id: string, input: EngagementInput) =>
+  putJson<AdminFix>(`${adminFix(agencyId)}/engagements/${id}`, input)
+
+export const closeEngagement = (agencyId: string, id: string, cancel = false) =>
+  postJson<AdminFix>(`${adminFix(agencyId)}/engagements/${id}/close`, { cancel })

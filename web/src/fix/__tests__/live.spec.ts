@@ -5,9 +5,11 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '@/i18n'
 import { configureAuth } from '@/api/client'
 import { useAuthStore } from '@/core/stores/auth'
+import type { MemberRole } from '@/api/auth'
 import FixLiveView from '../FixLiveView.vue'
 import LiveCard from '../LiveCard.vue'
 import FixReportView from '../FixReportView.vue'
+import EngagementCard from '../EngagementCard.vue'
 
 function json(status: number, body: unknown = {}) {
   return new Response(JSON.stringify(body), {
@@ -16,7 +18,7 @@ function json(status: number, body: unknown = {}) {
   })
 }
 
-function signIn() {
+function signIn(role: MemberRole = 'staff') {
   const auth = useAuthStore()
   auth.signIn({
     accessToken: 't',
@@ -27,7 +29,7 @@ function signIn() {
       name: 'Rana Khoury',
       language: 'en',
       isPlatformAdmin: false,
-      agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'agent' }],
+      agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role }],
     },
   })
   configureAuth({
@@ -226,5 +228,92 @@ describe('Fix verification', () => {
     i18n.global.locale.value = 'ar'
     await flushPromises()
     expect(wrapper.find('[data-test=summary]').text()).toContain('صحّح فريقك')
+  })
+
+  const report = (live: number) => ({
+    generatedAt: '2026-12-20T09:00:00Z',
+    firstDecisionAt: '2026-12-01T09:00:00Z',
+    lastExportAt: '2026-12-05T10:00:00Z',
+    totals: {
+      listingsChecked: 1240,
+      listingsWithFindings: 380,
+      found: 520,
+      open: 0,
+      fixed: 430,
+      kept: 90,
+      removals: 4,
+      exported: 430,
+      live,
+    },
+    checks: [],
+    examples: [],
+  })
+  const engagement = (extra: object = {}) => ({
+    id: 'e1',
+    status: 'agreed',
+    scope: 'Full cleanup',
+    listings: 8595,
+    quotedPriceUsd: null,
+    agreedPriceUsd: null,
+    includesReRun: false,
+    notes: null,
+    createdAt: '2026-12-01T10:00:00Z',
+    closedAt: null,
+    stages: [
+      { stage: 'run', state: 'done' },
+      { stage: 'review', state: 'done' },
+      { stage: 'export', state: 'now' },
+      { stage: 'verify', state: 'todo' },
+      { stage: 'report', state: 'todo' },
+    ],
+    closingReport: null,
+    ...extra,
+  })
+
+  it('shows the cleanup that was agreed and where it stands, without the price for agents', async () => {
+    answers['/api/fix/engagement'] = () => json(200, { current: engagement() })
+    const wrapper = await mountWith(EngagementCard)
+
+    expect(wrapper.find('[data-test=engagement]').text()).toContain('Full cleanup · 8,595 listings')
+    expect(wrapper.find('[data-test=engagement-status]').text()).toBe('In progress')
+    expect(wrapper.find('[data-test=stage-export]').attributes('aria-current')).toBe('step')
+    expect(wrapper.find('[data-test=stage-run]').classes()).toContain('done')
+    expect(wrapper.find('[data-test=engagement-price]').exists()).toBe(false)
+  })
+
+  it('shows managers the agreed price, and nothing before a cleanup is agreed', async () => {
+    setActivePinia(createPinia())
+    signIn('staff')
+    answers['/api/fix/engagement'] = () =>
+      json(200, { current: engagement({ agreedPriceUsd: 6000, includesReRun: true }) })
+    const wrapper = await mountWith(EngagementCard)
+    expect(wrapper.find('[data-test=engagement-price]').text()).toContain('Agreed price $6,000')
+    expect(wrapper.text()).toContain('Includes a re-run')
+
+    answers['/api/fix/engagement'] = () => json(200, { current: null })
+    const empty = await mountWith(EngagementCard)
+    expect(empty.find('[data-test=engagement]').exists()).toBe(false)
+  })
+
+  it("shows a closed cleanup's report as it stood, and today's numbers on request", async () => {
+    answers['/api/fix/report'] = () => json(200, report(400))
+    answers['/api/fix/engagement'] = () =>
+      json(200, {
+        current: engagement({
+          status: 'closed',
+          closedAt: '2026-12-15T10:00:00Z',
+          closingReport: report(310),
+        }),
+      })
+    const wrapper = await mountWith(FixReportView)
+
+    expect(wrapper.find('[data-test=meta]').text()).toContain('Full cleanup · Closed on')
+    expect(wrapper.find('[data-test=tiles]').text()).toContain('310')
+    await wrapper.find('[data-test=toggle-live]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=tiles]').text()).toContain('400')
+    expect(wrapper.find('[data-test=toggle-live]').text()).toBe(
+      'See the report as it was at closing',
+    )
   })
 })

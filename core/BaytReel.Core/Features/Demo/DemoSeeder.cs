@@ -55,7 +55,7 @@ public sealed partial class DemoSeeder(
         if (await db.Agencies.AsNoTracking().SingleOrDefaultAsync(a => a.Slug == settings.AgencySlug, cancellationToken) is { } existing)
         {
             var owned = await db.Memberships.AnyAsync(
-                m => m.AgencyId == existing.Id && m.Role == MemberRole.Owner && db.Users.Any(u => u.Id == m.UserId && u.Email == email), cancellationToken);
+                m => m.AgencyId == existing.Id && m.Role == MemberRole.Staff && db.Users.Any(u => u.Id == m.UserId && u.Email == email), cancellationToken);
             if (!owned && await db.AuditLog.AnyAsync(e => e.AgencyId == existing.Id && e.Action == "demo.agency_created", cancellationToken))
             {
                 // This seeder made the agency for the demo account's earlier sign-in (a phone number, before
@@ -75,7 +75,7 @@ public sealed partial class DemoSeeder(
         var user = await UserDirectory.FindOrCreateAsync(db, email, time, cancellationToken);
         user.Name ??= "Demo user";
 
-        var agency = new Agency { Id = Guid.CreateVersion7(now), Name = settings.AgencyName, Slug = settings.AgencySlug, CreatedAt = now };
+        var agency = new Agency { Id = Guid.CreateVersion7(now), Name = settings.AgencyName, Slug = settings.AgencySlug, SignUpCode = Auth.AgencyCodes.New(settings.AgencySlug), CreatedAt = now };
         db.Agencies.Add(agency);
         db.AgencyProfiles.Add(new AgencyProfile
         {
@@ -91,7 +91,7 @@ public sealed partial class DemoSeeder(
             AgencyId = agency.Id,
             Id = Guid.CreateVersion7(now),
             UserId = user.Id,
-            Role = MemberRole.Owner,
+            Role = MemberRole.Staff,
             DisplayName = "Demo user",
             CreatedAt = now,
         });
@@ -156,7 +156,7 @@ public sealed partial class DemoSeeder(
             AgencyId = agencyId,
             Id = Guid.CreateVersion7(now),
             UserId = user.Id,
-            Role = MemberRole.Owner,
+            Role = MemberRole.Staff,
             DisplayName = "Demo user",
             CreatedAt = now,
         };

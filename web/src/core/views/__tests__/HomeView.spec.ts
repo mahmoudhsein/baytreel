@@ -52,7 +52,7 @@ describe('Today', () => {
         name: 'Rana Khoury',
         language: 'en',
         isPlatformAdmin: false,
-        agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'manager' }],
+        agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
       },
     })
     const agency = useAgencyStore()

@@ -120,6 +120,10 @@ public static class SessionEndpoints
         return TypedResults.NoContent();
     }
 
+    /// <summary>Ends every session of the user (a password reset).</summary>
+    public static Task<int> RevokeAllAsync(IPlatformDb platformDb, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        RevokeWhereAsync(platformDb, userId, _ => true, now, cancellationToken);
+
     private static async Task<int> RevokeWhereAsync(
         IPlatformDb platformDb, Guid userId, System.Linq.Expressions.Expression<Func<UserSession, bool>> which, DateTimeOffset now, CancellationToken cancellationToken)
     {

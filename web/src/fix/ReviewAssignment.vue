@@ -31,15 +31,15 @@ const errorKey = ref<string | null>(null)
 const myId = computed(() => auth.me?.id ?? null)
 const mine = computed(() => !!myId.value && assignment.value?.assignedToUserId === myId.value)
 const free = computed(() => !!assignment.value && !assignment.value.assignedToUserId)
-const canAssignOthers = computed(() => auth.canManageAgency && auth.canReview)
+/** Everyone in the agency gives a listing to anyone in it, or to nobody; a support view only reads. */
+const canAssign = computed(() => auth.canReview)
+/** A shortcut next to the list while nobody has it. */
 const canTake = computed(
   () =>
-    auth.canReview &&
-    !canAssignOthers.value &&
+    canAssign.value &&
     free.value &&
     !!assignment.value?.candidates.some((c) => c.userId === myId.value),
 )
-const canLetGo = computed(() => auth.canReview && !canAssignOthers.value && mine.value)
 
 const status = computed(() => {
   const a = assignment.value
@@ -120,7 +120,7 @@ function onPick(event: Event) {
   <div class="assignment stack" data-test="assignment">
     <div class="row wrap line">
       <AppIcon name="users" small />
-      <span v-if="!canAssignOthers" class="small" data-test="assigned-to">{{ status }}</span>
+      <span v-if="!canAssign" class="small" data-test="assigned-to">{{ status }}</span>
       <label v-else-if="assignment" class="small pick">
         {{ t('fix.assignment.label') }}
         <select
@@ -145,16 +145,6 @@ function onPick(event: Event) {
         @click="assign(myId)"
       >
         {{ t('fix.assignment.take') }}
-      </button>
-      <button
-        v-if="canLetGo"
-        type="button"
-        class="btn btn-small btn-ghost"
-        :disabled="busy"
-        data-test="let-go"
-        @click="assign(null)"
-      >
-        {{ t('fix.assignment.letGo') }}
       </button>
     </div>
     <p v-if="reviewingText" class="small reviewing" data-test="reviewing">

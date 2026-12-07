@@ -472,7 +472,7 @@ public sealed class CheckTests(ApiFixture fixture)
             return Task.CompletedTask;
         });
 
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
+        var viewer = await _factory.AddMemberAsync(agency);
         var forListing = await viewer.GetFromJsonAsync<List<FindingResponse>>($"/api/listings/{listing.Id}/findings", JsonDefaults.Options);
         Assert.Equal("deal_type_price", forListing![0].CheckCode);
         // No listing of this agency has bedrooms, so its source doesn't carry them: not asked for.

@@ -68,7 +68,7 @@ describe('Listing comments', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('lets an agent add and delete a comment', async () => {
-    signIn('agent')
+    signIn('staff')
     answers['GET /api/fix/listings/l1/comments'] = () => json(200, [])
     answers['POST /api/fix/listings/l1/comments'] = () =>
       json(200, comment('c1', 'Owner confirmed it is for rent.'))

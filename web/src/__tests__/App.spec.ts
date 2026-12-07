@@ -46,7 +46,7 @@ const agent: Me = {
   name: 'Rana Khoury',
   language: 'en',
   isPlatformAdmin: false,
-  agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'manager' }],
+  agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
 }
 
 describe('App shell', () => {
@@ -97,7 +97,7 @@ describe('App shell', () => {
             id: 'a1',
             name: 'Demo Realty',
             slug: 'demo',
-            role: 'manager',
+            role: 'staff',
             products: ['fix'],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -127,7 +127,7 @@ describe('App shell', () => {
               id: 'a1',
               name: 'Demo Realty',
               slug: 'demo',
-              role: 'manager',
+              role: 'staff',
               products: [],
               displayNameEn: 'Demo Realty',
               displayNameAr: 'ديمو للعقارات',

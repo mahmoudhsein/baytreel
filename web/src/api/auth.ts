@@ -1,6 +1,7 @@
-import { getJson, postJson, request } from './client'
+import { getJson, postJson, putJson, request } from './client'
 
-export type MemberRole = 'owner' | 'manager' | 'agent' | 'viewer'
+/** Agencies have one role; viewer is only a platform admin's support view. */
+export type MemberRole = 'staff' | 'viewer'
 
 export interface MyAgency {
   id: string
@@ -19,6 +20,8 @@ export interface Me {
   agencies: MyAgency[]
   /** A platform admin's open support views (read-only), one per agency, oldest first. */
   impersonations?: Impersonation[]
+  /** False until the account has a password. */
+  hasPassword?: boolean
 }
 
 export interface Impersonation {
@@ -49,6 +52,30 @@ export function requestOtp(email: string, language: string): Promise<RequestOtpR
 
 export function verifyOtp(email: string, code: string): Promise<VerifyOtpResponse> {
   return postJson('/api/auth/otp/verify', { email, code })
+}
+
+/** Agency users sign in with their email and password. */
+export function signInWithPassword(email: string, password: string): Promise<VerifyOtpResponse> {
+  return postJson('/api/auth/sign-in', { email, password })
+}
+
+export interface SignUpInput {
+  /** The code BaytReel gave the agency, e.g. CEDA-7K4Q9M. */
+  agencyCode: string
+  email: string
+  password: string
+  name: string
+  language: string
+}
+
+/** Creates the account, joins the agency the code belongs to, and signs in. */
+export function signUp(input: SignUpInput): Promise<VerifyOtpResponse> {
+  return postJson('/api/auth/sign-up', input)
+}
+
+/** `currentPassword` can be left out only while the account has no password yet. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await putJson('/api/me/password', { currentPassword, newPassword }, false)
 }
 
 export function getMe(): Promise<Me> {

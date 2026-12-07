@@ -29,8 +29,7 @@ public sealed class SessionTests(ApiFixture fixture) : IAsyncLifetime
         await _factory.CreateUserAsync(email);
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
-        (await client.RequestOtpAsync(email)).EnsureSuccessStatusCode();
-        var verify = await client.VerifyOtpAsync(email, _factory.OtpSender.LastCodeFor(email));
+        var verify = await client.PasswordSignInAsync(email);
         Assert.True(verify.IsSuccessStatusCode, await verify.Content.ReadAsStringAsync());
         var signIn = (await verify.Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signIn.AccessToken);

@@ -46,7 +46,7 @@ public static partial class AgencyEndpoints
         var group = app.MapGroup("/api/agency").WithTags("Agency");
         group.MapGet("", GetAgency).RequireAgency().WithName("GetAgency");
         group.MapGet("/profile", GetProfile).RequireAgency().WithName("GetAgencyProfile");
-        group.MapPut("/profile", UpdateProfile).RequireAgency(MemberRole.Manager).WithName("UpdateAgencyProfile");
+        group.MapPut("/profile", UpdateProfile).RequireAgency(MemberRole.Staff).WithName("UpdateAgencyProfile");
         return app;
     }
 

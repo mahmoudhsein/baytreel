@@ -53,14 +53,10 @@ async function stop(id: string) {
       <span class="mark" aria-hidden="true">{{ name.charAt(0) }}</span>
       <span v-if="!compact" class="text">
         <span class="name" data-test="agency-name">{{ name }}</span>
-        <small v-if="!auth.impersonation" class="muted"
-          >{{ t(`roles.${auth.currentAgency.role}`) }}
-          <template v-if="(auth.me?.agencies.length ?? 0) > 1">
-            ·
-            <RouterLink :to="{ name: 'choose-agency' }" class="switch" data-test="switch-agency">{{
-              t('chooseAgency.switch')
-            }}</RouterLink>
-          </template>
+        <small v-if="!auth.impersonation && (auth.me?.agencies.length ?? 0) > 1" class="muted">
+          <RouterLink :to="{ name: 'choose-agency' }" class="switch" data-test="switch-agency">{{
+            t('chooseAgency.switch')
+          }}</RouterLink>
         </small>
       </span>
       <button

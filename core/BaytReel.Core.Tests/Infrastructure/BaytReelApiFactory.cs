@@ -40,6 +40,7 @@ public sealed class BaytReelApiFactory(
         builder.UseSetting("ConnectionStrings:Migrations", fixture.OwnerConnectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Otp:IpPermitLimit", "10000");
+        builder.UseSetting("Auth:Password:Iterations", "1000"); // fast hashes; production uses 600,000
         builder.UseSetting("RateLimits:PermitLimit", "100000");
         builder.UseSetting("Admin:Emails:0", AdminEmail);
         builder.UseSetting("Storage:ServiceUrl", fixture.StorageUrl);

@@ -82,7 +82,7 @@ public static class FixErrorCodes
 
 /// <summary>
 /// The Fix review (architecture §5, step 4): the queue of listings with open findings, and per
-/// finding approve, edit then approve, reject, or undo. Agents and up decide; viewers and support
+/// finding approve, edit then approve, reject, or undo. Everyone in the agency decides; support
 /// views only read. Every decision goes to the audit log.
 /// </summary>
 public static class ProposalEndpoints
@@ -99,10 +99,10 @@ public static class ProposalEndpoints
         var group = app.MapGroup("/api/fix").WithTags("Fix").RequireAgency().RequireProduct(Product.Fix);
         group.MapGet("/queue", Queue).WithName("FixQueue");
         group.MapGet("/listings/{id:guid}/proposals", ForListing).WithName("FixListingProposals");
-        group.MapPost("/findings/{id:guid}/decision", Decide).RequireAgency(MemberRole.Agent).WithName("FixDecide");
-        group.MapDelete("/findings/{id:guid}/decision", Undo).RequireAgency(MemberRole.Agent).WithName("FixUndoDecision");
-        group.MapPost("/bulk-approve", BulkApprove).RequireAgency(MemberRole.Manager).WithName("FixBulkApprove");
-        group.MapDelete("/bulk/{batchId:guid}", UndoBulk).RequireAgency(MemberRole.Manager).WithName("FixUndoBulk");
+        group.MapPost("/findings/{id:guid}/decision", Decide).RequireAgency(MemberRole.Staff).WithName("FixDecide");
+        group.MapDelete("/findings/{id:guid}/decision", Undo).RequireAgency(MemberRole.Staff).WithName("FixUndoDecision");
+        group.MapPost("/bulk-approve", BulkApprove).RequireAgency(MemberRole.Staff).WithName("FixBulkApprove");
+        group.MapDelete("/bulk/{batchId:guid}", UndoBulk).RequireAgency(MemberRole.Staff).WithName("FixUndoBulk");
         return app;
     }
 
@@ -407,7 +407,7 @@ public static class ProposalEndpoints
     /// <summary>
     /// Bulk approve (architecture §5): only within one check and kind, as <see cref="BulkPolicy"/> allows (confirmed rule
     /// findings; likely findings with a suggestion once a sample was approved one by one), and only as many as the
-    /// reviewer saw. Managers and up.
+    /// reviewer saw.
     /// </summary>
     private static async Task<Results<Ok<BulkApproveResponse>, ValidationProblem, ProblemHttpResult>> BulkApprove(
         BulkApproveRequest request,

@@ -16,6 +16,8 @@ import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
+import FixEngagementPanel from '@/fix/admin/FixEngagementPanel.vue'
+import AgencyUsersPanel from './AgencyUsersPanel.vue'
 
 const { t, locale } = useI18n()
 const agencies = ref<AdminAgency[]>([])
@@ -25,18 +27,18 @@ const errorKey = ref<string | null>(null)
 const form = reactive({
   name: '',
   slug: '',
-  ownerEmail: '',
-  ownerName: '',
+  maxUsers: '' as string | number,
   products: ['fix'] as Product[],
 })
 const formErrors = ref<Record<string, string>>({})
 const saving = ref(false)
-const createdNotice = ref(false)
+/** The new agency's name and code, to pass on to its people. */
+const createdNotice = ref<{ name: string; code: string | null } | null>(null)
 /** The new-agency form stays closed until asked for, so the page leads with the agencies. */
 const creating = ref(false)
 
 function openCreate() {
-  createdNotice.value = false
+  createdNotice.value = null
   formErrors.value = {}
   creating.value = true
 }
@@ -47,6 +49,41 @@ const supportReason = ref('')
 const supportError = ref<string | null>(null)
 const supportBusy = ref(false)
 const supportAgency = computed(() => agencies.value.find((a) => a.id === supportFor.value) ?? null)
+
+/** The agency whose Fix cleanup (quote and engagement) is open below the table. */
+const fixFor = ref<string | null>(null)
+const fixAgency = computed(() => agencies.value.find((a) => a.id === fixFor.value) ?? null)
+
+function openFix(agency: AdminAgency) {
+  fixFor.value = fixFor.value === agency.id ? null : agency.id
+  usersFor.value = null
+  supportFor.value = null
+  deletingId.value = null
+}
+
+/** The agency whose users (and user limit) are open below the table. */
+const usersFor = ref<string | null>(null)
+const usersAgency = computed(() => agencies.value.find((a) => a.id === usersFor.value) ?? null)
+
+function openUsers(agency: AdminAgency) {
+  usersFor.value = usersFor.value === agency.id ? null : agency.id
+  fixFor.value = null
+  supportFor.value = null
+  deletingId.value = null
+}
+
+/** Keeps the table's user count in step with the panel. */
+function usersChanged(count: number, maxUsers: number | null) {
+  const agency = usersAgency.value
+  if (!agency) return
+  agency.members = count
+  agency.maxUsers = maxUsers
+}
+
+function userCount(agency: AdminAgency) {
+  const n = formatNumber(agency.members, locale.value)
+  return agency.maxUsers ? `${n} / ${formatNumber(agency.maxUsers, locale.value)}` : n
+}
 
 function openSupport(agency: AdminAgency) {
   supportFor.value = agency.id
@@ -114,17 +151,17 @@ async function submit() {
   saving.value = true
   formErrors.value = {}
   errorKey.value = null
-  createdNotice.value = false
+  createdNotice.value = null
   try {
-    await createAgency({ ...form, ownerName: form.ownerName.trim() || undefined })
-    Object.assign(form, {
-      name: '',
-      slug: '',
-      ownerEmail: '',
-      ownerName: '',
-      products: ['fix'],
+    const limit = String(form.maxUsers).trim()
+    const created = await createAgency({
+      name: form.name,
+      slug: form.slug,
+      products: form.products,
+      maxUsers: limit === '' ? null : Number(limit),
     })
-    createdNotice.value = true
+    Object.assign(form, { name: '', slug: '', maxUsers: '', products: ['fix'] })
+    createdNotice.value = { name: created.name, code: created.signUpCode ?? null }
     creating.value = false
     await load()
   } catch (error) {
@@ -182,8 +219,12 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 }}</span>
               </span>
             </td>
-            <td class="num" :data-label="t('admin.agencies.members')">
-              {{ formatNumber(agency.members, locale) }}
+            <td
+              class="num"
+              :data-label="t('admin.agencies.members')"
+              :data-test="`users-count-${agency.id}`"
+            >
+              <bdi dir="ltr">{{ userCount(agency) }}</bdi>
             </td>
             <td class="num" :data-label="t('admin.agencies.listings')">
               {{ formatNumber(agency.activeListings, locale) }}
@@ -203,6 +244,25 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
             </td>
             <td class="row-actions">
               <div class="actions">
+                <button
+                  type="button"
+                  class="btn btn-small"
+                  :aria-expanded="usersFor === agency.id"
+                  :data-test="`users-${agency.id}`"
+                  @click="openUsers(agency)"
+                >
+                  <AppIcon name="users" small />{{ t('admin.agencies.members') }}
+                </button>
+                <button
+                  v-if="agency.products.includes('fix')"
+                  type="button"
+                  class="btn btn-small"
+                  :aria-expanded="fixFor === agency.id"
+                  :data-test="`fix-${agency.id}`"
+                  @click="openFix(agency)"
+                >
+                  <AppIcon name="check" small />{{ t('fix.engagement.open') }}
+                </button>
                 <button
                   v-if="agency.status === 'active'"
                   type="button"
@@ -228,6 +288,23 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
         </tbody>
       </table>
     </div>
+
+    <AgencyUsersPanel
+      v-if="usersAgency"
+      :agency-id="usersAgency.id"
+      :agency-name="usersAgency.name"
+      :code="usersAgency.signUpCode ?? null"
+      @code="(code) => usersAgency && (usersAgency.signUpCode = code)"
+      @changed="usersChanged"
+      @close="usersFor = null"
+    />
+
+    <FixEngagementPanel
+      v-if="fixAgency"
+      :agency-id="fixAgency.id"
+      :agency-name="fixAgency.name"
+      @close="fixFor = null"
+    />
 
     <form
       v-if="supportAgency"
@@ -302,7 +379,8 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
     </p>
 
     <p v-if="createdNotice" class="banner banner-ok" data-test="agency-created">
-      {{ t('admin.agencies.created') }}
+      {{ t('admin.agencies.created', { name: createdNotice.name }) }}
+      <bdi v-if="createdNotice.code" dir="ltr" class="code">{{ createdNotice.code }}</bdi>
     </p>
     <div v-if="!creating">
       <button
@@ -340,25 +418,20 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
           <p v-if="formErrors.slug" class="error-text">{{ t(formErrors.slug) }}</p>
         </div>
         <div class="field">
-          <label for="agency-owner-email">{{ t('admin.agencies.ownerEmail') }}</label>
+          <label for="agency-max-users">{{ t('admin.users.limit') }}</label>
           <input
-            id="agency-owner-email"
-            v-model="form.ownerEmail"
+            id="agency-max-users"
+            v-model="form.maxUsers"
             class="input"
-            type="email"
+            type="number"
+            min="1"
+            inputmode="numeric"
             dir="ltr"
-            autocapitalize="none"
-            spellcheck="false"
-            :aria-invalid="!!formErrors.ownerEmail"
-            data-test="owner-email"
+            :aria-invalid="!!formErrors.maxUsers"
+            data-test="agency-max-users"
           />
-          <p v-if="formErrors.ownerEmail" class="error-text">
-            {{ t(formErrors.ownerEmail) }}
-          </p>
-        </div>
-        <div class="field">
-          <label for="agency-owner-name">{{ t('admin.agencies.ownerName') }}</label>
-          <input id="agency-owner-name" v-model="form.ownerName" class="input" />
+          <p class="hint">{{ t('admin.users.limitHint') }}</p>
+          <p v-if="formErrors.maxUsers" class="error-text">{{ t(formErrors.maxUsers) }}</p>
         </div>
       </div>
       <fieldset class="products">
@@ -386,6 +459,12 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
 </template>
 
 <style scoped>
+.code {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin-inline-start: 6px;
+}
+
 .agency-name {
   display: flex;
   flex-direction: column;

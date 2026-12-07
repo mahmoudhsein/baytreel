@@ -98,9 +98,9 @@ public static class SourceEndpoints
     {
         var group = app.MapGroup("/api/sources").WithTags("Sources");
         group.MapGet("", List).RequireAgency().WithName("ListSources");
-        group.MapGet("/{id:guid}/runs", Runs).RequireAgency(MemberRole.Manager).WithName("ListSyncRuns");
-        group.MapGet("/{id:guid}/runs/{runId:guid}", Run).RequireAgency(MemberRole.Manager).WithName("GetSyncRun");
-        group.MapPost("/{id:guid}/sync", SyncNow).RequireAgency(MemberRole.Manager).WithName("SyncSourceNow");
+        group.MapGet("/{id:guid}/runs", Runs).RequireAgency(MemberRole.Staff).WithName("ListSyncRuns");
+        group.MapGet("/{id:guid}/runs/{runId:guid}", Run).RequireAgency(MemberRole.Staff).WithName("GetSyncRun");
+        group.MapPost("/{id:guid}/sync", SyncNow).RequireAgency(MemberRole.Staff).WithName("SyncSourceNow");
 
         app.MapPost("/api/admin/agencies/{agencyId:guid}/sources", Create).WithTags("Admin").RequirePlatformAdmin().WithName("AdminCreateSource");
         return app;
