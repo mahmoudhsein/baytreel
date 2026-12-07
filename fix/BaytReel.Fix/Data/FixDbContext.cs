@@ -3,6 +3,7 @@ using BaytReel.Core.Tenancy;
 using BaytReel.Fix.AiReview;
 using BaytReel.Fix.Assignments;
 using BaytReel.Fix.Comments;
+using BaytReel.Fix.Engagements;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,8 @@ public sealed class FixDbContext(DbContextOptions<FixDbContext> options, ITenant
     public DbSet<FixExport> Exports => Set<FixExport>();
 
     public DbSet<ListingComment> Comments => Set<ListingComment>();
+
+    public DbSet<FixEngagement> Engagements => Set<FixEngagement>();
 
     public DbSet<ListingAssignment> Assignments => Set<ListingAssignment>();
 

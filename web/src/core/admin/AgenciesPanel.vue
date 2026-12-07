@@ -16,6 +16,7 @@ import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
+import FixEngagementPanel from '@/fix/admin/FixEngagementPanel.vue'
 
 const { t, locale } = useI18n()
 const agencies = ref<AdminAgency[]>([])
@@ -47,6 +48,16 @@ const supportReason = ref('')
 const supportError = ref<string | null>(null)
 const supportBusy = ref(false)
 const supportAgency = computed(() => agencies.value.find((a) => a.id === supportFor.value) ?? null)
+
+/** The agency whose Fix cleanup (quote and engagement) is open below the table. */
+const fixFor = ref<string | null>(null)
+const fixAgency = computed(() => agencies.value.find((a) => a.id === fixFor.value) ?? null)
+
+function openFix(agency: AdminAgency) {
+  fixFor.value = fixFor.value === agency.id ? null : agency.id
+  supportFor.value = null
+  deletingId.value = null
+}
 
 function openSupport(agency: AdminAgency) {
   supportFor.value = agency.id
@@ -204,6 +215,16 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
             <td class="row-actions">
               <div class="actions">
                 <button
+                  v-if="agency.products.includes('fix')"
+                  type="button"
+                  class="btn btn-small"
+                  :aria-expanded="fixFor === agency.id"
+                  :data-test="`fix-${agency.id}`"
+                  @click="openFix(agency)"
+                >
+                  <AppIcon name="check" small />{{ t('fix.engagement.open') }}
+                </button>
+                <button
                   v-if="agency.status === 'active'"
                   type="button"
                   class="btn btn-small"
@@ -228,6 +249,13 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
         </tbody>
       </table>
     </div>
+
+    <FixEngagementPanel
+      v-if="fixAgency"
+      :agency-id="fixAgency.id"
+      :agency-name="fixAgency.name"
+      @close="fixFor = null"
+    />
 
     <form
       v-if="supportAgency"

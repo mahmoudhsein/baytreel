@@ -106,7 +106,48 @@ const phoneOnlyUser = {
 }
 
 /** Answers like the API, by method and path. */
+const quote = {
+  listings: 8595,
+  lines: [
+    { from: 1, upTo: 1000, listings: 1000, perListingUsd: 1.5, usd: 1500 },
+    { from: 1001, upTo: 5000, listings: 4000, perListingUsd: 1, usd: 4000 },
+    { from: 5001, upTo: null, listings: 3595, perListingUsd: 0.6, usd: 2157 },
+  ],
+  subtotalUsd: 7657,
+  minimumUsd: 500,
+  priceUsd: 7660,
+}
+const stages = (now: string) =>
+  (['run', 'review', 'export', 'verify', 'report'] as const).map((stage, i, all) => ({
+    stage,
+    state: i < all.indexOf(now as (typeof all)[number]) ? 'done' : stage === now ? 'now' : 'todo',
+  }))
+const engagement = {
+  id: 'e1',
+  status: 'agreed',
+  scope: 'Full cleanup',
+  listings: 8595,
+  quotedPriceUsd: 7660,
+  agreedPriceUsd: 6000,
+  includesReRun: true,
+  notes: 'Pilot price',
+  createdAt: '2026-12-07T10:00:00Z',
+  closedAt: null,
+  stages: stages('review'),
+  closingReport: null,
+}
+/** Bodies the fake API received, by request. */
+const bodies: Record<string, unknown> = {}
+
 function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
+  /** The agency's Fix cleanup as the server holds it. */
+  let fix: Record<string, unknown> = {
+    activeListings: 8595,
+    lastCompleteSyncAt: '2026-12-06T02:00:00Z',
+    quote,
+    current: null,
+    past: [],
+  }
   /** People still without a sign-in email. */
   let withoutEmail = options.phoneOnly ? [phoneOnlyUser] : []
   /** The file name the last upload completed with; the file source lists it from then on. */
@@ -120,6 +161,20 @@ function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
   return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url, init) => {
     const key = `${init?.method ?? 'GET'} ${url}`
     calls.push(key)
+    if (init?.body && typeof init.body === 'string') bodies[key] = JSON.parse(init.body)
+    if (key === 'GET /api/admin/agencies/a1/fix') return Promise.resolve(json(200, fix))
+    if (key === 'POST /api/admin/agencies/a1/fix/engagements') {
+      fix = { ...fix, current: engagement }
+      return Promise.resolve(json(200, fix))
+    }
+    if (key === 'POST /api/admin/agencies/a1/fix/engagements/e1/close') {
+      fix = {
+        ...fix,
+        current: null,
+        past: [{ ...engagement, status: 'closed', closedAt: '2026-12-20T10:00:00Z' }],
+      }
+      return Promise.resolve(json(200, fix))
+    }
     if (key === 'GET /api/admin/agencies') return Promise.resolve(json(200, [agency]))
     if (key === 'POST /api/admin/agencies') {
       const body = JSON.parse(String(init?.body)) as { ownerEmail: string }
@@ -549,6 +604,51 @@ describe('AdminView', () => {
     await flushPromises()
     expect(auth.impersonation?.agencyName).toBe('Pilot agency')
     expect(wrapper.find('[data-test=support-started]').exists()).toBe(true)
+  })
+
+  it('quotes a Fix cleanup, records what was agreed, and closes it', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-test=fix-a1]').trigger('click')
+    await flushPromises()
+    const panel = () => wrapper.find('[data-test=fix-engagement]')
+    expect(panel().find('[data-test=engagement-active-listings]').text()).toBe('8,595')
+    expect(panel().find('[data-test=engagement-quote]').text()).toBe('$7,660')
+    expect(panel().find('[data-test=engagement-quote-lines]').text()).toContain('Listings 1,001–5,000')
+    expect(panel().find('[data-test=engagement-quote-lines]').text()).toContain('3,595 × $0.60')
+    // The form starts from the quote.
+    expect((panel().find('[data-test=engagement-price]').element as HTMLInputElement).value).toBe('7660')
+    expect((panel().find('[data-test=engagement-scope]').element as HTMLInputElement).value).toBe(
+      'Full cleanup',
+    )
+
+    await panel().find('[data-test=engagement-price]').setValue('6000')
+    await panel().find('[data-test=engagement-re-run]').setValue(true)
+    await panel().find('[data-test=engagement-notes]').setValue('Pilot price')
+    await panel().find('[data-test=engagement-form]').trigger('submit')
+    await flushPromises()
+    expect(bodies['POST /api/admin/agencies/a1/fix/engagements']).toEqual({
+      scope: 'Full cleanup',
+      agreedPriceUsd: 6000,
+      includesReRun: true,
+      notes: 'Pilot price',
+    })
+    const current = panel().find('[data-test=engagement-current]')
+    expect(current.text()).toContain('$6,000 agreed (quote $7,660) for 8,595 listings')
+    expect(current.find('[data-test=stage-review]').attributes('aria-current')).toBe('step')
+    expect(panel().find('[data-test=engagement-form]').exists()).toBe(false)
+
+    await panel().find('[data-test=engagement-close]').trigger('click')
+    expect(calls).not.toContain('POST /api/admin/agencies/a1/fix/engagements/e1/close')
+    await panel().find('[data-test=engagement-confirm-finish]').trigger('click')
+    await flushPromises()
+    expect(bodies['POST /api/admin/agencies/a1/fix/engagements/e1/close']).toEqual({
+      cancel: false,
+    })
+    expect(panel().find('[data-test=past-e1]').text()).toContain('Closed')
+    // A new cleanup can be agreed again.
+    expect(panel().find('[data-test=engagement-form]').exists()).toBe(true)
   })
 
   it('retries a dead job', async () => {

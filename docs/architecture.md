@@ -697,6 +697,23 @@ website or CRM; the output is an export the agency applies, which the next night
 
 1. **Quote.** After the first sync, the platform admin sees the live listing count and a price from
    the price table (per-listing bands). Agreed price and scope are stored on the `fix_engagement`.
+   *Built Dec 7* (`fix/BaytReel.Fix/Engagements`, web: "Fix cleanup" on an agency in `/admin`, the
+   cleanup card on the review home): `GET /api/admin/agencies/{id}/fix` gives the active listing
+   count, the last complete sync and the quote (`FixPricing`: marginal bands from `Fix:Pricing`, like
+   tax brackets so a price never drops at a band edge, a minimum, rounded up to $10; the default
+   bands are placeholders until open question 7 is decided). `POST .../engagements` records scope,
+   agreed price, whether one re-run is included and notes, with the listing count and quote at that
+   moment (409 `engagement_open` while one is open: a partial unique index keeps one per agency);
+   `PUT` changes it while open; `POST .../{id}/close` closes it, keeping a copy of the summary
+   report (`closing_report`), or cancels it (`cancel: true`, no report). Every admin change is
+   audited in the agency's log as a platform-admin action. These admin endpoints live in the module
+   and enter the agency through Core's `AdminAgencyScope` (the request's tenant becomes that agency,
+   as in a job, so RLS still applies and the module never uses `IPlatformDb`). The agency reads
+   `GET /api/fix/engagement` (open one first, else the latest): scope, status and the stage of the
+   cleanup, worked out from what happened (run: a complete sync finished, the AI review being optional; review:
+   nothing left to decide; export: every approved fix exported; verify: every exported fix checked
+   and none waiting to go live; report: closed). Price and notes show only to managers and up. The
+   report page shows a closed cleanup's report as it stood, with today's numbers on request.
 2. **Run.** A `fix_run` takes a snapshot of the agency's active listings, runs rules on all of them,
    AI review through the Batch API, near-duplicate detection, and stores findings. Progress shows in
    the web app. A run over ~8,600 listings is designed to finish overnight.
@@ -790,8 +807,8 @@ website or CRM; the output is an export the agency applies, which the next night
    the website" card on the review home); `GET /api/fix/verification?status=` lists the fixes not
    live yet (web `/fix/live`) with the listing's current value and link. The summary report is
    `GET /api/fix/report` (web `/fix/report`, printable): totals, counts by check from found to live,
-   and one before/after example per check, live ones first. Closing the engagement comes with
-   engagements.
+   and one before/after example per check, live ones first. Closing the engagement (step 1) keeps a
+   copy of it.
 
 ### Data
 

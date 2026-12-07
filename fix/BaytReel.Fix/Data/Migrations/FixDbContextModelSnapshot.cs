@@ -233,6 +233,84 @@ namespace BaytReel.Fix.Data.Migrations
                     b.ToTable("comments", "fix");
                 });
 
+            modelBuilder.Entity("BaytReel.Fix.Engagements.FixEngagement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<int>("AgreedPriceUsd")
+                        .HasColumnType("integer")
+                        .HasColumnName("agreed_price_usd");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_user_id");
+
+                    b.Property<string>("ClosingReport")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("closing_report");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<bool>("IncludesReRun")
+                        .HasColumnType("boolean")
+                        .HasColumnName("includes_re_run");
+
+                    b.Property<int>("Listings")
+                        .HasColumnType("integer")
+                        .HasColumnName("listings");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("QuotedPriceUsd")
+                        .HasColumnType("integer")
+                        .HasColumnName("quoted_price_usd");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_engagements");
+
+                    b.HasAlternateKey("AgencyId", "Id")
+                        .HasName("ak_engagements_agency_id_id");
+
+                    b.HasIndex("AgencyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_engagements_agency_id")
+                        .HasFilter("status = 'Agreed'");
+
+                    b.ToTable("engagements", "fix");
+                });
+
             modelBuilder.Entity("BaytReel.Fix.Exports.FixExport", b =>
                 {
                     b.Property<Guid>("Id")

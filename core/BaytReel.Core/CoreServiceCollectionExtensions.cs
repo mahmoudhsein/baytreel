@@ -45,6 +45,7 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<PhoneOptions>().BindConfiguration(PhoneOptions.SectionName);
         services.AddCoreDatabase();
         services.AddScoped<AuditLog>();
+        services.AddScoped<Features.Admin.AdminAgencyScope>();
         services.AddCoreDataProtection();
         services.AddCoreJobs();
         services.AddCoreAi();

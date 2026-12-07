@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getReport, type FixReport } from '@/api/fix'
+import { getEngagement, getReport, type FixEngagement, type FixReport } from '@/api/fix'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import BackLink from '@/core/components/BackLink.vue'
@@ -21,16 +21,33 @@ const auth = useAuthStore()
 const report = ref<FixReport | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
+/** A closed cleanup: its report as it stood then, unless the reader asks for today's numbers. */
+const closed = ref<FixEngagement | null>(null)
+const showLive = ref(false)
 
-onMounted(async () => {
+async function load() {
+  loading.value = true
+  errorKey.value = null
   try {
-    report.value = await getReport()
+    const [live, engagement] = await Promise.all([
+      getReport(),
+      getEngagement().catch(() => ({ current: null })),
+    ])
+    closed.value = engagement.current?.closingReport ? engagement.current : null
+    report.value = closed.value && !showLive.value ? closed.value.closingReport : live
   } catch (error) {
     errorKey.value = errorMessageKey(error)
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(load)
+
+function toggleLive() {
+  showLive.value = !showLive.value
+  void load()
+}
 
 const n = (value: number) => formatNumber(value, locale.value)
 const checkName = (code: string) =>
@@ -73,11 +90,22 @@ function print() {
         <h2 class="headline">{{ t('fix.report.headline') }}</h2>
         <p class="muted small" data-test="meta">
           <template v-if="auth.currentAgency">{{ auth.currentAgency.name }} · </template>
-          {{ t('fix.report.generated', { when: formatDateTime(report.generatedAt, locale) }) }}
+          <template v-if="closed && !showLive">
+            {{ closed.scope }} ·
+            {{ t('fix.report.closedOn', { when: formatDateTime(closed.closedAt, locale) }) }}
+          </template>
+          <template v-else>{{
+            t('fix.report.generated', { when: formatDateTime(report.generatedAt, locale) })
+          }}</template>
           <template v-if="report.lastExportAt">
             ·
             {{ t('fix.report.lastExport', { when: formatDateTime(report.lastExportAt, locale) }) }}
           </template>
+        </p>
+        <p v-if="closed" class="small no-print">
+          <button type="button" class="btn-link" data-test="toggle-live" @click="toggleLive">
+            {{ showLive ? t('fix.report.showClosing') : t('fix.report.showToday') }}
+          </button>
         </p>
         <dl class="tiles" data-test="tiles">
           <div v-for="tile in tiles" :key="tile.key">

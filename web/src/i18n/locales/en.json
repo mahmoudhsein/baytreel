@@ -68,7 +68,9 @@
     "agency_required": "Open an agency first: this page belongs to an agency.",
     "ai_review_running": "An AI review is already running.",
     "email_taken": "Another account already signs in with this email.",
-    "email_already_set": "This person already signs in with an email."
+    "email_already_set": "This person already signs in with an email.",
+    "engagement_open": "This agency already has a cleanup in progress. Close or cancel it first.",
+    "engagement_closed": "This cleanup is closed and can no longer change."
   },
   "validation": {
     "required": "Required.",
@@ -898,7 +900,10 @@
       "liveBadge": "Live",
       "footnote": "BaytReel never changes the website itself. \"Live\" means the last sync read the approved value on the site.",
       "openLeft": "1 issue still waits for a decision. | {n} issues still wait for a decision.",
-      "open": "Cleanup report"
+      "open": "Cleanup report",
+      "closedOn": "Closed on {when}",
+      "showToday": "See today's numbers",
+      "showClosing": "See the report as it was at closing"
     },
     "comments": {
       "title": "Comments",
@@ -918,6 +923,59 @@
       "letGo": "Let go",
       "reviewing": "{names} has this listing open too | {names} have this listing open too",
       "separator": ", "
+    },
+    "engagement": {
+      "open": "Fix cleanup",
+      "title": "Cleanup",
+      "adminTitle": "Fix cleanup: {agency}",
+      "activeListings": "Active listings",
+      "lastSync": "Last complete sync",
+      "noSync": "No complete sync yet",
+      "quote": "Quote",
+      "howQuoted": "How the quote adds up",
+      "band": "Listings {from}–{to}",
+      "bandFrom": "Listings from {from}",
+      "minimum": "Below the minimum of {amount}, so the quote is the minimum.",
+      "defaultScope": "Full cleanup",
+      "agreeTitle": "Record the agreement",
+      "editTitle": "Change the agreement",
+      "scope": "Scope",
+      "agreedPrice": "Agreed price (USD)",
+      "priceHint": "The price table says {quote}. Set what was agreed.",
+      "reRunLabel": "Includes one more run after the agency applies the fixes",
+      "reRun": "Includes a re-run",
+      "notes": "Notes",
+      "agree": "Record agreement",
+      "save": "Save",
+      "edit": "Change",
+      "close": "Close the cleanup",
+      "cancel": "Cancel the cleanup",
+      "closeConfirm": "Close the cleanup? The summary report is kept as it stands now, and a new cleanup can be agreed later.",
+      "cancelConfirm": "Cancel the cleanup? No report is kept. Decisions and exports stay as they are.",
+      "agreedLine": "{price} agreed (quote {quoted}) for {listings} listings on {date}",
+      "past": "Earlier cleanups",
+      "listings": "{n} listings",
+      "price": "Agreed price {price}",
+      "agreedOn": "Agreed on {date}",
+      "closedOn": "Closed on {date}",
+      "closingReport": "Closing report",
+      "status": {
+        "agreed": "In progress",
+        "closed": "Closed",
+        "cancelled": "Cancelled"
+      },
+      "stages": {
+        "run": "Run",
+        "review": "Review",
+        "export": "Export",
+        "verify": "Verify",
+        "report": "Report"
+      },
+      "stageStates": {
+        "done": "done",
+        "now": "current step",
+        "todo": "to do"
+      }
     }
   },
   "chooseAgency": {

@@ -76,7 +76,9 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   request body; `TenantCommandInterceptor` sets it on the connection while EF holds it and clears it
   on close, so pooled connections never leak it. New tenant tables get their policies in the
   migration with `Rls.TenantTable(...)`; `TenancyTests` fails for any table without RLS. Platform
-  code (sign-in, admin, scheduler) uses `IPlatformDb` (role `baytreel_platform`). EF Core query
+  code (sign-in, admin, scheduler) uses `IPlatformDb` (role `baytreel_platform`). A product module's platform-admin
+  endpoints (under `/api/admin`, e.g. the Fix quote) enter one agency with `AdminAgencyScope`, as a
+  job does, so RLS still applies; modules never use `IPlatformDb`. EF Core query
   filters sit on top; never use `IgnoreQueryFilters` outside platform-admin code paths, and never in
   a product module.
 - Unique constraints include `agency_id`; foreign keys between tenant tables are composite
