@@ -14,7 +14,13 @@ using Microsoft.Extensions.Options;
 
 namespace BaytReel.Core.Features.Agencies;
 
-public sealed record AgencyResponse(Guid Id, string Name, string Slug, MemberRole Role, IReadOnlyList<Product> Products);
+public sealed record AgencyResponse(Guid Id, string Name, string Slug, MemberRole Role, IReadOnlyList<Product> Products)
+{
+    /// <summary>The names the agency gave itself in its profile, so the app shows the one in the reader's language.</summary>
+    public string? DisplayNameEn { get; init; }
+
+    public string? DisplayNameAr { get; init; }
+}
 
 public sealed record AgencyProfileDto(
     string? DisplayNameEn,
@@ -60,7 +66,12 @@ public static partial class AgencyEndpoints
             .Select(p => p.Product)
             .Order()
             .ToList();
-        return TypedResults.Ok(new AgencyResponse(agency.Id, agency.Name, agency.Slug, tenant.Role!.Value, products));
+        var profile = await db.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return TypedResults.Ok(new AgencyResponse(agency.Id, agency.Name, agency.Slug, tenant.Role!.Value, products)
+        {
+            DisplayNameEn = profile?.DisplayNameEn,
+            DisplayNameAr = profile?.DisplayNameAr,
+        });
     }
 
     private static async Task<Ok<AgencyProfileDto>> GetProfile(CoreDbContext db, CancellationToken cancellationToken)

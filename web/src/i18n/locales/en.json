@@ -345,14 +345,19 @@
       "address": "Office address",
       "addressHint": "Shown on documents; the area is enough.",
       "refPattern": "REF pattern",
-      "refPatternHint": "A regular expression for your listing references. Name a group \"agent\" if the REF starts with the agent's initials.",
+      "refPatternHint": "Optional. Tells BaytReel how your listing references are written, as a regular expression. If the REF starts with the agent's initials, name that part agent, as in the example below.",
       "refPatternInvalid": "This is not a valid pattern.",
       "outdatedCheck": "Ask to confirm old listings are still available",
       "outdatedAfter": "Listed more than",
       "months": "months ago",
       "outdatedHint": "BaytReel Fix asks you to confirm a listing is still available once it has been listed this long. Nothing is removed.",
       "saved": "Profile saved.",
-      "save": "Save"
+      "save": "Save",
+      "refPatternExample": "Example for REFs like AB12345:",
+      "refTry": "Try a REF",
+      "refMatch": "Matches.",
+      "refMatchAgent": "Matches. Agent: {agent}",
+      "refNoMatch": "Doesn't match."
     }
   },
   "listings": {
@@ -399,7 +404,7 @@
     "openFindings": "Open findings",
     "noFindings": "No open findings.",
     "reviewInFix": "Review in BaytReel Fix",
-    "findingsHint": "Checks only suggest. Nothing changes on the listing until a person approves it in Fix.",
+    "findingsHint": "Checks only suggest. Nothing changes on the listing until a person approves it in BaytReel Fix.",
     "history": {
       "title": "History",
       "firstSeen": "First seen",
@@ -597,7 +602,7 @@
         "undo": "Undo",
         "undone": "Bulk approval undone."
       },
-      "duplicatesLink": "Possible duplicates ({n})",
+      "duplicatesLink": "Possible duplicates: {n} to compare",
       "aiReviewed": {
         "label": "AI review",
         "all": "AI reviewed or not",
@@ -645,6 +650,10 @@
       "hint": "Decisions go to the audit log. Approved changes go into the export for the agency to apply; the next sync checks that they are live.",
       "exported": "Exported",
       "openDuplicates": "Compare and pick one",
+      "choose": "Choose…",
+      "priceHint": "Whole US dollars, for example 450000.",
+      "numberHint": "A whole number.",
+      "followUpOnly": "There is no value to change here. Approving adds it to the export as a line to check and follow up; Reject if it is fine as it is.",
       "removeText": "Remove this text",
       "inField": "In {field}"
     },
@@ -669,7 +678,11 @@
         "ready": "Ready",
         "failed": "Failed"
       },
-      "download": "Download CSV"
+      "download": "Download CSV",
+      "pendingTitle": "In the next export",
+      "pendingMore": "And {n} more.",
+      "followUp": "Check and follow up",
+      "takeDown": "Take down (duplicate)"
     },
     "aiReview": {
       "title": "AI review",
@@ -698,7 +711,7 @@
       "empty": "No possible duplicates to review.",
       "groupTitle": "{n} listings that look alike",
       "reasons": {
-        "facts": "Same price, size and details",
+        "facts": "Similar price and size, same details",
         "photos": "Same photos",
         "text": "Same description"
       },

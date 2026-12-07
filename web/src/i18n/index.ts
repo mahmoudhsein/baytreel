@@ -24,11 +24,31 @@ export function detectLocale(): AppLocale {
   return isSupported(browser) ? browser : 'en'
 }
 
+/**
+ * Arabic has six plural forms: zero | one | two (dual) | 3–10 | 11–99 | 100 and up. A message
+ * written with six forms gets them all; one written with three keeps "zero | one | other".
+ */
+export function arabicPlural(choice: number, choicesLength: number): number {
+  const n = Math.abs(choice)
+  if (choicesLength >= 6) {
+    if (n === 0) return 0
+    if (n === 1) return 1
+    if (n === 2) return 2
+    const rest = n % 100
+    if (rest >= 3 && rest <= 10) return 3
+    if (rest >= 11 && rest <= 99) return 4
+    return 5
+  }
+  if (choicesLength === 2) return n === 1 ? 0 : 1
+  return n === 0 ? 0 : n === 1 ? 1 : Math.min(2, choicesLength - 1)
+}
+
 export const i18n = createI18n({
   legacy: false,
   locale: 'en' as AppLocale,
   fallbackLocale: 'en',
   messages: { en, ar },
+  pluralRules: { ar: arabicPlural },
 })
 
 /** Switches the UI language and the document direction (RTL for Arabic). */

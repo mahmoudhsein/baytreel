@@ -4,7 +4,14 @@ import { useRoute } from 'vue-router'
 import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { bulkApprove, getQueue, undoBulk, type BulkApproveResult, type QueuePage } from '@/api/fix'
+import {
+  bulkApprove,
+  getDuplicates,
+  getQueue,
+  undoBulk,
+  type BulkApproveResult,
+  type QueuePage,
+} from '@/api/fix'
 import {
   getFindingSummary,
   type FindingKind,
@@ -67,9 +74,16 @@ async function load() {
   }
 }
 
+/** Possible-duplicate groups waiting for a decision: one decision each, so the link counts groups, not listings. */
+const duplicateGroups = ref(0)
+
 async function loadSummary() {
   try {
     summary.value = await getFindingSummary()
+    const listings = (summary.value?.counts ?? [])
+      .filter((c) => c.checkCode === 'near_duplicate')
+      .reduce((sum, c) => sum + c.count, 0)
+    duplicateGroups.value = listings > 0 ? (await getDuplicates()).length : 0
   } catch {
     // The counts are a help; the queue below still works without them.
   }
@@ -90,12 +104,7 @@ const kindCounts = computed(() => {
   return counts
 })
 
-/** Listings in a possible-duplicate group still waiting for a decision. */
-const duplicateCount = computed(() =>
-  (summary.value?.counts ?? [])
-    .filter((c) => c.checkCode === 'near_duplicate')
-    .reduce((sum, c) => sum + c.count, 0),
-)
+const duplicateCount = computed(() => duplicateGroups.value)
 
 const openTotal = computed(() => (summary.value?.counts ?? []).reduce((sum, c) => sum + c.count, 0))
 

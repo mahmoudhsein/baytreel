@@ -4,6 +4,7 @@ using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
+using BaytReel.Core.Verticals;
 using BaytReel.Core.Web;
 using BaytReel.Fix.Data;
 using Microsoft.AspNetCore.Builder;
@@ -181,6 +182,7 @@ public static class ProposalEndpoints
         FixDbContext fix,
         ITenantContext tenant,
         AuditLog audit,
+        VerticalRegistry verticals,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -221,6 +223,21 @@ public static class ProposalEndpoints
                 else if (value.Length > MaxValueLength)
                 {
                     errors["value"] = [ValidationCodes.TooLong];
+                }
+                else
+                {
+                    var vertical = await core.Listings.AsNoTracking().Where(l => l.Id == finding.ListingId)
+                        .Select(l => l.Vertical).SingleOrDefaultAsync(cancellationToken);
+                    if (vertical is not null && verticals.Exists(vertical))
+                    {
+                        var (normalized, error) = EditedValue.Normalize(finding.Field, value, verticals.Get(vertical));
+                        if (error is not null)
+                        {
+                            errors["value"] = [error];
+                        }
+
+                        newValue = normalized;
+                    }
                 }
 
                 break;

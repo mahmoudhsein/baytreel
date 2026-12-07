@@ -93,6 +93,33 @@ public sealed class ProposalTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task Edit_ChecksStructuredValues_AgainstTheVertical()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (listing, _, _) = await _factory.SeedFixAsync(agency.Id, "CD2101");
+        Guid price;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            var finding = new Finding
+            {
+                Id = Guid.NewGuid(), ListingId = listing, CheckCode = "price_per_sqm", Kind = FindingKind.Likely, Severity = FindingSeverity.Serious,
+                Field = "price_amount", CurrentValue = "2500", SuggestedValue = "450000", Fingerprint = "p-CD2101", CreatedAt = DateTimeOffset.UtcNow,
+            };
+            db.Findings.Add(finding);
+            await db.SaveChangesAsync();
+            price = finding.Id;
+        }
+
+        await (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{price}/decision", new { action = "edit", value = "45o,000" }))
+            .AssertValidationErrorAsync("value", ValidationCodes.Unsupported);
+        var edited = await (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{price}/decision", new { action = "edit", value = "$465,000" }))
+            .Content.ReadFromJsonAsync<ProposalResponse>(JsonDefaults.Options);
+        Assert.Equal((ProposalStatus.Edited, "465000"), (edited!.Status, edited.NewValue));
+    }
+
+    [Fact]
     public async Task Viewers_AndSupportViews_OnlyRead()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);

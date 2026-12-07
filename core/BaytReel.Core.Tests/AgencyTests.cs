@@ -76,6 +76,8 @@ public class AgencyTests(ApiFixture fixture)
         response.EnsureSuccessStatusCode();
         var profile = await agency.Owner.GetFromJsonAsync<AgencyProfileDto>("/api/agency/profile");
         Assert.Equal("منازل الأرز", profile!.DisplayNameAr);
+        var agencyInfo = await agency.Owner.GetFromJsonAsync<AgencyResponse>("/api/agency", JsonDefaults.Options);
+        Assert.Equal("منازل الأرز", agencyInfo!.DisplayNameAr);
         Assert.Equal(["+9611123456"], profile.OfficePhones);
         Assert.Equal("+96171123456", profile.WhatsAppNumber);
         // Not sent: the default stays.

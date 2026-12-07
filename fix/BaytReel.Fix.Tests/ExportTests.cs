@@ -56,6 +56,14 @@ public sealed class ExportTests(ApiFixture fixture)
 
         var before = await agency.Owner.GetFromJsonAsync<ExportsOverview>("/api/fix/exports", JsonDefaults.Options);
         Assert.Equal(3, before!.Waiting);
+        // What the export would carry, listed before anyone presses Export; agents can look too.
+        var pending = await (await _factory.AddMemberAsync(agency, MemberRole.Viewer)).GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options);
+        Assert.Equal(3, pending!.Total);
+        Assert.Equal(["EX1001", "EX1002", "EX1002"], pending.Items.Select(i => i.Ref));
+        Assert.Contains(pending.Items, i => i is { Status: ProposalStatus.Edited, Field: "title", NewValue: "=HYPERLINK(\"x\"), sea view" });
+        Assert.DoesNotContain(pending.Items, i => i.FindingId == outdated);
+        var other = await _factory.CreateAgencyAsync(Product.Fix);
+        Assert.Equal(0, (await other.Owner.GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options))!.Total);
 
         var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
         await (await agent.PostAsJsonAsync("/api/fix/exports", new { })).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
@@ -71,6 +79,7 @@ public sealed class ExportTests(ApiFixture fixture)
 
         var after = await agency.Owner.GetFromJsonAsync<ExportsOverview>("/api/fix/exports", JsonDefaults.Options);
         Assert.Equal(0, after!.Waiting);
+        Assert.Equal(0, (await agency.Owner.GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options))!.Total);
         Assert.Equal(FixExportStatus.Ready, Assert.Single(after.Items).Status);
 
         var csv = await ReadFileAsync(agency.Id, export.Id);

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { stopImpersonation } from '@/api/admin'
 import { errorMessageKey } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
+import { useAgencyStore } from '@/core/stores/agency'
 import AppIcon from '@/core/components/AppIcon.vue'
 
 /**
@@ -12,8 +13,13 @@ import AppIcon from '@/core/components/AppIcon.vue'
  * menu: the agency's initial only. The default slot holds the agency's pages, shown inside the box.
  */
 defineProps<{ compact?: boolean }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const auth = useAuthStore()
+const agencyStore = useAgencyStore()
+/** The agency's own name in the reader's language (profile), else its account name. */
+const name = computed(() =>
+  auth.currentAgency ? agencyStore.displayName(locale.value, auth.currentAgency.name) : '',
+)
 const stoppingId = ref<string | null>(null)
 const errorKey = ref<string | null>(null)
 
@@ -37,16 +43,16 @@ async function stop(id: string) {
     class="context"
     :class="{ support: auth.impersonation, compact }"
     data-test="agency"
-    :title="compact ? auth.currentAgency.name : undefined"
+    :title="compact ? name : undefined"
   >
     <p v-if="auth.impersonation && !compact" class="label" data-test="support-label">
       <AppIcon name="eye" small />{{ t('admin.impersonation.start') }} ·
       {{ t('admin.impersonation.readOnly') }}
     </p>
     <div class="current">
-      <span class="mark" aria-hidden="true">{{ auth.currentAgency.name.charAt(0) }}</span>
+      <span class="mark" aria-hidden="true">{{ name.charAt(0) }}</span>
       <span v-if="!compact" class="text">
-        <span class="name">{{ auth.currentAgency.name }}</span>
+        <span class="name" data-test="agency-name">{{ name }}</span>
         <small v-if="!auth.impersonation" class="muted"
           >{{ t(`roles.${auth.currentAgency.role}`) }}
           <template v-if="(auth.me?.agencies.length ?? 0) > 1">
