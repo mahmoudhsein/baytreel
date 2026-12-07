@@ -229,6 +229,10 @@ flowchart LR
   an admin creates the agency). BaytReel sends no invitation email: the owner tells the person, who
   signs in with a code sent to that address. No automated outbound messages beyond sign-in codes and
   Assistant templates.
+*Choose agency (Dec 7):* someone in more than one agency picks one after signing in (web
+`/choose-agency`, keeping where they were heading); the choice is remembered on the device and
+changed from "Switch agency" in the side menu or "Your other agencies" on Today. The API still takes
+the agency from `X-Agency-Id` and checks the membership.
 
 ### 4.3 Products and limits
 
@@ -734,7 +738,10 @@ website or CRM; the output is an export the agency applies, which the next night
    export says "duplicate of …, take this one down") and rejects the kept one's finding; "Different
    properties" rejects them all. Nothing on a listing changes; the decision is audited and can be
    undone until exported. A near-duplicate finding in the listing review links to its group.
-   Assignment, comments, area/agent filters and live updates are still to come.
+   *Comments built Dec 7* (`fix.comments`, `GET/POST /api/fix/listings/{id}/comments`,
+   `DELETE /api/fix/comments/{id}`): team notes under a listing's findings; everyone reads, agents
+   and up write, the author or a manager deletes; adding and deleting are audited with the text.
+   Assignment, area/agent filters and live updates are still to come.
    *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
    an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
    Sure / Likely / Needs checking, and one card per check with a before/after example from a real
@@ -752,6 +759,20 @@ website or CRM; the output is an export the agency applies, which the next night
 6. **Verification.** After export, each nightly sync compares the live listing with the approved
    value and marks proposals `applied` when they match; a progress view shows how much of the
    cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
+   *Built Dec 7:* every sync that read listings calls the `ISyncFinishedListener`s registered in
+   Core (a module hook, so Core never knows Fix); Fix's enqueues `fix.verify_fixes` (key per sync run),
+   which compares every exported, non-rejected proposal with the listing as stored (`FixVerifier`,
+   code only): the approved value (whitespace ignored, numbers as numbers, deal type and category
+   without case); for a fix to part of a text, the old words gone and the new ones in; a removal
+   once the listing is possibly removed or missing from every source; a fix with no value once the
+   field holds something new. The result is `live_check` (`live`, `not_live`, `cannot_check` for
+   whole-listing decisions, photos and masked quotes) with `applied_at` (first seen live, cleared if
+   the site goes back) and `verified_at`. `GET /api/fix/overview` carries the summary (web: "Live on
+   the website" card on the review home); `GET /api/fix/verification?status=` lists the fixes not
+   live yet (web `/fix/live`) with the listing's current value and link. The summary report is
+   `GET /api/fix/report` (web `/fix/report`, printable): totals, counts by check from found to live,
+   and one before/after example per check, live ones first. Per-export live counts on the export
+   page and closing the engagement come with engagements.
 
 ### Data
 

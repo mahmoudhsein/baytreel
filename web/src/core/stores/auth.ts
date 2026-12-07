@@ -83,15 +83,31 @@ export const useAuthStore = defineStore('auth', () => {
   const impersonation = computed<Impersonation | null>(() => {
     const views = impersonations.value
     if (views.length === 0) return null
+    // Their own agency, chosen after a support view opened, is shown as itself.
+    if (
+      me.value?.agencies.some((a) => a.id === selectedAgencyId.value) &&
+      !views.some((v) => v.agencyId === selectedAgencyId.value)
+    )
+      return null
     return views.find((v) => v.agencyId === selectedAgencyId.value) ?? views[views.length - 1]!
   })
 
-  /** The agency the app works in: the support view being shown, otherwise the user's first agency. */
+  /**
+   * The agency the app works in: the support view being shown, otherwise the agency the user chose
+   * (choose-agency screen or the switcher), otherwise their first.
+   */
   const currentAgency = computed<CurrentAgency | null>(() => {
     const view = impersonation.value
     if (view) return { id: view.agencyId, name: view.agencyName, role: 'viewer', readOnly: true }
-    const first = me.value?.agencies[0]
-    return first ? { id: first.id, name: first.name, role: first.role, readOnly: false } : null
+    const agencies = me.value?.agencies ?? []
+    const chosen = agencies.find((a) => a.id === selectedAgencyId.value) ?? agencies[0]
+    return chosen ? { id: chosen.id, name: chosen.name, role: chosen.role, readOnly: false } : null
+  })
+
+  /** Members of more than one agency pick one after signing in, unless they already chose one. */
+  const needsAgencyChoice = computed(() => {
+    const agencies = me.value?.agencies ?? []
+    return agencies.length > 1 && !agencies.some((a) => a.id === selectedAgencyId.value)
   })
   /** Owners and managers change agency settings; support views never write. */
   const canManageAgency = computed(
@@ -109,7 +125,7 @@ export const useAuthStore = defineStore('auth', () => {
       currentAgency.value.role !== 'viewer',
   )
 
-  /** Shows this agency's support view. */
+  /** Works in this agency: one of the user's own, or an open support view. */
   function selectAgency(agencyId: string) {
     selectedAgencyId.value = agencyId
     writeAgency(agencyId)
@@ -174,6 +190,7 @@ export const useAuthStore = defineStore('auth', () => {
     impersonations,
     impersonation,
     currentAgency,
+    needsAgencyChoice,
     canManageAgency,
     canReview,
     selectAgency,

@@ -20,6 +20,7 @@ async function mountAt(path: string) {
       { path: '/', component: { template: '<p>home</p>' } },
       { path: '/admin', component: { template: '<p>admin</p>' } },
       { path: '/sign-in', component: SignInView },
+      { path: '/choose-agency', name: 'choose-agency', component: { template: '<p>choose</p>' } },
     ],
   })
   await router.push(path)
@@ -73,6 +74,44 @@ describe('SignInView', () => {
     })
     expect(useAuthStore().isPlatformAdmin).toBe(true)
     expect(router.currentRoute.value.fullPath).toBe('/admin')
+  })
+
+  it('sends members of several agencies to choose one, keeping where they were heading', async () => {
+    const me = {
+      id: 'u1',
+      email: 'rami@agency.com',
+      name: null,
+      language: 'en',
+      isPlatformAdmin: false,
+      agencies: [
+        { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'manager' },
+        { id: 'a2', name: 'Example Homes', slug: 'example', role: 'agent' },
+      ],
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          json(200, { email: 'rami@agency.com', resendAfterSeconds: 60, expiresInSeconds: 300 }),
+        )
+        .mockResolvedValueOnce(
+          json(200, {
+            accessToken: 't',
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            me,
+          }),
+        ),
+    )
+    const { wrapper, router } = await mountAt('/sign-in?redirect=/admin')
+
+    await wrapper.find('[data-test=email]').setValue('rami@agency.com')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await wrapper.find('[data-test=code]').setValue('123456')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/choose-agency?redirect=/admin')
   })
 
   it('shows the field error the API returns for a bad address', async () => {

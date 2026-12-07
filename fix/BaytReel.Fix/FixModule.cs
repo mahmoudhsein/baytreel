@@ -1,11 +1,15 @@
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Sources;
 using BaytReel.Fix.AiReview;
+using BaytReel.Fix.Comments;
 using BaytReel.Fix.Data;
 using BaytReel.Fix.Duplicates;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Overview;
 using BaytReel.Fix.Proposals;
+using BaytReel.Fix.Report;
+using BaytReel.Fix.Verification;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,6 +24,8 @@ public static class FixModule
         services.AddJobHandler<BuildFixExport, BuildExportHandler>(BuildExportHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<SubmitAiReview, SubmitAiReviewHandler>(SubmitAiReviewHandler.JobType, JobPriority.Bulk);
         services.AddJobHandler<CollectAiReview, CollectAiReviewHandler>(CollectAiReviewHandler.JobType, JobPriority.Bulk);
+        services.AddJobHandler<VerifyFixes, VerifyFixesHandler>(VerifyFixesHandler.JobType, JobPriority.Bulk);
+        services.AddScoped<ISyncFinishedListener, VerifyAfterSync>();
         return services;
     }
 
@@ -30,6 +36,9 @@ public static class FixModule
         app.MapDuplicateEndpoints();
         app.MapAiReviewEndpoints();
         app.MapOverviewEndpoints();
+        app.MapVerificationEndpoints();
+        app.MapReportEndpoints();
+        app.MapCommentEndpoints();
         return app;
     }
 }

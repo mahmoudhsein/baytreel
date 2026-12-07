@@ -28,6 +28,8 @@ watch(
   () => auth.currentAgency?.id ?? null,
   () => {
     if (!auth.isAuthenticated || !auth.me) return
+    // Signing in sets the agency too; the sign-in page sends the user on itself (choose agency, redirect).
+    if (route.meta.guestOnly) return
     const target = resolveNavigation(route, {
       isAuthenticated: true,
       isPlatformAdmin: auth.isPlatformAdmin,

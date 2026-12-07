@@ -679,3 +679,28 @@ textarea.input.code {
   color: var(--sea);
   font-weight: 500;
 }
+
+/* Printing (the Fix report): only the page itself, on white. */
+
+@media print {
+  .side,
+  .top,
+  .tabbar,
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  .app,
+  .main,
+  .content {
+    display: block;
+    padding: 0;
+    background: #fff;
+  }
+
+  .card {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}

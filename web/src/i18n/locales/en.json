@@ -811,6 +811,90 @@
       "listing": "Whole listing",
       "noPhoto": "No photo",
       "empty": "No open findings in this group."
+    },
+    "live": {
+      "title": "Live on the website",
+      "hint": "BaytReel never changes the agency's website. After the agency applies an export, each sync reads the site again and checks which approved fixes now show there.",
+      "live": "{n} live",
+      "notLive": "{n} not live yet",
+      "notChecked": "{n} waiting for the next sync",
+      "cannotCheck": "{n} can't be checked by a sync",
+      "checkedAt": "Checked by the sync of {when}",
+      "notCheckedYet": "No sync has run since the first export.",
+      "seeWaiting": "See the fix not live yet | See the fix not live yet | See the {n} fixes not live yet",
+      "seeAll": "See exported fixes",
+      "tabs": {
+        "not_live": "Not live yet",
+        "live": "Live",
+        "cannot_check": "Can't check"
+      },
+      "columns": {
+        "listing": "Listing",
+        "change": "Change",
+        "approved": "Approved value",
+        "now": "On the site now",
+        "exported": "Exported"
+      },
+      "empty": {
+        "not_live": "Every checked fix is live on the website.",
+        "live": "No exported fix shows on the website yet.",
+        "cannot_check": "Every exported fix can be checked by a sync."
+      },
+      "nothingExported": "Nothing exported yet. Export approved fixes first; the next sync then checks what went live.",
+      "removed": "Take the listing down",
+      "gone": "Gone from the site",
+      "stillOnSite": "Still on the site",
+      "openSite": "Open on the website",
+      "first100": "Showing the first 100.",
+      "anyValue": "A new value, filled in by the agency"
+    },
+    "report": {
+      "title": "Cleanup report",
+      "print": "Print or save as PDF",
+      "headline": "Your catalogue cleanup",
+      "generated": "Report of {when}",
+      "lastExport": "last export {when}",
+      "tiles": {
+        "checked": "Listings checked",
+        "found": "Issues found",
+        "fixed": "Fixed",
+        "kept": "Kept as they were",
+        "exported": "Sent in exports",
+        "live": "Live on the website"
+      },
+      "sentence": "The checks flagged {listings} listings. Your team fixed {fixed} issues, and {live} of those fixes already show on the website.",
+      "removals": "1 duplicate listing is to be taken down. | {n} duplicate listings are to be taken down.",
+      "byCheck": "By check",
+      "nothing": "No issues found yet.",
+      "columns": {
+        "check": "Check",
+        "found": "Found",
+        "fixed": "Fixed",
+        "kept": "Kept",
+        "exported": "Exported",
+        "live": "Live"
+      },
+      "examples": "Before and after",
+      "before": "Before",
+      "after": "After",
+      "liveBadge": "Live",
+      "footnote": "BaytReel never changes the website itself. \"Live\" means the last sync read the approved value on the site.",
+      "openLeft": "1 issue still waits for a decision. | {n} issues still wait for a decision.",
+      "open": "Cleanup report"
+    },
+    "comments": {
+      "title": "Comments",
+      "none": "No comments yet. Leave a note for the team, for example what the owner said.",
+      "placeholder": "Add a comment",
+      "send": "Send",
+      "delete": "Delete",
+      "someone": "A team member"
     }
+  },
+  "chooseAgency": {
+    "title": "Choose an agency",
+    "subtitle": "You work with more than one agency. Pick the one to open; you can switch later.",
+    "admin": "BaytReel admin",
+    "switch": "Switch agency"
   }
 }

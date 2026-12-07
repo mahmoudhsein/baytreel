@@ -6,6 +6,7 @@ using BaytReel.Core.Products;
 using BaytReel.Core.Web;
 using BaytReel.Fix.Data;
 using BaytReel.Fix.Proposals;
+using BaytReel.Fix.Verification;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -43,7 +44,13 @@ public sealed record IssueGroup(string CheckCode, FindingKind Kind, FindingSever
 
 public sealed record KindCount(FindingKind Kind, int Count, int Groups);
 
-public sealed record FixOverview(OverviewTotals Totals, OverviewProgress Progress, IReadOnlyList<KindCount> Kinds, IReadOnlyList<IssueGroup> Groups);
+/// <param name="Verification">Exported fixes against what the agency's site shows (§5, step 6).</param>
+public sealed record FixOverview(
+    OverviewTotals Totals,
+    OverviewProgress Progress,
+    IReadOnlyList<KindCount> Kinds,
+    IReadOnlyList<IssueGroup> Groups,
+    VerificationSummary Verification);
 
 /// <summary>A decision on one finding, or a bulk approval shown as one line.</summary>
 public sealed record RecentDecision(
@@ -143,7 +150,7 @@ public static class OverviewEndpoints
 
         return TypedResults.Ok(new FixOverview(
             new OverviewTotals(listingsChecked, Math.Max(0, listingsChecked - withIssues), withIssues, openChanges),
-            progress, kinds, groups));
+            progress, kinds, groups, await VerificationEndpoints.SummaryAsync(fix, cancellationToken)));
     }
 
     private static async Task<GroupBulk> SampleBulkAsync(

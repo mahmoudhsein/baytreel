@@ -23,6 +23,12 @@ const router = createRouter({
       meta: { guestOnly: true, bare: true },
     },
     {
+      path: '/choose-agency',
+      name: 'choose-agency',
+      component: () => import('@/core/views/ChooseAgencyView.vue'),
+      meta: { requiresAuth: true, bare: true },
+    },
+    {
       path: '/more',
       name: 'more',
       component: () => import('@/core/views/MoreView.vue'),
@@ -108,6 +114,28 @@ const router = createRouter({
     },
     // Settings has one page so far; its section address opens it.
     { path: '/settings', redirect: { name: 'settings-profile' } },
+    {
+      path: '/fix/live',
+      name: 'fix-live',
+      component: () => import('@/fix/FixLiveView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'fix.live.title',
+        section: 'fix-queue',
+      },
+    },
+    {
+      path: '/fix/report',
+      name: 'fix-report',
+      component: () => import('@/fix/FixReportView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'fix.report.title',
+        section: 'fix-queue',
+      },
+    },
     {
       path: '/settings/profile',
       name: 'settings-profile',

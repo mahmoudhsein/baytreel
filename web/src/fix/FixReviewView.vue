@@ -12,6 +12,7 @@ import { severityOrder } from '@/core/listings/findings'
 import { factRows } from '@/core/listings/listingFacts'
 import { formatPrice } from '@/core/listings/price'
 import FindingCard from './FindingCard.vue'
+import ListingComments from './ListingComments.vue'
 
 /**
  * The listing review (architecture §5, step 4): the listing as published beside each finding and
@@ -210,6 +211,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           </button>
         </div>
         <p class="hint">{{ t('fix.review.hint') }}</p>
+        <ListingComments :listing-id="listing.id" />
       </div>
     </div>
   </div>
