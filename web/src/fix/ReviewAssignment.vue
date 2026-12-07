@@ -121,20 +121,21 @@ function onPick(event: Event) {
     <div class="row wrap line">
       <AppIcon name="users" small />
       <span v-if="!canAssignOthers" class="small" data-test="assigned-to">{{ status }}</span>
-      <select
-        v-else-if="assignment"
-        class="input select"
-        :value="assignment.assignedToUserId ?? ''"
-        :disabled="busy"
-        :aria-label="t('fix.assignment.label')"
-        data-test="assign-select"
-        @change="onPick"
-      >
-        <option value="">{{ t('fix.assignment.nobody') }}</option>
-        <option v-for="c in assignment.candidates" :key="c.userId" :value="c.userId">
-          {{ c.userId === myId ? t('fix.assignment.me') : (c.name ?? t('fix.comments.someone')) }}
-        </option>
-      </select>
+      <label v-else-if="assignment" class="small pick">
+        {{ t('fix.assignment.label') }}
+        <select
+          class="input select"
+          :value="assignment.assignedToUserId ?? ''"
+          :disabled="busy"
+          data-test="assign-select"
+          @change="onPick"
+        >
+          <option value="">{{ t('fix.assignment.nobody') }}</option>
+          <option v-for="c in assignment.candidates" :key="c.userId" :value="c.userId">
+            {{ c.userId === myId ? t('fix.assignment.me') : (c.name ?? t('fix.comments.someone')) }}
+          </option>
+        </select>
+      </label>
       <button
         v-if="canTake"
         type="button"
@@ -172,6 +173,12 @@ function onPick(event: Event) {
   gap: 8px;
   align-items: center;
   color: var(--soft);
+}
+
+.pick {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
 }
 
 .select {
