@@ -235,6 +235,7 @@ export interface FixOverview {
   }
   kinds: { kind: FindingKind; count: number; groups: number }[]
   groups: IssueGroup[]
+  verification: VerificationSummary
 }
 
 export const getOverview = () => getJson<FixOverview>('/api/fix/overview')
@@ -256,3 +257,86 @@ export interface RecentDecision {
 
 export const getRecentDecisions = (limit = 20) =>
   getJson<RecentDecision[]>(`/api/fix/decisions?limit=${limit}`)
+
+/**
+ * Exported fixes against what the agency's site shows, as the last sync read it (architecture §5,
+ * step 6). notCheckedYet were exported after that sync.
+ */
+export interface VerificationSummary {
+  exported: number
+  live: number
+  notLive: number
+  cannotCheck: number
+  notCheckedYet: number
+  checkedAt: string | null
+}
+
+export type LiveCheck = 'live' | 'not_live' | 'cannot_check'
+
+/** One exported fix; currentValue is what the listing shows now. */
+export interface VerifiedFix {
+  findingId: string
+  listingId: string
+  listingRef: string | null
+  listingUrl: string | null
+  checkCode: string | null
+  field: string | null
+  oldValue: string | null
+  newValue: string | null
+  currentValue: string | null
+  liveCheck: LiveCheck | null
+  exportedAt: string
+  appliedAt: string | null
+}
+
+export interface VerificationList {
+  summary: VerificationSummary
+  items: VerifiedFix[]
+}
+
+export const getVerification = (status: LiveCheck = 'not_live', limit = 100) =>
+  getJson<VerificationList>(`/api/fix/verification?status=${status}&limit=${limit}`)
+
+/** The cleanup in numbers: found → fixed or kept → exported → live (architecture §5, step 6). */
+export interface ReportTotals {
+  listingsChecked: number
+  listingsWithFindings: number
+  found: number
+  open: number
+  fixed: number
+  kept: number
+  removals: number
+  exported: number
+  live: number
+}
+
+export interface ReportCheck {
+  checkCode: string
+  kind: FindingKind
+  found: number
+  open: number
+  fixed: number
+  kept: number
+  exported: number
+  live: number
+}
+
+export interface ReportExample {
+  listingRef: string | null
+  checkCode: string
+  field: string
+  before: string | null
+  after: string | null
+  live: boolean
+}
+
+export interface FixReport {
+  generatedAt: string
+  firstDecisionAt: string | null
+  lastExportAt: string | null
+  totals: ReportTotals
+  checks: ReportCheck[]
+  examples: ReportExample[]
+}
+
+export const getReport = () => getJson<FixReport>('/api/fix/report')

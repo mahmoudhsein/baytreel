@@ -718,6 +718,20 @@ website or CRM; the output is an export the agency applies, which the next night
 6. **Verification.** After export, each nightly sync compares the live listing with the approved
    value and marks proposals `applied` when they match; a progress view shows how much of the
    cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
+   *Built Dec 7:* every sync that read listings calls the `ISyncFinishedListener`s registered in
+   Core (a module hook, so Core never knows Fix); Fix's enqueues `fix.verify_fixes` (key per sync run),
+   which compares every exported, non-rejected proposal with the listing as stored (`FixVerifier`,
+   code only): the approved value (whitespace ignored, numbers as numbers, deal type and category
+   without case); for a fix to part of a text, the old words gone and the new ones in; a removal
+   once the listing is possibly removed or missing from every source; a fix with no value once the
+   field holds something new. The result is `live_check` (`live`, `not_live`, `cannot_check` for
+   whole-listing decisions, photos and masked quotes) with `applied_at` (first seen live, cleared if
+   the site goes back) and `verified_at`. `GET /api/fix/overview` carries the summary (web: "Live on
+   the website" card on the review home); `GET /api/fix/verification?status=` lists the fixes not
+   live yet (web `/fix/live`) with the listing's current value and link. The summary report is
+   `GET /api/fix/report` (web `/fix/report`, printable): totals, counts by check from found to live,
+   and one before/after example per check, live ones first. Per-export live counts on the export
+   page and closing the engagement come with engagements.
 
 ### Data
 

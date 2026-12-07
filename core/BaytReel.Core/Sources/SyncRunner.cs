@@ -56,6 +56,7 @@ public sealed class SyncRunner(
     IEnumerable<IListingSource> sources,
     IObjectStorage storage,
     IJobQueue jobs,
+    IEnumerable<ISyncFinishedListener> listeners,
     ReaderMapDetector detector,
     ApiMapDetector apiDetector,
     ITenantContext tenant,
@@ -307,6 +308,10 @@ public sealed class SyncRunner(
         {
             // Checks look at the whole agency (duplicates, price groups), so they run after every sync that read listings.
             await jobs.EnqueueAsync(new CheckListings(run.Id), new EnqueueOptions { IdempotencyKey = $"check_listings:{run.Id:N}" }, CancellationToken.None);
+            foreach (var listener in listeners)
+            {
+                await listener.OnSyncFinishedAsync(run, CancellationToken.None);
+            }
         }
 
         return run;

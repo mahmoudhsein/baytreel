@@ -107,6 +107,28 @@ const router = createRouter({
       },
     },
     {
+      path: '/fix/live',
+      name: 'fix-live',
+      component: () => import('@/fix/FixLiveView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'fix.live.title',
+        section: 'fix-queue',
+      },
+    },
+    {
+      path: '/fix/report',
+      name: 'fix-report',
+      component: () => import('@/fix/FixReportView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'fix.report.title',
+        section: 'fix-queue',
+      },
+    },
+    {
       path: '/settings/profile',
       name: 'settings-profile',
       component: () => import('@/core/views/settings/AgencyProfileView.vue'),

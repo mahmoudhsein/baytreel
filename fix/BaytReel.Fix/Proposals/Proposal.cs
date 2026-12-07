@@ -39,6 +39,15 @@ public class Proposal : ITenantOwned
     /// <summary>The export that carried it to the agency; an exported decision can no longer be undone.</summary>
     public Guid? ExportId { get; set; }
 
+    /// <summary>What the latest sync after its export found on the agency's site (architecture §5, step 6); null until then.</summary>
+    public LiveCheck? LiveCheck { get; set; }
+
+    /// <summary>When a sync first found the fix live; cleared if a later sync no longer does.</summary>
+    public DateTimeOffset? AppliedAt { get; set; }
+
+    /// <summary>When a sync last checked it.</summary>
+    public DateTimeOffset? VerifiedAt { get; set; }
+
     public Guid DecidedByUserId { get; set; }
 
     public DateTimeOffset DecidedAt { get; set; }
@@ -49,6 +58,19 @@ public enum ProposalStatus
     Approved,
     Edited,
     Rejected,
+}
+
+/// <summary>Whether an exported fix shows on the agency's site, as the last sync read it.</summary>
+public enum LiveCheck
+{
+    /// <summary>The listing now has the approved value (or, for a removal, is gone from the site).</summary>
+    Live,
+
+    /// <summary>The listing still shows something else.</summary>
+    NotLive,
+
+    /// <summary>Nothing a sync can compare: a decision about the whole listing, photos, or a listing BaytReel no longer has.</summary>
+    CannotCheck,
 }
 
 public class ProposalConfiguration : IEntityTypeConfiguration<Proposal>
@@ -62,6 +84,7 @@ public class ProposalConfiguration : IEntityTypeConfiguration<Proposal>
         builder.HasIndex(p => new { p.AgencyId, p.BatchId });
         builder.HasIndex(p => new { p.AgencyId, p.ExportId });
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(p => p.LiveCheck).HasConversion<string>().HasMaxLength(20);
         builder.Property(p => p.Field).HasMaxLength(100);
         builder.Property(p => p.Reason).HasMaxLength(500);
     }

@@ -17,6 +17,7 @@ import { useAuthStore } from '@/core/stores/auth'
 import AiReviewCard from './AiReviewCard.vue'
 import FixHistory from './FixHistory.vue'
 import IssueGroupCard from './IssueGroupCard.vue'
+import LiveCard from './LiveCard.vue'
 
 /**
  * The Fix review home (architecture §5, step 4): the catalogue at a glance, cleanup progress, and the
@@ -209,8 +210,16 @@ async function refresh() {
         <RouterLink :to="{ name: 'fix-exports' }" class="btn btn-small" data-test="exports-link">
           <AppIcon name="download" small />{{ t('fix.exports.open') }}
         </RouterLink>
+        <RouterLink :to="{ name: 'fix-report' }" class="btn btn-small" data-test="report-link">
+          <AppIcon name="chart" small />{{ t('fix.report.open') }}
+        </RouterLink>
       </div>
     </section>
+
+    <LiveCard
+      v-if="overview && overview.verification.exported > 0"
+      :summary="overview.verification"
+    />
 
     <AiReviewCard @finished="refresh" />
 
