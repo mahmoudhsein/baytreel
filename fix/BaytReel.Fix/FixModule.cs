@@ -2,6 +2,7 @@ using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Sources;
 using BaytReel.Fix.AiReview;
+using BaytReel.Fix.Assignments;
 using BaytReel.Fix.Comments;
 using BaytReel.Fix.Data;
 using BaytReel.Fix.Duplicates;
@@ -39,6 +40,7 @@ public static class FixModule
         app.MapVerificationEndpoints();
         app.MapReportEndpoints();
         app.MapCommentEndpoints();
+        app.MapAssignmentEndpoints();
         return app;
     }
 }

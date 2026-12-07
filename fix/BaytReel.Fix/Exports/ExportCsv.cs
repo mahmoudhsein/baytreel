@@ -42,27 +42,35 @@ public static class ExportCsv
             "موافَق عليه: استبدل هذا النص في الحقل", "موافَق عليه: احذف هذا النص من الحقل"),
     };
 
+    public static IReadOnlyList<string> HeadingsFor(string language) => Headings[Languages.OrDefault(language)];
+
+    /// <summary>One row's cells as the agency reads them, before any CSV quoting.</summary>
+    public static IReadOnlyList<string?> Cells(ExportRow row, string language)
+    {
+        var words = Decisions[Languages.OrDefault(language)];
+        var decision = row.Status == ProposalStatus.Edited ? words.Edited
+            : row.Field is null && row.NewValue is null ? words.FollowUp
+            : row.Part && row.NewValue == "" ? words.RemovePart
+            : row.Part ? words.ReplacePart
+            : words.Approved;
+        // A near-duplicate removal keeps the REF of the listing kept instead in its reason.
+        var note = row.CheckCode == NearDuplicateRule.RuleCode && row.Status != ProposalStatus.Rejected
+            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, words.DuplicateOf, row.Reason ?? "")
+            : row.Reason;
+        return [
+            row.Ref, row.Link, row.Field, row.OldValue, row.NewValue, row.CheckCode.Replace('_', ' '), decision, note, row.DecidedBy,
+            row.DecidedAt.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+        ];
+    }
+
     public static byte[] Write(IEnumerable<ExportRow> rows, string language)
     {
         language = Languages.OrDefault(language);
-        var words = Decisions[language];
         var text = new StringBuilder();
         Line(text, Headings[language]);
         foreach (var row in rows)
         {
-            var decision = row.Status == ProposalStatus.Edited ? words.Edited
-                : row.Field is null && row.NewValue is null ? words.FollowUp
-                : row.Part && row.NewValue == "" ? words.RemovePart
-                : row.Part ? words.ReplacePart
-                : words.Approved;
-            // A near-duplicate removal keeps the REF of the listing kept instead in its reason.
-            var note = row.CheckCode == NearDuplicateRule.RuleCode && row.Status != ProposalStatus.Rejected
-                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, words.DuplicateOf, row.Reason ?? "")
-                : row.Reason;
-            Line(text, [
-                row.Ref, row.Link, row.Field, row.OldValue, row.NewValue, row.CheckCode.Replace('_', ' '), decision, note, row.DecidedBy,
-                row.DecidedAt.UtcDateTime.ToString("yyyy-MM-dd"),
-            ]);
+            Line(text, Cells(row, language));
         }
 
         return [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(text.ToString())];

@@ -16,7 +16,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Fix.Exports;
 
-public sealed record CreateExportRequest(string? Language);
+/// <param name="Format">"xlsx" or "csv" (default).</param>
+/// <param name="ByAgent">One file per agent, when the agency's REF pattern names agents.</param>
+public sealed record CreateExportRequest(string? Language, string? Format = null, bool ByAgent = false);
 
 public sealed record ExportResponse(
     Guid Id,
@@ -25,10 +27,14 @@ public sealed record ExportResponse(
     int Rows,
     string? RequestedByName,
     DateTimeOffset RequestedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    string Format = ExportFormats.Csv,
+    bool ByAgent = false,
+    int Live = 0);
 
 /// <summary>Approved fixes not exported yet, and the latest exports.</summary>
-public sealed record ExportsOverview(int Waiting, IReadOnlyList<ExportResponse> Items);
+/// <param name="AgentsInRefs">The agency's REF pattern names agents, so an export can be split per agent.</param>
+public sealed record ExportsOverview(int Waiting, IReadOnlyList<ExportResponse> Items, bool AgentsInRefs = false);
 
 public sealed record DownloadResponse(string Url, string FileName);
 
@@ -77,7 +83,15 @@ public static class ExportEndpoints
         var waiting = await Waiting(fix).CountAsync(cancellationToken);
         var exports = await fix.Exports.AsNoTracking().OrderByDescending(e => e.RequestedAt).Take(Latest).ToListAsync(cancellationToken);
         var names = await ProposalEndpoints.NamesAsync(core, exports.Select(e => e.RequestedByUserId), cancellationToken);
-        return TypedResults.Ok(new ExportsOverview(waiting, exports.Select(e => Response(e, names)).ToList()));
+        var ids = exports.Select(e => e.Id).ToList();
+        var live = await fix.Proposals.AsNoTracking()
+            .Where(p => p.ExportId != null && ids.Contains(p.ExportId.Value) && p.LiveCheck == LiveCheck.Live)
+            .GroupBy(p => p.ExportId!.Value)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+        var agents = await AgentRefs.ForAgencyAsync(core, cancellationToken);
+        return TypedResults.Ok(new ExportsOverview(waiting, exports.Select(e => Response(e, names, live.GetValueOrDefault(e.Id))).ToList(),
+            agents.NamesAgents));
     }
 
     /// <summary>What "Export" would hand the agency right now, so nobody exports blind (decisions are final once exported).</summary>
@@ -102,7 +116,7 @@ public static class ExportEndpoints
         return TypedResults.Ok(new PendingFixes(total, items));
     }
 
-    private static async Task<Results<Ok<ExportResponse>, ProblemHttpResult>> Create(
+    private static async Task<Results<Ok<ExportResponse>, ValidationProblem, ProblemHttpResult>> Create(
         CreateExportRequest? request,
         CoreDbContext core,
         FixDbContext fix,
@@ -112,12 +126,25 @@ public static class ExportEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
+        var format = request?.Format?.Trim().ToLowerInvariant() ?? ExportFormats.Csv;
+        if (!ExportFormats.IsValid(format))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["format"] = [ValidationCodes.Unsupported] });
+        }
+
+        if (request?.ByAgent == true && !(await AgentRefs.ForAgencyAsync(core, cancellationToken)).NamesAgents)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["byAgent"] = [ValidationCodes.NotAllowed] });
+        }
+
         var now = time.GetUtcNow();
         var export = new FixExport
         {
             Id = Guid.CreateVersion7(now),
             Status = FixExportStatus.Pending,
             Language = Languages.OrDefault(request?.Language),
+            Format = format,
+            ByAgent = request?.ByAgent == true,
             RequestedByUserId = tenant.UserId!.Value,
             RequestedAt = now,
         };
@@ -135,7 +162,7 @@ public static class ExportEndpoints
         await fix.SaveChangesAsync(cancellationToken);
         await queue.EnqueueAsync(new BuildFixExport(export.Id),
             new EnqueueOptions { IdempotencyKey = $"fix-export-{export.Id}", Priority = JobPriority.Interactive }, cancellationToken);
-        audit.Record(core, "fix.export_requested", "fix_export", export.Id.ToString(), after: new { export.Rows, export.Language });
+        audit.Record(core, "fix.export_requested", "fix_export", export.Id.ToString(), after: new { export.Rows, export.Language, export.Format, export.ByAgent });
         await core.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -154,10 +181,13 @@ public static class ExportEndpoints
 
         audit.Record(core, "fix.export_downloaded", "fix_export", export.Id.ToString());
         await core.SaveChangesAsync(cancellationToken);
-        var fileName = $"baytreel-fix-{export.RequestedAt.UtcDateTime:yyyy-MM-dd-HHmm}.csv";
+        var fileName = $"baytreel-fix-{export.RequestedAt.UtcDateTime:yyyy-MM-dd-HHmm}.{FileExtension(export)}";
         return TypedResults.Ok(new DownloadResponse(storage.PresignGet(export.FileKey, fileName), fileName));
     }
 
-    private static ExportResponse Response(FixExport e, Dictionary<Guid, string?> names) =>
-        new(e.Id, e.Status, e.Language, e.Rows, names.GetValueOrDefault(e.RequestedByUserId), e.RequestedAt, e.CompletedAt);
+    /// <summary>The stored file's extension: a zip of per-agent files, or the format itself.</summary>
+    public static string FileExtension(FixExport export) => export.ByAgent ? "zip" : export.Format;
+
+    private static ExportResponse Response(FixExport e, Dictionary<Guid, string?> names, int live = 0) =>
+        new(e.Id, e.Status, e.Language, e.Rows, names.GetValueOrDefault(e.RequestedByUserId), e.RequestedAt, e.CompletedAt, e.Format, e.ByAgent, live);
 }

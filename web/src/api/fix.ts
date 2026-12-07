@@ -1,4 +1,4 @@
-import { deleteJson, getJson, postJson } from './client'
+import { deleteJson, getJson, postJson, putJson } from './client'
 import type { FindingKind, FindingSeverity } from './listings'
 
 /** A listing with open findings, for the review queue. */
@@ -13,6 +13,17 @@ export interface QueueItem {
   photoUrl?: string | null
   /** The AI review has read this listing. */
   aiReviewed?: boolean
+  /** The agent named in the REF, when the agency's REF pattern names agents. */
+  agent?: string | null
+  /** Who on the team reviews it; null when nobody does. */
+  assignedToUserId?: string | null
+  assignedToName?: string | null
+}
+
+/** An agent named in REFs and how many queued listings are theirs; null for REFs that name none. */
+export interface QueueAgent {
+  agent: string | null
+  listings: number
 }
 
 export interface QueuePage {
@@ -20,13 +31,23 @@ export interface QueuePage {
   total: number
   page: number
   pageSize: number
+  /** Empty when REFs name no agent; ignores the agent filter, so every choice stays listed. */
+  agents?: QueueAgent[]
+  /** Everyone else with a listing open in the review now. */
+  reviewing?: TeamMember[]
 }
+
+/** The `agent` filter value for listings whose REF names no agent. */
+export const NO_AGENT = '_none'
 
 export interface QueueQuery {
   kind?: FindingKind
   severity?: FindingSeverity
   code?: string
   aiReviewed?: boolean
+  agent?: string
+  /** 'me' assigned to the reader, 'none' assigned to nobody. */
+  assigned?: 'me' | 'none'
   page?: number
 }
 
@@ -96,12 +117,21 @@ export interface FixExport {
   requestedByName: string | null
   requestedAt: string
   completedAt: string | null
+  format?: ExportFormat
+  /** One file per agent, in a zip. */
+  byAgent?: boolean
+  /** Fixes of this export the last sync found live on the site. */
+  live?: number
 }
+
+export type ExportFormat = 'xlsx' | 'csv'
 
 export interface ExportsOverview {
   /** Approved and edited fixes no export carried yet. */
   waiting: number
   items: FixExport[]
+  /** The agency's REF pattern names agents, so an export can be split per agent. */
+  agentsInRefs?: boolean
 }
 
 export const getExports = () => getJson<ExportsOverview>('/api/fix/exports')
@@ -127,8 +157,8 @@ export interface PendingFixes {
 
 export const getPendingExport = () => getJson<PendingFixes>('/api/fix/exports/pending')
 
-export const createExport = (language: string) =>
-  postJson<FixExport>('/api/fix/exports', { language })
+export const createExport = (language: string, format: ExportFormat = 'csv', byAgent = false) =>
+  postJson<FixExport>('/api/fix/exports', { language, format, byAgent })
 
 export const getExportDownload = (id: string) =>
   getJson<{ url: string; fileName: string }>(`/api/fix/exports/${id}/download`)
@@ -380,3 +410,33 @@ export const addComment = (listingId: string, body: string) =>
   postJson<ListingComment>(`/api/fix/listings/${listingId}/comments`, { body })
 
 export const deleteComment = (id: string) => deleteJson(`/api/fix/comments/${id}`)
+
+export interface TeamMember {
+  userId: string
+  name: string | null
+}
+
+/**
+ * Who reviews a listing. `candidates` is who the reader may give it to: every agent and up for
+ * managers, only themselves for agents, nobody for viewers.
+ */
+export interface ListingAssignment {
+  listingId: string
+  assignedToUserId: string | null
+  assignedToName: string | null
+  assignedByName: string | null
+  assignedAt: string | null
+  /** Others who have this listing open now. */
+  reviewing: TeamMember[]
+  candidates: TeamMember[]
+}
+
+export const getAssignment = (listingId: string) =>
+  getJson<ListingAssignment>(`/api/fix/listings/${listingId}/assignment`)
+
+export const assignListing = (listingId: string, userId: string | null) =>
+  putJson<ListingAssignment>(`/api/fix/listings/${listingId}/assignment`, { userId })
+
+/** Says the reader has this listing open; answers who else has. */
+export const sendPresence = (listingId: string) =>
+  postJson<TeamMember[]>(`/api/fix/listings/${listingId}/presence`, {})

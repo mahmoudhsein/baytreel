@@ -609,7 +609,20 @@
         "yes": "AI reviewed",
         "no": "Not AI reviewed yet",
         "tag": "AI reviewed"
-      }
+      },
+      "agent": {
+        "label": "Agent",
+        "all": "All agents",
+        "none": "No agent in REF"
+      },
+      "assigned": {
+        "label": "Assigned",
+        "all": "Anyone",
+        "me": "Assigned to me",
+        "none": "Not assigned"
+      },
+      "reviewingToo": "{names} is reviewing too | {names} are reviewing too",
+      "assignedYou": "You"
     },
     "review": {
       "title": "Listing review",
@@ -682,7 +695,12 @@
       "pendingTitle": "In the next export",
       "pendingMore": "And {n} more.",
       "followUp": "Check and follow up",
-      "takeDown": "Take down (duplicate)"
+      "takeDown": "Take down (duplicate)",
+      "format": "File type",
+      "byAgent": "One file per agent",
+      "perAgent": "one file per agent",
+      "live": "{n} live on the site",
+      "downloadAs": "Download {format}"
     },
     "aiReview": {
       "title": "AI review",
@@ -889,6 +907,17 @@
       "send": "Send",
       "delete": "Delete",
       "someone": "A team member"
+    },
+    "assignment": {
+      "label": "Reviewer",
+      "nobody": "Not assigned",
+      "you": "Assigned to you",
+      "to": "Assigned to {name}",
+      "me": "Me",
+      "take": "Take it",
+      "letGo": "Let go",
+      "reviewing": "{names} has this listing open too | {names} have this listing open too",
+      "separator": ", "
     }
   },
   "chooseAgency": {

@@ -7,6 +7,7 @@ import {
   getExportDownload,
   getExports,
   getPendingExport,
+  type ExportFormat,
   type ExportsOverview,
   type PendingFix,
   type PendingFixes,
@@ -33,6 +34,8 @@ const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const busy = ref(false)
 const language = ref(locale.value === 'ar' ? 'ar' : 'en')
+const format = ref<ExportFormat>('xlsx')
+const byAgent = ref(false)
 const downloading = ref<string | null>(null)
 
 /** While a file is being written, look again every few seconds. */
@@ -62,7 +65,11 @@ async function create() {
   busy.value = true
   errorKey.value = null
   try {
-    await createExport(language.value)
+    await createExport(
+      language.value,
+      format.value,
+      byAgent.value && !!overview.value?.agentsInRefs,
+    )
   } catch (error) {
     errorKey.value = errorMessageKey(error)
   } finally {
@@ -157,6 +164,24 @@ const statusBadge = (status: string) =>
             <option value="en">{{ t('fix.exports.languages.en') }}</option>
             <option value="ar">{{ t('fix.exports.languages.ar') }}</option>
           </select>
+          <div class="chips" role="group" :aria-label="t('fix.exports.format')">
+            <button
+              v-for="f in ['xlsx', 'csv'] as const"
+              :key="f"
+              type="button"
+              class="chip"
+              :aria-pressed="format === f"
+              :data-test="`format-${f}`"
+              @click="format = f"
+            >
+              {{ f.toUpperCase() }}
+            </button>
+          </div>
+          <label v-if="overview?.agentsInRefs" class="row small by-agent">
+            <input v-model="byAgent" type="checkbox" data-test="by-agent" />{{
+              t('fix.exports.byAgent')
+            }}
+          </label>
           <button
             type="button"
             class="btn btn-primary"
@@ -190,6 +215,14 @@ const statusBadge = (status: string) =>
             <span class="muted small">
               {{ t('fix.exports.rows', { n: formatNumber(item.rows, locale) }, item.rows) }}
               · {{ t(`fix.exports.languages.${item.language}`) }}
+              <template v-if="item.format"> · {{ item.format.toUpperCase() }}</template>
+              <template v-if="item.byAgent"> · {{ t('fix.exports.perAgent') }}</template>
+              <template v-if="item.live">
+                ·
+                <RouterLink :to="{ name: 'fix-live' }" class="live" data-test="live">{{
+                  t('fix.exports.live', { n: formatNumber(item.live, locale) })
+                }}</RouterLink>
+              </template>
               <template v-if="item.requestedByName"> · {{ item.requestedByName }}</template>
             </span>
           </span>
@@ -204,7 +237,11 @@ const statusBadge = (status: string) =>
             data-test="download"
             @click="download(item.id)"
           >
-            <AppIcon name="download" small />{{ t('fix.exports.download') }}
+            <AppIcon name="download" small />{{
+              t('fix.exports.downloadAs', {
+                format: item.byAgent ? 'ZIP' : (item.format ?? 'csv').toUpperCase(),
+              })
+            }}
           </button>
         </li>
       </ul>
@@ -213,6 +250,15 @@ const statusBadge = (status: string) =>
 </template>
 
 <style scoped>
+.by-agent {
+  gap: 6px;
+  align-items: center;
+}
+
+.live {
+  color: var(--ok);
+}
+
 .pending summary {
   cursor: pointer;
   font-weight: 600;

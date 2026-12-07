@@ -673,7 +673,11 @@ describe('Fix review', () => {
       await wrapper.find('[data-test=create]').trigger('click')
       await flushPromises()
 
-      expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({ language: 'ar' })
+      expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({
+        language: 'ar',
+        format: 'xlsx',
+        byAgent: false,
+      })
       expect(wrapper.find('[data-test=export-e1] [data-test=status]').text()).toBe('Preparing')
       expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeDefined()
       expect(wrapper.find('[data-test=download]').exists()).toBe(false)
@@ -692,12 +696,186 @@ describe('Fix review', () => {
     }
   })
 
+  it('exports a CSV split per agent and shows how many fixes are live', async () => {
+    signIn('manager')
+    answers['GET /api/fix/exports'] = () =>
+      json(200, {
+        waiting: 2,
+        agentsInRefs: true,
+        items: [
+          {
+            id: 'e2',
+            status: 'ready',
+            language: 'en',
+            format: 'csv',
+            byAgent: true,
+            live: 4,
+            rows: 6,
+            requestedByName: 'Rana Khoury',
+            requestedAt: '2026-12-02T20:00:00Z',
+            completedAt: '2026-12-02T20:01:00Z',
+          },
+        ],
+      })
+    answers['GET /api/fix/exports/pending'] = () => json(200, { total: 2, items: [] })
+    answers['POST /api/fix/exports'] = () => json(200, { id: 'e3', status: 'pending' })
+
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    const row = wrapper.find('[data-test=export-e2]')
+    expect(row.text()).toContain('one file per agent')
+    expect(row.find('[data-test=live]').text()).toContain('4')
+    expect(row.find('[data-test=download]').text()).toContain('ZIP')
+
+    await wrapper.find('[data-test=format-csv]').trigger('click')
+    await wrapper.find('[data-test=by-agent]').setValue(true)
+    await wrapper.find('[data-test=create]').trigger('click')
+    await flushPromises()
+    expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({
+      language: 'en',
+      format: 'csv',
+      byAgent: true,
+    })
+  })
+
+  it('hides the per-agent option when REFs name no agent', async () => {
+    signIn('manager')
+    answers['GET /api/fix/exports'] = () => json(200, { waiting: 1, items: [] })
+    answers['GET /api/fix/exports/pending'] = () => json(200, { total: 1, items: [] })
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    expect(wrapper.find('[data-test=format-xlsx]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=by-agent]').exists()).toBe(false)
+  })
+
   it('lets agents download exports but not create them', async () => {
     signIn('agent')
     answers['GET /api/fix/exports'] = () => json(200, { waiting: 2, items: [] })
     const { wrapper } = await mountView(FixExportsView, '/fix/exports')
     expect(wrapper.find('[data-test=create]').exists()).toBe(false)
     expect(wrapper.find('[data-test=managers-only]').exists()).toBe(true)
+  })
+
+  const assignment = (over: Record<string, unknown> = {}) => ({
+    listingId: 'l1',
+    assignedToUserId: null,
+    assignedToName: null,
+    assignedByName: null,
+    assignedAt: null,
+    reviewing: [],
+    candidates: [{ userId: 'u1', name: 'Rana Khoury' }],
+    ...over,
+  })
+
+  it('lets an agent take a free listing, shows who else has it open, and let it go', async () => {
+    signIn('agent')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    answers['GET /api/fix/listings/l1/assignment'] = () => json(200, assignment())
+    answers['POST /api/fix/listings/l1/presence'] = () =>
+      json(200, [{ userId: 'u2', name: 'Maya Haddad' }])
+    answers['PUT /api/fix/listings/l1/assignment'] = () =>
+      json(200, assignment({ assignedToUserId: 'u1', assignedToName: 'Rana Khoury' }))
+
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    const box = () => wrapper.find('[data-test=assignment]')
+    expect(box().find('[data-test=assigned-to]').text()).toBe('Not assigned')
+    expect(box().find('[data-test=reviewing]').text()).toBe('Maya Haddad has this listing open too')
+    expect(box().find('[data-test=assign-select]').exists()).toBe(false)
+
+    await box().find('[data-test=take]').trigger('click')
+    await flushPromises()
+    expect(calls.find((c) => c.key === 'PUT /api/fix/listings/l1/assignment')?.body).toEqual({
+      userId: 'u1',
+    })
+    expect(box().find('[data-test=assigned-to]').text()).toBe('Assigned to you')
+    expect(box().find('[data-test=take]').exists()).toBe(false)
+
+    answers['PUT /api/fix/listings/l1/assignment'] = () => json(200, assignment())
+    await box().find('[data-test=let-go]').trigger('click')
+    await flushPromises()
+    expect(last()!.body).toEqual({ userId: null })
+    expect(box().find('[data-test=assigned-to]').text()).toBe('Not assigned')
+    wrapper.unmount()
+  })
+
+  it('lets a manager give the listing to anyone on the team', async () => {
+    signIn('manager')
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    answers['GET /api/fix/listings/l1/assignment'] = () =>
+      json(
+        200,
+        assignment({
+          assignedToUserId: 'u2',
+          assignedToName: 'Maya Haddad',
+          candidates: [
+            { userId: 'u1', name: 'Rana Khoury' },
+            { userId: 'u2', name: 'Maya Haddad' },
+          ],
+        }),
+      )
+    answers['POST /api/fix/listings/l1/presence'] = () => json(200, [])
+    answers['PUT /api/fix/listings/l1/assignment'] = () => json(200, assignment())
+
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    const select = wrapper.find('[data-test=assign-select]')
+    expect((select.element as HTMLSelectElement).value).toBe('u2')
+    expect(select.findAll('option').map((o) => o.text())).toEqual([
+      'Not assigned',
+      'Me',
+      'Maya Haddad',
+    ])
+    expect(wrapper.find('[data-test=reviewing]').exists()).toBe(false)
+
+    await select.setValue('')
+    await flushPromises()
+    expect(calls.find((c) => c.key === 'PUT /api/fix/listings/l1/assignment')?.body).toEqual({
+      userId: null,
+    })
+    wrapper.unmount()
+  })
+
+  it('shows who has each queued listing, filters to mine, and who is reviewing', async () => {
+    signIn('agent')
+    const item = {
+      listingId: 'l1',
+      ref: 'RH19950',
+      title: listing.title,
+      openFindings: 1,
+      serious: 0,
+      missing: 0,
+      polish: 1,
+    }
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, {
+        items: [
+          { ...item, assignedToUserId: 'u1', assignedToName: 'Rana Khoury' },
+          { ...item, listingId: 'l2', assignedToUserId: 'u2', assignedToName: 'Maya Haddad' },
+          { ...item, listingId: 'l3' },
+        ],
+        total: 3,
+        page: 1,
+        pageSize: 50,
+        reviewing: [
+          { userId: 'u2', name: 'Maya Haddad' },
+          { userId: 'u3', name: 'Karim' },
+        ],
+      })
+    answers['GET /api/fix/queue?assigned=me&page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50, reviewing: [] })
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
+    expect(wrapper.find('[data-test=queue-l1] [data-test=assignee]').text()).toBe('You')
+    expect(wrapper.find('[data-test=queue-l2] [data-test=assignee]').text()).toBe('Maya Haddad')
+    expect(wrapper.find('[data-test=queue-l3] [data-test=assignee]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=reviewing]').text()).toBe(
+      'Maya Haddad, Karim are reviewing too',
+    )
+
+    await wrapper.find('[data-test=assigned]').setValue('me')
+    await flushPromises()
+    expect(last()!.key).toBe('GET /api/fix/queue?assigned=me&page=1')
   })
 
   it('shows exported decisions as final', async () => {
@@ -927,6 +1105,47 @@ describe('Fix review', () => {
     await wrapper.find('[data-test=ai-reviewed]').setValue('no')
     await flushPromises()
     expect(last()!.key).toBe('GET /api/fix/queue?aiReviewed=false&page=1')
+  })
+
+  it('filters the queue by the agent named in REFs', async () => {
+    signIn('agent')
+    const item = {
+      listingId: 'l1',
+      ref: 'RH19950',
+      title: listing.title,
+      openFindings: 1,
+      serious: 0,
+      missing: 0,
+      polish: 1,
+      agent: 'RH',
+    }
+    const agents = [
+      { agent: 'RH', listings: 3 },
+      { agent: 'CD', listings: 1 },
+      { agent: null, listings: 2 },
+    ]
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, { items: [item], total: 6, page: 1, pageSize: 50, agents })
+    answers['GET /api/fix/queue?agent=_none&page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50, agents })
+
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
+    const options = wrapper.findAll('[data-test=agent] option').map((o) => o.text())
+    expect(options).toEqual(['All agents', 'RH (3)', 'CD (1)', 'No agent in REF (2)'])
+
+    await wrapper.find('[data-test=agent]').setValue('_none')
+    await flushPromises()
+    expect(last()!.key).toBe('GET /api/fix/queue?agent=_none&page=1')
+    // The choice stays available while the filtered page is empty.
+    expect(wrapper.find('[data-test=agent]').exists()).toBe(true)
+  })
+
+  it('shows no agent filter when REFs name no agent', async () => {
+    signIn('agent')
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, { items: [], total: 0, page: 1, pageSize: 50, agents: [] })
+    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
+    expect(wrapper.find('[data-test=agent]').exists()).toBe(false)
   })
 
   it('opens the review home with totals, progress and issue groups with an example', async () => {

@@ -48,6 +48,32 @@ public sealed class ProposalTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task Queue_FiltersByTheAgentInTheRef_WhenThePatternNamesOne()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        await (await agency.Owner.GetAsync("/api/fix/queue?agent=CD")).AssertValidationErrorAsync("agent", ValidationCodes.NotAllowed);
+        var noPattern = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue", JsonDefaults.Options);
+        Assert.Empty(noPattern!.Agents!);
+
+        await _factory.SetRefPatternAsync(agency.Id, @"^(?<agent>[A-Z]{2})\d{4}$");
+        var (cd, _, _) = await _factory.SeedFixAsync(agency.Id, "CD3001");
+        var (rh1, _, _) = await _factory.SeedFixAsync(agency.Id, "RH3002");
+        var (rh2, _, _) = await _factory.SeedFixAsync(agency.Id, "RH3003");
+        var (other, _, _) = await _factory.SeedFixAsync(agency.Id, "OLD-7");
+
+        var all = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue", JsonDefaults.Options);
+        Assert.Equal(4, all!.Total);
+        Assert.Equal([new QueueAgent("RH", 2), new QueueAgent("CD", 1), new QueueAgent(null, 1)], all.Agents);
+        Assert.Equal("CD", all.Items.Single(i => i.ListingId == cd).Agent);
+
+        var rh = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue?agent=rh", JsonDefaults.Options);
+        Assert.Equal(new[] { rh1, rh2 }.Order(), rh!.Items.Select(i => i.ListingId).Order());
+        Assert.Equal(3, rh.Agents!.Count); // the chips keep every agent while one is picked
+        var none = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue?agent=_none", JsonDefaults.Options);
+        Assert.Equal([other], none!.Items.Select(i => i.ListingId));
+    }
+
+    [Fact]
     public async Task Approve_Edit_Reject_AndUndo_RecordProposals_AndCloseTheFinding()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);

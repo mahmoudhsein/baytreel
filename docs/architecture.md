@@ -741,7 +741,20 @@ website or CRM; the output is an export the agency applies, which the next night
    *Comments built Dec 7* (`fix.comments`, `GET/POST /api/fix/listings/{id}/comments`,
    `DELETE /api/fix/comments/{id}`): team notes under a listing's findings; everyone reads, agents
    and up write, the author or a manager deletes; adding and deleting are audited with the text.
-   Assignment, area/agent filters and live updates are still to come.
+   *Agent filter since Dec 7:* when the REF pattern has an `agent` group, `GET /api/fix/queue` tags
+   each listing with its agent, lists the agents with their listing counts (`agents`, unaffected by
+   the agent filter itself) and takes `agent=<code>` or `agent=_none`; without such a pattern the
+   filter fails validation (`not_allowed`). The agent is read with the pattern in memory, since SQL
+   can't run it.
+   *Assignment and presence since Dec 7* (`fix.assignments`, `fix.review_presence`,
+   `GET/PUT /api/fix/listings/{id}/assignment`, `POST /api/fix/listings/{id}/presence`): at most one
+   reviewer per listing; managers give it to any agent and up, agents take a free listing or let go
+   of their own (403 otherwise); every change is audited. It only organises the work: anyone who may
+   decide still can. The review page sends a heartbeat every 45 s while open (one row per person, not
+   audited, not sent from a support view) and shows who else has the listing open in the last two
+   minutes; the queue shows each listing's reviewer, filters `assigned=me|none`, and says who else is
+   reviewing now. Leaving the agency removes a person's assignments (foreign key to the membership).
+   An area filter and pushed live updates are still to come.
    *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
    an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
    Sure / Likely / Needs checking, and one card per check with a before/after example from a real
@@ -754,8 +767,14 @@ website or CRM; the output is an export the agency applies, which the next night
    edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
    writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to
    `agencies/{id}/fix/exports/`; everyone in the agency downloads it through a signed URL
-   (audited). Exported decisions can no longer be undone or changed. XLSX, the removal and
-   duplicate sheets and per-agent files come later.
+   (audited). Exported decisions can no longer be undone or changed.
+   *Formats since Dec 7:* the request takes `format` (`xlsx`, the web default, or `csv`) and
+   `byAgent`. XLSX (`Xlsx`, a small writer of inline-text cells, so nothing is ever a formula) has a
+   bold frozen heading row, a right-to-left sheet in Arabic, and a "Take down" sheet for removals
+   (REF, link, "keep instead" with the kept duplicate's REF, who decided, when). `byAgent` is allowed
+   only when the agency's REF pattern has an `agent` group (`AgentRefs`; otherwise `byAgent`
+   fails validation with `not_allowed`) and writes a zip with one file per agent plus one for REFs
+   without an agent. The export list shows each export's format and how many of its fixes are live now.
 6. **Verification.** After export, each nightly sync compares the live listing with the approved
    value and marks proposals `applied` when they match; a progress view shows how much of the
    cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
@@ -771,8 +790,8 @@ website or CRM; the output is an export the agency applies, which the next night
    the website" card on the review home); `GET /api/fix/verification?status=` lists the fixes not
    live yet (web `/fix/live`) with the listing's current value and link. The summary report is
    `GET /api/fix/report` (web `/fix/report`, printable): totals, counts by check from found to live,
-   and one before/after example per check, live ones first. Per-export live counts on the export
-   page and closing the engagement come with engagements.
+   and one before/after example per check, live ones first. Closing the engagement comes with
+   engagements.
 
 ### Data
 

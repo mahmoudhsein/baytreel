@@ -57,10 +57,12 @@ public sealed class BuildExportHandler(
                 .OrderBy(r => r.Ref, StringComparer.Ordinal).ThenBy(r => r.Field, StringComparer.Ordinal).ThenBy(r => r.CheckCode, StringComparer.Ordinal)
                 .ToList();
 
-            var key = StorageKeys.For(tenant.AgencyId!.Value, "fix", "exports", $"{export.Id:N}.csv");
-            await using (var content = new MemoryStream(ExportCsv.Write(rows, export.Language)))
+            var agents = export.ByAgent ? await AgentRefs.ForAgencyAsync(core, cancellationToken) : AgentRefs.None;
+            var (bytes, contentType) = ExportFile.Write(rows, export.Language, export.Format, export.ByAgent, agents);
+            var key = StorageKeys.For(tenant.AgencyId!.Value, "fix", "exports", $"{export.Id:N}.{ExportEndpoints.FileExtension(export)}");
+            await using (var content = new MemoryStream(bytes))
             {
-                await storage.PutAsync(key, content, "text/csv; charset=utf-8", cancellationToken);
+                await storage.PutAsync(key, content, contentType, cancellationToken);
             }
 
             export.FileKey = key;

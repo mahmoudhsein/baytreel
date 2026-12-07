@@ -8,6 +8,7 @@ import {
   bulkApprove,
   getDuplicates,
   getQueue,
+  NO_AGENT,
   undoBulk,
   type BulkApproveResult,
   type QueuePage,
@@ -25,8 +26,8 @@ import { useAuthStore } from '@/core/stores/auth'
 import { kindBadge } from '@/core/listings/findings'
 
 /**
- * Every listing with open findings (architecture §5, step 4), worst first, filtered by kind, severity
- * and check; the review home's "See the listings" opens it filtered to one issue group. A row opens
+ * Every listing with open findings (architecture §5, step 4), worst first, filtered by kind, severity,
+ * check and, when the agency's REFs name agents, agent; the review home's "See the listings" opens it filtered to one issue group. A row opens
  * the listing review.
  */
 const { t, te, locale } = useI18n()
@@ -44,6 +45,10 @@ const severity = ref<FindingSeverity | ''>('')
 const code = ref(typeof route.query.code === 'string' ? route.query.code : '')
 /** '' all, 'yes' read by the AI review, 'no' not yet. */
 const aiReviewed = ref<'' | 'yes' | 'no'>('')
+/** '' anyone, 'me' assigned to the reader, 'none' assigned to nobody. */
+const assigned = ref<'' | 'me' | 'none'>(route.query.assigned === 'me' ? 'me' : '')
+/** '' every agent, an agent code, or NO_AGENT. */
+const agent = ref(typeof route.query.agent === 'string' ? route.query.agent : '')
 const page = ref(1)
 
 const queue = ref<QueuePage | null>(null)
@@ -64,6 +69,8 @@ async function load() {
       severity: severity.value || undefined,
       code: code.value || undefined,
       aiReviewed: aiReviewed.value ? aiReviewed.value === 'yes' : undefined,
+      agent: agent.value || undefined,
+      assigned: assigned.value || undefined,
       page: page.value,
     })
     if (request === latest) queue.value = result
@@ -91,7 +98,7 @@ async function loadSummary() {
 
 onMounted(loadSummary)
 
-watch([kind, severity, code, aiReviewed], () => {
+watch([kind, severity, code, aiReviewed, agent, assigned], () => {
   page.value = 1
   void load()
 })
@@ -140,7 +147,31 @@ function toggleKind(value: FindingKind) {
   kind.value = kind.value === value ? '' : value
 }
 
-const filtered = computed(() => !!(kind.value || severity.value || code.value || aiReviewed.value))
+const filtered = computed(
+  () =>
+    !!(
+      kind.value ||
+      severity.value ||
+      code.value ||
+      aiReviewed.value ||
+      agent.value ||
+      assigned.value
+    ),
+)
+
+/** Everyone else in the review right now, for "Maya is reviewing too". */
+const reviewingText = computed(() => {
+  const names = (queue.value?.reviewing ?? []).map((m) => m.name ?? t('fix.comments.someone'))
+  if (names.length === 0) return ''
+  return t(
+    'fix.queue.reviewingToo',
+    { names: names.join(t('fix.assignment.separator')) },
+    names.length,
+  )
+})
+
+/** Agents named in the queue's REFs; the filter shows only when there are some. */
+const agents = computed(() => queue.value?.agents ?? [])
 
 /**
  * Bulk approval (architecture §5): only confirmed findings of one check, by owners and managers.
@@ -200,6 +231,8 @@ function clearFilters() {
   severity.value = ''
   code.value = ''
   aiReviewed.value = ''
+  agent.value = ''
+  assigned.value = ''
 }
 </script>
 
@@ -288,6 +321,33 @@ function clearFilters() {
         <option value="">{{ t('fix.queue.aiReviewed.all') }}</option>
         <option value="yes">{{ t('fix.queue.aiReviewed.yes') }}</option>
         <option value="no">{{ t('fix.queue.aiReviewed.no') }}</option>
+      </select>
+      <select
+        v-model="assigned"
+        class="input select"
+        :aria-label="t('fix.queue.assigned.label')"
+        data-test="assigned"
+      >
+        <option value="">{{ t('fix.queue.assigned.all') }}</option>
+        <option value="me">{{ t('fix.queue.assigned.me') }}</option>
+        <option value="none">{{ t('fix.queue.assigned.none') }}</option>
+      </select>
+      <select
+        v-if="agents.length > 0"
+        v-model="agent"
+        class="input select"
+        :aria-label="t('fix.queue.agent.label')"
+        data-test="agent"
+      >
+        <option value="">{{ t('fix.queue.agent.all') }}</option>
+        <option
+          v-for="a in agents"
+          :key="a.agent ?? NO_AGENT"
+          :value="a.agent ?? NO_AGENT"
+          :dir="a.agent ? 'ltr' : undefined"
+        >
+          {{ a.agent ?? t('fix.queue.agent.none') }} ({{ formatNumber(a.listings, locale) }})
+        </option>
       </select>
     </div>
 
@@ -388,6 +448,17 @@ function clearFilters() {
               <span v-if="item.aiReviewed" class="badge badge-sea" data-test="ai-reviewed-tag">
                 <AppIcon name="sparkle" small />{{ t('fix.queue.aiReviewed.tag') }}
               </span>
+              <span
+                v-if="item.assignedToUserId"
+                :class="['badge', { 'badge-sea': item.assignedToUserId === auth.me?.id }]"
+                data-test="assignee"
+              >
+                <AppIcon name="users" small />{{
+                  item.assignedToUserId === auth.me?.id
+                    ? t('fix.queue.assignedYou')
+                    : (item.assignedToName ?? t('fix.comments.someone'))
+                }}
+              </span>
             </span>
           </span>
         </RouterLink>
@@ -397,6 +468,7 @@ function clearFilters() {
     <div v-if="queue && queue.total > 0" class="row small muted pager">
       <span data-test="range">{{ range }}</span>
       <span class="spacer"></span>
+      <span v-if="reviewingText" class="reviewing" data-test="reviewing">{{ reviewingText }}</span>
       <button
         type="button"
         class="btn btn-small"
@@ -522,6 +594,10 @@ function clearFilters() {
 
 .pager {
   gap: 8px;
+}
+
+.reviewing {
+  color: var(--sea);
 }
 
 .bulk {
