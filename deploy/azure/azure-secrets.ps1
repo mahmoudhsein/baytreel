@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Enters the provider keys and admin numbers into BaytReel's container apps. Safe to run again.
+  Enters the provider keys and admin emails into BaytReel's container apps. Safe to run again.
 
 .DESCRIPTION
   Run after .\deploy\azure\azure-setup.ps1:
@@ -77,19 +77,20 @@ $vars = @{}
 
 Write-Host "Container apps: $apiApp, $workerApp"
 Write-Host ''
-Write-Host 'Admins (sign-in numbers that can open /admin, in E.164, e.g. +96170123456)'
-Read-Setting 'Admin__PhoneNumbers__0' 'First admin number'
-Read-Setting 'Admin__PhoneNumbers__1' 'Second admin number (optional)'
+Write-Host 'Admins (sign-in emails that can open /admin)'
+Read-Setting 'Admin__Emails__0' 'First admin email'
+Read-Setting 'Admin__Emails__1' 'Second admin email (optional)'
 
 Write-Host ''
-Write-Host 'WhatsApp sign-in codes: staging uses the HomeReel number and its authentication template (the defaults);'
-Write-Host 'the token is the same system user token (Meta Business settings > System users).'
-# The phone number ID (WhatsApp > API Setup, under the "From" number), not the system user's ID.
-Read-Setting 'WhatsApp__PhoneNumberId' 'Phone number ID (WhatsApp > API Setup, not the system user ID)' '1383851204818859'
-Read-Setting 'WhatsApp__AuthTemplateName' 'Authentication template name' 'homereel_login'
-Read-Setting 'WhatsApp__AccessToken' 'System user access token (paste with right-click)' -Secret 'whatsapp-token' -MinLength 50
+Write-Host 'Sign-in emails: any provider with SMTP (Resend: smtp.resend.com, user "resend", password = an API key;'
+Write-Host 'Azure Communication Services: smtp.azurecomm.net). The sender address must be on a domain verified with the'
+Write-Host 'provider (SPF and DKIM). Without a host the API still starts, but no sign-in code can be sent.'
+Read-Setting 'Email__Host' 'SMTP host' 'smtp.resend.com'
+Read-Setting 'Email__Port' 'SMTP port (STARTTLS)' '587'
+Read-Setting 'Email__UserName' 'SMTP user name' 'resend'
+Read-Setting 'Email__Password' 'SMTP password or API key (paste with right-click)' -Secret 'smtp-password' -MinLength 8
+Read-Setting 'Email__FromAddress' 'Sender address' 'no-reply@baytreel.com'
 
-Write-Host ''
 Write-Host 'Cloudflare R2 (R2 > Overview for the account ID; R2 > Manage API tokens for the keys)'
 # The apps don't start without the storage endpoint, so this one is asked until it's set.
 $hasEndpoint = $existingVars -contains 'Storage__ServiceUrl'

@@ -8,13 +8,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace BaytReel.Core.Features.Members;
 
-public sealed record MemberResponse(Guid Id, Guid UserId, string PhoneNumber, string? DisplayName, MemberRole Role, DateTimeOffset CreatedAt);
+/// <param name="Email">The member's sign-in email; null for someone added before sign-in moved to email, who
+/// can't sign in until a platform admin gives them one.</param>
+public sealed record MemberResponse(Guid Id, Guid UserId, string? Email, string? DisplayName, MemberRole Role, DateTimeOffset CreatedAt);
 
-public sealed record AddMemberRequest(string? PhoneNumber, string? DisplayName, MemberRole? Role);
+public sealed record AddMemberRequest(string? Email, string? DisplayName, MemberRole? Role);
 
 public sealed record UpdateMemberRequest(string? DisplayName, MemberRole? Role);
 
@@ -24,7 +25,8 @@ public static class MemberErrorCodes
     public const string LastOwner = "last_owner";
 }
 
-/// <summary>Members of the current agency. Owners add and remove members; invitations are sent by hand (wa.me links).</summary>
+/// <summary>Members of the current agency. Owners add and remove members by sign-in email; BaytReel sends no invitation
+/// email, the owner tells the person (they sign in with a code sent to that address).</summary>
 public static class MemberEndpoints
 {
     public static IEndpointRouteBuilder MapMemberEndpoints(this IEndpointRouteBuilder app)
@@ -41,7 +43,7 @@ public static class MemberEndpoints
     {
         var members = await db.Memberships.AsNoTracking()
             .OrderBy(m => m.Role).ThenBy(m => m.DisplayName)
-            .Select(m => new MemberResponse(m.Id, m.UserId, m.User!.PhoneNumber, m.DisplayName, m.Role, m.CreatedAt))
+            .Select(m => new MemberResponse(m.Id, m.UserId, m.User!.Email, m.DisplayName, m.Role, m.CreatedAt))
             .ToListAsync(cancellationToken);
         return TypedResults.Ok(members);
     }
@@ -51,14 +53,13 @@ public static class MemberEndpoints
         CoreDbContext db,
         IPlatformDb platformDb,
         AuditLog audit,
-        IOptions<PhoneOptions> phoneOptions,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
-        if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, phoneOptions.Value.DefaultRegion, out var phone))
+        if (!EmailAddress.TryNormalize(request.Email, out var email))
         {
-            errors["phoneNumber"] = [string.IsNullOrWhiteSpace(request.PhoneNumber) ? ValidationCodes.Required : ValidationCodes.InvalidPhone];
+            errors["email"] = [string.IsNullOrWhiteSpace(request.Email) ? ValidationCodes.Required : ValidationCodes.InvalidEmail];
         }
 
         if (request.Role is null)
@@ -80,7 +81,7 @@ public static class MemberEndpoints
         User user;
         await using (var platform = platformDb.Create())
         {
-            user = await UserDirectory.FindOrCreateAsync(platform, phone, time, cancellationToken);
+            user = await UserDirectory.FindOrCreateAsync(platform, email, time, cancellationToken);
         }
 
         if (await db.Memberships.AnyAsync(m => m.UserId == user.Id, cancellationToken))
@@ -109,7 +110,7 @@ public static class MemberEndpoints
 
         return TypedResults.Created(
             $"/api/agency/members/{membership.Id}",
-            new MemberResponse(membership.Id, user.Id, user.PhoneNumber, membership.DisplayName, membership.Role, membership.CreatedAt));
+            new MemberResponse(membership.Id, user.Id, user.Email, membership.DisplayName, membership.Role, membership.CreatedAt));
     }
 
     private static async Task<Results<Ok<MemberResponse>, ValidationProblem, ProblemHttpResult>> UpdateMember(
@@ -138,7 +139,7 @@ public static class MemberEndpoints
         membership.DisplayName = string.IsNullOrEmpty(name) ? null : name;
         audit.Record(db, "member.updated", "membership", id.ToString(), before, new { membership.Role, membership.DisplayName });
         await db.SaveChangesAsync(cancellationToken);
-        return TypedResults.Ok(new MemberResponse(membership.Id, membership.UserId, membership.User!.PhoneNumber, membership.DisplayName, membership.Role, membership.CreatedAt));
+        return TypedResults.Ok(new MemberResponse(membership.Id, membership.UserId, membership.User!.Email, membership.DisplayName, membership.Role, membership.CreatedAt));
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> RemoveMember(

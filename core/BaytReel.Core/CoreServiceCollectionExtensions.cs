@@ -143,24 +143,32 @@ public static class CoreServiceCollectionExtensions
             services.AddHostedService(sp => sp.GetRequiredService<DemoSeeder>());
         }
 
-        var sender = configuration[$"{OtpOptions.SectionName}:{nameof(OtpOptions.Sender)}"] ?? OtpSenders.WhatsApp;
+        var sender = configuration[$"{OtpOptions.SectionName}:{nameof(OtpOptions.Sender)}"] ?? OtpSenders.Smtp;
         if (sender == OtpSenders.Log)
         {
             if (environment.IsProduction())
             {
-                throw new InvalidOperationException("Otp:Sender 'Log' is for development only. Use 'WhatsApp' in production.");
+                throw new InvalidOperationException("Otp:Sender 'Log' is for development only. Use 'Smtp' in production.");
             }
 
             services.AddSingleton<IOtpSender, LogOtpSender>();
         }
-        else if (sender == OtpSenders.WhatsApp)
+        else if (sender == OtpSenders.Smtp && string.IsNullOrWhiteSpace(configuration[$"{EmailOptions.SectionName}:{nameof(EmailOptions.Host)}"]))
         {
-            services.AddOptions<WhatsAppOptions>().BindConfiguration(WhatsAppOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
-            services.AddHttpClient<IOtpSender, WhatsAppOtpSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
+            // No mail server yet (a new environment): the API still starts, so the demo and open sessions work,
+            // but every sign-in code answers otp_delivery_failed until Email:* is set.
+            services.AddSingleton<IOtpSender, UnconfiguredOtpSender>();
+        }
+        else if (sender == OtpSenders.Smtp)
+        {
+            services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.SectionName).ValidateDataAnnotations()
+                .Validate(email => email.UseTls || environment.IsDevelopment(), "Email:UseTls must be on outside development.")
+                .ValidateOnStart();
+            services.AddSingleton<IOtpSender, SmtpOtpSender>();
         }
         else
         {
-            throw new InvalidOperationException($"Unknown Otp:Sender '{sender}'. Use '{OtpSenders.Log}' or '{OtpSenders.WhatsApp}'.");
+            throw new InvalidOperationException($"Unknown Otp:Sender '{sender}'. Use '{OtpSenders.Log}' or '{OtpSenders.Smtp}'.");
         }
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
@@ -228,6 +236,7 @@ public static class CoreServiceCollectionExtensions
         app.MapMemberEndpoints();
         app.MapAdminEndpoints();
         app.MapAdminJobEndpoints();
+        app.MapAdminUserEndpoints();
         app.MapAdminSourceEndpoints();
         app.MapImpersonationEndpoints();
         app.MapListingEndpoints();

@@ -25,7 +25,7 @@ const errorKey = ref<string | null>(null)
 const form = reactive({
   name: '',
   slug: '',
-  ownerPhoneNumber: '',
+  ownerEmail: '',
   ownerName: '',
   products: ['fix'] as Product[],
 })
@@ -120,7 +120,7 @@ async function submit() {
     Object.assign(form, {
       name: '',
       slug: '',
-      ownerPhoneNumber: '',
+      ownerEmail: '',
       ownerName: '',
       products: ['fix'],
     })
@@ -340,17 +340,20 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
           <p v-if="formErrors.slug" class="error-text">{{ t(formErrors.slug) }}</p>
         </div>
         <div class="field">
-          <label for="agency-owner-phone">{{ t('admin.agencies.ownerPhone') }}</label>
+          <label for="agency-owner-email">{{ t('admin.agencies.ownerEmail') }}</label>
           <input
-            id="agency-owner-phone"
-            v-model="form.ownerPhoneNumber"
+            id="agency-owner-email"
+            v-model="form.ownerEmail"
             class="input"
-            type="tel"
+            type="email"
             dir="ltr"
-            :aria-invalid="!!formErrors.ownerPhoneNumber"
+            autocapitalize="none"
+            spellcheck="false"
+            :aria-invalid="!!formErrors.ownerEmail"
+            data-test="owner-email"
           />
-          <p v-if="formErrors.ownerPhoneNumber" class="error-text">
-            {{ t(formErrors.ownerPhoneNumber) }}
+          <p v-if="formErrors.ownerEmail" class="error-text">
+            {{ t(formErrors.ownerEmail) }}
           </p>
         </div>
         <div class="field">

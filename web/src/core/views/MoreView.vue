@@ -22,7 +22,7 @@ async function signOut() {
     <div class="card me">
       <span v-if="auth.me?.name" class="name">{{ auth.me.name }}</span>
       <span class="muted"
-        ><bdi dir="ltr">{{ auth.me?.phoneNumber }}</bdi></span
+        ><bdi dir="ltr">{{ auth.me?.email }}</bdi></span
       >
     </div>
 
@@ -57,6 +57,10 @@ async function signOut() {
 
 .name {
   font-weight: 600;
+}
+
+.me .muted {
+  overflow-wrap: anywhere;
 }
 
 .list {

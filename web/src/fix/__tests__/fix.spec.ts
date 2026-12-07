@@ -32,7 +32,7 @@ function signIn(role: MemberRole, extra: Partial<Me> = {}) {
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     me: {
       id: 'u1',
-      phoneNumber: '+96170000101',
+      email: 'person@agency.com',
       name: 'Rana Khoury',
       language: 'en',
       isPlatformAdmin: false,

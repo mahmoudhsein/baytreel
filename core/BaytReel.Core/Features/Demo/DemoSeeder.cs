@@ -28,7 +28,7 @@ namespace BaytReel.Core.Features.Demo;
 /// deletes the demo agency; the next API start creates it again.
 /// </summary>
 public sealed partial class DemoSeeder(
-    IServiceScopeFactory scopes, IOptions<DemoOptions> options, IOptions<PhoneOptions> phoneOptions, DemoAccount demo, TimeProvider time, ILogger<DemoSeeder> logger) : BackgroundService
+    IServiceScopeFactory scopes, IOptions<DemoOptions> options, DemoAccount demo, TimeProvider time, ILogger<DemoSeeder> logger) : BackgroundService
 {
     public const string ListingsResource = "BaytReel.Demo.demo-listings.jsonl";
 
@@ -51,12 +51,18 @@ public sealed partial class DemoSeeder(
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         await using var db = services.GetRequiredService<IPlatformDb>().Create();
-        var phone = DemoPhone();
+        var email = demo.Email ?? throw new InvalidOperationException("The demo is enabled without a valid Demo:Email.");
         if (await db.Agencies.AsNoTracking().SingleOrDefaultAsync(a => a.Slug == settings.AgencySlug, cancellationToken) is { } existing)
         {
             var owned = await db.Memberships.AnyAsync(
-                m => m.AgencyId == existing.Id && m.Role == MemberRole.Owner && db.Users.Any(u => u.Id == m.UserId && u.PhoneNumber == phone), cancellationToken);
-            if (!owned)
+                m => m.AgencyId == existing.Id && m.Role == MemberRole.Owner && db.Users.Any(u => u.Id == m.UserId && u.Email == email), cancellationToken);
+            if (!owned && await db.AuditLog.AnyAsync(e => e.AgencyId == existing.Id && e.Action == "demo.agency_created", cancellationToken))
+            {
+                // This seeder made the agency for the demo account's earlier sign-in (a phone number, before
+                // sign-in moved to email, or another Demo:Email): the demo email becomes its owner too.
+                await AdoptAsync(db, existing.Id, email, services.GetRequiredService<AuditLog>(), cancellationToken);
+            }
+            else if (!owned)
             {
                 // A real agency took the slug: never touch it; the demo needs another Demo:AgencySlug.
                 logger.LogWarning("Demo:AgencySlug is taken by an agency the demo user doesn't own; no demo agency was created");
@@ -66,7 +72,7 @@ public sealed partial class DemoSeeder(
         }
 
         var now = time.GetUtcNow();
-        var user = await UserDirectory.FindOrCreateAsync(db, phone, time, cancellationToken);
+        var user = await UserDirectory.FindOrCreateAsync(db, email, time, cancellationToken);
         user.Name ??= "Demo user";
 
         var agency = new Agency { Id = Guid.CreateVersion7(now), Name = settings.AgencyName, Slug = settings.AgencySlug, CreatedAt = now };
@@ -140,10 +146,33 @@ public sealed partial class DemoSeeder(
         return agency.Id;
     }
 
-    private string DemoPhone() =>
-        PhoneNumberNormalizer.TryNormalize(options.Value.PhoneNumber, phoneOptions.Value.DefaultRegion, out var e164) && demo.IsDemo(e164)
-            ? e164
-            : throw new InvalidOperationException("The demo is enabled without a valid Demo:PhoneNumber.");
+    private async Task AdoptAsync(CoreDbContext db, Guid agencyId, string email, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var user = await UserDirectory.FindOrCreateAsync(db, email, time, cancellationToken);
+        user.Name ??= "Demo user";
+        var membership = new Membership
+        {
+            AgencyId = agencyId,
+            Id = Guid.CreateVersion7(now),
+            UserId = user.Id,
+            Role = MemberRole.Owner,
+            DisplayName = "Demo user",
+            CreatedAt = now,
+        };
+        db.Memberships.Add(membership);
+        audit.Record(db, "demo.owner_added", "membership", membership.Id.ToString(),
+            after: new { membership.UserId, membership.Role }, agencyId: agencyId, byPlatformAdmin: true);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            logger.LogWarning("The demo email now owns the existing demo agency {AgencyId}", agencyId);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            // Another API replica added it first.
+        }
+    }
 
     /// <summary>
     /// The embedded listings with their placeholders filled in: <c>{publicUrl}</c> (photo addresses; without one
