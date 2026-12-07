@@ -200,6 +200,10 @@ flowchart LR
   carry no meaning simply leave it empty.
 - Staff invitations are `wa.me` links with a ready message (homereel pattern), sent by hand; no
   automated outbound messages beyond the OTP and Assistant templates.
+*Choose agency (Dec 7):* someone in more than one agency picks one after signing in (web
+`/choose-agency`, keeping where they were heading); the choice is remembered on the device and
+changed from "Switch agency" in the side menu or "Your other agencies" on Today. The API still takes
+the agency from `X-Agency-Id` and checks the membership.
 
 ### 4.3 Products and limits
 

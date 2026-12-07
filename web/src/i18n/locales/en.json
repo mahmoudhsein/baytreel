@@ -861,5 +861,11 @@
       "delete": "Delete",
       "someone": "A team member"
     }
+  },
+  "chooseAgency": {
+    "title": "Choose an agency",
+    "subtitle": "You work with more than one agency. Pick the one to open; you can switch later.",
+    "admin": "BaytReel admin",
+    "switch": "Switch agency"
   }
 }

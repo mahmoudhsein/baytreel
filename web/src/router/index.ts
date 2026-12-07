@@ -23,6 +23,12 @@ const router = createRouter({
       meta: { guestOnly: true, bare: true },
     },
     {
+      path: '/choose-agency',
+      name: 'choose-agency',
+      component: () => import('@/core/views/ChooseAgencyView.vue'),
+      meta: { requiresAuth: true, bare: true },
+    },
+    {
       path: '/more',
       name: 'more',
       component: () => import('@/core/views/MoreView.vue'),

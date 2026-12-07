@@ -94,7 +94,16 @@ async function submitCode() {
     auth.signIn(await verifyOtp(phoneNumber.value, code.value))
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     const isInternal = redirect.startsWith('/') && !redirect.startsWith('//')
-    await router.replace(isInternal ? redirect : '/')
+    const target = isInternal ? redirect : '/'
+    // Members of several agencies choose one first, then go where they were heading.
+    if (auth.needsAgencyChoice) {
+      await router.replace({
+        name: 'choose-agency',
+        query: target === '/' ? {} : { redirect: target },
+      })
+    } else {
+      await router.replace(target)
+    }
   } catch (error) {
     errorKey.value = errorMessageKey(error)
     code.value = ''
