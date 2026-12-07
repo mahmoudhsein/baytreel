@@ -36,7 +36,7 @@ public sealed record AiReviewRunResponse(
 public sealed record AiReviewOverview(AiReviewRunResponse? Latest);
 
 /// <summary>
-/// The AI review (architecture §4.8, check 2): managers start it, for all active listings or a sample; everyone in
+/// The AI review (architecture §4.8, check 2): staff start it, for all active listings or a sample; everyone in
 /// the agency sees how it's going. What it finds shows in the review queue as <c>likely</c> findings.
 /// </summary>
 public static class AiReviewEndpoints
@@ -50,7 +50,7 @@ public static class AiReviewEndpoints
     {
         var group = app.MapGroup("/api/fix/ai-review").WithTags("Fix").RequireAgency().RequireProduct(Product.Fix);
         group.MapGet("", Get).WithName("FixAiReview");
-        group.MapPost("", Start).RequireAgency(MemberRole.Manager).WithName("FixStartAiReview");
+        group.MapPost("", Start).RequireAgency(MemberRole.Staff).WithName("FixStartAiReview");
         return app;
     }
 

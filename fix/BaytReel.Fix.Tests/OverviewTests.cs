@@ -114,7 +114,7 @@ public sealed class OverviewTests(ApiFixture fixture)
     public async Task RecentDecisions_ShowWhoDecided_AndABulkApprovalAsOneLine()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+        var agent = await _factory.AddMemberAsync(agency, "Agent");
         var (_, title, outdated) = await _factory.SeedFixAsync(agency.Id, "OV4001");
         await _factory.SeedFixAsync(agency.Id, "OV4002");
         await _factory.SeedFixAsync(agency.Id, "OV4003");

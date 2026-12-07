@@ -54,7 +54,7 @@ public sealed record DuplicateDecisionRequest(string? Action, Guid? Keep);
 /// Near-duplicate review (architecture §5): the groups the near-duplicate check found, and per group
 /// "keep this one" (the others get an approved proposal to remove them, which the export hands the
 /// agency) or "not duplicates" (every finding rejected, never raised again for that group). Nothing
-/// on a listing changes here. Agents and up decide; every decision is audited.
+/// on a listing changes here. Everyone in the agency decides; every decision is audited.
 /// </summary>
 public static class DuplicateEndpoints
 {
@@ -71,8 +71,8 @@ public static class DuplicateEndpoints
         var group = app.MapGroup("/api/fix/duplicates").WithTags("Fix").RequireAgency().RequireProduct(Product.Fix);
         group.MapGet("", List).WithName("FixDuplicates");
         group.MapGet("/{key}", Get).WithName("FixDuplicateGroup");
-        group.MapPost("/{key}/decision", Decide).RequireAgency(MemberRole.Agent).WithName("FixDecideDuplicates");
-        group.MapDelete("/{key}/decision", Undo).RequireAgency(MemberRole.Agent).WithName("FixUndoDuplicates");
+        group.MapPost("/{key}/decision", Decide).RequireAgency(MemberRole.Staff).WithName("FixDecideDuplicates");
+        group.MapDelete("/{key}/decision", Undo).RequireAgency(MemberRole.Staff).WithName("FixUndoDuplicates");
         return app;
     }
 

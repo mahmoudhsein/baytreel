@@ -52,7 +52,7 @@ public sealed class EngagementTests(ApiFixture fixture)
     public async Task AnAdmin_QuotesAgreesEditsAndCloses_AndTheAgencySeesWhereTheCleanupStands()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+        var agent = await _factory.AddMemberAsync(agency);
         await _factory.SeedFixAsync(agency.Id, "EN1001");
         await _factory.SeedFixAsync(agency.Id, "EN1002");
         var admin = await _factory.AdminClientAsync();
@@ -78,8 +78,9 @@ public sealed class EngagementTests(ApiFixture fixture)
 
         var asOwner = (await agency.Owner.GetFromJsonAsync<EngagementOverview>("/api/fix/engagement", JsonDefaults.Options))!.Current!;
         Assert.Equal((450, "Pilot discount"), (asOwner.AgreedPriceUsd!.Value, asOwner.Notes));
-        var asAgent = (await agent.GetFromJsonAsync<EngagementOverview>("/api/fix/engagement", JsonDefaults.Options))!.Current!;
-        Assert.Equal(("Full cleanup", (int?)null, (int?)null, (string?)null), (asAgent.Scope, asAgent.AgreedPriceUsd, asAgent.QuotedPriceUsd, asAgent.Notes));
+        // Every user of the agency is equal and sees the agreement.
+        var asTeammate = (await agent.GetFromJsonAsync<EngagementOverview>("/api/fix/engagement", JsonDefaults.Options))!.Current!;
+        Assert.Equal(("Full cleanup", 450), (asTeammate.Scope, asTeammate.AgreedPriceUsd!.Value));
 
         // A complete sync finishes the run; with findings still open, the review is the current step.
         await using (var seed = _factory.Services.CreateAsyncScope())

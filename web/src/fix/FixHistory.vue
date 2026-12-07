@@ -39,7 +39,7 @@ const keyOf = (item: RecentDecision) => item.batchId ?? item.findingId ?? ''
 
 function canUndo(item: RecentDecision) {
   if (item.exported) return false
-  return item.batchId ? auth.canManageAgency : auth.canReview
+  return item.batchId ? auth.canReview : auth.canReview
 }
 
 async function undo(item: RecentDecision) {

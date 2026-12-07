@@ -56,8 +56,8 @@ public sealed record PendingFixes(int Total, IReadOnlyList<PendingFix> Items);
 
 /// <summary>
 /// The Fix export (architecture §5, step 5): approved and edited fixes go to the agency as a file
-/// they apply on their website or CRM; BaytReel never writes there. Owners and managers export;
-/// everyone in the agency can download. An exported decision can no longer be undone.
+/// they apply on their website or CRM; BaytReel never writes there. Everyone in the agency exports
+/// and downloads. An exported decision can no longer be undone.
 /// </summary>
 public static class ExportEndpoints
 {
@@ -69,7 +69,7 @@ public static class ExportEndpoints
         var group = app.MapGroup("/api/fix/exports").WithTags("Fix").RequireAgency().RequireProduct(Product.Fix);
         group.MapGet("", List).WithName("FixExports");
         group.MapGet("/pending", Pending).WithName("FixPendingExport");
-        group.MapPost("", Create).RequireAgency(MemberRole.Manager).WithName("FixCreateExport");
+        group.MapPost("", Create).RequireAgency(MemberRole.Staff).WithName("FixCreateExport");
         group.MapGet("/{id:guid}/download", Download).WithName("FixDownloadExport");
         return app;
     }

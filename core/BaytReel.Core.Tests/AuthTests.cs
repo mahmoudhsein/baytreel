@@ -83,11 +83,12 @@ public class AuthTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task SignIn_AddedMember_SignsInWithTheEmailTheOwnerTyped()
+    public async Task SignIn_AddedUser_SignsInWithTheEmailTheAdminTyped()
     {
         var agency = await _factory.CreateAgencyAsync();
         var email = TestEmails.Next();
-        (await agency.Owner.PostAsJsonAsync("/api/agency/members", new { email = email.ToUpperInvariant(), role = "agent" }))
+        var admin = await _factory.AdminClientAsync();
+        (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/users", new { email = email.ToUpperInvariant() }))
             .EnsureSuccessStatusCode();
 
         var signIn = await _factory.CreateClient().SignInAsync(_factory, email);
@@ -140,6 +141,6 @@ public class AuthTests(ApiFixture fixture)
 
         var only = Assert.Single(me!.Agencies);
         Assert.Equal(agency.Id, only.Id);
-        Assert.Equal(Tenancy.MemberRole.Owner, only.Role);
+        Assert.Equal(Tenancy.MemberRole.Staff, only.Role);
     }
 }

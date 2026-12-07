@@ -94,8 +94,6 @@ public sealed class AiReviewTests(ApiFixture fixture)
             return await db.SaveChangesAsync();
         });
 
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        await (await agent.PostAsJsonAsync("/api/fix/ai-review", new { })).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         await (await agency.Owner.PostAsJsonAsync("/api/fix/ai-review", new { limit = 0 })).AssertValidationErrorAsync("limit", ValidationCodes.OutOfRange);
 
         var run = (await (await agency.Owner.PostAsJsonAsync("/api/fix/ai-review", new { })).Content.ReadFromJsonAsync<AiReviewRunResponse>(JsonDefaults.Options))!;

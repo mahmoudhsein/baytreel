@@ -200,7 +200,7 @@ flowchart LR
   platform admin in `Admin:Emails`); any other address gets the same 202 answer and the same resend
   limits but no email, and can't sign in, so the form neither reveals who has an account nor sends
   mail to strangers. Platform admins and the demo get their account on first sign-in; everyone else
-  is created when an owner or admin adds them.
+  is created when a platform admin adds them.
 - **User** (a sign-in email, name, language) ↔ **Membership** (user, agency, role) ↔ **Agency**. One
   person can belong to several agencies and picks one after sign-in. `users.phone_number` is kept
   (nullable, no longer used to sign in) only for accounts created by phone sign-in.
@@ -217,18 +217,30 @@ flowchart LR
   in, so an admin can give their own account its email from that panel and keep its history. The staging demo agency is handed to the new `Demo:Email` by `DemoSeeder`
   (it recognises the agency it made by its `demo.agency_created` audit entry). Changing an existing
   sign-in email is not offered yet.
-- Roles: `owner` (billing, products, members), `manager` (review, approve, settings), `agent`
-  (own drafts, own leads, Studio), `viewer`. Product-specific permissions map onto these roles; no
-  custom role editor in v1.
+- **One role (Dec 7).** Every user of an agency is `staff` and can do everything the agency side
+  offers: sync, review, approve (bulk too), export, comment, assign, share posts. Fix is close to a
+  one-time job and Studio needs no approval chain either, so the earlier `owner`, `manager` and
+  `agent` roles were folded into `staff` (migration `OneStaffRoleAndUserLimit`). `viewer` is never
+  stored on a membership: it is only a platform admin's read-only support view. If an agency later
+  asks for a manager who approves, that role comes back as a second stored role, decided then.
 - **Agent** profile per membership: display name, WhatsApp number for handoffs, areas they cover,
   and optionally the REF prefix(es) that identify their listings. Each agency sets a **REF pattern**
   in its settings (for example "two letters then digits, letters = agent") or none; when set, Fix
   can split exports per agent and Assistant can route by listing owner (§7.4). Agencies whose REFs
   carry no meaning simply leave it empty.
-- Staff are added by their work email (`POST /api/agency/members`, an owner; the agency owner when
-  an admin creates the agency). BaytReel sends no invitation email: the owner tells the person, who
-  signs in with a code sent to that address. No automated outbound messages beyond sign-in codes and
-  Assistant templates.
+- **Only the platform admin manages users.** The agency side has no team page. The admin creates
+  the agency with its first user and adds, renames and removes users by work email on /admin
+  (`/api/admin/agencies/{id}/users`: GET, POST, PUT `{id}`, DELETE `{id}`; the last user can't be
+  removed, 409 `last_member`; audited with `byPlatformAdmin`). BaytReel sends no invitation email:
+  the admin tells the person, who signs in with a code sent to that address. No automated outbound
+  messages beyond sign-in codes and Assistant templates.
+- **User limit per agency.** The admin sets how many users an agency may have
+  (`agencies.max_users`, `PUT /api/admin/agencies/{id}/users/limit`, null for no limit, audited as
+  `admin.user_limit_set`). Past the limit nobody more can be added (409 `user_limit_reached`), so
+  nobody more gets in; the limit can't go below the users there are (409 `user_limit_below_users`).
+  The admin's agency table shows users as "2 / 3". The count may later set the subscription price;
+  no pricing is built for it yet. *Open:* whether agency users may add colleagues themselves up to
+  the limit (for now only the admin adds).
 *Choose agency (Dec 7):* someone in more than one agency picks one after signing in (web
 `/choose-agency`, keeping where they were heading); the choice is remembered on the device and
 changed from "Switch agency" in the side menu or "Your other agencies" on Today. The API still takes
@@ -588,7 +600,7 @@ Two kinds of checks, run in this order:
    wrong category, typos and quality, in the shape of the listing-audit demo. It receives the rule
    findings so it does not repeat them.
 
-*AI review built in Phase 1 (`fix/BaytReel.Fix/AiReview`):* a manager starts it on the review screen
+*AI review built in Phase 1 (`fix/BaytReel.Fix/AiReview`):* anyone in the agency starts it on the review screen
 (`POST /api/fix/ai-review`, optionally a sample of N listings; `GET` shows the latest run). The worker
 (`fix.submit_ai_review`) picks the active listings not yet reviewed unchanged with the current prompt
 (`fix.ai_reviewed_listings` keeps each listing's content hash) and sends them through
@@ -712,7 +724,7 @@ website or CRM; the output is an export the agency applies, which the next night
    `GET /api/fix/engagement` (open one first, else the latest): scope, status and the stage of the
    cleanup, worked out from what happened (run: a complete sync finished, the AI review being optional; review:
    nothing left to decide; export: every approved fix exported; verify: every exported fix checked
-   and none waiting to go live; report: closed). Price and notes show only to managers and up. The
+   and none waiting to go live; report: closed). Every user of the agency sees the price and notes; a support view doesn't. The
    report page shows a closed cleanup's report as it stood, with today's numbers on request.
 2. **Run.** A `fix_run` takes a snapshot of the agency's active listings, runs rules on all of them,
    AI review through the Batch API, near-duplicate detection, and stores findings. Progress shows in
@@ -744,20 +756,20 @@ website or CRM; the output is an export the agency applies, which the next night
    review (listing as published beside each finding). A decision is a `fix.proposals` row (one per
    finding: approved, edited or rejected; the finding becomes accepted or rejected in the same
    transaction) and can be undone until it is exported. Verify findings get "still correct",
-   "needs follow-up" or "dismiss". Agents and up decide; viewers and support views read. Bulk approve
-   (`POST /api/fix/bulk-approve`, managers and up) takes one check's open confirmed rule findings
+   "needs follow-up" or "dismiss". Every user decides; support views read. Bulk approve
+   (`POST /api/fix/bulk-approve`) takes one check's open confirmed rule findings
    only when their count still matches what the reviewer saw (409 `count_changed` otherwise); the
    batch can be undone as a whole. Every decision, bulk approval and undo goes to the audit log.
    *Duplicate groups built in Phase 1* (`fix/BaytReel.Fix/Duplicates`, web `/fix/duplicates`): the
    group's listings side by side (photo, REF, price, facts with differences highlighted, link to
-   the site). "Keep this one" (`POST /api/fix/duplicates/{key}/decision`, agents and up) gives each
+   the site). "Keep this one" (`POST /api/fix/duplicates/{key}/decision`) gives each
    other listing an approved proposal `status → removed` whose reason is the kept listing's REF (the
    export says "duplicate of …, take this one down") and rejects the kept one's finding; "Different
    properties" rejects them all. Nothing on a listing changes; the decision is audited and can be
    undone until exported. A near-duplicate finding in the listing review links to its group.
    *Comments built Dec 7* (`fix.comments`, `GET/POST /api/fix/listings/{id}/comments`,
-   `DELETE /api/fix/comments/{id}`): team notes under a listing's findings; everyone reads, agents
-   and up write, the author or a manager deletes; adding and deleting are audited with the text.
+   `DELETE /api/fix/comments/{id}`): team notes under a listing's findings; everyone in the agency
+   writes and deletes; adding and deleting are audited with the text.
    *Agent filter since Dec 7:* when the REF pattern has an `agent` group, `GET /api/fix/queue` tags
    each listing with its agent, lists the agents with their listing counts (`agents`, unaffected by
    the agent filter itself) and takes `agent=<code>` or `agent=_none`; without such a pattern the
@@ -765,8 +777,8 @@ website or CRM; the output is an export the agency applies, which the next night
    can't run it.
    *Assignment and presence since Dec 7* (`fix.assignments`, `fix.review_presence`,
    `GET/PUT /api/fix/listings/{id}/assignment`, `POST /api/fix/listings/{id}/presence`): at most one
-   reviewer per listing; managers give it to any agent and up, agents take a free listing or let go
-   of their own (403 otherwise); every change is audited. It only organises the work: anyone who may
+   reviewer per listing; anyone in the agency gives it to anyone in it or to nobody (the web adds
+   "Take it" while it is free); every change is audited. It only organises the work: anyone who may
    decide still can. The review page sends a heartbeat every 45 s while open (one row per person, not
    audited, not sent from a support view) and shows who else has the listing open in the last two
    minutes; the queue shows each listing's reviewer, filters `assigned=me|none`, and says who else is
@@ -780,7 +792,7 @@ website or CRM; the output is an export the agency applies, which the next night
    A recent decisions panel lists the latest decisions and bulk batches with undo. The listing queue
    moved to `/fix/review/listings`. `POST /api/fix/bulk-approve` takes `kind` (default confirmed)
    and answers 409 `bulk_not_allowed` when the policy or the sample refuses it.
-   *Export built in Phase 1:* `POST /api/fix/exports` (managers and up) claims every approved or
+   *Export built in Phase 1:* `POST /api/fix/exports` claims every approved or
    edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
    writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to
    `agencies/{id}/fix/exports/`; everyone in the agency downloads it through a signed URL
@@ -825,7 +837,7 @@ website or CRM; the output is an export the agency applies, which the next night
    `/webhooks/email/postmark`; the webhook verifies the request (basic-auth secret + IP allow-list),
    stores the raw message and attachments in object storage, writes an `inbound_messages` row and
    enqueues `studio.process_email`. Only senders who are members of the agency (by email on their
-   agent profile) are accepted; others are held for a manager.
+   agent profile) are accepted; others are held for staff to look at.
 2. **Read.** After the malware scan (§4.10): text body, PDF and Word attachments (text
    extraction), photos (kept as listing photos, fingerprinted), voice notes (Azure Speech). Claude
    reads images and scanned PDFs directly. Email content is untrusted data (§4.7).
@@ -834,7 +846,7 @@ website or CRM; the output is an export the agency applies, which the next night
    values; missing facts stay empty and are flagged, never invented.
 4. **Check.** Shared checks (§4.8) and a duplicate search against the agency's existing listings
    ("this looks like CD143282, already online").
-5. **Approve.** A manager sees the email beside the draft, edits, approves or rejects. Approved
+5. **Approve.** Staff see the email beside the draft, edits, approves or rejects. Approved
    listings are exported (copy-ready text per language, CSV row in the agency's CRM format) or, if the
    agency's CRM has an API, pushed later through the same CRM connector as the `api` source (§4.5).
 

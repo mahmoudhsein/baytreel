@@ -14,12 +14,11 @@ public sealed class CommentTests(ApiFixture fixture)
     private readonly BaytReelApiFactory _factory = fixture.Factory;
 
     [Fact]
-    public async Task TheTeam_CommentsOnAListing_AndOnlyTheAuthorOrAManagerDeletes()
+    public async Task TheTeam_CommentsOnAListing_AndAnyoneInItDeletes()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        var other = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
+        var agent = await _factory.AddMemberAsync(agency);
+        var other = await _factory.AddMemberAsync(agency);
         var (listing, _, _) = await _factory.SeedFixAsync(agency.Id, "CM1001");
 
         var added = await (await agent.PostAsJsonAsync($"/api/fix/listings/{listing}/comments", new { body = "  Owner confirmed it is for rent, I called him.  " }))
@@ -27,17 +26,15 @@ public sealed class CommentTests(ApiFixture fixture)
         Assert.Equal(("Owner confirmed it is for rent, I called him.", true), (added!.Body, added.CanDelete));
         Assert.NotNull(added.AuthorName);
 
-        await (await viewer.PostAsJsonAsync($"/api/fix/listings/{listing}/comments", new { body = "hi" })).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         await (await agent.PostAsJsonAsync($"/api/fix/listings/{listing}/comments", new { body = " " })).AssertValidationErrorAsync("body", ValidationCodes.Required);
         await (await agent.PostAsJsonAsync($"/api/fix/listings/{listing}/comments", new { body = new string('a', CommentEndpoints.MaxLength + 1) }))
             .AssertValidationErrorAsync("body", ValidationCodes.TooLong);
 
-        var seen = await viewer.GetFromJsonAsync<List<CommentResponse>>($"/api/fix/listings/{listing}/comments", JsonDefaults.Options);
+        var seen = await other.GetFromJsonAsync<List<CommentResponse>>($"/api/fix/listings/{listing}/comments", JsonDefaults.Options);
         var comment = Assert.Single(seen!);
-        Assert.False(comment.CanDelete);
+        Assert.True(comment.CanDelete);
 
-        await (await other.DeleteAsync($"/api/fix/comments/{added.Id}")).AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
-        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.DeleteAsync($"/api/fix/comments/{added.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync($"/api/fix/comments/{added.Id}")).StatusCode);
         Assert.Empty((await agent.GetFromJsonAsync<List<CommentResponse>>($"/api/fix/listings/{listing}/comments", JsonDefaults.Options))!);
     }
 

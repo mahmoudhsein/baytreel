@@ -42,7 +42,7 @@ const form = reactive({
   outdatedMonths: DEFAULT_OUTDATED_MONTHS,
 })
 
-const readOnly = computed(() => !auth.canManageAgency)
+const readOnly = computed(() => !auth.canReview)
 const tabHasError = (tab: Tab) => fieldsByTab[tab].some((f) => fieldErrors.value[f])
 const colorValid = computed(() => /^#[0-9a-fA-F]{6}$/.test(form.primaryColor))
 
@@ -129,9 +129,6 @@ async function save() {
   <section class="stack">
     <p v-if="auth.currentAgency?.readOnly" class="banner" data-test="read-only">
       <AppIcon name="eye" />{{ t('errors.impersonation_read_only') }}
-    </p>
-    <p v-else-if="readOnly" class="banner banner-sea" data-test="read-only">
-      <AppIcon name="shield" />{{ t('settings.profile.managersOnly') }}
     </p>
 
     <nav class="tabs" role="tablist">

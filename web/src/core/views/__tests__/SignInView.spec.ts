@@ -84,8 +84,8 @@ describe('SignInView', () => {
       language: 'en',
       isPlatformAdmin: false,
       agencies: [
-        { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'manager' },
-        { id: 'a2', name: 'Example Homes', slug: 'example', role: 'agent' },
+        { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' },
+        { id: 'a2', name: 'Example Homes', slug: 'example', role: 'staff' },
       ],
     }
     vi.stubGlobal(

@@ -1,6 +1,7 @@
 import { getJson, postJson, request } from './client'
 
-export type MemberRole = 'owner' | 'manager' | 'agent' | 'viewer'
+/** Agencies have one role; viewer is only a platform admin's support view. */
+export type MemberRole = 'staff' | 'viewer'
 
 export interface MyAgency {
   id: string

@@ -74,9 +74,7 @@ async function save(user: UserWithoutEmail) {
           <span class="muted small">
             {{
               user.agencies.length
-                ? user.agencies
-                    .map((a) => `${a.name} (${t(`roles.${a.role}`)})`)
-                    .join(locale === 'ar' ? '، ' : ', ')
+                ? user.agencies.map((a) => a.name).join(locale === 'ar' ? '، ' : ', ')
                 : t('admin.signInEmails.noAgency')
             }}
           </span>

@@ -365,6 +365,10 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<int?>("MaxUsers")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_users");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)

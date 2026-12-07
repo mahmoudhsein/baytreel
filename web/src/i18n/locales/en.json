@@ -70,7 +70,11 @@
     "email_taken": "Another account already signs in with this email.",
     "email_already_set": "This person already signs in with an email.",
     "engagement_open": "This agency already has a cleanup in progress. Close or cancel it first.",
-    "engagement_closed": "This cleanup is closed and can no longer change."
+    "engagement_closed": "This cleanup is closed and can no longer change.",
+    "already_member": "This person is already a user of this agency.",
+    "last_member": "An agency needs at least one user.",
+    "user_limit_reached": "This agency has reached its user limit.",
+    "user_limit_below_users": "The agency has more users than this limit. Remove users first."
   },
   "validation": {
     "required": "Required.",
@@ -138,7 +142,7 @@
       "name": "Name",
       "slug": "Link name",
       "slugHint": "Lowercase letters, numbers and dashes, 3 to 40 characters.",
-      "members": "Members",
+      "members": "Users",
       "listings": "Active listings",
       "findings": "Open findings",
       "suspended": "Suspended",
@@ -305,7 +309,7 @@
     "cancel": "Cancel",
     "signInEmails": {
       "title": "People to move to email sign-in",
-      "hint": "BaytReel now signs in by email. These people were added with a phone number and can’t sign in until you add their work email. They keep their agencies, roles and history.",
+      "hint": "BaytReel now signs in by email. These people were added with a phone number and can’t sign in until you add their work email. They keep their agencies and history.",
       "email": "Work email",
       "save": "Save email",
       "saved": "Email saved. They can sign in with it now.",
@@ -314,13 +318,27 @@
       "noAgency": "Not in any agency",
       "lastSignIn": "Last signed in {at}",
       "neverSignedIn": "Never signed in"
+    },
+    "users": {
+      "title": "Users of {agency}",
+      "intro": "Everyone here can sync, review, approve, export and share. They sign in with a code sent to their email.",
+      "count": "No users | {n} user | {n} users",
+      "countOf": "{n} of {max} users",
+      "limit": "User limit",
+      "limitHint": "Leave empty for no limit. Nobody past the limit can be added.",
+      "saveLimit": "Save limit",
+      "limitSaved": "Limit saved.",
+      "email": "Email",
+      "name": "Name",
+      "add": "Add user",
+      "added": "{email} can now sign in.",
+      "rename": "Rename",
+      "save": "Save",
+      "remove": "Remove",
+      "removeConfirm": "Remove {name}? They lose access to this agency.",
+      "noName": "No name",
+      "full": "This agency has reached its user limit. Raise it to add someone."
     }
-  },
-  "roles": {
-    "owner": "Owner",
-    "manager": "Manager",
-    "agent": "Agent",
-    "viewer": "Viewer"
   },
   "settings": {
     "profile": {
@@ -331,7 +349,6 @@
         "rules": "Listing rules"
       },
       "hasErrors": "This tab has errors",
-      "managersOnly": "Only the agency owner or a manager can change the profile.",
       "nameEn": "Name in English",
       "nameAr": "Name in Arabic",
       "color": "Brand colour",
@@ -684,7 +701,7 @@
         "ar": "Arabic"
       },
       "create": "Nothing to export | Export 1 fix | Export {n} fixes",
-      "managersOnly": "Owners and managers create exports. You can download the ones below.",
+      "readOnly": "A support view can download the exports below but not create one.",
       "history": "Exports",
       "none": "No exports yet.",
       "rows": "No fixes | 1 fix | {n} fixes",
@@ -920,7 +937,6 @@
       "to": "Assigned to {name}",
       "me": "Me",
       "take": "Take it",
-      "letGo": "Let go",
       "reviewing": "{names} has this listing open too | {names} have this listing open too",
       "separator": ", "
     },

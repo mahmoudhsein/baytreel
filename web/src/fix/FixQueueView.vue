@@ -367,7 +367,7 @@ function clearFilters() {
       </button>
     </div>
     <p v-else-if="bulkNote" class="banner banner-sea" data-test="bulk-note">{{ bulkNote }}</p>
-    <div v-if="auth.canManageAgency && bulkCount > 0" class="card bulk stack" data-test="bulk">
+    <div v-if="auth.canReview && bulkCount > 0" class="card bulk stack" data-test="bulk">
       <strong>{{
         t('fix.queue.bulk.title', {
           n: formatNumber(bulkCount, locale),

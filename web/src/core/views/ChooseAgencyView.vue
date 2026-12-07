@@ -7,7 +7,7 @@ import { useAuthStore } from '@/core/stores/auth'
 
 /**
  * Choose an agency (product design, "Choose agency"): shown after sign-in to people who belong to
- * more than one agency, and reachable later from the agency switcher. Each row shows the role there.
+ * more than one agency, and reachable later from the agency switcher.
  */
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -45,7 +45,6 @@ async function choose(id: string) {
             <span class="mark" aria-hidden="true">{{ agency.name.charAt(0) }}</span>
             <span class="text">
               <strong>{{ agency.name }}</strong>
-              <span class="muted small">{{ t(`roles.${agency.role}`) }}</span>
             </span>
             <AppIcon name="arrow" small flip />
           </button>

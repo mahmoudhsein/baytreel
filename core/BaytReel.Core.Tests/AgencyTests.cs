@@ -24,7 +24,7 @@ public class AgencyTests(ApiFixture fixture)
         var body = await agency.Owner.GetFromJsonAsync<AgencyResponse>("/api/agency", JsonDefaults.Options);
 
         Assert.Equal(agency.Id, body!.Id);
-        Assert.Equal(MemberRole.Owner, body.Role);
+        Assert.Equal(MemberRole.Staff, body.Role);
         Assert.Equal([Product.Fix], body.Products);
     }
 
@@ -117,14 +117,14 @@ public class AgencyTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task UpdateProfile_NeedsManagerRole()
+    public async Task EveryUserOfTheAgency_UpdatesTheProfile()
     {
         var agency = await _factory.CreateAgencyAsync();
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
+        var teammate = await _factory.AddMemberAsync(agency);
 
-        var response = await agent.PutAsJsonAsync("/api/agency/profile", new { displayNameEn = "X" });
+        var response = await teammate.PutAsJsonAsync("/api/agency/profile", new { displayNameEn = "X" });
 
-        await response.AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
-        Assert.Equal(HttpStatusCode.OK, (await agent.GetAsync("/api/agency/profile")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await teammate.GetAsync("/api/agency/profile")).StatusCode);
     }
 }

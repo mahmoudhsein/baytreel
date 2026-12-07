@@ -83,6 +83,10 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   a product module.
 - Unique constraints include `agency_id`; foreign keys between tenant tables are composite
   `(agency_id, id)` where practical.
+- Agencies have one role, `staff`: every user syncs, reviews, approves, exports and shares (`MemberRole.Viewer` is only
+  a platform admin's support view, never stored). Only the platform admin adds, renames and removes an agency's users
+  (`/api/admin/agencies/{id}/users`) and sets its user limit (`agencies.max_users`; past it nobody more can be added);
+  there is no team page on the agency side.
 - Another agency's resource answers 404, not 403.
 - Object storage keys start with `agencies/{agencyId}/`.
 - Never commit secrets. Agency WhatsApp tokens are stored encrypted (Data Protection).

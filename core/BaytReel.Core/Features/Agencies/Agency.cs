@@ -15,6 +15,12 @@ public class Agency
 
     public AgencyStatus Status { get; set; } = AgencyStatus.Active;
 
+    /// <summary>
+    /// How many users the agency may have, set by the platform admin (architecture §4.2); null means no limit. A user
+    /// past the limit can't be added, so they never get in. It may later follow the subscription.
+    /// </summary>
+    public int? MaxUsers { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 

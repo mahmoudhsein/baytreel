@@ -101,7 +101,7 @@ const n = (value: number) => formatNumber(value, locale.value)
     <p v-else-if="loaded" class="muted small">{{ t('fix.aiReview.never') }}</p>
 
     <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
-    <div v-if="auth.canManageAgency && !running" class="row wrap start">
+    <div v-if="auth.canReview && !running" class="row wrap start">
       <label class="small">
         {{ t('fix.aiReview.limit') }}
         <input

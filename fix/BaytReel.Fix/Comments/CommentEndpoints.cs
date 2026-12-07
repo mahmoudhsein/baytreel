@@ -16,12 +16,12 @@ namespace BaytReel.Fix.Comments;
 
 public sealed record CommentRequest(string? Body);
 
-/// <param name="CanDelete">The reader wrote it, or manages the agency.</param>
+/// <param name="CanDelete">The reader is in the agency (a support view only reads).</param>
 public sealed record CommentResponse(Guid Id, Guid ListingId, string Body, Guid AuthorUserId, string? AuthorName, DateTimeOffset CreatedAt, bool CanDelete);
 
 /// <summary>
-/// Team comments on a listing under review. Everyone in the agency reads them; agents and up write; the author or a
-/// manager deletes. Adding and deleting are audited, with the text.
+/// Team comments on a listing under review. Everyone in the agency reads, writes and deletes them
+/// (a support view only reads). Adding and deleting are audited, with the text.
 /// </summary>
 public static class CommentEndpoints
 {
@@ -31,8 +31,8 @@ public static class CommentEndpoints
     {
         var group = app.MapGroup("/api/fix").WithTags("Fix").RequireAgency().RequireProduct(Product.Fix);
         group.MapGet("/listings/{id:guid}/comments", List).WithName("FixListingComments");
-        group.MapPost("/listings/{id:guid}/comments", Add).RequireAgency(MemberRole.Agent).WithName("FixAddComment");
-        group.MapDelete("/comments/{id:guid}", Delete).RequireAgency(MemberRole.Agent).WithName("FixDeleteComment");
+        group.MapPost("/listings/{id:guid}/comments", Add).RequireAgency(MemberRole.Staff).WithName("FixAddComment");
+        group.MapDelete("/comments/{id:guid}", Delete).RequireAgency(MemberRole.Staff).WithName("FixDeleteComment");
         return app;
     }
 
@@ -98,11 +98,6 @@ public static class CommentEndpoints
             return Problems.NotFound();
         }
 
-        if (!CanDelete(comment, tenant))
-        {
-            return Problems.WithCode(StatusCodes.Status403Forbidden, ErrorCodes.Forbidden, "Only the author or a manager can delete a comment.");
-        }
-
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
         fix.Comments.Remove(comment);
         await fix.SaveChangesAsync(cancellationToken);
@@ -113,7 +108,7 @@ public static class CommentEndpoints
     }
 
     private static bool CanDelete(ListingComment comment, ITenantContext tenant) =>
-        comment.AuthorUserId == tenant.UserId || tenant.Role?.IsAtLeast(MemberRole.Manager) == true;
+        tenant.Role?.IsAtLeast(MemberRole.Staff) == true;
 
     private static CommentResponse Response(ListingComment c, Dictionary<Guid, string?> names, ITenantContext tenant) =>
         new(c.Id, c.ListingId, c.Body, c.AuthorUserId, names.GetValueOrDefault(c.AuthorUserId), c.CreatedAt, CanDelete(c, tenant));

@@ -20,8 +20,7 @@ public sealed record TeamMember(Guid UserId, string? Name);
 
 /// <param name="AssignedToUserId">Null when nobody has it.</param>
 /// <param name="Reviewing">Other people who have this listing open now.</param>
-/// <param name="Candidates">Who the reader may assign it to: every agent and up for managers, only themselves for agents,
-/// nobody for viewers.</param>
+/// <param name="Candidates">Who the reader may assign it to: everyone in the agency (nobody from a support view).</param>
 public sealed record AssignmentResponse(
     Guid ListingId,
     Guid? AssignedToUserId,
@@ -32,8 +31,8 @@ public sealed record AssignmentResponse(
     IReadOnlyList<TeamMember> Candidates);
 
 /// <summary>
-/// Who reviews which listing (architecture §5, step 4). Managers assign anyone who may decide (agents and up); agents
-/// take an unassigned listing or let go of their own. Changes are audited. Presence (who has a listing open) is a
+/// Who reviews which listing (architecture §5, step 4). Anyone in the agency takes a listing, gives it to a teammate or
+/// lets it go. Changes are audited. Presence (who has a listing open) is a
 /// heartbeat the review page sends while it is open; it is not audited and never touches the listing.
 /// </summary>
 public static class AssignmentEndpoints
@@ -45,7 +44,7 @@ public static class AssignmentEndpoints
     {
         var group = app.MapGroup("/api/fix").WithTags("Fix").RequireAgency().RequireProduct(Product.Fix);
         group.MapGet("/listings/{id:guid}/assignment", Get).WithName("FixListingAssignment");
-        group.MapPut("/listings/{id:guid}/assignment", Assign).RequireAgency(MemberRole.Agent).WithName("FixAssignListing");
+        group.MapPut("/listings/{id:guid}/assignment", Assign).RequireAgency(MemberRole.Staff).WithName("FixAssignListing");
         group.MapPost("/listings/{id:guid}/presence", Presence).WithName("FixReviewPresence");
         return app;
     }
@@ -77,25 +76,11 @@ public static class AssignmentEndpoints
         }
 
         var me = tenant.UserId!.Value;
-        var manager = tenant.Role?.IsAtLeast(MemberRole.Manager) == true;
         var current = await fix.Assignments.SingleOrDefaultAsync(a => a.ListingId == id, cancellationToken);
 
-        if (request.UserId is { } to)
+        if (request.UserId is { } to && !await MemberIdsQuery(core).AnyAsync(u => u == to, cancellationToken))
         {
-            if (!await DeciderIdsQuery(core).AnyAsync(u => u == to, cancellationToken))
-            {
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["userId"] = [ValidationCodes.NotAllowed] });
-            }
-
-            // Agents only take what nobody has (or keep their own); moving work between people is a manager's call.
-            if (!manager && (to != me || (current is not null && current.AssignedToUserId != me)))
-            {
-                return Forbidden();
-            }
-        }
-        else if (!manager && current is not null && current.AssignedToUserId != me)
-        {
-            return Forbidden();
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["userId"] = [ValidationCodes.NotAllowed] });
         }
 
         if (current?.AssignedToUserId != request.UserId)
@@ -180,11 +165,9 @@ public static class AssignmentEndpoints
         return names.Select(n => new TeamMember(n.Key, n.Value)).OrderBy(m => m.Name, StringComparer.CurrentCulture).ToList();
     }
 
-    /// <summary>Roles that may decide. Roles are stored as text, so the query lists them instead of comparing.</summary>
-    private static readonly MemberRole[] Deciders = [MemberRole.Owner, MemberRole.Manager, MemberRole.Agent];
-
-    private static IQueryable<Guid> DeciderIdsQuery(CoreDbContext core) =>
-        core.Memberships.AsNoTracking().Where(m => Deciders.Contains(m.Role)).Select(m => m.UserId);
+    /// <summary>Everyone in the agency may review (one role today, see <see cref="MemberRole"/>).</summary>
+    private static IQueryable<Guid> MemberIdsQuery(CoreDbContext core) =>
+        core.Memberships.AsNoTracking().Select(m => m.UserId);
 
     private static async Task<AssignmentResponse> ResponseAsync(
         Guid id, CoreDbContext core, FixDbContext fix, ITenantContext tenant, TimeProvider time, CancellationToken cancellationToken)
@@ -195,15 +178,10 @@ public static class AssignmentEndpoints
             : await Proposals.ProposalEndpoints.NamesAsync(core, [assignment.AssignedToUserId, assignment.AssignedByUserId], cancellationToken);
         var reviewing = await ReviewingAsync(core, fix, tenant, time, id, cancellationToken);
 
-        List<TeamMember> candidates = [];
-        if (tenant.Role?.IsAtLeast(MemberRole.Manager) == true)
-        {
-            candidates = await MembersAsync(core, await DeciderIdsQuery(core).ToListAsync(cancellationToken), cancellationToken);
-        }
-        else if (tenant.Role?.IsAtLeast(MemberRole.Agent) == true && tenant.UserId is { } me)
-        {
-            candidates = await MembersAsync(core, [me], cancellationToken);
-        }
+        // A support view reads only, so it may give the listing to nobody.
+        var candidates = tenant.Role?.IsAtLeast(MemberRole.Staff) == true
+            ? await MembersAsync(core, await MemberIdsQuery(core).ToListAsync(cancellationToken), cancellationToken)
+            : [];
 
         return new AssignmentResponse(
             id,
@@ -214,7 +192,4 @@ public static class AssignmentEndpoints
             reviewing,
             candidates);
     }
-
-    private static ProblemHttpResult Forbidden() =>
-        Problems.WithCode(StatusCodes.Status403Forbidden, ErrorCodes.Forbidden, "Only a manager can give this listing to someone else.");
 }

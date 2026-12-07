@@ -76,11 +76,12 @@ public static class TestClients
         return new TestAgency(agency.Id, slug, owner, ownerEmail);
     }
 
-    /// <summary>Adds a member with <paramref name="role"/> to the agency; returns their client for that agency.</summary>
-    public static async Task<HttpClient> AddMemberAsync(this BaytReelApiFactory factory, TestAgency agency, MemberRole role)
+    /// <summary>Adds a user to the agency (as the platform admin does); returns their client for that agency.</summary>
+    public static async Task<HttpClient> AddMemberAsync(this BaytReelApiFactory factory, TestAgency agency, string displayName = "Teammate")
     {
         var email = TestEmails.Next();
-        (await agency.Owner.PostAsJsonAsync("/api/agency/members", new { email, role, displayName = role.ToString() }, JsonDefaults.Options))
+        var admin = await factory.AdminClientAsync();
+        (await admin.PostAsJsonAsync($"/api/admin/agencies/{agency.Id}/users", new { email, displayName }, JsonDefaults.Options))
             .EnsureSuccessStatusCode();
         return (await factory.CreateSignedInClientAsync(email)).ForAgency(agency.Id);
     }

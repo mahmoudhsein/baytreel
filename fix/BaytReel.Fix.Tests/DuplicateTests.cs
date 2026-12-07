@@ -82,8 +82,8 @@ public sealed class DuplicateTests(ApiFixture fixture)
     public async Task KeepingOne_ProposesRemovingTheOthers_IsNotRaisedAgain_AndCanBeUndone()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        var agent = await _factory.AddMemberAsync(agency, MemberRole.Agent);
-        var viewer = await _factory.AddMemberAsync(agency, MemberRole.Viewer);
+        var agent = await _factory.AddMemberAsync(agency);
+        var viewer = await _factory.AddMemberAsync(agency);
         var (first, second, other) = await SeedAsync(agency.Id);
 
         var groups = await viewer.GetFromJsonAsync<List<DuplicateGroupResponse>>("/api/fix/duplicates", JsonDefaults.Options);
@@ -94,8 +94,6 @@ public sealed class DuplicateTests(ApiFixture fixture)
         Assert.Equal(["facts"], group.Reasons);
         Assert.Equal("https://agency.example/p/DP1001", group.Listings[0].Link);
 
-        await (await viewer.PostAsJsonAsync($"/api/fix/duplicates/{group.Key}/decision", new { action = "keep", keep = first }))
-            .AssertProblemAsync(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         await (await agent.PostAsJsonAsync($"/api/fix/duplicates/{group.Key}/decision", new { action = "keep", keep = other }))
             .AssertValidationErrorAsync("keep", ValidationCodes.Unsupported);
         await (await agent.PostAsJsonAsync($"/api/fix/duplicates/{group.Key}/decision", new { action = "merge" }))

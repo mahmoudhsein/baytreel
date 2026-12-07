@@ -14,8 +14,8 @@ const me = {
   language: 'en',
   isPlatformAdmin: false,
   agencies: [
-    { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'manager' as const },
-    { id: 'a2', name: 'Example Homes', slug: 'example', role: 'agent' as const },
+    { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' as const },
+    { id: 'a2', name: 'Example Homes', slug: 'example', role: 'staff' as const },
   ],
 }
 
@@ -43,8 +43,6 @@ describe('Choose agency', () => {
     })
     await router.push('/choose-agency?redirect=/listings')
     const wrapper = mount(ChooseAgencyView, { global: { plugins: [i18n, router] } })
-
-    expect(wrapper.find('[data-test=agency-example]').text()).toContain('Agent')
     expect(wrapper.find('[data-test=admin]').exists()).toBe(false)
     await wrapper.find('[data-test=agency-example]').trigger('click')
     await flushPromises()
@@ -52,7 +50,7 @@ describe('Choose agency', () => {
     expect(auth.currentAgency).toEqual({
       id: 'a2',
       name: 'Example Homes',
-      role: 'agent',
+      role: 'staff',
       readOnly: false,
     })
     expect(auth.needsAgencyChoice).toBe(false)
@@ -92,7 +90,7 @@ describe('Choose agency', () => {
     expect(auth.currentAgency).toEqual({
       id: 'a1',
       name: 'Demo Realty',
-      role: 'manager',
+      role: 'staff',
       readOnly: false,
     })
 

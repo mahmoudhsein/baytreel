@@ -56,7 +56,7 @@ public enum StageState
 
 public sealed record StageResponse(EngagementStage Stage, StageState State);
 
-/// <param name="AgreedPriceUsd">Null for readers below manager: the price is between the agency's managers and BaytReel.</param>
+/// <param name="AgreedPriceUsd">Null for a support view.</param>
 public sealed record EngagementResponse(
     Guid Id,
     EngagementStatus Status,
@@ -91,7 +91,7 @@ public sealed record AdminFixResponse(
 /// Fix engagements (architecture §5, step 1). A platform admin quotes from the active listing count and the price
 /// table, records the agreed scope and price, edits it while open, and closes it, which keeps a copy of the summary
 /// report. Every admin change is audited in the agency's log. The agency sees its engagement and where the cleanup
-/// stands (run, review, export, verify, report); only managers and up see the price.
+/// stands (run, review, export, verify, report); everyone in it sees the price (a support view doesn't).
 /// </summary>
 public static class EngagementEndpoints
 {
@@ -111,7 +111,7 @@ public static class EngagementEndpoints
     private static async Task<Ok<EngagementOverview>> Get(CoreDbContext core, FixDbContext fix, ITenantContext tenant, CancellationToken cancellationToken)
     {
         var current = await CurrentAsync(fix, cancellationToken);
-        var showPrice = tenant.Role?.IsAtLeast(MemberRole.Manager) == true;
+        var showPrice = tenant.Role?.IsAtLeast(MemberRole.Staff) == true;
         return TypedResults.Ok(new EngagementOverview(current is null ? null : await ResponseAsync(current, core, fix, showPrice, cancellationToken)));
     }
 
@@ -365,7 +365,7 @@ public static class EngagementEndpoints
 
     /// <summary>
     /// Where the cleanup stands, from what happened, not from what someone ticked: the run is done once a complete sync
-    /// has finished (its checks follow it; the AI review is optional, started by managers, sometimes on a sample); the review once nothing is left to decide; the export once every approved fix
+    /// has finished (its checks follow it; the AI review is optional, started by staff, sometimes on a sample); the review once nothing is left to decide; the export once every approved fix
     /// was exported; verification once every exported fix was checked and none is waiting to go live; the report once
     /// the engagement is closed. The first step not done is the current one.
     /// </summary>

@@ -76,7 +76,7 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
         Assert.False(me.IsPlatformAdmin);
         var agency = Assert.Single(me.Agencies);
         Assert.Equal(agencyId, agency.Id);
-        Assert.Equal(MemberRole.Owner, agency.Role);
+        Assert.Equal(MemberRole.Staff, agency.Role);
         Assert.Equal(HttpStatusCode.NotFound, (await demo.GetAsync("/api/admin/agencies")).StatusCode);
 
         // Any other agency stays out of reach.
@@ -159,7 +159,7 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
             signIn.EnsureSuccessStatusCode();
             var me = (await signIn.Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options))!.Me;
             Assert.Equal(agencyId, Assert.Single(me.Agencies).Id);
-            Assert.Equal(MemberRole.Owner, me.Agencies[0].Role);
+            Assert.Equal(MemberRole.Staff, me.Agencies[0].Role);
         }
     }
 

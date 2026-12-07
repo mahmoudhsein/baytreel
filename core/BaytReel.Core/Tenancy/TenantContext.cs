@@ -48,19 +48,19 @@ public sealed class TenantContext : ITenantContext
     public void SetRole(MemberRole role) => Role = role;
 }
 
-/// <summary>Roles of a member in an agency, from most to least powerful.</summary>
+/// <summary>
+/// What someone may do in an agency, from most to least. Agencies have one role today: every member is
+/// <see cref="Staff"/> and can do everything (sync, review, approve, bulk approve, export, members). A
+/// manager-approval role may come later if agencies ask (architecture §4.2); it would slot in between, and endpoints
+/// already state the least role they need.
+/// </summary>
 public enum MemberRole
 {
-    /// <summary>Billing, products and members.</summary>
-    Owner = 0,
+    /// <summary>A member of the agency: everything the agency's products offer.</summary>
+    Staff = 0,
 
-    /// <summary>Review, approve and settings.</summary>
-    Manager = 1,
-
-    /// <summary>Own drafts, own leads, Studio.</summary>
-    Agent = 2,
-
-    Viewer = 3,
+    /// <summary>Reads only. Never stored on a membership: it is a platform admin's support view.</summary>
+    Viewer = 1,
 }
 
 public static class MemberRoles

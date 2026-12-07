@@ -154,7 +154,7 @@ const statusBadge = (status: string) =>
             {{ t('fix.exports.pendingMore', { n: formatNumber(more, locale) }) }}
           </p>
         </details>
-        <div v-if="auth.canManageAgency" class="row wrap actions">
+        <div v-if="auth.canReview" class="row wrap actions">
           <select
             v-model="language"
             class="input select"
@@ -194,8 +194,8 @@ const statusBadge = (status: string) =>
             }}
           </button>
         </div>
-        <p v-else class="muted small" data-test="managers-only">
-          {{ t('fix.exports.managersOnly') }}
+        <p v-else class="muted small" data-test="read-only">
+          {{ t('fix.exports.readOnly') }}
         </p>
       </div>
 

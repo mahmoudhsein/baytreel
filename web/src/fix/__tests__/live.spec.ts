@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '@/i18n'
 import { configureAuth } from '@/api/client'
 import { useAuthStore } from '@/core/stores/auth'
+import type { MemberRole } from '@/api/auth'
 import FixLiveView from '../FixLiveView.vue'
 import LiveCard from '../LiveCard.vue'
 import FixReportView from '../FixReportView.vue'
@@ -17,7 +18,7 @@ function json(status: number, body: unknown = {}) {
   })
 }
 
-function signIn(role: 'agent' | 'manager' = 'agent') {
+function signIn(role: MemberRole = 'staff') {
   const auth = useAuthStore()
   auth.signIn({
     accessToken: 't',
@@ -282,7 +283,7 @@ describe('Fix verification', () => {
 
   it('shows managers the agreed price, and nothing before a cleanup is agreed', async () => {
     setActivePinia(createPinia())
-    signIn('manager')
+    signIn('staff')
     answers['/api/fix/engagement'] = () =>
       json(200, { current: engagement({ agreedPriceUsd: 6000, includesReRun: true }) })
     const wrapper = await mountWith(EngagementCard)

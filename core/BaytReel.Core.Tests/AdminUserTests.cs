@@ -44,7 +44,7 @@ public class AdminUserTests(ApiFixture fixture)
     public async Task NonAdmin_GetsNotFound()
     {
         var agency = await _factory.CreateAgencyAsync();
-        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Agent);
+        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Staff);
 
         await (await agency.Owner.GetAsync("/api/admin/users/without-email")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         await (await agency.Owner.PutAsJsonAsync($"/api/admin/users/{legacy.Id}/email", new { email = agency.OwnerEmail }))
@@ -55,13 +55,13 @@ public class AdminUserTests(ApiFixture fixture)
     public async Task Admin_GivesAPhoneOnlyMemberAnEmail_AndTheyKeepTheirAgencyAndRole()
     {
         var agency = await _factory.CreateAgencyAsync();
-        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Manager);
+        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Staff);
         var admin = await _factory.AdminClientAsync();
 
         var waiting = await admin.GetFromJsonAsync<List<AdminUserWithoutEmailResponse>>("/api/admin/users/without-email", JsonDefaults.Options);
         var row = Assert.Single(waiting!, u => u.Id == legacy.Id);
         Assert.Equal(legacy.PhoneNumber, row.PhoneNumber);
-        Assert.Equal(new AdminUserAgency(agency.Id, "Agency " + agency.Slug, MemberRole.Manager), Assert.Single(row.Agencies));
+        Assert.Equal(new AdminUserAgency(agency.Id, "Agency " + agency.Slug, MemberRole.Staff), Assert.Single(row.Agencies));
 
         var email = TestEmails.Next();
         var set = await admin.PutAsJsonAsync($"/api/admin/users/{legacy.Id}/email", new { email = " " + email.ToUpperInvariant() });
@@ -71,7 +71,7 @@ public class AdminUserTests(ApiFixture fixture)
         var signIn = await _factory.CreateClient().SignInAsync(_factory, email);
         Assert.Equal(legacy.Id, signIn.Me.Id);
         var mine = Assert.Single(signIn.Me.Agencies);
-        Assert.Equal((agency.Id, MemberRole.Manager), (mine.Id, mine.Role));
+        Assert.Equal((agency.Id, MemberRole.Staff), (mine.Id, mine.Role));
 
         waiting = await admin.GetFromJsonAsync<List<AdminUserWithoutEmailResponse>>("/api/admin/users/without-email", JsonDefaults.Options);
         Assert.DoesNotContain(waiting!, u => u.Id == legacy.Id);
@@ -87,7 +87,7 @@ public class AdminUserTests(ApiFixture fixture)
     public async Task SetEmail_RefusesATakenEmail_AnAccountThatHasOne_AndABadAddress()
     {
         var agency = await _factory.CreateAgencyAsync();
-        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Agent);
+        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Staff);
         var admin = await _factory.AdminClientAsync();
 
         await (await admin.PutAsJsonAsync($"/api/admin/users/{legacy.Id}/email", new { email = agency.OwnerEmail }))
@@ -106,10 +106,11 @@ public class AdminUserTests(ApiFixture fixture)
     public async Task PhoneOnlyMember_IsListedWithoutAnEmail_AndCannotSignIn()
     {
         var agency = await _factory.CreateAgencyAsync();
-        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Agent);
+        var legacy = await AddPhoneOnlyMemberAsync(agency, MemberRole.Staff);
 
-        var members = await agency.Owner.GetFromJsonAsync<List<MemberResponse>>("/api/agency/members", JsonDefaults.Options);
-        Assert.Null(Assert.Single(members!, m => m.UserId == legacy.Id).Email);
+        var admin = await _factory.AdminClientAsync();
+        var users = await admin.GetFromJsonAsync<AgencyUsersResponse>($"/api/admin/agencies/{agency.Id}/users", JsonDefaults.Options);
+        Assert.Null(Assert.Single(users!.Users, m => m.UserId == legacy.Id).Email);
 
         var response = await _factory.CreateClient().RequestOtpAsync(legacy.PhoneNumber!);
         await response.AssertValidationErrorAsync("email", ValidationCodes.InvalidEmail);

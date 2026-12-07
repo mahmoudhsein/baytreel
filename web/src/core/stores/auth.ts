@@ -109,20 +109,15 @@ export const useAuthStore = defineStore('auth', () => {
     const agencies = me.value?.agencies ?? []
     return agencies.length > 1 && !agencies.some((a) => a.id === selectedAgencyId.value)
   })
-  /** Owners and managers change agency settings; support views never write. */
-  const canManageAgency = computed(
-    () =>
-      !!currentAgency.value &&
-      !currentAgency.value.readOnly &&
-      (currentAgency.value.role === 'owner' || currentAgency.value.role === 'manager'),
-  )
-
-  /** Agents and up decide on findings (Fix review); viewers and support views only read. */
+  /**
+   * An agency's users are all equal (staff): they sync, review, approve, export and share. Only a platform admin's
+   * support view reads without writing.
+   */
   const canReview = computed(
     () =>
       !!currentAgency.value &&
       !currentAgency.value.readOnly &&
-      currentAgency.value.role !== 'viewer',
+      currentAgency.value.role === 'staff',
   )
 
   /** Works in this agency: one of the user's own, or an open support view. */
@@ -191,7 +186,6 @@ export const useAuthStore = defineStore('auth', () => {
     impersonation,
     currentAgency,
     needsAgencyChoice,
-    canManageAgency,
     canReview,
     selectAgency,
     addImpersonation,

@@ -295,7 +295,7 @@ async function refresh() {
           v-for="group in groups"
           :key="`${group.kind}-${group.checkCode}`"
           :group="group"
-          :can-bulk="auth.canManageAgency"
+          :can-bulk="auth.canReview"
           :busy="bulkBusy"
           @approve-all="approveAll(group.checkCode, group.kind, group.bulk.count)"
         />

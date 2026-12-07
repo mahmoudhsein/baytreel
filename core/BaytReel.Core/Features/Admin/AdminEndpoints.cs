@@ -24,6 +24,9 @@ public sealed record AdminAgencyResponse(Guid Id, string Name, string Slug, Agen
     public int ActiveListings { get; init; }
 
     public int OpenFindings { get; init; }
+
+    /// <summary>How many users the agency may have; null means no limit.</summary>
+    public int? MaxUsers { get; init; }
 }
 
 public sealed record CreateAgencyRequest(string? Name, string? Slug, string? OwnerEmail, string? OwnerName, IReadOnlyList<Product>? Products);
@@ -68,6 +71,7 @@ public static partial class AdminEndpoints
             {
                 ActiveListings = listings.GetValueOrDefault(a.Id),
                 OpenFindings = findings.GetValueOrDefault(a.Id),
+                MaxUsers = a.MaxUsers,
             })
             .ToList());
     }
@@ -113,7 +117,7 @@ public static partial class AdminEndpoints
             AgencyId = agency.Id,
             Id = Guid.CreateVersion7(now),
             UserId = owner.Id,
-            Role = MemberRole.Owner,
+            Role = MemberRole.Staff,
             DisplayName = request.OwnerName?.Trim() is { Length: > 0 and <= 120 } ownerName ? ownerName : null,
             CreatedAt = now,
         });

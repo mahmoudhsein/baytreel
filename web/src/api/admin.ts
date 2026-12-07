@@ -14,6 +14,23 @@ export interface AdminAgency {
   createdAt: string
   activeListings: number
   openFindings: number
+  /** How many users the agency may have; null means no limit. */
+  maxUsers?: number | null
+}
+
+/** One of an agency's users. Everyone is staff; only a platform admin adds or removes them. */
+export interface AgencyUser {
+  id: string
+  userId: string
+  email: string | null
+  displayName: string | null
+  role: MemberRole
+  createdAt: string
+}
+
+export interface AgencyUsers {
+  maxUsers: number | null
+  users: AgencyUser[]
 }
 
 export interface CreateAgencyInput {
@@ -109,6 +126,23 @@ export interface AiUsage {
 }
 
 export const listAgencies = () => getJson<AdminAgency[]>('/api/admin/agencies')
+
+const usersUrl = (agencyId: string) => `/api/admin/agencies/${agencyId}/users`
+
+export const getAgencyUsers = (agencyId: string) => getJson<AgencyUsers>(usersUrl(agencyId))
+
+export const addAgencyUser = (agencyId: string, input: { email: string; displayName?: string }) =>
+  postJson<AgencyUser>(usersUrl(agencyId), input)
+
+export const renameAgencyUser = (agencyId: string, id: string, displayName: string) =>
+  putJson<AgencyUser>(`${usersUrl(agencyId)}/${id}`, { displayName })
+
+export const removeAgencyUser = (agencyId: string, id: string) =>
+  deleteJson(`${usersUrl(agencyId)}/${id}`)
+
+/** null removes the limit. */
+export const setUserLimit = (agencyId: string, maxUsers: number | null) =>
+  putJson<AgencyUsers>(`${usersUrl(agencyId)}/limit`, { maxUsers })
 
 export const createAgency = (input: CreateAgencyInput) =>
   postJson<AdminAgency>('/api/admin/agencies', input)

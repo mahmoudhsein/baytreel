@@ -17,6 +17,7 @@ import { useAuthStore } from '@/core/stores/auth'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
 import FixEngagementPanel from '@/fix/admin/FixEngagementPanel.vue'
+import AgencyUsersPanel from './AgencyUsersPanel.vue'
 
 const { t, locale } = useI18n()
 const agencies = ref<AdminAgency[]>([])
@@ -55,8 +56,33 @@ const fixAgency = computed(() => agencies.value.find((a) => a.id === fixFor.valu
 
 function openFix(agency: AdminAgency) {
   fixFor.value = fixFor.value === agency.id ? null : agency.id
+  usersFor.value = null
   supportFor.value = null
   deletingId.value = null
+}
+
+/** The agency whose users (and user limit) are open below the table. */
+const usersFor = ref<string | null>(null)
+const usersAgency = computed(() => agencies.value.find((a) => a.id === usersFor.value) ?? null)
+
+function openUsers(agency: AdminAgency) {
+  usersFor.value = usersFor.value === agency.id ? null : agency.id
+  fixFor.value = null
+  supportFor.value = null
+  deletingId.value = null
+}
+
+/** Keeps the table's user count in step with the panel. */
+function usersChanged(count: number, maxUsers: number | null) {
+  const agency = usersAgency.value
+  if (!agency) return
+  agency.members = count
+  agency.maxUsers = maxUsers
+}
+
+function userCount(agency: AdminAgency) {
+  const n = formatNumber(agency.members, locale.value)
+  return agency.maxUsers ? `${n} / ${formatNumber(agency.maxUsers, locale.value)}` : n
 }
 
 function openSupport(agency: AdminAgency) {
@@ -193,8 +219,12 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 }}</span>
               </span>
             </td>
-            <td class="num" :data-label="t('admin.agencies.members')">
-              {{ formatNumber(agency.members, locale) }}
+            <td
+              class="num"
+              :data-label="t('admin.agencies.members')"
+              :data-test="`users-count-${agency.id}`"
+            >
+              <bdi dir="ltr">{{ userCount(agency) }}</bdi>
             </td>
             <td class="num" :data-label="t('admin.agencies.listings')">
               {{ formatNumber(agency.activeListings, locale) }}
@@ -214,6 +244,15 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
             </td>
             <td class="row-actions">
               <div class="actions">
+                <button
+                  type="button"
+                  class="btn btn-small"
+                  :aria-expanded="usersFor === agency.id"
+                  :data-test="`users-${agency.id}`"
+                  @click="openUsers(agency)"
+                >
+                  <AppIcon name="users" small />{{ t('admin.agencies.members') }}
+                </button>
                 <button
                   v-if="agency.products.includes('fix')"
                   type="button"
@@ -249,6 +288,14 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
         </tbody>
       </table>
     </div>
+
+    <AgencyUsersPanel
+      v-if="usersAgency"
+      :agency-id="usersAgency.id"
+      :agency-name="usersAgency.name"
+      @changed="usersChanged"
+      @close="usersFor = null"
+    />
 
     <FixEngagementPanel
       v-if="fixAgency"
