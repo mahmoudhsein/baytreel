@@ -490,7 +490,9 @@ suggested_value, explanation (ar/en), evidence, confidence, source [rule|ai], ch
 - **confirmed**: a deterministic rule proves an inconsistency (same REF twice; title says rent,
   field says sale and the price fits rent). Usually has a suggested value; eligible for bulk approve.
 - **likely**: the AI or a statistical rule suspects a problem (price outlier, description and fields
-  disagree). Has a suggestion where one can be derived; always reviewed one by one.
+  disagree). Has a suggestion where one can be derived. Reviewed one by one until the reviewers have
+  decided a sample of that check (20 one-by-one decisions, at least 90% approved as suggested); then
+  the check's likely findings that carry a suggestion can be bulk-approved too (`BulkPolicy`).
 - **verify**: the system can't know the right value and asks a person to check (old listing still
   active: "possibly outdated, verify availability"). No suggested value; never marks anything sold
   or removed by itself.
@@ -516,8 +518,8 @@ Two kinds of checks, run in this order:
      units inside a building: apartments, offices, shops and similar, never land or villas). A floor
      the description states plainly for the unit ("3rd floor", "first floor", "الطابق الأول") becomes
      a `likely` suggestion, leaving out lines about parking, storage or the building ("parking in the
-     basement and ground floor", "one apartment per floor"); otherwise the agency is asked. Condition
-     is not checked or shown.
+     basement and ground floor", "one apartment per floor"); otherwise the agency is asked. A missing
+     condition is not asked for (the title-vs-details check below compares it when both state it).
    - *Title format*: slash-separated keyword lists, all caps, repeated words, REF inside the title,
      mixed scripts; the suggested title is built from facts by the vertical's title template (as in
      the listing-writer demo). Without a deal type (common for website listings) it leaves out
@@ -530,6 +532,24 @@ Two kinds of checks, run in this order:
      own choice, in months (`AgencyProfile.OutdatedAfterMonths`, Settings → Rules; default 6, 0 turns
      the check off).
    - *Exact duplicate*: same normalised REF twice.
+   - *Text rules from reading the listing* (Dec 7, `RealEstateTextRules.cs`). A prototype review
+     found many issues by reading listings alone, so they are rules, not AI: *size format*
+     ("200sqm", "160SQM" → "200 m²", `confirmed`); *known typos* (a word list: "paint houses" →
+     "penthouses", "appartment", "sea veiw", `confirmed`); *contact in text* (a phone number or
+     commission line in the title or description belongs in its own field; the suggestion removes
+     that text, phones are masked in the finding as "81••••60" and never sent to the AI,
+     `confirmed`); *title vs details* (title says "under construction" while condition is ready,
+     furnished vs unfurnished, bedrooms, `verify`); *vague location* ("Other in Batroun": `likely`
+     with the agency's own area when the text names exactly one in that region, else `verify`);
+     *starting price* ("starting from", "ابتداءً من": the price is not this unit's, `verify`);
+     *English/Arabic mismatch* (bedrooms, size or price differ between the two texts, `verify`);
+     *photo labels* (every photo captioned the same, a filler word such as "GREAT" or a file name;
+     suggests "{title} – photo N", `confirmed`). Part-of-field findings (`params.part`) replace or
+     remove only the quoted text, and the export says so. Website syncs keep each photo's `alt`
+     as its caption (`listing_photos.caption`). *Shared cover photo* v2 also flags a cover whose
+     file name is a banner or logo ("OLX SALE", watermark) and suggests the first photo that is
+     neither shared nor a banner. Meaning differences between the English and Arabic texts are left
+     to the AI review.
 2. **AI review** (`fix.check_listing`): reads title, fields and description together and reports
    disagreements (description says 3 bedrooms, field says 2), missing details stated in the text,
    wrong category, typos and quality, in the shape of the listing-audit demo. It receives the rule
@@ -655,7 +675,9 @@ website or CRM; the output is an export the agency applies, which the next night
    - Per listing: original (as published, with link) beside the proposed version, findings listed
      with explanations, as in the listing-audit demo.
    - Per proposal: **approve**, **edit then approve**, **reject** (with optional reason). Bulk
-     approve is allowed only within one check type on a filtered list, and only for rule-based fixes.
+     approve is allowed only within one check type: always for confirmed rule fixes, and for likely
+     fixes with a suggestion once a reviewed sample unlocks it (§4.8); never for verify findings or
+     duplicates.
    - Duplicate groups: choose the listing to keep and mark the others "remove" or "not a duplicate".
    - Assignment to a reviewer, comments, and a full history per proposal (audit log).
    - Live updates for everyone reviewing (simple polling first; SignalR later if needed).
@@ -679,6 +701,14 @@ website or CRM; the output is an export the agency applies, which the next night
    properties" rejects them all. Nothing on a listing changes; the decision is audited and can be
    undone until exported. A near-duplicate finding in the listing review links to its group.
    Assignment, comments, area/agent filters and live updates are still to come.
+   *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
+   an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
+   Sure / Likely / Needs checking, and one card per check with a before/after example from a real
+   listing, its count, "Approve all" where `BulkPolicy` allows it (with how far the sample is) and
+   "Review one by one" (`/fix/review/issues/{kind}/{code}`, a stepper over that check's findings).
+   A recent decisions panel lists the latest decisions and bulk batches with undo. The listing queue
+   moved to `/fix/review/listings`. `POST /api/fix/bulk-approve` takes `kind` (default confirmed)
+   and answers 409 `bulk_not_allowed` when the policy or the sample refuses it.
    *Export built in Phase 1:* `POST /api/fix/exports` (managers and up) claims every approved or
    edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
    writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to

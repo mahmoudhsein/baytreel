@@ -65,6 +65,35 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
           : 'findings.checks.price_outlier_low',
         p,
       )
+    case 'contact_in_text': {
+      const what = (p.what ?? '').split(',')
+      const variant =
+        what.includes('phone') && what.includes('commission')
+          ? 'both'
+          : what.includes('phone')
+            ? 'phone'
+            : 'commission'
+      return t(`findings.checks.contact_in_text_${variant}`)
+    }
+    case 'details_contradict': {
+      const name = (finding.field ?? '').replace(/^attributes\./, '')
+      const value = finding.currentValue ?? ''
+      const valueKey = `listings.values.${name}.${value}`
+      return t('findings.checks.details_contradict', {
+        ...p,
+        field,
+        current: te(valueKey) ? t(valueKey) : value,
+      })
+    }
+    case 'language_mismatch':
+      return t(`findings.checks.language_mismatch_${p.aspect ?? 'size'}`, p)
+    case 'shared_cover_photo': {
+      const head =
+        p.reason === 'banner'
+          ? t('findings.checks.shared_cover_photo_banner')
+          : t('findings.checks.shared_cover_photo', p)
+      return p.position ? `${head} ${t('findings.checks.cover_suggestion', p)}` : head
+    }
     case 'near_duplicate': {
       const others = Math.max(1, Number(p.count ?? 2) - 1)
       return t(
@@ -78,3 +107,6 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
     }
   }
 }
+
+/** True when a finding changes a piece of a field (a word, some lines), not the whole field. */
+export const isPart = (finding: Pick<Finding, 'params'>) => finding.params?.part === 'true'

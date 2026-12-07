@@ -6,7 +6,7 @@ import type { Finding } from '@/api/listings'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingMessage } from '@/core/listings/findings'
+import { fieldLabel, findingMessage, isPart } from '@/core/listings/findings'
 import FindingTags from '@/core/listings/FindingTags.vue'
 
 /**
@@ -43,8 +43,17 @@ const canEdit = computed(() => !!props.finding.field && props.finding.field !== 
 const showDiff = computed(
   () =>
     !!props.finding.field &&
-    (mode.value === 'edit' || !!props.finding.suggestedValue || !!props.proposal?.newValue),
+    (mode.value === 'edit' ||
+      props.finding.suggestedValue != null ||
+      props.proposal?.newValue != null),
 )
+// A change to a piece of a field ("200sqm" → "200 m²"); an empty value removes that piece.
+const part = computed(() => isPart(props.finding))
+const proposedText = computed(() => {
+  const value = props.proposal ? props.proposal.newValue : props.finding.suggestedValue
+  if (value === '' && part.value) return t('fix.review.removeText')
+  return value || t('fix.review.noSuggestion')
+})
 const field = computed(() => fieldLabel(props.finding.field, t, te))
 
 function startEdit() {
@@ -126,13 +135,13 @@ const decidedLine = computed(() => {
     <strong class="message">{{ findingMessage(finding, t, te) }}</strong>
     <p class="muted small why">{{ t(`fix.review.kindWhy.${finding.kind}`) }}</p>
 
-    <div
-      v-if="showDiff"
-      class="diff"
-    >
+    <div v-if="showDiff" class="diff">
       <div class="old">
-        <small>{{ t('fix.review.now') }}</small>
-        <bdi dir="auto">{{ finding.currentValue || t('listings.emptyValue') }}</bdi>
+        <small
+          >{{ t('fix.review.now')
+          }}<template v-if="part"> · {{ t('fix.review.inField', { field }) }}</template></small
+        >
+        <bdi dir="auto" class="value">{{ finding.currentValue || t('listings.emptyValue') }}</bdi>
       </div>
       <div class="new">
         <small>{{
@@ -150,9 +159,7 @@ const decidedLine = computed(() => {
           />
           <span v-if="fieldErrors.value" class="error-text">{{ t(fieldErrors.value) }}</span>
         </template>
-        <bdi v-else dir="auto">{{
-          (proposal ? proposal.newValue : finding.suggestedValue) || t('fix.review.noSuggestion')
-        }}</bdi>
+        <bdi v-else dir="auto" class="value">{{ proposedText }}</bdi>
       </div>
     </div>
 
@@ -370,6 +377,11 @@ const decidedLine = computed(() => {
 
 .new {
   background: var(--ok-tint);
+}
+
+/* Lines removed from a description keep their line breaks. */
+.value {
+  white-space: pre-line;
 }
 
 .actions {

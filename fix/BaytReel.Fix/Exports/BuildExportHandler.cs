@@ -46,13 +46,14 @@ public sealed class BuildExportHandler(
                     .ToListAsync(cancellationToken))
                 .GroupBy(s => s.ListingId).ToDictionary(g => g.Key, g => g.First().SourceUrl);
             var checks = await core.Findings.AsNoTracking().Where(f => findingIds.Contains(f.Id))
-                .ToDictionaryAsync(f => f.Id, f => f.CheckCode, cancellationToken);
+                .ToDictionaryAsync(f => f.Id, f => new { f.CheckCode, Part = f.Params.ContainsKey("part") }, cancellationToken);
             var names = await ProposalEndpoints.NamesAsync(core, proposals.Select(p => p.DecidedByUserId), cancellationToken);
 
             var rows = proposals
                 .Select(p => new ExportRow(
                     refs.GetValueOrDefault(p.ListingId), links.GetValueOrDefault(p.ListingId), p.Field, p.OldValue, p.NewValue,
-                    checks.GetValueOrDefault(p.FindingId) ?? "", p.Status, p.Reason, names.GetValueOrDefault(p.DecidedByUserId), p.DecidedAt))
+                    checks.GetValueOrDefault(p.FindingId)?.CheckCode ?? "", p.Status, p.Reason, names.GetValueOrDefault(p.DecidedByUserId), p.DecidedAt,
+                    checks.GetValueOrDefault(p.FindingId)?.Part ?? false))
                 .OrderBy(r => r.Ref, StringComparer.Ordinal).ThenBy(r => r.Field, StringComparer.Ordinal).ThenBy(r => r.CheckCode, StringComparer.Ordinal)
                 .ToList();
 

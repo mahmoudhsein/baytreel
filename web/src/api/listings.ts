@@ -119,3 +119,16 @@ export const getListingFindings = (id: string, all = false) =>
   getJson<Finding[]>(`/api/listings/${id}/findings${all ? '?status=all' : ''}`)
 
 export const getFindingSummary = () => getJson<FindingSummary>('/api/findings/summary')
+
+export interface FindingPage {
+  items: Finding[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+/** Open findings of one check and kind, across the agency's listings (the issue-group review). */
+export const getOpenFindings = (code: string, kind: FindingKind, page = 1) =>
+  getJson<FindingPage>(
+    `/api/findings?status=open&code=${encodeURIComponent(code)}&kind=${encodeURIComponent(kind)}&page=${page}&pageSize=100`,
+  )
