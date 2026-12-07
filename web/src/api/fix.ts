@@ -96,12 +96,21 @@ export interface FixExport {
   requestedByName: string | null
   requestedAt: string
   completedAt: string | null
+  format?: ExportFormat
+  /** One file per agent, in a zip. */
+  byAgent?: boolean
+  /** Fixes of this export the last sync found live on the site. */
+  live?: number
 }
+
+export type ExportFormat = 'xlsx' | 'csv'
 
 export interface ExportsOverview {
   /** Approved and edited fixes no export carried yet. */
   waiting: number
   items: FixExport[]
+  /** The agency's REF pattern names agents, so an export can be split per agent. */
+  agentsInRefs?: boolean
 }
 
 export const getExports = () => getJson<ExportsOverview>('/api/fix/exports')
@@ -127,8 +136,8 @@ export interface PendingFixes {
 
 export const getPendingExport = () => getJson<PendingFixes>('/api/fix/exports/pending')
 
-export const createExport = (language: string) =>
-  postJson<FixExport>('/api/fix/exports', { language })
+export const createExport = (language: string, format: ExportFormat = 'csv', byAgent = false) =>
+  postJson<FixExport>('/api/fix/exports', { language, format, byAgent })
 
 export const getExportDownload = (id: string) =>
   getJson<{ url: string; fileName: string }>(`/api/fix/exports/${id}/download`)

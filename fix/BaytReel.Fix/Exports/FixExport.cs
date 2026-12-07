@@ -19,6 +19,12 @@ public class FixExport : ITenantOwned
     /// <summary>Column headings and decision words: "en" or "ar".</summary>
     public required string Language { get; set; }
 
+    /// <summary>"xlsx" (a sheet of changes and one of listings to take down) or "csv" (one file of every row).</summary>
+    public string Format { get; set; } = ExportFormats.Csv;
+
+    /// <summary>One file per agent, named by the agency's REF pattern, in a zip.</summary>
+    public bool ByAgent { get; set; }
+
     /// <summary>How many proposals it carries.</summary>
     public int Rows { get; set; }
 
@@ -30,6 +36,14 @@ public class FixExport : ITenantOwned
     public DateTimeOffset RequestedAt { get; set; }
 
     public DateTimeOffset? CompletedAt { get; set; }
+}
+
+public static class ExportFormats
+{
+    public const string Csv = "csv";
+    public const string Xlsx = "xlsx";
+
+    public static bool IsValid(string? format) => format is Csv or Xlsx;
 }
 
 public enum FixExportStatus
@@ -49,6 +63,7 @@ public class FixExportConfiguration : IEntityTypeConfiguration<FixExport>
         builder.HasIndex(e => new { e.AgencyId, e.RequestedAt });
         builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(e => e.Language).HasMaxLength(5);
+        builder.Property(e => e.Format).HasMaxLength(10).HasDefaultValue(ExportFormats.Csv);
         builder.Property(e => e.FileKey).HasMaxLength(300);
     }
 }

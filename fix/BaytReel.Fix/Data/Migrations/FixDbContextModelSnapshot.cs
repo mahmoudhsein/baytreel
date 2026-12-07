@@ -186,6 +186,10 @@ namespace BaytReel.Fix.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
+                    b.Property<bool>("ByAgent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("by_agent");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
@@ -194,6 +198,14 @@ namespace BaytReel.Fix.Data.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("file_key");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("csv")
+                        .HasColumnName("format");
 
                     b.Property<string>("Language")
                         .IsRequired()

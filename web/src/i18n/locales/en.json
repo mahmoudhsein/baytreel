@@ -682,7 +682,12 @@
       "pendingTitle": "In the next export",
       "pendingMore": "And {n} more.",
       "followUp": "Check and follow up",
-      "takeDown": "Take down (duplicate)"
+      "takeDown": "Take down (duplicate)",
+      "format": "File type",
+      "byAgent": "One file per agent",
+      "perAgent": "one file per agent",
+      "live": "{n} live on the site",
+      "downloadAs": "Download {format}"
     },
     "aiReview": {
       "title": "AI review",

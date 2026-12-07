@@ -754,8 +754,14 @@ website or CRM; the output is an export the agency applies, which the next night
    edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
    writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to
    `agencies/{id}/fix/exports/`; everyone in the agency downloads it through a signed URL
-   (audited). Exported decisions can no longer be undone or changed. XLSX, the removal and
-   duplicate sheets and per-agent files come later.
+   (audited). Exported decisions can no longer be undone or changed.
+   *Formats since Dec 7:* the request takes `format` (`xlsx`, the web default, or `csv`) and
+   `byAgent`. XLSX (`Xlsx`, a small writer of inline-text cells, so nothing is ever a formula) has a
+   bold frozen heading row, a right-to-left sheet in Arabic, and a "Take down" sheet for removals
+   (REF, link, "keep instead" with the kept duplicate's REF, who decided, when). `byAgent` is allowed
+   only when the agency's REF pattern has an `agent` group (`AgentRefs`; otherwise `byAgent`
+   fails validation with `not_allowed`) and writes a zip with one file per agent plus one for REFs
+   without an agent. The export list shows each export's format and how many of its fixes are live now.
 6. **Verification.** After export, each nightly sync compares the live listing with the approved
    value and marks proposals `applied` when they match; a progress view shows how much of the
    cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
@@ -771,8 +777,8 @@ website or CRM; the output is an export the agency applies, which the next night
    the website" card on the review home); `GET /api/fix/verification?status=` lists the fixes not
    live yet (web `/fix/live`) with the listing's current value and link. The summary report is
    `GET /api/fix/report` (web `/fix/report`, printable): totals, counts by check from found to live,
-   and one before/after example per check, live ones first. Per-export live counts on the export
-   page and closing the engagement come with engagements.
+   and one before/after example per check, live ones first. Closing the engagement comes with
+   engagements.
 
 ### Data
 

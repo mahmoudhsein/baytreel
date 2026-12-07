@@ -673,7 +673,11 @@ describe('Fix review', () => {
       await wrapper.find('[data-test=create]').trigger('click')
       await flushPromises()
 
-      expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({ language: 'ar' })
+      expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({
+        language: 'ar',
+        format: 'xlsx',
+        byAgent: false,
+      })
       expect(wrapper.find('[data-test=export-e1] [data-test=status]').text()).toBe('Preparing')
       expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeDefined()
       expect(wrapper.find('[data-test=download]').exists()).toBe(false)
@@ -690,6 +694,56 @@ describe('Fix review', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('exports a CSV split per agent and shows how many fixes are live', async () => {
+    signIn('manager')
+    answers['GET /api/fix/exports'] = () =>
+      json(200, {
+        waiting: 2,
+        agentsInRefs: true,
+        items: [
+          {
+            id: 'e2',
+            status: 'ready',
+            language: 'en',
+            format: 'csv',
+            byAgent: true,
+            live: 4,
+            rows: 6,
+            requestedByName: 'Rana Khoury',
+            requestedAt: '2026-12-02T20:00:00Z',
+            completedAt: '2026-12-02T20:01:00Z',
+          },
+        ],
+      })
+    answers['GET /api/fix/exports/pending'] = () => json(200, { total: 2, items: [] })
+    answers['POST /api/fix/exports'] = () => json(200, { id: 'e3', status: 'pending' })
+
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    const row = wrapper.find('[data-test=export-e2]')
+    expect(row.text()).toContain('one file per agent')
+    expect(row.find('[data-test=live]').text()).toContain('4')
+    expect(row.find('[data-test=download]').text()).toContain('ZIP')
+
+    await wrapper.find('[data-test=format-csv]').trigger('click')
+    await wrapper.find('[data-test=by-agent]').setValue(true)
+    await wrapper.find('[data-test=create]').trigger('click')
+    await flushPromises()
+    expect(calls.find((c) => c.key === 'POST /api/fix/exports')?.body).toEqual({
+      language: 'en',
+      format: 'csv',
+      byAgent: true,
+    })
+  })
+
+  it('hides the per-agent option when REFs name no agent', async () => {
+    signIn('manager')
+    answers['GET /api/fix/exports'] = () => json(200, { waiting: 1, items: [] })
+    answers['GET /api/fix/exports/pending'] = () => json(200, { total: 1, items: [] })
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    expect(wrapper.find('[data-test=format-xlsx]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=by-agent]').exists()).toBe(false)
   })
 
   it('lets agents download exports but not create them', async () => {

@@ -682,7 +682,12 @@
       "pendingTitle": "في التصدير القادم",
       "pendingMore": "و{n} غيرها.",
       "followUp": "للتحقّق والمتابعة",
-      "takeDown": "للحذف (مكرّر)"
+      "takeDown": "للحذف (مكرّر)",
+      "format": "نوع الملف",
+      "byAgent": "ملف لكل وكيل",
+      "perAgent": "ملف لكل وكيل",
+      "live": "{n} ظاهر على الموقع",
+      "downloadAs": "تنزيل {format}"
     },
     "aiReview": {
       "title": "مراجعة الذكاء الاصطناعي",
