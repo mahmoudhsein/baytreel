@@ -20,7 +20,7 @@ public sealed record AiFindingDraft(string Code, FindingSeverity Severity, strin
 public static partial class ListingReviewRules
 {
     public const string Mismatch = "ai_mismatch";
-    private const double Tolerance = 0.02;
+    private const decimal Tolerance = 0.02m;
     public const string MissingDetail = "ai_missing_detail";
     public const string Typo = "ai_typo";
 
