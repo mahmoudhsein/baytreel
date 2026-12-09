@@ -6,7 +6,7 @@ import type { Finding } from '@/api/listings'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingMessage, isPart } from '@/core/listings/findings'
+import { fieldLabel, findingAction, findingMessage, isPart } from '@/core/listings/findings'
 import FindingTags from '@/core/listings/FindingTags.vue'
 import { displayValue, fieldEditor } from '@/core/listings/fieldValues'
 
@@ -35,8 +35,9 @@ const busy = ref(false)
 const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
-const isVerify = computed(() => props.finding.kind === 'verify')
 const isDuplicate = computed(() => props.finding.checkCode === 'near_duplicate')
+// Fix: there is a value to apply. Check: a person looks (no value is suggested).
+const isVerify = computed(() => findingAction(props.finding) === 'check')
 const resolved = computed(() => props.finding.status === 'resolved')
 // A photo can't be typed in: its findings are approved or rejected, never edited.
 const canEdit = computed(() => !!props.finding.field && props.finding.field !== 'photos')
@@ -60,10 +61,6 @@ const proposedText = computed(() => {
 const field = computed(() => fieldLabel(props.finding.field, t, te))
 /** A dropdown for choices, a number box for numbers, text otherwise: structured fields can't take a typo. */
 const editor = computed(() => fieldEditor(props.finding.field ?? '', t, te))
-/** Approving a finding with no value to change only adds a follow-up line to the export. */
-const followUpOnly = computed(
-  () => !isVerify.value && !isDuplicate.value && !props.finding.suggestedValue,
-)
 
 function startEdit() {
   value.value = props.finding.suggestedValue ?? props.finding.currentValue ?? ''
@@ -135,7 +132,7 @@ const decidedLine = computed(() => {
 <template>
   <div :class="['finding', { done: !!proposal || resolved }]" :data-test="`finding-${finding.id}`">
     <div class="row wrap head">
-      <FindingTags :kind="finding.kind" :severity="finding.severity" />
+      <FindingTags :action="findingAction(finding)" :severity="finding.severity" />
       <span v-if="field" class="muted small">· {{ field }}</span>
       <span class="spacer"></span>
       <span v-if="statusBadge" :class="['badge', statusBadge.cls]" data-test="status">
@@ -149,13 +146,8 @@ const decidedLine = computed(() => {
       }}</span>
     </div>
     <strong class="message">{{ findingMessage(finding, t, te) }}</strong>
-    <p class="muted small why">{{ t(`fix.review.kindWhy.${finding.kind}`) }}</p>
-    <p
-      v-if="followUpOnly && !proposal && !resolved && canDecide"
-      class="muted small why"
-      data-test="follow-up-hint"
-    >
-      {{ t('fix.review.followUpOnly') }}
+    <p v-if="isVerify && !isDuplicate" class="muted small why" data-test="check-hint">
+      {{ t('fix.review.checkWhy') }}
     </p>
 
     <div v-if="showDiff" class="diff">
@@ -352,7 +344,7 @@ const decidedLine = computed(() => {
           data-test="approve"
           @click="send('approve')"
         >
-          <AppIcon name="check" small />{{ t('fix.review.approve') }}
+          <AppIcon name="check" small />{{ t('fix.review.fix') }}
         </button>
         <button
           v-if="canEdit"

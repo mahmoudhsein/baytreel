@@ -155,9 +155,6 @@ function print() {
               >
                 <td :data-label="t('fix.report.columns.check')">
                   {{ checkName(c.checkCode) }}
-                  <span :class="['badge', `kind-${c.kind}`]">{{
-                    t(`findings.kinds.${c.kind}`)
-                  }}</span>
                 </td>
                 <td :data-label="t('fix.report.columns.found')" class="num">{{ n(c.found) }}</td>
                 <td :data-label="t('fix.report.columns.fixed')" class="num">{{ n(c.fixed) }}</td>
@@ -259,26 +256,6 @@ function print() {
 h3 {
   margin: 0 0 10px;
   font-size: 17px;
-}
-
-.badge {
-  margin-inline-start: 6px;
-}
-
-.kind-confirmed {
-  background: var(--sea);
-  color: var(--on-sea);
-}
-
-.kind-likely {
-  background: var(--amber-tint);
-  color: var(--amber);
-}
-
-.kind-verify {
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--soft);
 }
 
 .examples {

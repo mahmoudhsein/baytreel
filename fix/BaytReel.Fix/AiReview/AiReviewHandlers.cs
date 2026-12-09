@@ -64,7 +64,7 @@ public sealed class SubmitAiReviewHandler(
 
         var ids = listings.Select(l => l.Id).ToList();
         var reported = (await core.Findings.AsNoTracking()
-                .Where(f => ids.Contains(f.ListingId) && f.Status == FindingStatus.Open && f.Source == FindingSource.Rule)
+                .Where(f => ids.Contains(f.ListingId) && f.Status != FindingStatus.Resolved && f.Source == FindingSource.Rule)
                 .Select(f => new { f.ListingId, f.CheckCode, f.Field })
                 .ToListAsync(cancellationToken))
             .ToLookup(f => f.ListingId);
@@ -236,7 +236,7 @@ public sealed class CollectAiReviewHandler(
         var ids = answers.Keys.ToList();
         var listings = await core.Listings.AsNoTracking().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
         var reported = (await core.Findings.AsNoTracking()
-                .Where(f => ids.Contains(f.ListingId) && f.Status == FindingStatus.Open && f.Source == FindingSource.Rule && f.Field != null)
+                .Where(f => ids.Contains(f.ListingId) && f.Status != FindingStatus.Resolved && f.Source == FindingSource.Rule && f.Field != null)
                 .Select(f => new { f.ListingId, f.Field })
                 .ToListAsync(cancellationToken))
             .GroupBy(f => f.ListingId)

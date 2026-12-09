@@ -16,7 +16,7 @@ import BackLink from '@/core/components/BackLink.vue'
 import { factRows } from './listingFacts'
 import { displayValue } from './fieldValues'
 import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingMessage } from './findings'
+import { fieldLabel, findingAction, findingMessage } from './findings'
 import FindingTags from './FindingTags.vue'
 import ListingThumb from './ListingThumb.vue'
 import { useAgencyStore } from '@/core/stores/agency'
@@ -152,7 +152,7 @@ function versionText(version: ListingVersion): string {
           <ul v-else class="plain-list">
             <li v-for="finding in findings" :key="finding.id" class="finding">
               <span>{{ findingMessage(finding, t, te) }}</span>
-              <FindingTags :kind="finding.kind" :severity="finding.severity" />
+              <FindingTags :action="findingAction(finding)" :severity="finding.severity" />
               <span v-if="finding.suggestedValue" class="small suggestion">
                 {{ t('findings.suggested') }}:
                 <bdi dir="auto">{{

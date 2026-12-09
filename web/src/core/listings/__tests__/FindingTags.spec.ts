@@ -5,12 +5,12 @@ import FindingTags from '../FindingTags.vue'
 import ListingThumb from '../ListingThumb.vue'
 
 describe('finding tags and thumbnails', () => {
-  it('names the kind and severity as the design draws them', () => {
+  it('names the action and severity as the design draws them', () => {
     const tags = mount(FindingTags, {
-      props: { kind: 'verify', severity: 'serious' },
+      props: { action: 'check', severity: 'serious' },
       global: { plugins: [i18n] },
     })
-    expect(tags.find('.kind.verify').text()).toBe('Verify')
+    expect(tags.find('.kind.check').text()).toBe('Check')
     expect(tags.find('.sev.serious').text()).toBe('Serious')
   })
 

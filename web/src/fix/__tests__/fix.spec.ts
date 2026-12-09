@@ -284,7 +284,7 @@ describe('Fix review', () => {
 
   const last = () => calls[calls.length - 1]
 
-  it('lists listings worst first and filters by kind and check', async () => {
+  it('lists listings worst first and filters by what to do and by check', async () => {
     signIn('staff')
     answers['GET /api/findings/summary'] = () =>
       json(200, {
@@ -311,7 +311,7 @@ describe('Fix review', () => {
       pageSize: 50,
     }
     answers['GET /api/fix/queue?page=1'] = () => json(200, page)
-    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () =>
+    answers['GET /api/fix/queue?action=fix&code=title_format&page=1'] = () =>
       json(200, { ...page, items: [], total: 0 })
 
     const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
@@ -321,14 +321,16 @@ describe('Fix review', () => {
     expect(row.text()).toContain('RH19950')
     expect(row.text()).toContain('1 serious')
     expect(row.attributes('href')).toBe('/fix/review/l1')
-    expect(wrapper.find('[data-test=kind-confirmed]').text()).toContain('312')
+    expect(wrapper.find('[data-test=action-fix]').text()).toBe('Fix')
+    expect(wrapper.find('[data-test=action-check]').text()).toBe('Check')
+    expect(wrapper.text()).not.toMatch(/\bAI\b|Likely|Confirmed|Verify/)
 
-    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
+    await wrapper.find('[data-test=action-fix]').trigger('click')
     await wrapper.find('[data-test=check]').setValue('title_format')
     await flushPromises()
 
     expect(calls.map((c) => c.key)).toContain(
-      'GET /api/fix/queue?kind=confirmed&code=title_format&page=1',
+      'GET /api/fix/queue?action=fix&code=title_format&page=1',
     )
     expect(wrapper.find('[data-test=empty]').text()).toContain('No listings match')
   })
@@ -345,8 +347,8 @@ describe('Fix review', () => {
       })
     const empty = { items: [], total: 0, page: 1, pageSize: 50 }
     answers['GET /api/fix/queue?page=1'] = () => json(200, empty)
-    answers['GET /api/fix/queue?kind=confirmed&page=1'] = () => json(200, empty)
-    answers['GET /api/fix/queue?kind=confirmed&code=title_format&page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?action=fix&page=1'] = () => json(200, empty)
+    answers['GET /api/fix/queue?action=fix&code=title_format&page=1'] = () => json(200, empty)
     answers['POST /api/fix/bulk-approve'] = () => {
       open = 0
       return json(200, { batchId: 'b1', approved: 312 })
@@ -357,13 +359,13 @@ describe('Fix review', () => {
     }
 
     const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
-    await wrapper.find('[data-test=kind-confirmed]').trigger('click')
+    await wrapper.find('[data-test=action-fix]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test=bulk]').exists()).toBe(false)
 
     await wrapper.find('[data-test=check]').setValue('title_format')
     await flushPromises()
-    expect(wrapper.find('[data-test=bulk]').text()).toContain('312 confirmed')
+    expect(wrapper.find('[data-test=bulk]').text()).toContain('312 certain')
 
     await wrapper.find('[data-test=bulk-approve]').trigger('click')
     await wrapper.find('[data-test=bulk-confirm]').trigger('click')
@@ -502,7 +504,7 @@ describe('Fix review', () => {
     expect(price().find('.error-text').text()).toBe('Not supported.')
   })
 
-  it('says what approving a finding without a value does', async () => {
+  it('asks for a check, with no suggested value, when there is nothing to apply', async () => {
     signIn('staff')
     const cover = {
       ...titleFinding,
@@ -518,7 +520,9 @@ describe('Fix review', () => {
     answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [cover])
     answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
     const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
-    expect(wrapper.find('[data-test=follow-up-hint]').text()).toContain('check and follow up')
+    expect(wrapper.find('[data-test=check-hint]').text()).toContain('Someone needs to look')
+    expect(wrapper.find('[data-test=action-check]').text()).toBe('Check')
+    expect(wrapper.text()).not.toMatch(/\bAI\b|\brule\b|Likely/i)
   })
 
   it('shows the API field error when an edit is empty', async () => {
@@ -895,7 +899,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=reject]').exists()).toBe(false)
   })
 
-  it('starts an AI review on a sample and shows how it goes', async () => {
+  it('starts one run that checks everything and shows how it goes', async () => {
     signIn('staff')
     answers['GET /api/fix/queue?page=1'] = () =>
       json(200, { items: [], total: 0, page: 1, pageSize: 50 })
@@ -921,25 +925,25 @@ describe('Fix review', () => {
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
-    const card = wrapper.find('[data-test=ai-review]')
-    expect(card.find('[data-test=ai-review-status]').text()).toContain(
-      '120 listings checked, 14 new findings',
+    const card = wrapper.find('[data-test=run]')
+    expect(card.find('[data-test=run-status]').text()).toContain(
+      '120 listings read, 14 new findings',
     )
     expect(card.text()).toContain('30 listings were skipped')
     expect(card.text()).toContain('2 listings got no answer')
+    // One button; staff never choose a step or a sample size.
+    expect(card.findAll('button')).toHaveLength(1)
+    expect(card.text()).not.toMatch(/\bAI\b|\brules?\b/)
 
-    await card.find('[data-test=ai-review-limit]').setValue('25')
-    await card.find('[data-test=ai-review-start]').trigger('click')
+    await card.find('[data-test=run-start]').trigger('click')
     await flushPromises()
 
-    expect(last()).toEqual({ key: 'POST /api/fix/ai-review', body: { limit: 25 } })
-    expect(wrapper.find('[data-test=ai-review-status]').text()).toContain(
-      'Getting the listings ready',
-    )
-    expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(false)
+    expect(last()).toEqual({ key: 'POST /api/fix/ai-review', body: { limit: null } })
+    expect(wrapper.find('[data-test=run-status]').text()).toContain('Getting the listings ready')
+    expect(wrapper.find('[data-test=run-start]').exists()).toBe(false)
   })
 
-  it('says why the last AI review stopped and offers to start another', async () => {
+  it('says why the last run stopped and offers to start another', async () => {
     signIn('staff')
     answers['GET /api/fix/queue?page=1'] = () =>
       json(200, { items: [], total: 0, page: 1, pageSize: 50 })
@@ -965,45 +969,8 @@ describe('Fix review', () => {
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
-    expect(wrapper.find('[data-test=ai-review-status]').text()).toContain(
-      'monthly AI budget is used up',
-    )
-    expect(wrapper.find('[data-test=ai-review-start]').exists()).toBe(true)
-  })
-
-  it('tags AI-reviewed listings and filters by them', async () => {
-    signIn('staff')
-    answers['GET /api/findings/summary'] = () => json(200, { counts: [], listings: 1 })
-    const item = {
-      listingId: 'l1',
-      ref: 'RH19950',
-      title: listing.title,
-      openFindings: 1,
-      serious: 0,
-      missing: 0,
-      polish: 1,
-      aiReviewed: true,
-    }
-    answers['GET /api/fix/queue?page=1'] = () =>
-      json(200, {
-        items: [item, { ...item, listingId: 'l2', aiReviewed: false }],
-        total: 2,
-        page: 1,
-        pageSize: 50,
-      })
-    answers['GET /api/fix/queue?aiReviewed=false&page=1'] = () =>
-      json(200, { items: [], total: 0, page: 1, pageSize: 50 })
-
-    const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
-
-    expect(wrapper.find('[data-test=queue-l1] [data-test=ai-reviewed-tag]').text()).toBe(
-      'AI reviewed',
-    )
-    expect(wrapper.find('[data-test=queue-l2] [data-test=ai-reviewed-tag]').exists()).toBe(false)
-
-    await wrapper.find('[data-test=ai-reviewed]').setValue('no')
-    await flushPromises()
-    expect(last()!.key).toBe('GET /api/fix/queue?aiReviewed=false&page=1')
+    expect(wrapper.find('[data-test=run-status]').text()).toContain('limit is used up')
+    expect(wrapper.find('[data-test=run-start]').exists()).toBe(true)
   })
 
   it('filters the queue by the agent named in REFs', async () => {
@@ -1059,8 +1026,9 @@ describe('Fix review', () => {
     expect(totals).toContain('860')
     expect(wrapper.find('[data-test=progress]').text()).toContain('128 of 500 handled')
     expect(wrapper.find('[data-test=progress]').text()).toContain('25%')
-    expect(wrapper.find('[data-test=tab-confirmed]').attributes('aria-selected')).toBe('true')
-    expect(wrapper.find('[data-test=tab-confirmed]').text()).toContain('326 changes left')
+    // One list, not tabs by how sure a check is.
+    expect(wrapper.find('[role=tablist]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/Sure fixes|Likely fixes|\bAI\b/)
 
     const card = wrapper.find('[data-test=group-confirmed-size_format]')
     expect(card.text()).toContain('Size written differently')
@@ -1072,16 +1040,17 @@ describe('Fix review', () => {
       '/fix/review/issues/confirmed/size_format',
     )
     expect(card.find('[data-test=see-size_format]').attributes('href')).toBe(
-      '/fix/review/listings?kind=confirmed&code=size_format',
+      '/fix/review/listings?action=fix&code=size_format',
     )
     // Everyone in the agency can approve all of a confirmed check.
     expect(card.find('[data-test=approve-all-size_format]').exists()).toBe(true)
     expect(wrapper.find('[data-test=history-empty]').exists()).toBe(true)
 
-    await wrapper.find('[data-test=tab-verify]').trigger('click')
     const vague = wrapper.find('[data-test=group-verify-vague_location]')
     expect(vague.text()).toContain('“Other in Batroun”')
-    expect(wrapper.find('[data-test=group-confirmed-size_format]').exists()).toBe(false)
+    expect(vague.find('[data-test=action-check]').exists()).toBe(true)
+    // Small style notes sit together in one folded group.
+    expect(wrapper.find('[data-test=small-notes] [data-test=group-confirmed-size_format]').exists()).toBe(true)
   })
 
   it('approves a sure group at once for managers, sending the count and kind, and undoes', async () => {
@@ -1093,7 +1062,7 @@ describe('Fix review', () => {
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
     await wrapper.find('[data-test=approve-all-size_format]').trigger('click')
-    expect(wrapper.find('[data-test=confirm]').text()).toContain('A rule proves each one')
+    expect(wrapper.find('[data-test=confirm]').text()).toContain('Each one is certain')
     await wrapper.find('[data-test=confirm-yes]').trigger('click')
     await flushPromises()
 
@@ -1114,8 +1083,6 @@ describe('Fix review', () => {
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
-    await wrapper.find('[data-test=tab-likely]').trigger('click')
-
     const card = wrapper.find('[data-test=group-likely-ai_typo]')
     expect(card.find('[data-test=approve-all-ai_typo]').exists()).toBe(false)
     expect(card.find('[data-test=unlock-hint]').text()).toContain('Decide 12 more one by one')

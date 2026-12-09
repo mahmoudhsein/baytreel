@@ -1,15 +1,18 @@
-import type { Finding, FindingKind, FindingSeverity } from '@/api/listings'
+import type { Finding, FindingSeverity } from '@/api/listings'
 
 /** The parts of vue-i18n these helpers use, so both useI18n() and i18n.global fit. */
 export type Translate = (key: string, params?: Record<string, unknown>) => string
 type T = Translate
 type Te = (key: string) => boolean
 
-/** Badge class per finding kind: confirmed is proven, likely is suspected, verify needs a person. */
-export const kindBadge: Record<FindingKind, string> = {
-  confirmed: 'badge-sea',
-  likely: 'badge-amber',
-  verify: '',
+/**
+ * What staff do about a finding: "fix" when BaytReel knows the right value (apply it), "check" when a person has to
+ * look (there is no value to apply). Staff never see which check or engine found it.
+ */
+export type FindingAction = 'fix' | 'check'
+
+export function findingAction(finding: Pick<Finding, 'kind' | 'suggestedValue'>): FindingAction {
+  return finding.kind === 'verify' || finding.suggestedValue == null ? 'check' : 'fix'
 }
 
 export const severityOrder: Record<FindingSeverity, number> = { serious: 0, missing: 1, polish: 2 }
@@ -53,11 +56,30 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
     }
     case 'ai_mismatch':
     case 'ai_missing_detail':
-      return t(`findings.checks.${finding.checkCode}`, {
-        ...p,
-        field,
-        current: finding.currentValue ?? '',
+    case 'detail_in_text':
+      return t(
+        finding.checkCode === 'ai_mismatch'
+          ? 'findings.checks.ai_mismatch'
+          : 'findings.checks.ai_missing_detail',
+        { ...p, field, current: finding.currentValue ?? '' },
+      )
+    case 'counts_vs_text':
+      return t(
+        p.what === 'bathrooms'
+          ? 'findings.checks.counts_vs_text_bathrooms'
+          : 'findings.checks.counts_vs_text_bedrooms',
+        p,
+      )
+    case 'type_vs_title': {
+      const kindName = (value: string) =>
+        te(`listings.values.property_type.${value}`)
+          ? t(`listings.values.property_type.${value}`)
+          : value
+      return t('findings.checks.type_vs_title', {
+        title: kindName(p.title ?? ''),
+        type: kindName(p.type ?? ''),
       })
+    }
     case 'price_outlier':
       return t(
         p.direction === 'high'

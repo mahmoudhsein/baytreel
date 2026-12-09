@@ -72,7 +72,7 @@ describe('Today', () => {
 
     expect(wrapper.find('.greeting').text()).toMatch(/Good (morning|afternoon|evening), Rana$/)
     expect(wrapper.find('[data-test=task-review]').text()).toContain('17 findings to review')
-    expect(wrapper.find('[data-test=task-review]').text()).toContain('On 9 listings · 12 confirmed')
+    expect(wrapper.find('[data-test=task-review]').text()).toContain('On 9 listings')
     expect(wrapper.find('[data-test=task-export]').text()).toContain('3 approved fixes to export')
     expect(wrapper.find('[data-test=listings-card]').text()).toContain('24')
     // The agency is in the side menu already; it isn't repeated here.

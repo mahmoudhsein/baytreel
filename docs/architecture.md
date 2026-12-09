@@ -563,7 +563,15 @@ produces **findings**:
 `finding (listing_id, check_code, kind, severity [serious|missing|polish], field, current_value,
 suggested_value, explanation (ar/en), evidence, confidence, source [rule|ai], check_version)`
 
-`kind` tells the reviewer how much to trust it, and the review screen shows it prominently:
+**One list for staff.** Rules and the AI review feed one list of findings per listing. Agency staff never
+see two engines and never choose a step: one **Run** button starts the rule checks and the AI review together,
+a finding shows only its label text with a short plain reason ("The text says 8th floor, but the floor field says
+2"), and it has one of two actions, derived from the finding (`findingAction` in the web app, `?action=` on the
+queue): **Fix** when BaytReel knows the right value (a suggested value is stored, apply it) and **Check** when a
+person must look (`verify`, or no suggested value; never a pre-filled guess). No badge, tab, section, filter or
+word on a staff screen says "AI" or "rule", and `kind`, `source` and `check_code` stay internal (the support
+view and the admin screens may use them). `kind` below is how the system decides what can be bulk-approved and
+how a finding is stored, not something staff are shown:
 
 - **confirmed**: a deterministic rule proves an inconsistency (same REF twice; title says rent,
   field says sale and the price fits rent). Usually has a suggested value; eligible for bulk approve.
@@ -628,13 +636,31 @@ Two kinds of checks, run in this order:
      file name is a banner or logo ("OLX SALE", watermark) and suggests the first photo that is
      neither shared nor a banner. Meaning differences between the English and Arabic texts are left
      to the AI review.
+   *Text against fields (seven rules, from the AI review test of Dec 9: 91 findings only the AI raised on 506
+   listings, over half about the area):* `area_vs_text` (the size field against the living area the text states;
+   under 3% is rounding; a field that equals the sum of the areas named, apartment and terrace, is fine; always
+   `verify`, never a suggested number), `counts_vs_text` (bedrooms in the description, bathrooms in the title or
+   description, English and Arabic, `verify`), `location_vs_title` (the place after "in" in the title against the
+   location field, with an alias list and spelling variants within two edits treated as the same place,
+   `verify`), `type_vs_title` (house, villa, duplex, office, restaurant, land ... in the title against the type
+   field, with the vertical's consistent kinds allowed, `verify`), `price_vs_text` ("Price: USD 240,000" against
+   the price, 2% tolerance, a rent's other period and instalment texts left out, `verify`), `detail_in_text`
+   (land area, parking spaces, furnishing the text states for an empty field the agency's listings carry:
+   `likely` with the value) and a wider `known_typo` (letter swaps such as "apartmnet" found against a word
+   list, more Arabic title mistakes; only swaps, since a word one letter off can be another word).
+   The small style, spelling and contact notes (severity `polish`) are folded into one group on the review home
+   so they don't bury the real problems.
 2. **AI review** (`fix.check_listing`): reads title, fields and description together and reports
    disagreements (description says 3 bedrooms, field says 2), missing details stated in the text,
    wrong category, typos and quality, in the shape of the listing-audit demo. It receives the rule
-   findings so it does not repeat them.
+   findings so it does not repeat them. Prompt v2: differences under 2% (size, price) are dropped; a size
+   mismatch is never suggested when the text also names a terrace, garden, basement, roof or a total (the
+   finding becomes `verify` with no value); a place spelled another way the site also uses ("Broummana") is dropped.
+   Since the seven rules above cover what the AI found most often, it is mostly a back-up for odd cases.
 
-*AI review built in Phase 1 (`fix/BaytReel.Fix/AiReview`):* anyone in the agency starts it on the review screen
-(`POST /api/fix/ai-review`, optionally a sample of N listings; `GET` shows the latest run). The worker
+*AI review built in Phase 1 (`fix/BaytReel.Fix/AiReview`):* anyone in the agency presses the one Run button on
+the review home (`POST /api/fix/ai-review`, which also enqueues `core.check_listings` so the rules run at once;
+optionally a sample of N listings, not offered in the screen; `GET` shows the latest run). The worker
 (`fix.submit_ai_review`) picks the active listings not yet reviewed unchanged with the current prompt
 (`fix.ai_reviewed_listings` keeps each listing's content hash) and sends them through
 `IAiService.SubmitBatchAsync` as one Message Batch per vertical; the budget is checked for the whole
@@ -644,7 +670,7 @@ listing, written once even if read again) and keeps only issues that pass code c
 (`ListingReviewRules`): the quote must be in the listing's title or description, the field must exist,
 the value must be one the vertical accepts, a number must be written in the quote, a "missing" field
 must be empty, a typo fix must change only a few letters, and fields an open rule finding already covers
-are left out. What survives becomes `likely` findings (`ai_mismatch`, `ai_missing_detail`, `ai_typo`,
+are left out (a field is covered by any rule finding that is open, accepted or rejected, for that listing). What survives becomes `likely` findings (`ai_mismatch`, `ai_missing_detail`, `ai_typo`,
 source `ai`, the quote in `params`), reconciled per reviewed listing like rule findings: still found
 stays, no longer found is resolved, rejected or accepted is never raised again. The task is
 `fix.check_listing`; its prompt gets field names and allowed values in the task text and the listing's
@@ -660,8 +686,9 @@ of the agency has, plus the search filters of its website that its reader can re
 without a floor drops out of a visitor's Floor search, so the floor is asked for even when no listing has one
 yet; a detail the site neither shows nor filters by (a view, on a site without one) gets no missing-field rule
 finding and no AI missing-detail finding, and open AI missing-detail findings for such fields are resolved at the
-start of the next AI review. The review queue tags listings the AI
-review has read ("AI reviewed") and filters by it (`GET /api/fix/queue?aiReviewed=true|false`).
+start of the next AI review. The queue API still tags listings the AI
+review has read and filters by it (`aiReviewed`); the staff screens no longer show that. The queue filters by
+what to do: `GET /api/fix/queue?action=fix|check` (fix: not `verify` and with a suggested value; check: the rest).
 
 **Near-duplicates** are a separate step (they compare listings, not one listing):
 
@@ -822,9 +849,9 @@ website or CRM; the output is an export the agency applies, which the next night
    unaffected: they follow the listing's owner agent from the REF.
    An area filter and pushed live updates are still to come.
    *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
-   an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for
-   Sure / Likely / Needs checking, and one card per check with a before/after example from a real
-   listing, its count, "Approve all" where `BulkPolicy` allows it (with how far the sample is) and
+   an opening summary (open issues, listings affected, decided, exported, a progress bar), one list
+   (worst first; no tabs by how sure a check is; the polish groups folded into one "small notes" block) with
+   one card per check with a Fix or Check tag and a before/after example from a real listing, its count, "Approve all" where `BulkPolicy` allows it (with how far the sample is) and
    "Review one by one" (`/fix/review/issues/{kind}/{code}`, a stepper over that check's findings).
    A recent decisions panel lists the latest decisions and bulk batches with undo. The listing queue
    moved to `/fix/review/listings`. `POST /api/fix/bulk-approve` takes `kind` (default confirmed)

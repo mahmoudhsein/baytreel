@@ -229,4 +229,101 @@ public sealed class TextRuleTests
         var codes = new[] { "size_format", "known_typo", "contact_in_text", "details_contradict", "vague_location", "starting_price", "language_mismatch", "photo_label" };
         Assert.All(codes, code => Assert.Empty(Run(code, Listing(description: clean, condition: "excellent", furnished: "unfurnished"))));
     }
+
+    // --- Text against fields (the cross-checks): they ask a person to look and never suggest a value, except for a
+    // detail the text states and an empty field lacks.
+
+    [Fact]
+    public void AreaVsText_AsksAPersonToCheck_ButNotForRoundingOrATotal()
+    {
+        var finding = Assert.Single(Run("area_vs_text", Listing(description: "A bright 232 sqm apartment.")));
+        Assert.Equal((FindingKind.Verify, "attributes.size_sqm", (string?)null, "175", "232"),
+            (finding.Kind, finding.Field, finding.SuggestedValue, finding.Params["field"], finding.Params["text"]));
+
+        // Within 3% is rounding; the field may be the sum of the apartment and its terrace.
+        Assert.Empty(Run("area_vs_text", Listing(description: "A bright 176 sqm apartment.")));
+        Assert.Empty(Run("area_vs_text", Listing(description: "A 120 sqm apartment with a 55 sqm terrace.")));
+
+        // A garden that makes no total: still only a check, and the finding says another area was named.
+        var other = Assert.Single(Run("area_vs_text", Listing(description: "A 120 sqm apartment, plus a 400 sqm garden.")));
+        Assert.Equal(("true", (string?)null), (other.Params["other"], other.SuggestedValue));
+    }
+
+    [Fact]
+    public void CountsVsText_ComparesBedroomsAndBathroomsWithTheDescription()
+    {
+        var listing = Listing(description: "Lovely flat with 4 bedrooms and 3 bathrooms.");
+        listing.Attributes["bathrooms"] = JsonSerializer.SerializeToElement(2);
+        var drafts = Run("counts_vs_text", listing);
+        Assert.Equal(["attributes.bathrooms", "attributes.bedrooms"], drafts.Select(d => d.Field).Order());
+        Assert.All(drafts, d => Assert.Equal((FindingKind.Verify, (string?)null), (d.Kind, d.SuggestedValue)));
+
+        var arabic = Listing(description: "فيلا مفروشة فيها 9 حمامات");
+        arabic.Attributes["bathrooms"] = JsonSerializer.SerializeToElement(7);
+        Assert.Equal("9", Assert.Single(Run("counts_vs_text", arabic)).Params["text"]);
+
+        var same = Listing(description: "Lovely flat with 3 bedrooms.");
+        Assert.Empty(Run("counts_vs_text", same));
+    }
+
+    [Fact]
+    public void LocationVsTitle_FlagsAnotherPlace_ButNotASpellingVariantOrAnAlias()
+    {
+        var finding = Assert.Single(Run("location_vs_title", Listing(title: "Office for rent in Antelias", location: "Zalka")));
+        Assert.Equal((FindingKind.Verify, "location", "Antelias"), (finding.Kind, finding.Field, finding.Params["place"]));
+
+        Assert.Empty(Run("location_vs_title", Listing(title: "Apartment for sale in Broummana", location: "Broumana, Metn")));
+        Assert.Empty(Run("location_vs_title", Listing(title: "Apartment for sale in Batroun")));
+        Assert.Empty(Run("location_vs_title", Listing(title: "فيلا للبيع في جونيه", location: "Jounieh")));
+    }
+
+    [Fact]
+    public void TypeVsTitle_FlagsAnotherKindOfProperty_ButNotAMoreSpecificOne()
+    {
+        var house = Assert.Single(Run("type_vs_title", Listing(title: "House for Rent in Batroun")));
+        Assert.Equal((FindingKind.Verify, "attributes.property_type", "house", "apartment"),
+            (house.Kind, house.Field, house.Params["title"], house.Params["type"]));
+
+        Assert.Empty(Run("type_vs_title", Listing(title: "Stone-finished duplex in Batroun")));
+        Assert.Empty(Run("type_vs_title", Listing(title: "Apartment with land in Batroun")));
+        Assert.Empty(Run("type_vs_title", Listing(title: "Penthouse for sale in Batroun")));
+    }
+
+    [Fact]
+    public void PriceVsText_FlagsAStatedPriceThatDiffers_ButNotACommissionOrAnInstalment()
+    {
+        var finding = Assert.Single(Run("price_vs_text", Listing(description: "Priced attractively. Price: USD 240,000")));
+        Assert.Equal((FindingKind.Verify, "price_amount", "240,000"), (finding.Kind, finding.Field, finding.Params["text"]));
+
+        Assert.Empty(Run("price_vs_text", Listing(description: Batroun)));
+        Assert.Empty(Run("price_vs_text", Listing(description: "Price: $20,000 down payment, then monthly payments.")));
+    }
+
+    [Fact]
+    public void DetailInText_SuggestsWhatTheTextStates_ForFieldsTheAgencyCarries()
+    {
+        var carrier = Listing();
+        carrier.Attributes["land_sqm"] = JsonSerializer.SerializeToElement(500);
+        carrier.Attributes["parking_spaces"] = JsonSerializer.SerializeToElement(1);
+        carrier.Attributes["furnished"] = JsonSerializer.SerializeToElement("unfurnished");
+        var target = Listing(description: "Semi-furnished, 2 parking spaces. 1,500 sqm of land.");
+
+        var drafts = Run("detail_in_text", target, carrier);
+        Assert.Equal(
+            [("attributes.furnished", "semi_furnished"), ("attributes.land_sqm", "1500"), ("attributes.parking_spaces", "2")],
+            drafts.Select(d => (d.Field!, d.SuggestedValue!)).OrderBy(d => d.Item1));
+        // A field the agency's listings never carry is not asked for.
+        Assert.Empty(Run("detail_in_text", target));
+    }
+
+    [Fact]
+    public void KnownTypo_AlsoCatchesSwappedLettersAndArabicTitleMistakes()
+    {
+        var swapped = Assert.Single(Run("known_typo", Listing(title: "Apartmnet for sale in Batroun")));
+        Assert.Equal(("Apartmnet", "Apartment"), (swapped.CurrentValue, swapped.SuggestedValue));
+        var arabic = Assert.Single(Run("known_typo", Listing(title: "متب قيد الانشاء في انطلياس")));
+        Assert.Equal(("متب", "مكتب"), (arabic.CurrentValue, arabic.SuggestedValue));
+        // One letter off can be another real word ("vocation"): only swaps and listed mistakes count.
+        Assert.Empty(Run("known_typo", Listing(description: "Vocation homes, barking space.")));
+    }
 }

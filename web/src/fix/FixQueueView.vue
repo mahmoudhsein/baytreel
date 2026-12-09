@@ -15,7 +15,6 @@ import {
 } from '@/api/fix'
 import {
   getFindingSummary,
-  type FindingKind,
   type FindingSeverity,
   type FindingSummary,
 } from '@/api/listings'
@@ -23,10 +22,9 @@ import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
 import { useAuthStore } from '@/core/stores/auth'
-import { kindBadge } from '@/core/listings/findings'
 
 /**
- * Every listing with open findings (architecture §5, step 4), worst first, filtered by kind, severity,
+ * Every listing with open findings (architecture §5, step 4), worst first, filtered by what to do (fix or check), severity,
  * check and, when the agency's REFs name agents, agent; the review home's "See the listings" opens it filtered to one issue group. A row opens
  * the listing review.
  */
@@ -34,17 +32,14 @@ const { t, te, locale } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
 
-const kinds: FindingKind[] = ['confirmed', 'likely', 'verify']
+const actions = ['fix', 'check'] as const
+type Action = (typeof actions)[number]
 const severities: FindingSeverity[] = ['serious', 'missing', 'polish']
 
-const queryKind = typeof route.query.kind === 'string' ? route.query.kind : ''
-const kind = ref<FindingKind | ''>(
-  (kinds as string[]).includes(queryKind) ? (queryKind as FindingKind) : '',
-)
+const queryAction = typeof route.query.action === 'string' ? route.query.action : ''
+const action = ref<Action | ''>((actions as readonly string[]).includes(queryAction) ? (queryAction as Action) : '')
 const severity = ref<FindingSeverity | ''>('')
 const code = ref(typeof route.query.code === 'string' ? route.query.code : '')
-/** '' all, 'yes' read by the AI review, 'no' not yet. */
-const aiReviewed = ref<'' | 'yes' | 'no'>('')
 /** '' every agent, an agent code, or NO_AGENT. */
 const agent = ref(typeof route.query.agent === 'string' ? route.query.agent : '')
 const page = ref(1)
@@ -63,10 +58,9 @@ async function load() {
   errorKey.value = null
   try {
     const result = await getQueue({
-      kind: kind.value || undefined,
+      action: action.value || undefined,
       severity: severity.value || undefined,
       code: code.value || undefined,
-      aiReviewed: aiReviewed.value ? aiReviewed.value === 'yes' : undefined,
       agent: agent.value || undefined,
       page: page.value,
     })
@@ -95,18 +89,11 @@ async function loadSummary() {
 
 onMounted(loadSummary)
 
-watch([kind, severity, code, aiReviewed, agent], () => {
+watch([action, severity, code, agent], () => {
   page.value = 1
   void load()
 })
 watch(page, () => void load(), { immediate: true })
-
-/** Open findings per kind, for the chips. */
-const kindCounts = computed(() => {
-  const counts: Record<FindingKind, number> = { confirmed: 0, likely: 0, verify: 0 }
-  for (const c of summary.value?.counts ?? []) counts[c.kind] += c.count
-  return counts
-})
 
 const duplicateCount = computed(() => duplicateGroups.value)
 
@@ -140,12 +127,12 @@ const range = computed(() => {
   })
 })
 
-function toggleKind(value: FindingKind) {
-  kind.value = kind.value === value ? '' : value
+function toggleAction(value: Action) {
+  action.value = action.value === value ? '' : value
 }
 
 const filtered = computed(
-  () => !!(kind.value || severity.value || code.value || aiReviewed.value || agent.value),
+  () => !!(action.value || severity.value || code.value || agent.value),
 )
 
 /** Everyone else in the review right now, for "Maya is reviewing too". */
@@ -167,7 +154,7 @@ const agents = computed(() => queue.value?.agents ?? [])
  * The count shown is sent back, so the server refuses if findings changed in the meantime.
  */
 const bulkCount = computed(() =>
-  kind.value === 'confirmed' && code.value
+  action.value === 'fix' && code.value
     ? (summary.value?.counts ?? [])
         .filter((c) => c.kind === 'confirmed' && c.checkCode === code.value)
         .reduce((sum, c) => sum + c.count, 0)
@@ -179,7 +166,7 @@ const bulkError = ref<string | null>(null)
 const lastBulk = ref<BulkApproveResult | null>(null)
 const bulkNote = ref<string | null>(null)
 
-watch([kind, code], () => {
+watch([action, code], () => {
   confirming.value = false
   bulkError.value = null
 })
@@ -216,10 +203,9 @@ async function undoLastBulk() {
 }
 
 function clearFilters() {
-  kind.value = ''
+  action.value = ''
   severity.value = ''
   code.value = ''
-  aiReviewed.value = ''
   agent.value = ''
 }
 </script>
@@ -261,20 +247,17 @@ function clearFilters() {
     </div>
 
     <div class="row wrap filters">
-      <div class="chips" role="group" :aria-label="t('fix.queue.kind')">
+      <div class="chips" role="group" :aria-label="t('fix.queue.action')">
         <button
-          v-for="value in kinds"
+          v-for="value in actions"
           :key="value"
           type="button"
-          :class="['chip', { on: kind === value }]"
-          :aria-pressed="kind === value"
-          :data-test="`kind-${value}`"
-          @click="toggleKind(value)"
+          :class="['chip', { on: action === value }]"
+          :aria-pressed="action === value"
+          :data-test="`action-${value}`"
+          @click="toggleAction(value)"
         >
-          {{ t(`findings.kinds.${value}`) }}
-          <span v-if="summary" class="muted num">{{
-            formatNumber(kindCounts[value], locale)
-          }}</span>
+          {{ t(`findings.actions.${value}`) }}
         </button>
       </div>
       <span class="spacer"></span>
@@ -299,16 +282,6 @@ function clearFilters() {
         <option v-for="check in checks" :key="check.value" :value="check.value">
           {{ checkName(check.value) }} ({{ formatNumber(check.count, locale) }})
         </option>
-      </select>
-      <select
-        v-model="aiReviewed"
-        class="input select"
-        :aria-label="t('fix.queue.aiReviewed.label')"
-        data-test="ai-reviewed"
-      >
-        <option value="">{{ t('fix.queue.aiReviewed.all') }}</option>
-        <option value="yes">{{ t('fix.queue.aiReviewed.yes') }}</option>
-        <option value="no">{{ t('fix.queue.aiReviewed.no') }}</option>
       </select>
       <select
         v-if="agents.length > 0"
@@ -423,9 +396,6 @@ function clearFilters() {
               <span v-if="item.polish" class="badge">
                 {{ t('fix.queue.countPolish', { n: item.polish }) }}
               </span>
-              <span v-if="item.aiReviewed" class="badge badge-sea" data-test="ai-reviewed-tag">
-                <AppIcon name="sparkle" small />{{ t('fix.queue.aiReviewed.tag') }}
-              </span>
             </span>
           </span>
         </RouterLink>
@@ -455,10 +425,6 @@ function clearFilters() {
         {{ t('listings.next') }}
       </button>
     </div>
-    <p v-if="kind" class="hint">
-      <span :class="['badge', kindBadge[kind]]">{{ t(`findings.kinds.${kind}`) }}</span>
-      {{ t(`fix.queue.kindHint.${kind}`) }}
-    </p>
   </div>
 </template>
 

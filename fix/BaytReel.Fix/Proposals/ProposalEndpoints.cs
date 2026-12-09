@@ -109,6 +109,7 @@ public static class ProposalEndpoints
         CoreDbContext db,
         FixDbContext fix,
         string? kind,
+        string? action,
         string? severity,
         string? code,
         bool? aiReviewed,
@@ -122,6 +123,11 @@ public static class ProposalEndpoints
         var errors = new Dictionary<string, string[]>();
         var parsedKind = kind is null ? null : ParseEnum<FindingKind>(kind, "kind", errors);
         var parsedSeverity = severity is null ? null : ParseEnum<FindingSeverity>(severity, "severity", errors);
+        if (action is not (null or "fix" or "check"))
+        {
+            errors["action"] = [ValidationCodes.Unsupported];
+        }
+
         if (page < 1)
         {
             errors["page"] = [ValidationCodes.OutOfRange];
@@ -147,6 +153,16 @@ public static class ProposalEndpoints
         if (parsedKind is { } k)
         {
             open = open.Where(f => f.Kind == k);
+        }
+
+        // What staff see: "fix" when there is a value to apply, "check" when a person has to look.
+        if (action == "fix")
+        {
+            open = open.Where(f => f.Kind != FindingKind.Verify && f.SuggestedValue != null);
+        }
+        else if (action == "check")
+        {
+            open = open.Where(f => f.Kind == FindingKind.Verify || f.SuggestedValue == null);
         }
 
         if (parsedSeverity is { } s)

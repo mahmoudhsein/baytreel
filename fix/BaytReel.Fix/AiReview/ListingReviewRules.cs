@@ -20,6 +20,7 @@ public sealed record AiFindingDraft(string Code, FindingSeverity Severity, strin
 public static partial class ListingReviewRules
 {
     public const string Mismatch = "ai_mismatch";
+    private const decimal Tolerance = 0.02m;
     public const string MissingDetail = "ai_missing_detail";
     public const string Typo = "ai_typo";
 
@@ -63,9 +64,9 @@ public static partial class ListingReviewRules
             var draft = issue.Type switch
             {
                 "mismatch" when current is not null => Value(issue.Field, suggested, quote, vertical) is { } value && !Same(value, current)
-                    && !SameKind(issue.Field, value, current, vertical)
-
-                    ? new AiFindingDraft(Mismatch, FindingSeverity.Serious, issue.Field, current, value, quote)
+                    && !SameKind(issue.Field, value, current, vertical) && !Negligible(issue.Field, value, current)
+                    && !SpellingVariant(issue.Field, value, current)
+                    ? MismatchDraft(issue.Field, current, value, quote, text)
                     : null,
                 "missing_detail" when current is null && (fieldsInUse is null || FieldsInUse.Covers(fieldsInUse, issue.Field)) => Value(issue.Field, suggested, quote, vertical) is { } value
                     ? new AiFindingDraft(MissingDetail, FindingSeverity.Missing, issue.Field, null, value, quote)
@@ -82,6 +83,61 @@ public static partial class ListingReviewRules
 
         return drafts;
     }
+
+    /// <summary>
+    /// A size or price that differs by less than <see cref="Tolerance"/> is rounding (6,461 against 6,462 m²), not a mismatch.
+    /// </summary>
+    private static bool Negligible(string field, string suggested, string current) =>
+        field is "price_amount" or "attributes.size_sqm" or "attributes.land_sqm"
+        && decimal.TryParse(suggested, NumberStyles.Number, CultureInfo.InvariantCulture, out var a)
+        && decimal.TryParse(current, NumberStyles.Number, CultureInfo.InvariantCulture, out var b)
+        && a > 0 && b > 0 && Math.Abs(a - b) / Math.Max(a, b) <= Tolerance;
+
+    /// <summary>A location the text spells another way ("Broummana" for "Broumana") is the same place: the site uses both.</summary>
+    private static bool SpellingVariant(string field, string suggested, string current)
+    {
+        if (field != "location")
+        {
+            return false;
+        }
+
+        var (a, b) = (Letters(suggested), Letters(current));
+        return a.Length > 0 && b.Length > 0 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal) || Edits(a, b) <= 2);
+
+        static string Letters(string value) => new(value.ToLowerInvariant().Where(char.IsLetter).ToArray());
+    }
+
+    private static int Edits(string a, string b)
+    {
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var diagonal = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var above = row[j];
+                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+                diagonal = above;
+            }
+        }
+
+        return row[b.Length];
+    }
+
+    /// <summary>
+    /// A mismatch is a fix when the text proves the value. A size is not: when the text also names a terrace, garden,
+    /// basement or a total, the field may be right and the text another measure, so the person is asked to check and no
+    /// number is suggested.
+    /// </summary>
+    private static AiFindingDraft MismatchDraft(string field, string current, string value, string quote, string text) =>
+        field is "attributes.size_sqm" or "attributes.land_sqm" && OtherAreas().IsMatch(text)
+            ? new AiFindingDraft(Mismatch, FindingSeverity.Serious, field, current, null, quote, FindingKind.Verify)
+            : new AiFindingDraft(Mismatch, FindingSeverity.Serious, field, current, value, quote);
+
+    // Words that mean the text may be measuring something other than the field (text is data; fixed list).
+    [GeneratedRegex(@"\b(?:terrace|garden|basement|roof(?:top)?|balcon(?:y|ies)|yard|total|overall|storage)\b|حديقة|تراس|سطح|قبو|بدروم|شرفة|إجمالي|اجمالي", RegexOptions.IgnoreCase)]
+    private static partial Regex OtherAreas();
 
     /// <summary>The listing's value for a field as findings show it; null when empty.</summary>
     public static string? CurrentValue(Listing listing, string field) => field switch
