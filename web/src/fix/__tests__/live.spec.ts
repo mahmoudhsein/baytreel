@@ -270,7 +270,7 @@ describe('Fix verification', () => {
     ...extra,
   })
 
-  it('shows the cleanup that was agreed and where it stands, without the price for agents', async () => {
+  it('shows the cleanup that was agreed and where it stands, without any price for agency users', async () => {
     answers['/api/fix/engagement'] = () => json(200, { current: engagement() })
     const wrapper = await mountWith(EngagementCard)
 
@@ -281,9 +281,9 @@ describe('Fix verification', () => {
     expect(wrapper.find('[data-test=engagement-price]').exists()).toBe(false)
   })
 
-  it('shows managers the agreed price, and nothing before a cleanup is agreed', async () => {
+  it('shows a support view the agreed price (the API sends it only there), and nothing before a cleanup is agreed', async () => {
     setActivePinia(createPinia())
-    signIn('staff')
+    signIn('viewer')
     answers['/api/fix/engagement'] = () =>
       json(200, { current: engagement({ agreedPriceUsd: 6000, includesReRun: true }) })
     const wrapper = await mountWith(EngagementCard)

@@ -56,7 +56,9 @@ public enum StageState
 
 public sealed record StageResponse(EngagementStage Stage, StageState State);
 
-/// <param name="AgreedPriceUsd">Null for a support view.</param>
+/// <param name="QuotedPriceUsd">Money is for platform admins only: null for agency users, shown in a support view.</param>
+/// <param name="AgreedPriceUsd">Null for agency users, shown in a support view.</param>
+/// <param name="Notes">The admin's notes on the deal: null for agency users, shown in a support view.</param>
 public sealed record EngagementResponse(
     Guid Id,
     EngagementStatus Status,
@@ -91,7 +93,8 @@ public sealed record AdminFixResponse(
 /// Fix engagements (architecture §5, step 1). A platform admin quotes from the active listing count and the price
 /// table, records the agreed scope and price, edits it while open, and closes it, which keeps a copy of the summary
 /// report. Every admin change is audited in the agency's log. The agency sees its engagement and where the cleanup
-/// stands (run, review, export, verify, report); everyone in it sees the price (a support view doesn't).
+/// stands (run, review, export, verify, report). The price, quote and notes are a financial matter: agency users never
+/// get them (the response leaves them out); only a platform admin does, in the admin panel or a support view.
 /// </summary>
 public static class EngagementEndpoints
 {
@@ -111,7 +114,8 @@ public static class EngagementEndpoints
     private static async Task<Ok<EngagementOverview>> Get(CoreDbContext core, FixDbContext fix, ITenantContext tenant, CancellationToken cancellationToken)
     {
         var current = await CurrentAsync(fix, cancellationToken);
-        var showPrice = tenant.Role?.IsAtLeast(MemberRole.Staff) == true;
+        // Only a platform admin's support view (the Viewer role) sees money; agency staff never do.
+        var showPrice = tenant.Role == MemberRole.Viewer;
         return TypedResults.Ok(new EngagementOverview(current is null ? null : await ResponseAsync(current, core, fix, showPrice, cancellationToken)));
     }
 
