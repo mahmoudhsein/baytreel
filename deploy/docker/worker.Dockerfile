@@ -16,7 +16,11 @@ COPY --from=build /out ./
 # Chromium (headless shell) and its system libraries, installed by the Playwright driver that ships
 # with the app, so the browser always matches the Microsoft.Playwright package version.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN /app/.playwright/node/linux-x64/node /app/.playwright/package/cli.js install --with-deps --only-shell chromium \
+# The package index in the base image goes stale when Ubuntu replaces a security update (a 404 on a .deb), so it
+# is refreshed first and the install is tried a second time.
+RUN install_browser() { /app/.playwright/node/linux-x64/node /app/.playwright/package/cli.js install --with-deps --only-shell chromium; } \
+    && apt-get update \
+    && (install_browser || (apt-get update && install_browser)) \
     && rm -rf /var/lib/apt/lists/* \
     && chmod -R a+rX /ms-playwright \
     && chmod -R a+rX /app/.playwright
