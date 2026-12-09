@@ -211,7 +211,11 @@ flowchart LR
   every existing agency a code. The staging demo signs in with its fixed code as the password.
 - **Platform staff** (`Admin:Emails`) still sign in with a one-time code sent by email ("BaytReel
   staff: sign in with an email code" under the form), as below, and can set a password under Your
-  account (no current one needed the first time) to use the password form instead. Codes go only to
+  account (no current one needed the first time) to use the password form instead. To sign in with no email
+  service at all, set `Admin:BootstrapPassword` (env `Admin__BootstrapPassword`, a secret; `azure-secrets.ps1` asks
+  for it): at API start `AdminPasswordBootstrap` gives it to every `Admin:Emails` address that has no password yet
+  (creating the account), audited, never replacing an existing password; change it under Your account, then remove
+  the setting. Codes go only to
   platform admins and the demo; any other address gets the same answer and no email.
 - *Earlier (Dec 2026 to Dec 7):* sign-in with a one-time code sent by **email** (decided Dec 2026: agencies trust a work email
   more than a WhatsApp number, and staff already share work addresses). The flow is the one ported

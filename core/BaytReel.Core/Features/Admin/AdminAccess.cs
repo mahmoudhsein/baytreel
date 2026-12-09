@@ -18,6 +18,12 @@ public sealed class AdminOptions
     public string[] Emails { get; set; } = [];
 
     /// <summary>
+    /// A first password for admins who have none yet, so they can sign in with email and password without any
+    /// email service. Applied at API start; never replaces an existing password. Remove it after the first sign-in.
+    /// </summary>
+    public string? BootstrapPassword { get; set; }
+
+    /// <summary>
     /// Transition from phone sign-in only (architecture §4.2): the numbers admins signed in with before. They
     /// count only for an account that has no email yet, so an admin's open session keeps /admin until they give
     /// their account an email; nobody can sign in by phone any more. Remove once every admin has moved.
