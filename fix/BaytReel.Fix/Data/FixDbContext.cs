@@ -24,8 +24,6 @@ public sealed class FixDbContext(DbContextOptions<FixDbContext> options, ITenant
 
     public DbSet<FixEngagement> Engagements => Set<FixEngagement>();
 
-    public DbSet<ListingAssignment> Assignments => Set<ListingAssignment>();
-
     public DbSet<ReviewPresence> Presence => Set<ReviewPresence>();
 
     public DbSet<AiReviewRun> AiReviewRuns => Set<AiReviewRun>();

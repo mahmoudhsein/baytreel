@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace BaytReel.Fix.Comments;
 
 /// <summary>
-/// A reviewer's note on a listing in the Fix review (architecture §5, "Assignment to a reviewer, comments"), for the
+/// A reviewer's note on a listing in the Fix review (architecture §5, "Comments"), for the
 /// team: "owner confirmed it is for rent, I called him". It never changes the listing or a decision.
 /// </summary>
 public class ListingComment : ITenantOwned

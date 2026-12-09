@@ -13,7 +13,7 @@ import { factRows } from '@/core/listings/listingFacts'
 import { formatPrice } from '@/core/listings/price'
 import FindingCard from './FindingCard.vue'
 import ListingComments from './ListingComments.vue'
-import ReviewAssignment from './ReviewAssignment.vue'
+import ReviewPresence from './ReviewPresence.vue'
 
 /**
  * The listing review (architecture §5, step 4): the listing as published beside each finding and
@@ -23,7 +23,6 @@ const { t, te, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-
 
 const listing = ref<ListingDetail | null>(null)
 const findings = ref<Finding[]>([])
@@ -139,8 +138,12 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           <span class="spacer"></span>
           <bdi v-if="price" class="price num" dir="auto">{{ price }}</bdi>
         </div>
-        <h2 class="title"><bdi>{{ listing.title || t('listings.untitled') }}</bdi></h2>
-        <p v-if="listing.location" class="muted small location"><bdi>{{ listing.location }}</bdi></p>
+        <h2 class="title">
+          <bdi>{{ listing.title || t('listings.untitled') }}</bdi>
+        </h2>
+        <p v-if="listing.location" class="muted small location">
+          <bdi>{{ listing.location }}</bdi>
+        </p>
         <dl class="facts">
           <div v-for="fact in facts" :key="fact.name" :class="{ 'is-empty': !fact.value }">
             <dt>{{ fact.label }}</dt>
@@ -183,7 +186,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
             t('fix.review.openCount', { n: openCount }, openCount)
           }}</span>
         </div>
-        <ReviewAssignment :listing-id="listing.id" />
+        <ReviewPresence :listing-id="listing.id" />
         <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
         <p v-if="!findings.length" class="muted">{{ t('listings.noFindings') }}</p>
         <FindingCard
@@ -265,7 +268,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
 .location {
   margin: -8px 0 0;
 }
-
 
 .description {
   display: -webkit-box;

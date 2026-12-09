@@ -728,82 +728,25 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=by-agent]').exists()).toBe(false)
   })
 
-  const assignment = (over: Record<string, unknown> = {}) => ({
-    listingId: 'l1',
-    assignedToUserId: null,
-    assignedToName: null,
-    assignedByName: null,
-    assignedAt: null,
-    reviewing: [],
-    candidates: [{ userId: 'u1', name: 'Rana Khoury' }],
-    ...over,
-  })
-
-  it('takes a free listing with one tap and shows who else has it open', async () => {
+  it('shows who else has the listing open on the review page', async () => {
     signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
     answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
-    answers['GET /api/fix/listings/l1/assignment'] = () => json(200, assignment())
     answers['POST /api/fix/listings/l1/presence'] = () =>
       json(200, [{ userId: 'u2', name: 'Maya Haddad' }])
-    answers['PUT /api/fix/listings/l1/assignment'] = () =>
-      json(200, assignment({ assignedToUserId: 'u1', assignedToName: 'Rana Khoury' }))
 
     const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
-    const box = () => wrapper.find('[data-test=assignment]')
-    expect((box().find('[data-test=assign-select]').element as HTMLSelectElement).value).toBe('')
-    expect(box().find('[data-test=reviewing]').text()).toBe('Maya Haddad has this listing open too')
-
-    await box().find('[data-test=take]').trigger('click')
-    await flushPromises()
-    expect(calls.find((c) => c.key === 'PUT /api/fix/listings/l1/assignment')?.body).toEqual({
-      userId: 'u1',
-    })
-    expect((box().find('[data-test=assign-select]').element as HTMLSelectElement).value).toBe('u1')
-    expect(box().find('[data-test=take]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=reviewing]').text()).toBe(
+      'Maya Haddad has this listing open too',
+    )
+    // Nothing to assign: there is no reviewer picker.
+    expect(wrapper.find('[data-test=assign-select]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=take]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('gives the listing to anyone on the team, or to nobody', async () => {
-    signIn('staff')
-    answers['GET /api/listings/l1'] = () => json(200, listing)
-    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
-    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
-    answers['GET /api/fix/listings/l1/assignment'] = () =>
-      json(
-        200,
-        assignment({
-          assignedToUserId: 'u2',
-          assignedToName: 'Maya Haddad',
-          candidates: [
-            { userId: 'u1', name: 'Rana Khoury' },
-            { userId: 'u2', name: 'Maya Haddad' },
-          ],
-        }),
-      )
-    answers['POST /api/fix/listings/l1/presence'] = () => json(200, [])
-    answers['PUT /api/fix/listings/l1/assignment'] = () => json(200, assignment())
-
-    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
-    const select = wrapper.find('[data-test=assign-select]')
-    expect((select.element as HTMLSelectElement).value).toBe('u2')
-    expect(select.findAll('option').map((o) => o.text())).toEqual([
-      'Not assigned',
-      'Me',
-      'Maya Haddad',
-    ])
-    expect(wrapper.find('[data-test=reviewing]').exists()).toBe(false)
-
-    await select.setValue('')
-    await flushPromises()
-    expect(calls.find((c) => c.key === 'PUT /api/fix/listings/l1/assignment')?.body).toEqual({
-      userId: null,
-    })
-    wrapper.unmount()
-  })
-
-  it('shows who has each queued listing, filters to mine, and who is reviewing', async () => {
+  it('shows who is reviewing in the queue and has no assignment filter', async () => {
     signIn('staff')
     const item = {
       listingId: 'l1',
@@ -816,12 +759,8 @@ describe('Fix review', () => {
     }
     answers['GET /api/fix/queue?page=1'] = () =>
       json(200, {
-        items: [
-          { ...item, assignedToUserId: 'u1', assignedToName: 'Rana Khoury' },
-          { ...item, listingId: 'l2', assignedToUserId: 'u2', assignedToName: 'Maya Haddad' },
-          { ...item, listingId: 'l3' },
-        ],
-        total: 3,
+        items: [item, { ...item, listingId: 'l2' }],
+        total: 2,
         page: 1,
         pageSize: 50,
         reviewing: [
@@ -829,20 +768,13 @@ describe('Fix review', () => {
           { userId: 'u3', name: 'Karim' },
         ],
       })
-    answers['GET /api/fix/queue?assigned=me&page=1'] = () =>
-      json(200, { items: [], total: 0, page: 1, pageSize: 50, reviewing: [] })
 
     const { wrapper } = await mountView(FixQueueView, '/fix/review/listings')
-    expect(wrapper.find('[data-test=queue-l1] [data-test=assignee]').text()).toBe('You')
-    expect(wrapper.find('[data-test=queue-l2] [data-test=assignee]').text()).toBe('Maya Haddad')
-    expect(wrapper.find('[data-test=queue-l3] [data-test=assignee]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=assigned]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=assignee]').exists()).toBe(false)
     expect(wrapper.find('[data-test=reviewing]').text()).toBe(
       'Maya Haddad, Karim are reviewing too',
     )
-
-    await wrapper.find('[data-test=assigned]').setValue('me')
-    await flushPromises()
-    expect(last()!.key).toBe('GET /api/fix/queue?assigned=me&page=1')
   })
 
   it('shows exported decisions as final', async () => {

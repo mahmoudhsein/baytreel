@@ -42,7 +42,7 @@ public static class FixModule
         app.MapVerificationEndpoints();
         app.MapReportEndpoints();
         app.MapCommentEndpoints();
-        app.MapAssignmentEndpoints();
+        app.MapPresenceEndpoints();
         app.MapEngagementEndpoints();
         return app;
     }

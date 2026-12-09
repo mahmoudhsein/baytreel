@@ -667,14 +667,7 @@
         "all": "All agents",
         "none": "No agent in REF"
       },
-      "assigned": {
-        "label": "Assigned",
-        "all": "Anyone",
-        "me": "Assigned to me",
-        "none": "Not assigned"
-      },
-      "reviewingToo": "{names} is reviewing too | {names} are reviewing too",
-      "assignedYou": "You"
+      "reviewingToo": "{names} is reviewing too | {names} are reviewing too"
     },
     "review": {
       "title": "Listing review",
@@ -963,13 +956,7 @@
       "delete": "Delete",
       "someone": "A team member"
     },
-    "assignment": {
-      "label": "Reviewer",
-      "nobody": "Not assigned",
-      "you": "Assigned to you",
-      "to": "Assigned to {name}",
-      "me": "Me",
-      "take": "Take it",
+    "presence": {
       "reviewing": "{names} has this listing open too | {names} have this listing open too",
       "separator": ", "
     },

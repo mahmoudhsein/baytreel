@@ -89,6 +89,7 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   lockout after 5 wrong passwords; no email reset: the admin gives a temporary password). Platform admins still sign
   in with an emailed code. The admin renames and removes users (`/api/admin/agencies/{id}/users`), replaces the code
   and sets the user limit (`agencies.max_users`; a sign-up past it is refused); there is no team page on the agency side.
+- Listings are not assigned to reviewers: with one role anyone reviews any listing (the Fix queue's "agent" is the owner agent from the REF, not an assignee).
 - Another agency's resource answers 404, not 403.
 - Object storage keys start with `agencies/{agencyId}/`.
 - Never commit secrets. Agency WhatsApp tokens are stored encrypted (Data Protection).
