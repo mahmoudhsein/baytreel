@@ -275,4 +275,58 @@ public sealed class AiReviewTests(ApiFixture fixture)
         // A different monthly figure is still reported.
         Assert.Single(Check(Rent("Rent: 2,800$ per month"), "Rent: 2,800$ per month", "2800"));
     }
+
+    private static List<AiFindingDraft> Review(string description, string field, string quote, string value, long? size = 555, string? location = "Broumana", string type = "mismatch")
+    {
+        var vertical = new BaytReel.Core.Verticals.RealEstate.RealEstateVertical();
+        var listing = new Listing
+        {
+            Id = Guid.NewGuid(), Vertical = vertical.Id, Category = "Apartment", ContentHash = "x", DealType = "sale", PriceAmount = 250_000,
+            Title = "Apartment for sale", Description = description, Location = location,
+            Attributes = size is { } s ? new() { ["size_sqm"] = JsonSerializer.SerializeToElement(s) } : [],
+        };
+        return ListingReviewRules.Check(listing, new ListingReviewAnswer([new ListingIssue(type, field, quote, value)]), vertical, new HashSet<string>());
+    }
+
+    [Fact]
+    public void ASize_IsAFixWhenTheTextProvesIt_AndACheckWithNoNumberWhenATerraceOrGardenIsNamed()
+    {
+        var clear = Assert.Single(Review("An apartment of 700 sqm, bright.", "attributes.size_sqm", "700 sqm", "700"));
+        Assert.Equal((FindingKind.Likely, "700"), (clear.Kind, clear.SuggestedValue));
+
+        // 220 sqm apartment, 200 sqm basement, 400 sqm garden: the field (555) may be the total, so nobody guesses a number.
+        var ambiguous = Assert.Single(Review("A 220 sqm apartment with an additional 200 sqm basement and a 400 sqm garden.", "attributes.size_sqm", "220 sqm", "220"));
+        Assert.Equal((FindingKind.Verify, (string?)null, "555"), (ambiguous.Kind, ambiguous.SuggestedValue, ambiguous.CurrentValue));
+    }
+
+    [Fact]
+    public void RoundingAndSpellingVariantsTheSiteUses_AreNotReported()
+    {
+        // 6,461 against 6,462 m² is rounding; 1,106 against 1,100 too.
+        Assert.Empty(Review("Land of 6462 sqm.", "attributes.size_sqm", "6462 sqm", "6462", size: 6461));
+        Assert.Empty(Review("A flat of 1100 sqm.", "attributes.size_sqm", "1100 sqm", "1100", size: 1106));
+        Assert.Single(Review("A flat of 1200 sqm.", "attributes.size_sqm", "1200 sqm", "1200", size: 1106));
+        // The site spells the place both ways.
+        Assert.Empty(Review("Located in Broummana, high above the sea.", "location", "Broummana", "Broummana"));
+        Assert.Single(Review("Located in Antelias, close to the sea.", "location", "Antelias", "Antelias"));
+    }
+
+    [Fact]
+    public async Task TheQueue_FiltersByWhatToDo_FixOrCheck()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (listing, _, _) = await _factory.SeedFixAsync(agency.Id, "AF1");
+
+        // The title finding has a value to apply (fix); the outdated one needs a person (check).
+        var fix = await agency.Owner.GetFromJsonAsync<BaytReel.Fix.Proposals.QueuePage>("/api/fix/queue?action=fix&code=title_format", JsonDefaults.Options);
+        var check = await agency.Owner.GetFromJsonAsync<BaytReel.Fix.Proposals.QueuePage>("/api/fix/queue?action=check&code=title_format", JsonDefaults.Options);
+        var checkOutdated = await agency.Owner.GetFromJsonAsync<BaytReel.Fix.Proposals.QueuePage>("/api/fix/queue?action=check&code=possibly_outdated", JsonDefaults.Options);
+        var fixOutdated = await agency.Owner.GetFromJsonAsync<BaytReel.Fix.Proposals.QueuePage>("/api/fix/queue?action=fix&code=possibly_outdated", JsonDefaults.Options);
+
+        Assert.Equal([listing], fix!.Items.Select(i => i.ListingId));
+        Assert.Empty(check!.Items);
+        Assert.Equal([listing], checkOutdated!.Items.Select(i => i.ListingId));
+        Assert.Empty(fixOutdated!.Items);
+        await (await agency.Owner.GetAsync("/api/fix/queue?action=sure")).AssertValidationErrorAsync("action", ValidationCodes.Unsupported);
+    }
 }

@@ -15,6 +15,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatNumber, formatUsd } from '@/core/format'
 import FindingTags from '@/core/listings/FindingTags.vue'
+import { findingAction } from '@/core/listings/findings'
 import { useAuthStore } from '@/core/stores/auth'
 import FindingCard from './FindingCard.vue'
 
@@ -158,7 +159,7 @@ const n = (value: number) => formatNumber(value, locale.value)
     <header class="card head">
       <div class="row wrap">
         <h2>{{ checkName }}</h2>
-        <FindingTags v-if="current" :kind="current.kind" :severity="current.severity" />
+        <FindingTags v-if="current" :action="findingAction(current)" :severity="current.severity" />
         <span class="spacer"></span>
         <span v-if="total > 0" class="small muted num" data-test="position">
           {{ t('fix.group.position', { n: n(Math.min(index + 1, total)), total: n(total) }) }}

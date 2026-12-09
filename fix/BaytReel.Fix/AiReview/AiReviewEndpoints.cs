@@ -1,4 +1,5 @@
 using BaytReel.Core.Audit;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
@@ -36,8 +37,8 @@ public sealed record AiReviewRunResponse(
 public sealed record AiReviewOverview(AiReviewRunResponse? Latest);
 
 /// <summary>
-/// The AI review (architecture §4.8, check 2): staff start it, for all active listings or a sample; everyone in
-/// the agency sees how it's going. What it finds shows in the review queue as <c>likely</c> findings.
+/// The Run (architecture §4.8): one action for staff that runs the rule checks and the AI review together, for all
+/// active listings or a sample; everyone in the agency sees how it's going. What both find is one list of findings.
 /// </summary>
 public static class AiReviewEndpoints
 {
@@ -99,6 +100,9 @@ public static class AiReviewEndpoints
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
         fix.AiReviewRuns.Add(run);
         await fix.SaveChangesAsync(cancellationToken);
+        // One Run: the rule checks and the AI review start together; staff never choose between them. The AI's answers
+        // come hours later and are kept only for fields the rules did not already raise (CollectAiReviewHandler).
+        await queue.EnqueueAsync(new CheckListings(), new EnqueueOptions { IdempotencyKey = $"fix-run-checks-{run.Id:N}" }, cancellationToken);
         await queue.EnqueueAsync(new SubmitAiReview(run.Id), new EnqueueOptions { IdempotencyKey = $"fix-ai-review-{run.Id:N}" }, cancellationToken);
         audit.Record(core, "fix.ai_review_started", "fix_ai_review_run", run.Id.ToString(), after: new { run.Limit });
         await core.SaveChangesAsync(cancellationToken);

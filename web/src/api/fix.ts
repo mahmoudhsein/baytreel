@@ -38,10 +38,10 @@ export interface QueuePage {
 export const NO_AGENT = '_none'
 
 export interface QueueQuery {
-  kind?: FindingKind
+  /** "fix": there is a value to apply; "check": a person has to look. */
+  action?: 'fix' | 'check'
   severity?: FindingSeverity
   code?: string
-  aiReviewed?: boolean
   agent?: string
   page?: number
 }
@@ -205,12 +205,15 @@ export const decideDuplicates = (
 export const undoDuplicates = (key: string) =>
   deleteJson(`/api/fix/duplicates/${encodeURIComponent(key)}/decision`)
 
-export type AiReviewStatus = 'queued' | 'submitted' | 'done' | 'failed'
+export type RunStatus = 'queued' | 'submitted' | 'done' | 'failed'
 
-/** One AI review of the agency's listings: sent as a batch, collected when the AI has answered. */
-export interface AiReviewRun {
+/**
+ * One Run over the agency's listings: the checks run at once; the second reading is sent as a batch and collected
+ * when it is back. Staff see one run, never two steps.
+ */
+export interface CheckRun {
   id: string
-  status: AiReviewStatus
+  status: RunStatus
   limit: number | null
   listings: number
   unchanged: number
@@ -223,10 +226,11 @@ export interface AiReviewRun {
   completedAt: string | null
 }
 
-export const getAiReview = () => getJson<{ latest: AiReviewRun | null }>('/api/fix/ai-review')
+export const getRun = () => getJson<{ latest: CheckRun | null }>('/api/fix/ai-review')
 
-export const startAiReview = (limit: number | null) =>
-  postJson<AiReviewRun>('/api/fix/ai-review', { limit })
+/** Starts the Run for every listing that changed (or a sample when a limit is given). */
+export const startRun = (limit: number | null = null) =>
+  postJson<CheckRun>('/api/fix/ai-review', { limit })
 
 export type BulkMode = 'allowed' | 'after_sample' | 'never'
 

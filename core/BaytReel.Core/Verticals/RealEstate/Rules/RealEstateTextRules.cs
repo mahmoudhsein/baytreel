@@ -130,7 +130,7 @@ public sealed partial class KnownTypoRule : IListingRule
 {
     public string Code => "known_typo";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
@@ -151,7 +151,35 @@ public sealed partial class KnownTypoRule : IListingRule
         ("dublex", "duplex"), ("triblex", "triplex"), ("sqaure", "square"), ("metters", "meters"),
         ("jaccuzi", "jacuzzi"), ("jacuzy", "jacuzzi"), ("wardrob", "wardrobe"), (@"heigh\s+ceilings?", "high ceiling"),
         ("neighbourhod", "neighbourhood"), ("neighborhod", "neighborhood"), ("privte", "private"), ("parkng", "parking"),
+        // Letter swaps and slips agencies repeat (found by reading real listings), and common Arabic title mistakes.
+        ("apartmnet", "apartment"), ("apratment", "apartment"), ("aparttment", "apartment"), ("apartement", "apartment"),
+        ("penthose", "penthouse"), ("pentouse", "penthouse"), ("bedrrom", "bedroom"), ("duplx", "duplex"),
+        ("متب", "مكتب"), ("مكتبب", "مكتب"), ("للايحار", "للايجار"), ("للبيغ", "للبيع"),
     ];
+
+    /// <summary>Words a listing uses; a Latin word that is one of these with two neighbouring letters swapped ("apartmnet") is a typo.</summary>
+    private static readonly string[] Expected =
+    [
+        "apartment", "apartments", "bedroom", "bedrooms", "bathroom", "bathrooms", "kitchen", "balcony", "terrace", "elevator",
+        "generator", "reception", "luxurious", "spacious", "furnished", "mountain", "commission", "duplex", "triplex", "penthouse",
+        "penthouses", "parking", "building", "location", "residential", "apartments", "construction", "renovated", "available",
+        "payment", "ceiling", "ceilings", "security", "storage", "garden", "fireplace", "bathtub", "entrance", "playground",
+    ];
+
+    [GeneratedRegex(@"\b[A-Za-z]{7,}\b")]
+    private static partial Regex LatinWord();
+
+    /// <summary>True when the two words differ only in two neighbouring letters.</summary>
+    private static bool Swapped(string a, string b)
+    {
+        var i = 0;
+        while (i < a.Length && a[i] == b[i])
+        {
+            i++;
+        }
+
+        return i < a.Length - 1 && a[i] == b[i + 1] && a[i + 1] == b[i] && string.CompareOrdinal(a, i + 2, b, i + 2, a.Length) == 0;
+    }
 
     private static readonly Regex Pattern = new(
         @"\b(?:" + string.Join("|", Words.Select((w, i) => $"(?<w{i}>{w.Wrong})")) + @")\b",
@@ -172,6 +200,23 @@ public sealed partial class KnownTypoRule : IListingRule
                 }
 
                 yield return TextParts.Replace(FindingKind.Confirmed, field, match.Value, TextParts.SameCase(match.Value, right));
+            }
+
+            // Not on the list: two neighbouring letters swapped in a word the listing is expected to use. Only swaps count:
+            // a word one letter away may be another real word ("vocation").
+            var listed = Pattern.Matches(text).Select(m => m.Value.ToLowerInvariant()).ToHashSet();
+            foreach (var word in LatinWord().Matches(text).Select(m => m.Value).DistinctBy(w => w.ToLowerInvariant()).Take(20))
+            {
+                var lower = word.ToLowerInvariant();
+                if (listed.Contains(lower) || Expected.Contains(lower))
+                {
+                    continue;
+                }
+
+                if (Expected.FirstOrDefault(d => d.Length == lower.Length && Swapped(d, lower)) is { } right)
+                {
+                    yield return TextParts.Replace(FindingKind.Confirmed, field, word, TextParts.SameCase(word, right));
+                }
             }
         }
     }

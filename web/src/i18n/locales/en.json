@@ -23,7 +23,7 @@
     "nothingWaiting": "Nothing is waiting for you right now.",
     "tasks": {
       "review": "{n} findings to review | {n} finding to review | {n} findings to review",
-      "reviewDetail": "On {listings} listings · {confirmed} confirmed",
+      "reviewDetail": "On {listings} listings",
       "export": "{n} approved fixes to export | {n} approved fix to export | {n} approved fixes to export",
       "exportDetail": "Download the file and apply it on the website."
     },
@@ -65,7 +65,7 @@
     "confirm_name_mismatch": "Type the agency's name exactly to delete it.",
     "agency_busy": "A job of this agency is running. Try again when it has finished.",
     "agency_required": "Open an agency first: this page belongs to an agency.",
-    "ai_review_running": "An AI review is already running.",
+    "ai_review_running": "A check is already running.",
     "email_taken": "Another account already signs in with this email.",
     "email_already_set": "This person already signs in with an email.",
     "engagement_open": "This agency already has a cleanup in progress. Close or cancel it first.",
@@ -379,7 +379,7 @@
       "tabs": {
         "brand": "Brand",
         "contacts": "Contacts",
-        "rules": "Listing rules"
+        "rules": "Listing settings"
       },
       "hasErrors": "This tab has errors",
       "nameEn": "Name in English",
@@ -540,11 +540,6 @@
     }
   },
   "findings": {
-    "kinds": {
-      "confirmed": "Confirmed",
-      "likely": "Likely",
-      "verify": "Verify"
-    },
     "severities": {
       "serious": "Serious",
       "missing": "Missing",
@@ -592,7 +587,17 @@
       "language_mismatch_price": "The English text says ${en}, the Arabic text says ${ar}.",
       "photo_label": "{count} photos are labelled “{caption}”, which says nothing about them.",
       "shared_cover_photo_banner": "The cover photo looks like a banner or a logo, not the property.",
-      "cover_suggestion": "Photo {position} is suggested as the cover."
+      "cover_suggestion": "Photo {position} is suggested as the cover.",
+      "area_vs_text": "The text says {text} m², but the size field says {field} m².",
+      "counts_vs_text_bedrooms": "The text says {text} bedrooms, but the field says {field}.",
+      "counts_vs_text_bathrooms": "The text says {text} bathrooms, but the field says {field}.",
+      "location_vs_title": "The title says “{place}”, but the location field says {location}.",
+      "type_vs_title": "The title says {title}, but the type field says {type}.",
+      "price_vs_text": "The text says ${text}, but the price field says ${field}."
+    },
+    "actions": {
+      "fix": "Fix",
+      "check": "Check"
     }
   },
   "fix": {
@@ -619,7 +624,13 @@
       "vague_location": "Vague area (“Other in …”)",
       "starting_price": "Starting price shown as the price",
       "language_mismatch": "English and Arabic disagree",
-      "photo_label": "Photo labels say nothing"
+      "photo_label": "Photo labels say nothing",
+      "area_vs_text": "Size differs from the text",
+      "counts_vs_text": "Rooms differ from the text",
+      "location_vs_title": "Location differs from the title",
+      "type_vs_title": "Type differs from the title",
+      "price_vs_text": "Price differs from the text",
+      "detail_in_text": "Detail only in the text"
     },
     "queue": {
       "title": "Review",
@@ -627,7 +638,6 @@
       "listings": "listings",
       "openFindings": "Open findings",
       "hint": "Worst first: listings with serious problems come before missing details and polish. Nothing changes on the website until the agency applies the export.",
-      "kind": "Kind",
       "severity": "Severity",
       "check": "Check",
       "allSeverities": "All severities",
@@ -639,14 +649,9 @@
       "countSerious": "{n} serious",
       "countMissing": "{n} missing",
       "countPolish": "{n} polish",
-      "kindHint": {
-        "confirmed": "A rule proves these, so the suggestion can usually be approved as is.",
-        "likely": "The checks suspect these. Look at each one before deciding.",
-        "verify": "The system can't know the answer. Someone has to check, for example with the owner."
-      },
       "bulk": {
-        "title": "{n} confirmed “{check}” fixes match",
-        "body": "A rule proves each one. Approving them all records the suggested values for the export; nothing changes on the website yet.",
+        "title": "{n} certain “{check}” fixes match",
+        "body": "Each one is certain. Approving them all records the suggested values for the export; nothing changes on the website yet.",
         "approveAll": "Approve all {n}",
         "confirm": "Approve {n} fixes?",
         "confirmYes": "Yes, approve {n}",
@@ -655,30 +660,19 @@
         "undone": "Bulk approval undone."
       },
       "duplicatesLink": "Possible duplicates: {n} to compare",
-      "aiReviewed": {
-        "label": "AI review",
-        "all": "AI reviewed or not",
-        "yes": "AI reviewed",
-        "no": "Not AI reviewed yet",
-        "tag": "AI reviewed"
-      },
       "agent": {
         "label": "Agent",
         "all": "All agents",
         "none": "No agent in REF"
       },
-      "reviewingToo": "{names} is reviewing too | {names} are reviewing too"
+      "reviewingToo": "{names} is reviewing too | {names} are reviewing too",
+      "action": "What to do"
     },
     "review": {
       "title": "Listing review",
       "backToQueue": "Review queue",
       "findings": "Findings",
       "openCount": "Nothing left to decide | 1 left to decide | {n} left to decide",
-      "kindWhy": {
-        "confirmed": "A rule proves this.",
-        "likely": "Suspected. Check before approving.",
-        "verify": "Someone needs to check this. BaytReel never marks a listing sold or removed."
-      },
       "now": "Now",
       "proposed": "Proposed",
       "edited": "Your edit",
@@ -711,9 +705,10 @@
       "choose": "Choose…",
       "priceHint": "Whole US dollars, for example 450000.",
       "numberHint": "A whole number.",
-      "followUpOnly": "There is no value to change here. Approving adds it to the export as a line to check and follow up; Reject if it is fine as it is.",
       "removeText": "Remove this text",
-      "inField": "In {field}"
+      "inField": "In {field}",
+      "fix": "Fix",
+      "checkWhy": "Someone needs to look at this one. BaytReel doesn’t guess a value, and never marks a listing sold or removed."
     },
     "exports": {
       "title": "Export",
@@ -746,26 +741,6 @@
       "perAgent": "one file per agent",
       "live": "{n} live on the site",
       "downloadAs": "Download {format}"
-    },
-    "aiReview": {
-      "title": "AI review",
-      "body": "The AI reads each listing’s title, fields and description together. It points out fields the text contradicts, details the text gives that the fields lack, and spelling mistakes in titles. Everything it finds is a suggestion you review.",
-      "limit": "How many listings",
-      "limitAll": "All",
-      "start": "Start AI review",
-      "queued": "Getting the listings ready…",
-      "submitted": "{n} listings sent to the AI. Results usually arrive within an hour, and at the latest within a day.",
-      "done": "Last review {date}: {n} listings checked, {raised} new findings.",
-      "unchanged": "{n} listings were skipped because they haven’t changed since their last review.",
-      "noAnswer": "{n} listings got no answer; they’re tried again next time.",
-      "failed": "The last review stopped: {reason}",
-      "never": "No AI review yet.",
-      "reasons": {
-        "ai_budget_exceeded": "the monthly AI budget is used up.",
-        "ai_unavailable": "the AI couldn’t be reached.",
-        "batch_expired": "the AI didn’t answer in time.",
-        "other": "something went wrong."
-      }
     },
     "duplicates": {
       "title": "Possible duplicates",
@@ -800,9 +775,9 @@
       "duplicate_ref": "The same REF on more than one listing.",
       "shared_cover_photo": "The cover is a banner or a photo many listings share, not the property.",
       "possibly_outdated": "Listed a long time ago and still online. Is it still available?",
-      "ai_mismatch": "The AI read the text and found that it disagrees with a field.",
+      "ai_mismatch": "The text disagrees with a field.",
       "ai_missing_detail": "The text states a detail whose field is empty.",
-      "ai_typo": "Spelling mistakes the AI found in titles.",
+      "ai_typo": "Spelling mistakes in titles.",
       "ai_rent_period": "The rent doesn't say per month or per year.",
       "near_duplicate": "Listings that look like the same property.",
       "size_format": "Size written as 200sqm, 200 SQM, 160 sq.m… instead of m².",
@@ -812,7 +787,13 @@
       "vague_location": "“Other in …” instead of the real area.",
       "starting_price": "The text gives a starting price, but the price reads as this unit's.",
       "language_mismatch": "The English and Arabic texts give different numbers.",
-      "photo_label": "Labels like “GREAT” on every photo. Search engines and screen readers read them."
+      "photo_label": "Labels like “GREAT” on every photo. Search engines and screen readers read them.",
+      "area_vs_text": "The size field and the area the text states are not the same.",
+      "counts_vs_text": "Bedrooms or bathrooms in the text differ from the fields.",
+      "location_vs_title": "The area named in the title is not the location field.",
+      "type_vs_title": "The title names another kind of property than the type field.",
+      "price_vs_text": "The price the text states is not the price field.",
+      "detail_in_text": "The text states a detail whose field is empty."
     },
     "overview": {
       "eyebrow": "Catalogue health",
@@ -828,11 +809,6 @@
       "edited": "{n} edited",
       "rejected": "{n} kept as they are",
       "exported": "{n} exported",
-      "tabs": {
-        "confirmed": "Sure fixes",
-        "likely": "Likely fixes",
-        "verify": "Needs checking"
-      },
       "changesLeft": "No changes left | 1 change left | {n} changes left",
       "groups": "1 issue group | {n} issue groups",
       "inListings": "in 1 listing | in {n} listings",
@@ -840,7 +816,7 @@
       "reviewOne": "Review one by one",
       "seeListings": "See the listings",
       "approveAll": "Approve all {n}",
-      "confirmSure": "Approve all {n}? A rule proves each one, and you can undo it until the export.",
+      "confirmSure": "Approve all {n}? Each one is certain, and you can undo it until the export.",
       "confirmLikely": "Approve the other {n}? Your team approved {approved} of {decided} one by one.",
       "confirmYes": "Yes, approve {n}",
       "unlockHint": "Decide {left} more one by one to approve the rest at once.",
@@ -848,10 +824,12 @@
       "sampleLow": "Too many in the sample were edited or rejected, so these stay one by one.",
       "oneByOne": "A person decides each one.",
       "bulkDone": "{n} approved.",
-      "emptyTab": "Nothing here. Every finding of this kind has a decision.",
       "allDone": "Nothing left to review. Every finding has a decision.",
       "allListings": "All listings to review",
-      "tabsLabel": "How sure the checks are"
+      "listTitle": "What needs work",
+      "onlySmallNotes": "Only small notes are left, below.",
+      "smallNotes": "Small notes: {n} to look at | Small notes: {n} to look at",
+      "smallNotesHint": "Style, spelling and contact details in the text. They don’t change what a listing says, so they sit here out of the way."
     },
     "recent": {
       "title": "Review history",
@@ -1011,6 +989,24 @@
         "done": "done",
         "now": "current step",
         "todo": "to do"
+      }
+    },
+    "run": {
+      "title": "Check my listings",
+      "body": "One button reads every listing that changed and adds what it finds to the review list: details that disagree with the text, missing details and spelling. Everything it finds is a suggestion you decide on.",
+      "start": "Check listings",
+      "queued": "Getting the listings ready…",
+      "submitted": "{n} listings are being read. The first findings are already in the list; the rest arrive within a few hours, at the latest within a day.",
+      "done": "Last check {date}: {n} listings read, {raised} new findings.",
+      "unchanged": "{n} listings were skipped because they haven’t changed since their last check.",
+      "noAnswer": "{n} listings got no answer; they’re tried again next time.",
+      "failed": "The last check stopped: {reason}",
+      "never": "No check yet.",
+      "reasons": {
+        "ai_budget_exceeded": "this month’s limit is used up.",
+        "ai_unavailable": "the second reading couldn’t be reached.",
+        "batch_expired": "the answer didn’t arrive in time.",
+        "other": "something went wrong."
       }
     }
   },

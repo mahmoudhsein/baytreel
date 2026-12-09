@@ -18,7 +18,7 @@ public static class ListingReviewTask
 {
     public const string Name = "fix.check_listing";
 
-    public const string PromptVersion = "v1";
+    public const string PromptVersion = "v2";
 
     /// <summary>The fields a review may talk about besides the vertical's attributes (as findings name them).</summary>
     public static readonly string[] CoreFields = ["title", "deal_type", "category", "price_amount", "location"];
@@ -38,6 +38,9 @@ public static class ListingReviewTask
         For every issue, "quote" is the exact words copied from the title or description that show it (a few words,
         not the whole text). "field" is one of the field names in the "fields" block. Numbers in suggestedValue are
         plain (250, not "250 m²"); a deal type or a choice is one of the values listed for it.
+        Ignore size or price differences under 2% (rounding). When the text also mentions a terrace, garden, basement,
+        roof or a total area, don't report the size at all: the field may measure something else. Don't report a
+        spelling of a place or word the site itself uses in more than one way.
         Don't report anything already listed in the "already_reported" block, problems you only suspect, prices that
         merely look high or low, or anything about agents, owners or contact details. When nothing is wrong, return no
         issues. Most listings have none or one or two.

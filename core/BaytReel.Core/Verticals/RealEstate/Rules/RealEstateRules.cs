@@ -622,5 +622,6 @@ public static class RealEstateRules
         new NearDuplicateRule(Re.Vertical),
         new SizeFormatRule(), new KnownTypoRule(), new ContactInTextRule(), new DetailsContradictRule(), new VagueLocationRule(),
         new StartingPriceRule(), new LanguageMismatchRule(), new PhotoLabelRule(),
+        new AreaVsTextRule(), new CountsVsTextRule(), new LocationVsTitleRule(), new TypeVsTitleRule(), new PriceVsTextRule(), new DetailsOnlyInTextRule(),
     ];
 }

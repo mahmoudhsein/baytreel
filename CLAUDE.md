@@ -157,6 +157,13 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
 - Findings carry a kind: `confirmed` (rule proves it), `likely` (AI or statistics suspect it),
   `verify` (a person must check; no suggested value). Only `confirmed` findings can be bulk-approved,
   and nothing is ever marked sold or removed by a check.
+- Staff see one findings list, never two engines: one Run button runs the rule checks and the AI review
+  together; every finding is shown as its label text plus a short plain reason, with one of two actions,
+  **Fix** (a suggested value exists) or **Check** (a person looks; no pre-filled guess). No badge, tab, filter or
+  text on a staff screen says "AI" or "rules", or shows `kind`/`source`. The AI never raises a finding for a
+  listing field a rule already covered, ignores 1-2% differences, gives no size when a terrace, garden or
+  basement is named, and skips spelling variants the site itself uses. When the AI keeps raising the same
+  kind of problem, turn it into a rule (`RealEstateCrossChecks.cs`).
 - A task is an `AiTask<T>` (name, prompt version, instructions, schema, urgency); untrusted content
   goes in `AiRequest.Data`, never in the instructions. Model per task and prices per model are
   configuration (`Ai:*`); a model without a price is refused.

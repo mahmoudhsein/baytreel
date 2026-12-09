@@ -1,21 +1,22 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import type { FindingKind, FindingSeverity } from '@/api/listings'
+import type { FindingSeverity } from '@/api/listings'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
+import type { FindingAction } from './findings'
 
 /**
- * How sure a check is (kind) and how much it matters (severity), drawn as in the product design:
- * confirmed is solid, likely is amber, verify is an outline; severity is one to three bars.
+ * What to do about a finding (action) and how much it matters (severity), drawn as in the product design:
+ * Fix is solid, Check is an outline; severity is one to three bars. Nothing says which check found it.
  */
-defineProps<{ kind: FindingKind; severity: FindingSeverity }>()
+defineProps<{ action: FindingAction; severity: FindingSeverity }>()
 const { t } = useI18n()
-const kindIcon: Record<FindingKind, IconName> = { confirmed: 'check', likely: 'eye', verify: 'search' }
+const actionIcon: Record<FindingAction, IconName> = { fix: 'check', check: 'search' }
 </script>
 
 <template>
   <span class="tags">
-    <span class="kind" :class="kind" :data-test="`kind-${kind}`"
-      ><AppIcon :name="kindIcon[kind]" small />{{ t(`findings.kinds.${kind}`) }}</span
+    <span class="kind" :class="action" :data-test="`action-${action}`"
+      ><AppIcon :name="actionIcon[action]" small />{{ t(`findings.actions.${action}`) }}</span
     >
     <span class="sev" :class="severity"
       ><i aria-hidden="true"><b></b><b></b><b></b></i
@@ -44,18 +45,12 @@ const kindIcon: Record<FindingKind, IconName> = { confirmed: 'check', likely: 'e
   white-space: nowrap;
 }
 
-.kind.confirmed {
+.kind.fix {
   background: var(--sea-strong);
   color: var(--on-sea);
 }
 
-.kind.likely {
-  background: var(--amber-tint);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 45%, transparent);
-  color: var(--amber);
-}
-
-.kind.verify {
+.kind.check {
   box-shadow: inset 0 0 0 1.5px var(--slate);
   color: var(--slate);
 }

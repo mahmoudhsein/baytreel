@@ -5,7 +5,7 @@ import type { IssueGroup } from '@/api/fix'
 import type { Finding } from '@/api/listings'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
-import { fieldLabel, findingMessage, isPart } from '@/core/listings/findings'
+import { fieldLabel, findingAction, findingMessage, isPart } from '@/core/listings/findings'
 import FindingTags from '@/core/listings/FindingTags.vue'
 
 /**
@@ -68,16 +68,17 @@ const message = computed(() =>
 const bulk = computed(() => props.group.bulk)
 const sampleLeft = computed(() => Math.max(0, bulk.value.sampleNeeded - bulk.value.sampleDecided))
 const canApproveAll = computed(() => props.canBulk && bulk.value.unlocked && bulk.value.count > 0)
-const icon = computed(() =>
-  props.group.kind === 'confirmed' ? 'check' : props.group.kind === 'likely' ? 'eye' : 'search',
+const action = computed(() =>
+  findingAction({ kind: props.group.kind, suggestedValue: props.group.example.suggestedValue }),
 )
+const icon = computed(() => (action.value === 'fix' ? 'check' : 'search'))
 const n = (value: number) => formatNumber(value, locale.value)
 </script>
 
 <template>
   <article class="card group" :data-test="`group-${group.kind}-${group.checkCode}`">
     <header class="row head">
-      <span :class="['icon', group.kind]"><AppIcon :name="icon" small /></span>
+      <span :class="['icon', action]"><AppIcon :name="icon" small /></span>
       <div class="titles">
         <h4>{{ name }}</h4>
         <p v-if="about" class="muted small">{{ about }}</p>
@@ -105,12 +106,12 @@ const n = (value: number) => formatNumber(value, locale.value)
 
     <footer class="row wrap foot">
       <span class="small muted">
-        <FindingTags :kind="group.kind" :severity="group.severity" />
+        <FindingTags :action="action" :severity="group.severity" />
         {{ t('fix.overview.inListings', { n: n(group.listings) }, group.listings) }}
       </span>
       <span class="spacer"></span>
       <RouterLink
-        :to="{ name: 'fix-listings', query: { kind: group.kind, code: group.checkCode } }"
+        :to="{ name: 'fix-listings', query: { action, code: group.checkCode } }"
         class="btn btn-small btn-ghost"
         :data-test="`see-${group.checkCode}`"
       >
@@ -214,12 +215,7 @@ const n = (value: number) => formatNumber(value, locale.value)
   color: var(--sea);
 }
 
-.icon.likely {
-  background: var(--amber-tint);
-  color: var(--amber);
-}
-
-.icon.verify {
+.icon.check {
   background: var(--slate-tint);
   color: var(--slate);
 }
