@@ -93,8 +93,8 @@ export const useAuthStore = defineStore('auth', () => {
   })
 
   /**
-   * The agency the app works in: the support view being shown, otherwise the agency the user chose
-   * (choose-agency screen or the switcher), otherwise their first.
+   * The agency the app works in: the support view being shown, otherwise the user's own agency
+   * (each user belongs to exactly one).
    */
   const currentAgency = computed<CurrentAgency | null>(() => {
     const view = impersonation.value
@@ -104,11 +104,6 @@ export const useAuthStore = defineStore('auth', () => {
     return chosen ? { id: chosen.id, name: chosen.name, role: chosen.role, readOnly: false } : null
   })
 
-  /** Members of more than one agency pick one after signing in, unless they already chose one. */
-  const needsAgencyChoice = computed(() => {
-    const agencies = me.value?.agencies ?? []
-    return agencies.length > 1 && !agencies.some((a) => a.id === selectedAgencyId.value)
-  })
   /**
    * An agency's users are all equal (staff): they sync, review, approve, export and share. Only a platform admin's
    * support view reads without writing.
@@ -185,7 +180,6 @@ export const useAuthStore = defineStore('auth', () => {
     impersonations,
     impersonation,
     currentAgency,
-    needsAgencyChoice,
     canReview,
     selectAgency,
     addImpersonation,

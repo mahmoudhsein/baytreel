@@ -74,20 +74,13 @@ function showError(error: unknown) {
   if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(error)
 }
 
-/** Signed in: members of several agencies choose one first, then everyone goes where they were heading. */
+/** Signed in: everyone goes where they were heading, into their own agency. */
 async function finish(response: VerifyOtpResponse) {
   auth.signIn(response)
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
   const isInternal = redirect.startsWith('/') && !redirect.startsWith('//')
   const target = isInternal ? redirect : '/'
-  if (auth.needsAgencyChoice) {
-    await router.replace({
-      name: 'choose-agency',
-      query: target === '/' ? {} : { redirect: target },
-    })
-  } else {
-    await router.replace(target)
-  }
+  await router.replace(target)
 }
 
 function required(values: Record<string, string>): boolean {
@@ -132,6 +125,7 @@ async function submitSignUp() {
     const own: Record<string, string> = {
       email_taken: 'signUp.emailTaken',
       already_member: 'signUp.alreadyMember',
+      belongs_to_another_agency: 'signUp.otherAgency',
       user_limit_reached: 'signUp.full',
     }
     const code = error instanceof ApiError ? error.errorCode : null

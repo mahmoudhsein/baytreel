@@ -28,7 +28,6 @@
       "exportDetail": "Download the file and apply it on the website."
     },
     "listingsDetail": "Active on the agency's sources",
-    "otherAgencies": "Your other agencies",
     "noAgency": "Your agency isn't set up on BaytReel yet. We'll let you know on WhatsApp when it is.",
     "adminHint": "Agencies, listing sources, jobs and AI usage"
   },
@@ -151,8 +150,9 @@
     "passwordHint": "At least 10 characters.",
     "submit": "Create account",
     "haveAccount": "Already have an account?",
-    "emailTaken": "This email already has a BaytReel account. Sign in with its password, or use the same password here to join this agency too.",
+    "emailTaken": "This email already has a BaytReel account. Ask BaytReel for a temporary password if you forgot it.",
     "alreadyMember": "You already belong to this agency. Sign in instead.",
+    "otherAgency": "This account already belongs to another agency. Each person belongs to one agency.",
     "full": "Your agency has used all its places. Ask BaytReel or your manager to free one."
   },
   "admin": {
@@ -1026,12 +1026,6 @@
         "todo": "to do"
       }
     }
-  },
-  "chooseAgency": {
-    "title": "Choose an agency",
-    "subtitle": "You work with more than one agency. Pick the one to open; you can switch later.",
-    "admin": "BaytReel admin",
-    "switch": "Switch agency"
   },
   "account": {
     "title": "Your account",

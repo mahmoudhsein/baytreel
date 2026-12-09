@@ -20,7 +20,6 @@ async function mountAt(path: string) {
       { path: '/', component: { template: '<p>home</p>' } },
       { path: '/admin', component: { template: '<p>admin</p>' } },
       { path: '/sign-in', component: SignInView },
-      { path: '/choose-agency', name: 'choose-agency', component: { template: '<p>choose</p>' } },
     ],
   })
   await router.push(path)
@@ -85,14 +84,11 @@ describe('SignInView', () => {
     expect((wrapper.find('[data-test=password]').element as HTMLInputElement).value).toBe('')
   })
 
-  it('creates an account with the agency code from the link, and sends several agencies to choose', async () => {
+  it('creates an account with the agency code from the link, and goes straight on to where they were heading', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
       session({
         ...person,
-        agencies: [
-          { id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' },
-          { id: 'a2', name: 'Example Homes', slug: 'example', role: 'staff' },
-        ],
+        agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
       }),
     )
     vi.stubGlobal('fetch', fetch)
@@ -116,7 +112,7 @@ describe('SignInView', () => {
       password: 'correct horse battery',
       language: 'en',
     })
-    expect(router.currentRoute.value.fullPath).toBe('/choose-agency?redirect=/admin')
+    expect(router.currentRoute.value.fullPath).toBe('/admin')
   })
 
   it('tells someone joining when the agency is full, in their own words', async () => {

@@ -14,9 +14,6 @@ const auth = useAuthStore()
 const agencyStore = useAgencyStore()
 
 const agency = computed(() => auth.currentAgency)
-const otherAgencies = computed(() =>
-  (auth.me?.agencies ?? []).filter((a) => a.id !== agency.value?.id),
-)
 
 const today = computed(() =>
   new Intl.DateTimeFormat(locale.value === 'ar' ? 'ar' : 'en-GB', {
@@ -162,19 +159,6 @@ const tasks = computed<Task[]>(() => {
       </RouterLink>
     </div>
 
-    <div v-if="otherAgencies.length" class="card" data-test="agencies">
-      <h2>{{ t('home.otherAgencies') }}</h2>
-      <ul class="agencies">
-        <li v-for="item in otherAgencies" :key="item.id">
-          <button type="button" class="agency" @click="auth.selectAgency(item.id)">
-            <span class="agency-mark" aria-hidden="true">{{ item.name.charAt(0) }}</span>
-            <span class="spacer">{{ item.name }}</span>
-            <span class="badge">{{ t(`roles.${item.role}`) }}</span>
-          </button>
-        </li>
-      </ul>
-    </div>
-
     <RouterLink
       v-if="auth.isPlatformAdmin"
       :to="{ name: 'admin' }"
@@ -214,16 +198,14 @@ const tasks = computed<Task[]>(() => {
   }
 }
 
-.tasks,
-.agencies {
+.tasks {
   display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.tasks li + li,
-.agencies li + li {
+.tasks li + li {
   border-block-start: 1px solid var(--line2);
 }
 
@@ -280,32 +262,6 @@ const tasks = computed<Task[]>(() => {
 
 .big {
   font-size: 28px;
-  font-weight: 700;
-}
-
-.agency {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  inline-size: 100%;
-  padding: 10px 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.agency-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 32px;
-  block-size: 32px;
-  border-radius: 8px;
-  background: var(--sea-tint);
-  color: var(--sea);
   font-weight: 700;
 }
 </style>

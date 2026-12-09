@@ -190,9 +190,20 @@ public static class PasswordEndpoints
                 "This email already has an account. Sign in with its password, or ask BaytReel to reset it.");
         }
 
-        if (user is not null && await db.Memberships.AnyAsync(m => m.AgencyId == agency.Id && m.UserId == user.Id, cancellationToken))
+        if (user is not null)
         {
-            return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.AlreadyMember, "You already belong to this agency. Sign in instead.");
+            var agencyIds = await db.Memberships.Where(m => m.UserId == user.Id).Select(m => m.AgencyId).ToListAsync(cancellationToken);
+            if (agencyIds.Contains(agency.Id))
+            {
+                return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.AlreadyMember, "You already belong to this agency. Sign in instead.");
+            }
+
+            // Everyone belongs to exactly one agency; a second code never adds another.
+            if (agencyIds.Count > 0)
+            {
+                return Problems.WithCode(StatusCodes.Status409Conflict, MemberErrorCodes.BelongsToAnotherAgency,
+                    "This account already belongs to another agency.");
+            }
         }
 
         // The agency row is locked, so two sign-ups at once can't both take the last place.

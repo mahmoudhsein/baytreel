@@ -84,7 +84,7 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
 - Unique constraints include `agency_id`; foreign keys between tenant tables are composite
   `(agency_id, id)` where practical.
 - Agencies have one role, `staff`: every user syncs, reviews, approves, exports and shares (`MemberRole.Viewer` is only
-  a platform admin's support view, never stored). Agency users create their own account with the agency's code
+  a platform admin's support view, never stored). Each user belongs to exactly one agency (no agency chooser or switcher; a second code is refused with `belongs_to_another_agency`). Agency users create their own account with the agency's code
   (`agencies.sign_up_code`, `POST /api/auth/sign-up`) and sign in with email and password (`PasswordHasher`, PBKDF2;
   lockout after 5 wrong passwords; no email reset: the admin gives a temporary password). Platform admins still sign
   in with an emailed code. The admin renames and removes users (`/api/admin/agencies/{id}/users`), replaces the code

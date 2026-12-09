@@ -135,11 +135,17 @@ public class AuthTests(ApiFixture fixture)
         var second = await _factory.CreateAgencyAsync();
         var client = _factory.CreateClient();
 
-        // Someone else's email: only with that account's password does it join a second agency.
+        // Someone else's email is never taken over, and even with that account's password a second agency's code
+        // doesn't add a second agency: each user belongs to exactly one.
         await (await client.SignUpAsync(second.Code, first.OwnerEmail, "Impostor", "another long password"))
             .AssertProblemAsync(HttpStatusCode.Conflict, PasswordErrorCodes.EmailTaken);
-        var joined = await (await client.SignUpAsync(second.Code, first.OwnerEmail, "Owner")).Content.ReadFromJsonAsync<VerifyOtpResponse>(JsonDefaults.Options);
-        Assert.Equal(new[] { first.Id, second.Id }.Order(), joined!.Me.Agencies.Select(a => a.Id).Order());
+        await (await client.SignUpAsync(second.Code, first.OwnerEmail, "Owner"))
+            .AssertProblemAsync(HttpStatusCode.Conflict, Features.Members.MemberErrorCodes.BelongsToAnotherAgency);
+        await using (var check = _factory.Services.CreateAsyncScope())
+        {
+            await using var checkDb = check.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+            Assert.False(await checkDb.Memberships.AnyAsync(m => m.AgencyId == second.Id && m.User!.Email == first.OwnerEmail));
+        }
 
         // A platform admin's address comes from configuration and can't be claimed with an agency code.
         await (await client.SignUpAsync(first.Code, _factory.AdminEmail, "Admin")).AssertProblemAsync(HttpStatusCode.Conflict, PasswordErrorCodes.EmailTaken);

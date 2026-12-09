@@ -30,6 +30,7 @@ public sealed record TemporaryPasswordResponse(string TemporaryPassword);
 public static class MemberErrorCodes
 {
     public const string AlreadyMember = "already_member";
+    public const string BelongsToAnotherAgency = "belongs_to_another_agency";
 
     /// <summary>The agency already has as many users as its limit allows.</summary>
     public const string UserLimitReached = "user_limit_reached";
