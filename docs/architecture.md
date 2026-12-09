@@ -273,10 +273,11 @@ flowchart LR
   last place. The limit can't go below the users there are (409 `user_limit_below_users`); removing
   someone frees their place. The admin's agency table shows users as "2 / 3". The count may later
   set the subscription price; no pricing is built for it yet.
-*Choose agency (Dec 7):* someone in more than one agency picks one after signing in (web
-`/choose-agency`, keeping where they were heading); the choice is remembered on the device and
-changed from "Switch agency" in the side menu or "Your other agencies" on Today. The API still takes
-the agency from `X-Agency-Id` and checks the membership.
+*One agency per user (Dec 9):* every user belongs to exactly one agency, set at sign-up by the
+agency code, so there is no choose-agency screen or agency switcher for staff: after sign-in they go
+straight to their own agency. Signing up with a second agency's code for an account that already has an
+agency is refused (409 `belongs_to_another_agency`). The API still takes the agency from `X-Agency-Id` and
+checks the membership. Platform admins' support views (one per agency, read-only) are unchanged.
 
 ### 4.3 Products and limits
 
