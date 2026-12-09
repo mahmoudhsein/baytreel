@@ -248,7 +248,7 @@ flowchart LR
   (it recognises the agency it made by its `demo.agency_created` audit entry). Changing an existing
   sign-in email is not offered yet.
 - **One role (Dec 7).** Every user of an agency is `staff` and can do everything the agency side
-  offers: sync, review, approve (bulk too), export, comment, assign, share posts. Fix is close to a
+  offers: sync, review, approve (bulk too), export, comment, share posts. Fix is close to a
   one-time job and Studio needs no approval chain either, so the earlier `owner`, `manager` and
   `agent` roles were folded into `staff` (migration `OneStaffRoleAndUserLimit`). `viewer` is never
   stored on a membership: it is only a platform admin's read-only support view. If an agency later
@@ -777,7 +777,8 @@ website or CRM; the output is an export the agency applies, which the next night
      fixes with a suggestion once a reviewed sample unlocks it (§4.8); never for verify findings or
      duplicates.
    - Duplicate groups: choose the listing to keep and mark the others "remove" or "not a duplicate".
-   - Assignment to a reviewer, comments, and a full history per proposal (audit log).
+   - Comments, and a full history per proposal (audit log). There is no assignment to a reviewer:
+     with one `staff` role anyone reviews any listing (removed Dec 9).
    - Live updates for everyone reviewing (simple polling first; SignalR later if needed).
 5. **Export.** Approved fixes as XLSX/CSV: one row per listing with REF, link, field, old value, new
    value, reason; a separate sheet for listings to remove and duplicate groups. Optionally a
@@ -808,14 +809,17 @@ website or CRM; the output is an export the agency applies, which the next night
    the agent filter itself) and takes `agent=<code>` or `agent=_none`; without such a pattern the
    filter fails validation (`not_allowed`). The agent is read with the pattern in memory, since SQL
    can't run it.
-   *Assignment and presence since Dec 7* (`fix.assignments`, `fix.review_presence`,
-   `GET/PUT /api/fix/listings/{id}/assignment`, `POST /api/fix/listings/{id}/presence`): at most one
-   reviewer per listing; anyone in the agency gives it to anyone in it or to nobody (the web adds
-   "Take it" while it is free); every change is audited. It only organises the work: anyone who may
-   decide still can. The review page sends a heartbeat every 45 s while open (one row per person, not
-   audited, not sent from a support view) and shows who else has the listing open in the last two
-   minutes; the queue shows each listing's reviewer, filters `assigned=me|none`, and says who else is
-   reviewing now. Leaving the agency removes a person's assignments (foreign key to the membership).
+   *Presence since Dec 7* (`fix.review_presence`, `POST /api/fix/listings/{id}/presence`): the review
+   page sends a heartbeat every 45 s while open (one row per person, not audited, not sent from a
+   support view) and shows who else has the listing open in the last two minutes; the queue says who
+   is reviewing now. Leaving the agency removes a person's row (foreign key to the membership).
+   *Assignment removed Dec 9.* Listings were briefly assigned to a reviewer (`GET/PUT
+   .../assignment`, a Reviewer picker and "Take it", the queue's reviewer badge and
+   `assigned=me|none` filter). With one `staff` role anyone reviews any listing, so the endpoints,
+   the filter and the UI are gone. The `fix.assignments` table is left in place unused (nothing reads
+   or writes it; a later migration can drop it), and the old `fix.listing_assigned` /
+   `fix.listing_unassigned` audit entries are kept. The agent filter and per-agent exports are
+   unaffected: they follow the listing's owner agent from the REF.
    An area filter and pushed live updates are still to come.
    *Review home since Dec 7* (web `/fix/review`, `GET /api/fix/overview`, `GET /api/fix/decisions`):
    an opening summary (open issues, listings affected, decided, exported, a progress bar), tabs for

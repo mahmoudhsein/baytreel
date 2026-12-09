@@ -33,8 +33,7 @@ public sealed record ProposalResponse(
     bool Exported);
 
 /// <summary>A listing with open findings, for the review queue; <c>AiReviewed</c> once the AI review has read it.</summary>
-public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish, string? PhotoUrl = null, bool AiReviewed = false, string? Agent = null,
-    Guid? AssignedToUserId = null, string? AssignedToName = null);
+public sealed record QueueItem(Guid ListingId, string? Ref, string? Title, int OpenFindings, int Serious, int Missing, int Polish, string? PhotoUrl = null, bool AiReviewed = false, string? Agent = null);
 
 /// <summary>An agent named in REFs and how many listings in the queue are theirs; <c>Agent</c> null for REFs that name none.</summary>
 public sealed record QueueAgent(string? Agent, int Listings);
@@ -114,7 +113,6 @@ public static class ProposalEndpoints
         string? code,
         bool? aiReviewed,
         string? agent,
-        string? assigned,
         ITenantContext tenant,
         TimeProvider time,
         int page = 1,
@@ -132,11 +130,6 @@ public static class ProposalEndpoints
         if (pageSize is < 1 or > MaxPageSize)
         {
             errors["pageSize"] = [ValidationCodes.OutOfRange];
-        }
-
-        if (assigned is not null and not ("me" or "none"))
-        {
-            errors["assigned"] = [ValidationCodes.Unsupported];
         }
 
         var agents = await Exports.AgentRefs.ForAgencyAsync(db, cancellationToken);
@@ -171,14 +164,6 @@ public static class ProposalEndpoints
         if (aiReviewed is { } wanted)
         {
             open = wanted ? open.Where(f => reviewed.Contains(f.ListingId)) : open.Where(f => !reviewed.Contains(f.ListingId));
-        }
-
-        if (assigned is not null)
-        {
-            var me = tenant.UserId;
-            var assignedIds = await fix.Assignments.AsNoTracking()
-                .Where(a => assigned == "none" || a.AssignedToUserId == me).Select(a => a.ListingId).ToListAsync(cancellationToken);
-            open = assigned == "none" ? open.Where(f => !assignedIds.Contains(f.ListingId)) : open.Where(f => assignedIds.Contains(f.ListingId));
         }
 
         // The agent is read from the REF with the agency's pattern, which SQL can't run: work out each queued
@@ -220,18 +205,12 @@ public static class ProposalEndpoints
                               l.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).FirstOrDefault()))
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
         var reviewedSet = reviewed.ToHashSet();
-        var pageIds = rows.Select(r => r.ListingId).ToList();
-        var assignees = await fix.Assignments.AsNoTracking().Where(a => pageIds.Contains(a.ListingId))
-            .ToDictionaryAsync(a => a.ListingId, a => a.AssignedToUserId, cancellationToken);
-        var assigneeNames = await NamesAsync(db, assignees.Values, cancellationToken);
         rows = rows.Select(r => r with
         {
             AiReviewed = reviewedSet.Contains(r.ListingId),
             Agent = agentOf.GetValueOrDefault(r.ListingId),
-            AssignedToUserId = assignees.TryGetValue(r.ListingId, out var to) ? to : null,
-            AssignedToName = assignees.TryGetValue(r.ListingId, out var named) ? assigneeNames.GetValueOrDefault(named) : null,
         }).ToList();
-        var reviewing = await Assignments.AssignmentEndpoints.ReviewingAsync(db, fix, tenant, time, null, cancellationToken);
+        var reviewing = await Assignments.PresenceEndpoints.ReviewingAsync(db, fix, tenant, time, null, cancellationToken);
         return TypedResults.Ok(new QueuePage(rows, total, page, pageSize, agentCounts, reviewing));
     }
 

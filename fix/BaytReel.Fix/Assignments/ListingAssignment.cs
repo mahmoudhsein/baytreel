@@ -5,8 +5,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace BaytReel.Fix.Assignments;
 
 /// <summary>
-/// Who on the team reviews a listing in the Fix review (architecture §5, "Assignment to a reviewer"): at most one
-/// person per listing. It only organises the work; anyone who may decide still can.
+/// Retired. Listings used to be assigned to a reviewer; with one staff role anyone reviews any listing, so nothing
+/// reads or writes <c>fix.assignments</c> any more. The entity stays only so the model still matches the table that
+/// the <c>ReviewAssignments</c> migration made; a later migration can drop both.
 /// </summary>
 public class ListingAssignment : ITenantOwned
 {
@@ -23,7 +24,7 @@ public class ListingAssignment : ITenantOwned
 
 /// <summary>
 /// The listing a person last had open in the Fix review and when, so others see who is reviewing what. One row per
-/// person, replaced as they move on; a row older than <see cref="AssignmentEndpoints.PresenceWindow"/> means they left.
+/// person, replaced as they move on; a row older than <see cref="PresenceEndpoints.PresenceWindow"/> means they left.
 /// </summary>
 public class ReviewPresence : ITenantOwned
 {

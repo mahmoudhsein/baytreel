@@ -15,9 +15,6 @@ export interface QueueItem {
   aiReviewed?: boolean
   /** The agent named in the REF, when the agency's REF pattern names agents. */
   agent?: string | null
-  /** Who on the team reviews it; null when nobody does. */
-  assignedToUserId?: string | null
-  assignedToName?: string | null
 }
 
 /** An agent named in REFs and how many queued listings are theirs; null for REFs that name none. */
@@ -46,8 +43,6 @@ export interface QueueQuery {
   code?: string
   aiReviewed?: boolean
   agent?: string
-  /** 'me' assigned to the reader, 'none' assigned to nobody. */
-  assigned?: 'me' | 'none'
   page?: number
 }
 
@@ -415,27 +410,6 @@ export interface TeamMember {
   userId: string
   name: string | null
 }
-
-/**
- * Who reviews a listing. `candidates` is who the reader may give it to: every agent and up for
- * managers, only themselves for agents, nobody for viewers.
- */
-export interface ListingAssignment {
-  listingId: string
-  assignedToUserId: string | null
-  assignedToName: string | null
-  assignedByName: string | null
-  assignedAt: string | null
-  /** Others who have this listing open now. */
-  reviewing: TeamMember[]
-  candidates: TeamMember[]
-}
-
-export const getAssignment = (listingId: string) =>
-  getJson<ListingAssignment>(`/api/fix/listings/${listingId}/assignment`)
-
-export const assignListing = (listingId: string, userId: string | null) =>
-  putJson<ListingAssignment>(`/api/fix/listings/${listingId}/assignment`, { userId })
 
 /** Says the reader has this listing open; answers who else has. */
 export const sendPresence = (listingId: string) =>
