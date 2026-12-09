@@ -446,7 +446,7 @@ export type EngagementStage = 'run' | 'review' | 'export' | 'verify' | 'report'
 export type StageState = 'done' | 'now' | 'todo'
 
 /**
- * A Fix cleanup the agency agreed to. Prices and notes are null for readers below manager; the
+ * A Fix cleanup the agency agreed to. Prices and notes are null for agency users (only a support view gets them); the
  * closing report is the summary report as it stood when the cleanup closed.
  */
 export interface FixEngagement {

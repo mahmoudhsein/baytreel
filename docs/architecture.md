@@ -757,7 +757,7 @@ website or CRM; the output is an export the agency applies, which the next night
    `GET /api/fix/engagement` (open one first, else the latest): scope, status and the stage of the
    cleanup, worked out from what happened (run: a complete sync finished, the AI review being optional; review:
    nothing left to decide; export: every approved fix exported; verify: every exported fix checked
-   and none waiting to go live; report: closed). Every user of the agency sees the price and notes; a support view doesn't. The
+   and none waiting to go live; report: closed). The price, quote and notes never reach agency users (the API leaves them out, not just the screen); only a platform admin sees them, in the admin panel and in a support view. The
    report page shows a closed cleanup's report as it stood, with today's numbers on request.
 2. **Run.** A `fix_run` takes a snapshot of the agency's active listings, runs rules on all of them,
    AI review through the Batch API, near-duplicate detection, and stores findings. Progress shows in

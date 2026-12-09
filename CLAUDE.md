@@ -90,6 +90,8 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   in with an emailed code. The admin renames and removes users (`/api/admin/agencies/{id}/users`), replaces the code
   and sets the user limit (`agencies.max_users`; a sign-up past it is refused); there is no team page on the agency side.
 - Another agency's resource answers 404, not 403.
+- Money is a platform-admin matter: the Fix agreed price, quote and engagement notes never reach agency users (the
+  agency API leaves them out; only the admin Fix panel and a support view get them), and no agency screen shows them.
 - Object storage keys start with `agencies/{agencyId}/`.
 - Never commit secrets. Agency WhatsApp tokens are stored encrypted (Data Protection).
 - Webhooks (Meta, inbound email) verify their signature or secret, store the payload, enqueue a job

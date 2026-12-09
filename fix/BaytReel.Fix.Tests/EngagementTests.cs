@@ -77,10 +77,13 @@ public sealed class EngagementTests(ApiFixture fixture)
             .AssertProblemAsync(HttpStatusCode.Conflict, EngagementErrorCodes.EngagementOpen);
 
         var asOwner = (await agency.Owner.GetFromJsonAsync<EngagementOverview>("/api/fix/engagement", JsonDefaults.Options))!.Current!;
-        Assert.Equal((450, "Pilot discount"), (asOwner.AgreedPriceUsd!.Value, asOwner.Notes));
-        // Every user of the agency is equal and sees the agreement.
+        // Money is a financial matter: no agency user gets the price, the quote or the notes.
+        Assert.Equal(("Full cleanup", null, null, null), (asOwner.Scope, asOwner.AgreedPriceUsd, asOwner.QuotedPriceUsd, asOwner.Notes));
         var asTeammate = (await agent.GetFromJsonAsync<EngagementOverview>("/api/fix/engagement", JsonDefaults.Options))!.Current!;
-        Assert.Equal(("Full cleanup", 450), (asTeammate.Scope, asTeammate.AgreedPriceUsd!.Value));
+        Assert.Equal(("Full cleanup", null, null, null), (asTeammate.Scope, asTeammate.AgreedPriceUsd, asTeammate.QuotedPriceUsd, asTeammate.Notes));
+        var raw = await agent.GetStringAsync("/api/fix/engagement");
+        Assert.DoesNotContain("450", raw);
+        Assert.DoesNotContain("Pilot discount", raw);
 
         // A complete sync finishes the run; with findings still open, the review is the current step.
         await using (var seed = _factory.Services.CreateAsyncScope())

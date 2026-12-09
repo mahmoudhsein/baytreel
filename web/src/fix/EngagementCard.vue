@@ -8,8 +8,8 @@ import EngagementStages from './EngagementStages.vue'
 
 /**
  * The agency's cleanup at a glance (design "Fix: engagement overview"): what was agreed and where it
- * stands, from run to report. Shows nothing before a cleanup is agreed. The price shows only to
- * managers and up (the API leaves it out for everyone else).
+ * stands, from run to report. Shows nothing before a cleanup is agreed. The price is never shown to
+ * agency users (the API leaves it out); it only arrives in a platform admin's support view.
  */
 const { t, locale } = useI18n()
 const engagement = ref<FixEngagement | null>(null)
