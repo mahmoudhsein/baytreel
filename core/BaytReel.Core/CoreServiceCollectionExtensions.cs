@@ -135,6 +135,8 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<PasswordHasher>();
         services.AddSingleton<TokenService>();
         services.AddSingleton<AdminAccess>();
+        services.AddSingleton<AdminPasswordBootstrap>();
+        services.AddHostedService(sp => sp.GetRequiredService<AdminPasswordBootstrap>());
 
         // Staging only: a demo sign-in with a fixed code and a demo agency of fictional listings.
         DemoAccount.Validate(configuration);

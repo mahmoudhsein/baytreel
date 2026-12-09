@@ -80,6 +80,9 @@ Write-Host ''
 Write-Host 'Admins (sign-in emails that can open /admin)'
 Read-Setting 'Admin__Emails__0' 'First admin email'
 Read-Setting 'Admin__Emails__1' 'Second admin email (optional)'
+Write-Host 'First admin password (10+ characters): lets admins sign in with email and password, no email service needed.'
+Write-Host 'It only applies to admins who have no password yet; change it under Your account after signing in.'
+Read-Setting 'Admin__BootstrapPassword' 'First admin password' -Secret 'admin-bootstrap-password' -MinLength 10
 
 Write-Host ''
 Write-Host 'Sign-in emails: any provider with SMTP (Resend: smtp.resend.com, user "resend", password = an API key;'
