@@ -48,6 +48,12 @@ public sealed record PostResponse(
 
 public sealed record PostFrame(string? AgencyNameEn, string? AgencyNameAr, string? Title, string? Location, long? PriceAmount, string? DealType, string? PrimaryColor);
 
+/// <param name="Url">A short-lived link to the frame's photo.</param>
+public sealed record ReelFrameResponse(Guid PhotoId, string Url, string TextEn, string TextAr, int Seconds);
+
+/// <summary>The planned reel; the browser makes the video from it.</summary>
+public sealed record ReelResponse(IReadOnlyList<ReelFrameResponse> Frames, int TotalSeconds);
+
 public static class SocialErrorCodes
 {
     /// <summary>Posts are made for approved listings only.</summary>
@@ -70,6 +76,7 @@ public static class SocialPostEndpoints
         group.MapPost("", Create).RequireAgency(MemberRole.Staff).WithName("StudioCreatePost");
         group.MapGet("/{id:guid}", Get).WithName("StudioPost");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("StudioUpdatePost");
+        group.MapGet("/{id:guid}/reel", Reel).WithName("StudioPostReel");
         group.MapPost("/{id:guid}/rewrite", Rewrite).RequireAgency(MemberRole.Staff).WithName("StudioRewritePost");
         return app;
     }
@@ -152,6 +159,26 @@ public static class SocialPostEndpoints
     {
         var post = await studio.SocialPosts.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
         return post is null ? Problems.NotFound() : TypedResults.Ok(await ResponseAsync(post, studio, core, storage, tenant, cancellationToken));
+    }
+
+    private static async Task<Results<Ok<ReelResponse>, ProblemHttpResult>> Reel(
+        Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, CancellationToken cancellationToken)
+    {
+        var post = await studio.SocialPosts.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (post is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var draft = await studio.Drafts.AsNoTracking().SingleAsync(d => d.Id == post.DraftId, cancellationToken);
+        var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == draft.Id && p.Status == PhotoStatus.Ready).ToListAsync(cancellationToken);
+        var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var contact = profile?.OfficePhones.FirstOrDefault() ?? profile?.WhatsAppNumber;
+        var plan = ReelPlanner.Plan(draft, photos, post.CoverPhotoId, contact);
+        var byId = photos.ToDictionary(p => p.Id);
+        return TypedResults.Ok(new ReelResponse(
+            plan.Frames.Select(f => new ReelFrameResponse(f.PhotoId, storage.PresignGet(byId[f.PhotoId].StorageKey), f.TextEn, f.TextAr, f.Seconds)).ToList(),
+            plan.TotalSeconds));
     }
 
     private static async Task<Results<Ok<PostResponse>, ValidationProblem, ProblemHttpResult>> Update(

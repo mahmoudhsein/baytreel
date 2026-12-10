@@ -151,6 +151,17 @@ const router = createRouter({
         section: 'studio-social',
       },
     },
+    {
+      path: '/studio/social/:id/reel',
+      name: 'studio-reel',
+      component: () => import('@/studio/StudioReelView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'studio.reel.title',
+        section: 'studio-social',
+      },
+    },
     // Settings has one page so far; its section address opens it.
     { path: '/settings', redirect: { name: 'settings-profile' } },
     {

@@ -738,7 +738,26 @@
       "copy": "Copy caption",
       "download": "Download cover",
       "again": "Write again",
-      "noPhotos": "This listing has no photos"
+      "noPhotos": "This listing has no photos",
+      "reel": "Make a reel"
+    },
+    "reel": {
+      "title": "Reel",
+      "back": "Back to the post",
+      "intro": "One photo at a time, with a few words on each. Change the words, order or timing, then make the video.",
+      "text": "Words on the photo",
+      "seconds": "Seconds",
+      "up": "Move up",
+      "down": "Move down",
+      "remove": "Remove this photo",
+      "length": "{seconds} seconds in all",
+      "make": "Make the video",
+      "making": "Making the video… {percent}%",
+      "download": "Download MP4",
+      "hint": "The video is made on your device and nothing is posted. Download it and post it yourself. No music yet.",
+      "noPhotos": "Add photos to this listing to make a reel.",
+      "unsupported": "This browser can't make video. Try the latest Chrome, Edge or Safari.",
+      "photosBlocked": "The photos couldn't be read to make the video. Ask BaytReel to allow it."
     }
   },
   "fix": {

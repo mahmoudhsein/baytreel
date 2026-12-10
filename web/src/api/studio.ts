@@ -201,3 +201,19 @@ export const getPost = (id: string) => getJson<Post>(`/api/studio/posts/${id}`)
 export const updatePost = (id: string, edit: PostEdit) =>
   putJson<Post>(`/api/studio/posts/${id}`, edit)
 export const rewritePost = (id: string) => postJson<Post>(`/api/studio/posts/${id}/rewrite`, {})
+
+/** One planned frame of a reel; the browser makes the video from the plan. */
+export interface ReelFrame {
+  photoId: string
+  url: string
+  textEn: string
+  textAr: string
+  seconds: number
+}
+
+export interface Reel {
+  frames: ReelFrame[]
+  totalSeconds: number
+}
+
+export const getReel = (postId: string) => getJson<Reel>(`/api/studio/posts/${postId}/reel`)

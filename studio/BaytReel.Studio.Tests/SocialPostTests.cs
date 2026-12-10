@@ -34,7 +34,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
     }
 
     /// <summary>A draft with one uploaded photo, written and approved.</summary>
-    private async Task<Guid> ApprovedDraftAsync(TestAgency agency, bool approve = true)
+    internal async Task<Guid> ApprovedDraftAsync(TestAgency agency, bool approve = true)
     {
         var start = await ReadAsync<PhotoUploadResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/photos", new { contentType = "image/jpeg", sizeBytes = Jpeg.Length }));
         using (var http = new HttpClient())
