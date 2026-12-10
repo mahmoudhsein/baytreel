@@ -1,6 +1,7 @@
 using BaytReel.Core.Data;
 using BaytReel.Core.Tenancy;
 using BaytReel.Studio.Drafts;
+using BaytReel.Studio.Social;
 using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Studio.Data;
@@ -16,6 +17,8 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options, I
     public DbSet<DraftPhoto> DraftPhotos => Set<DraftPhoto>();
 
     public DbSet<DraftVoiceNote> VoiceNotes => Set<DraftVoiceNote>();
+
+    public DbSet<SocialPost> SocialPosts => Set<SocialPost>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

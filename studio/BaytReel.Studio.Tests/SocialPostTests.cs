@@ -1,0 +1,172 @@
+using System.Net;
+using System.Net.Http.Json;
+using BaytReel.Core.Common;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Products;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Tests.Infrastructure;
+using BaytReel.Studio.Drafts;
+using BaytReel.Studio.Social;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BaytReel.Studio.Tests;
+
+[Collection(StudioCollection.Name)]
+public sealed class SocialPostTests(ApiFixture fixture)
+{
+    private readonly BaytReelApiFactory _factory = fixture.Factory;
+
+    private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, .. new byte[200]];
+
+    private const string Written = """
+        {"title":"2-bedroom apartment for sale in Badaro","titleAr":null,"dealType":"sale","category":"Apartment","location":"Badaro","priceAmount":210000,
+         "attributes":[{"name":"bedrooms","value":"2"}],"descriptionEn":"A 2-bedroom apartment in Badaro.","descriptionAr":null}
+        """;
+
+    private const string Captions = """
+        {"captionEn":"2 bedrooms in Badaro, $210,000. Message us! #Badaro #LebanonRealEstate","captionAr":"غرفتا نوم في بدارو، 210,000$. راسلونا! #بدارو #عقارات_لبنان"}
+        """;
+
+    private async Task<T> ReadAsync<T>(HttpResponseMessage response)
+    {
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<T>(JsonDefaults.Options))!;
+    }
+
+    /// <summary>A draft with one uploaded photo, written and approved.</summary>
+    private async Task<Guid> ApprovedDraftAsync(TestAgency agency, bool approve = true)
+    {
+        var start = await ReadAsync<PhotoUploadResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/photos", new { contentType = "image/jpeg", sizeBytes = Jpeg.Length }));
+        using (var http = new HttpClient())
+        {
+            var put = new ByteArrayContent(Jpeg);
+            put.Headers.ContentType = new("image/jpeg");
+            (await http.PutAsync(start.UploadUrl, put)).EnsureSuccessStatusCode();
+        }
+
+        (await agency.Owner.PostAsync($"/api/studio/photos/{start.Id}/complete", null)).EnsureSuccessStatusCode();
+        var draft = await ReadAsync<DraftResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "badaro 2 bed 210k", photoIds = new[] { start.Id } }));
+        _factory.Ai.Answer(Written);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            await scope.ServiceProvider.GetRequiredService<WriteDraftHandler>()
+                .HandleAsync(new WriteDraft(draft.Id), new JobContext(Guid.NewGuid(), WriteDraftHandler.JobType, agency.Id, 1, 3), default);
+        }
+
+        if (approve)
+        {
+            (await agency.Owner.PostAsync($"/api/studio/drafts/{draft.Id}/approve", null)).EnsureSuccessStatusCode();
+        }
+
+        return draft.Id;
+    }
+
+    private async Task WritePostAsync(Guid agencyId, Guid postId, int attempt = 1)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
+        await scope.ServiceProvider.GetRequiredService<WritePostHandler>()
+            .HandleAsync(new WritePost(postId), new JobContext(Guid.NewGuid(), WritePostHandler.JobType, agencyId, attempt, 3), default);
+    }
+
+    [Fact]
+    public async Task APost_IsWrittenFromTheApprovedListing_AndStaffEditAndRewriteIt()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+
+        var overview = await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"));
+        var listing = Assert.Single(overview.Listings);
+        Assert.Equal((draftId, "2-bedroom apartment for sale in Badaro"), (listing.Id, listing.Title));
+        Assert.NotNull(listing.Cover);
+
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
+        Assert.Equal("writing", created.Status);
+        _factory.Ai.Answer(Captions);
+        await WritePostAsync(agency.Id, created.Id);
+
+        var post = await ReadAsync<PostResponse>(await agency.Owner.GetAsync($"/api/studio/posts/{created.Id}"));
+        Assert.Equal(("ready", false), (post.Status, post.WriterFailed));
+        Assert.Contains("Badaro", post.CaptionEn);
+        Assert.Contains("بدارو", post.CaptionAr);
+        Assert.Single(post.Photos);
+        Assert.Equal(post.Photos[0].Id, post.CoverPhotoId);
+        Assert.Equal(("Badaro", 210000L), (post.Frame.Location, post.Frame.PriceAmount));
+        Assert.StartsWith("Agency ", post.Frame.AgencyNameEn);
+
+        // Only the listing's confirmed facts and the agency's details reach the model, as data.
+        var request = _factory.Ai.Requests.Last();
+        Assert.Contains("210000", request.User);
+        Assert.Contains("Agency ", request.User);
+        Assert.DoesNotContain("210000", request.System);
+        Assert.DoesNotContain("badaro 2 bed", request.User);
+
+        var edited = await ReadAsync<PostResponse>(await agency.Owner.PutAsJsonAsync(
+            $"/api/studio/posts/{created.Id}", new { captionEn = "Edited caption", captionAr = (string?)null, coverPhotoId = post.Photos[0].Id }));
+        Assert.Equal("Edited caption", edited.CaptionEn);
+        Assert.Null(edited.CaptionAr);
+
+        var again = await ReadAsync<PostResponse>(await agency.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null));
+        Assert.Equal("writing", again.Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.PutAsJsonAsync($"/api/studio/posts/{created.Id}", new { captionEn = "x" })).StatusCode);
+        _factory.Ai.Answer(Captions);
+        await WritePostAsync(agency.Id, created.Id);
+        Assert.Contains("Badaro", (await ReadAsync<PostResponse>(await agency.Owner.GetAsync($"/api/studio/posts/{created.Id}"))).CaptionEn);
+
+        var list = await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"));
+        Assert.Equal(created.Id, Assert.Single(list.Posts).Id);
+    }
+
+    [Fact]
+    public async Task OnlyApprovedListingsGetPosts_AndTheCoverMustBeOneOfTheirPhotos()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var pending = await ApprovedDraftAsync(agency, approve: false);
+        Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId = pending })).StatusCode);
+        Assert.Empty((await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"))).Listings);
+
+        var approved = await ApprovedDraftAsync(agency);
+        var bad = await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId = approved, coverPhotoId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task WhenTheWriterFails_ThePostOpensForStaffToWriteByHand_WithTheReason()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
+
+        _factory.Ai.Fail("provider_error", "AnthropicBadRequestException: example");
+        await WritePostAsync(agency.Id, created.Id);
+
+        var post = await ReadAsync<PostResponse>(await agency.Owner.GetAsync($"/api/studio/posts/{created.Id}"));
+        Assert.Equal(("ready", true, "provider_error", "AnthropicBadRequestException: example"), (post.Status, post.WriterFailed, post.WriterError, post.WriterDetail));
+        Assert.Null(post.CaptionEn);
+        var typed = await agency.Owner.PutAsJsonAsync($"/api/studio/posts/{created.Id}", new { captionEn = "Written by hand" });
+        Assert.Equal("Written by hand", (await ReadAsync<PostResponse>(typed)).CaptionEn);
+    }
+
+    [Fact]
+    public async Task AnotherAgencysPosts_AreNotFound()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var other = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.GetAsync($"/api/studio/posts/{created.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PutAsJsonAsync($"/api/studio/posts/{created.Id}", new { captionEn = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId })).StatusCode);
+        Assert.Empty((await ReadAsync<PostsOverview>(await other.Owner.GetAsync("/api/studio/posts"))).Posts);
+    }
+
+    [Fact]
+    public async Task PostsNeedStudioSwitchedOn()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync("/api/studio/posts")).StatusCode);
+    }
+}
