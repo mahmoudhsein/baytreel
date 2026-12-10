@@ -128,7 +128,7 @@ describe('Studio reel', () => {
     const again = await open()
     await again.find('[data-test=reel-make]').trigger('click')
     await flushPromises()
-    expect(again.find('[data-test=reel-error]').text()).toContain("photos couldn't be read")
+    expect(again.find('[data-test=reel-error]').text()).toContain("photos couldn't be loaded")
   })
 
   it('says so when the listing has no photos', async () => {
