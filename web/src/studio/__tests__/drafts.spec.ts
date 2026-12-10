@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '@/i18n'
 import StudioDraftsView from '../StudioDraftsView.vue'
 
@@ -18,6 +19,16 @@ function respond(body: unknown, status = 200) {
   )
 }
 
+const page = { template: '<div />' }
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [
+    { path: '/studio', name: 'studio-drafts', component: page },
+    { path: '/studio/new', name: 'studio-new', component: page },
+    { path: '/studio/drafts/:id', name: 'studio-draft', component: page },
+  ],
+})
+
 const counts = { toReview: 0, held: 0, approved: 0, exported: 0 }
 
 describe('Studio drafts', () => {
@@ -29,7 +40,7 @@ describe('Studio drafts', () => {
 
   it('shows an empty inbox with its filters and no address when the agency has none', async () => {
     respond({ inboxAddress: null, counts, items: [] })
-    const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n] } })
+    const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-test=drafts-empty]').text()).toContain('New listings')
@@ -51,7 +62,7 @@ describe('Studio drafts', () => {
         { id: '2', title: 'Villa in Beit Mery', from: 'Karim J.', status: 'approved', receivedAt: '2026-12-09T10:00:00Z' },
       ],
     })
-    const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n] } })
+    const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-test=drafts-inbox]').text()).toContain('demo@in.baytreel.com')
@@ -65,7 +76,7 @@ describe('Studio drafts', () => {
 
   it('shows an error when the drafts cannot be loaded', async () => {
     respond({ title: 'x' }, 500)
-    const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n] } })
+    const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-test=drafts-error]').exists()).toBe(true)

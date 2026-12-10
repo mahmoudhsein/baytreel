@@ -1,3 +1,6 @@
+using BaytReel.Core.Data;
+using BaytReel.Core.Jobs;
+using BaytReel.Studio.Data;
 using BaytReel.Studio.Drafts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +12,8 @@ public static class StudioModule
 {
     public static IServiceCollection AddStudio(this IServiceCollection services)
     {
+        services.AddModuleDbContext<StudioDbContext>(StudioDbContext.Schema, (options, tenant, platform) => new StudioDbContext(options, tenant, platform));
+        services.AddJobHandler<WriteDraft, WriteDraftHandler>(WriteDraftHandler.JobType, JobPriority.Interactive);
         services.AddOptions<StudioInboxOptions>().BindConfiguration(StudioInboxOptions.SectionName);
         return services;
     }

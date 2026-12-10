@@ -1,0 +1,180 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { i18n } from '@/i18n'
+import type { Draft } from '@/api/studio'
+import StudioDraftView from '../StudioDraftView.vue'
+import StudioNewNoteView from '../StudioNewNoteView.vue'
+
+const page = { template: '<div />' }
+
+function makeRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/studio', name: 'studio-drafts', component: page },
+      { path: '/studio/new', name: 'studio-new', component: StudioNewNoteView },
+      { path: '/studio/drafts/:id', name: 'studio-draft', component: StudioDraftView },
+    ],
+  })
+}
+
+const draft: Draft = {
+  id: 'd1',
+  source: 'note',
+  note: 'badaro 2 bed 130m 4th floor, 210k',
+  status: 'to_review',
+  title: '2-bedroom apartment for sale in Badaro',
+  titleAr: null,
+  dealType: 'sale',
+  category: 'Apartment',
+  location: 'Badaro',
+  priceAmount: 210000,
+  attributes: { bedrooms: 2, size_sqm: 130, floor: 4 },
+  descriptionEn: 'A 2-bedroom apartment.',
+  descriptionAr: null,
+  missing: [],
+  writerFailed: false,
+  createdAt: '2026-12-10T10:00:00Z',
+  decidedAt: null,
+}
+
+type Call = { url: string; method: string; body: unknown }
+function stub(responses: Array<[number, unknown]>) {
+  const calls: Call[] = []
+  const queue = [...responses]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      })
+      const [status, body] = queue.shift() ?? [200, draft]
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    }),
+  )
+  return calls
+}
+
+async function open(id = 'd1') {
+  const router = makeRouter()
+  await router.push(`/studio/drafts/${id}`)
+  const wrapper = mount(StudioDraftView, { global: { plugins: [i18n, router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+describe('Studio draft review', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows the note beside the draft and approves it after saving the edits', async () => {
+    const calls = stub([
+      [200, draft],
+      [200, { ...draft, priceAmount: 205000 }],
+      [200, { ...draft, priceAmount: 205000, status: 'approved' }],
+    ])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-note]').text()).toContain('badaro 2 bed')
+    expect((wrapper.find('[data-test=f-price]').element as HTMLInputElement).value).toBe('210000')
+    expect(wrapper.find('[data-test=draft-missing]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=f-price]').setValue('205000')
+    await wrapper.find('[data-test=draft-approve]').trigger('click')
+    await flushPromises()
+
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(put.body).toMatchObject({ priceAmount: 205000, dealType: 'sale', location: 'Badaro' })
+    expect((put.body as { attributes: Record<string, number> }).attributes).toEqual({
+      bedrooms: 2,
+      size_sqm: 130,
+      floor: 4,
+    })
+    expect(calls[calls.length - 1]!.url).toContain('/approve')
+    expect(wrapper.find('[data-test=draft-approved]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-approve]').exists()).toBe(false)
+  })
+
+  it('blocks approval while a required fact is empty and says which', async () => {
+    stub([[200, { ...draft, dealType: null, priceAmount: null, missing: ['deal_type', 'price_amount'] }]])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-missing]').text()).toContain('sale or rent, price')
+    expect(wrapper.find('[data-test=draft-approve]').attributes('disabled')).toBeDefined()
+  })
+
+  it('tells staff when the note could not be read and leaves the form to fill in', async () => {
+    stub([[200, { ...draft, writerFailed: true, title: null, dealType: null, category: null, location: null, priceAmount: null, attributes: {}, missing: ['deal_type'] }]])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-writer-failed]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-form]').exists()).toBe(true)
+  })
+
+  it('waits while the note is being written', async () => {
+    stub([[200, { ...draft, status: 'writing', title: null }]])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-writing]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-form]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('rejects a draft and returns to the list', async () => {
+    const calls = stub([[200, draft], [200, { ...draft, status: 'rejected' }]])
+    const { wrapper, router } = await open()
+
+    await wrapper.find('[data-test=draft-reject]').trigger('click')
+    await flushPromises()
+
+    expect(calls[calls.length - 1]!.url).toContain('/reject')
+    expect(router.currentRoute.value.name).toBe('studio-drafts')
+  })
+})
+
+describe('Studio new note', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('creates a draft from the note and opens it', async () => {
+    const calls = stub([[200, { ...draft, status: 'writing' }]])
+    const router = makeRouter()
+    await router.push('/studio/new')
+    const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
+
+    await wrapper.find('[data-test=note-input]').setValue('villa beit mery 3 floors')
+    await wrapper.find('[data-test=note-form]').trigger('submit')
+    await flushPromises()
+
+    expect(calls[0]).toMatchObject({ method: 'POST', body: { note: 'villa beit mery 3 floors' } })
+    expect(router.currentRoute.value.name).toBe('studio-draft')
+    expect(router.currentRoute.value.params.id).toBe('d1')
+  })
+
+  it('shows the field error when the note is empty', async () => {
+    stub([[400, { status: 400, errors: { note: ['required'] } }]])
+    const router = makeRouter()
+    await router.push('/studio/new')
+    const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
+
+    await wrapper.find('[data-test=note-form]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=note-error]').text()).toBe('Required.')
+  })
+})
