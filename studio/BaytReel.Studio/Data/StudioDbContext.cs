@@ -15,6 +15,8 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options, I
 
     public DbSet<DraftPhoto> DraftPhotos => Set<DraftPhoto>();
 
+    public DbSet<DraftVoiceNote> VoiceNotes => Set<DraftVoiceNote>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);

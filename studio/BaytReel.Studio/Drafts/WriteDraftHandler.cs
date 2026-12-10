@@ -2,6 +2,8 @@ using System.Text.Json;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Common;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Speech;
+using BaytReel.Core.Storage;
 using BaytReel.Core.Verticals;
 using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Studio.Data;
@@ -15,7 +17,8 @@ public sealed record WriteDraft(Guid DraftId);
 /// Writes the listing fields and descriptions from a draft's note (job <c>studio.write_listing</c>). What the
 /// vertical's rules reject is dropped; when the writer can't answer the draft still opens for staff to fill in.
 /// </summary>
-public sealed class WriteDraftHandler(StudioDbContext studio, IAiService ai, VerticalRegistry verticals, TimeProvider time)
+public sealed class WriteDraftHandler(
+    StudioDbContext studio, IAiService ai, ISpeechTranscriber speech, IObjectStorage storage, VerticalRegistry verticals, TimeProvider time)
     : IJobHandler<WriteDraft>
 {
     public const string JobType = "studio.write_draft";
@@ -29,32 +32,78 @@ public sealed class WriteDraftHandler(StudioDbContext studio, IAiService ai, Ver
             return;
         }
 
-        var vertical = verticals.Get(RealEstateVertical.VerticalId);
-        try
+        var voice = await studio.VoiceNotes.SingleOrDefaultAsync(v => v.DraftId == draft.Id, cancellationToken);
+        if (voice is { Transcript: null })
         {
-            var result = await ai.RunAsync(
-                DraftWriterTask.For(vertical),
-                new AiRequest
-                {
-                    Task = "Read the note and fill in the draft listing.",
-                    Data = [new AiData("note", draft.Note)],
-                    Related = new AiRelated("draft", draft.Id.ToString()),
-                },
-                cancellationToken);
-            Apply(draft, result.Output, vertical);
+            try
+            {
+                voice.Transcript = await TranscribeAsync(voice, cancellationToken);
+                await studio.SaveChangesAsync(cancellationToken);
+            }
+            catch (SpeechUnavailableException e) when (e.Transient && context.Attempt < context.MaxAttempts)
+            {
+                // The speech service was busy: let the queue try again later.
+                throw;
+            }
+            catch (SpeechUnavailableException e)
+            {
+                draft.WriterError = "speech_" + e.Code;
+            }
         }
-        catch (AiBudgetExceededException)
+
+        var data = new List<AiData>();
+        if (draft.Note.Length > 0)
         {
-            draft.WriterError = "budget_exceeded";
+            data.Add(new AiData("note", draft.Note));
         }
-        catch (AiUnavailableException e)
+
+        if (voice?.Transcript is { } transcript && !string.IsNullOrWhiteSpace(transcript))
         {
-            draft.WriterError = e.Code;
+            data.Add(new AiData("voice_note_transcript", transcript));
+        }
+
+        if (data.Count == 0)
+        {
+            // Nothing to read (a recording that couldn't be turned into text, or silence): staff fill the draft in.
+            draft.WriterError ??= "no_text";
+        }
+        else
+        {
+            var vertical = verticals.Get(RealEstateVertical.VerticalId);
+            try
+            {
+                var result = await ai.RunAsync(
+                    DraftWriterTask.For(vertical),
+                    new AiRequest
+                    {
+                        Task = "Read the note and the voice note transcript (whichever are given) and fill in the draft listing.",
+                        Data = data,
+                        Related = new AiRelated("draft", draft.Id.ToString()),
+                    },
+                    cancellationToken);
+                Apply(draft, result.Output, vertical);
+            }
+            catch (AiBudgetExceededException)
+            {
+                draft.WriterError = "budget_exceeded";
+            }
+            catch (AiUnavailableException e)
+            {
+                draft.WriterError = e.Code;
+            }
         }
 
         draft.Status = DraftStatus.ToReview;
         draft.UpdatedAt = time.GetUtcNow();
         await studio.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<string> TranscribeAsync(DraftVoiceNote voice, CancellationToken cancellationToken)
+    {
+        await using var audio = await storage.OpenReadAsync(voice.StorageKey, cancellationToken)
+            ?? throw new SpeechUnavailableException("rejected", false, "The recording is gone.");
+        var text = (await speech.TranscribeAsync(audio, voice.ContentType, cancellationToken)).Trim();
+        return text.Length > DraftVoiceNoteConfiguration.TranscriptMaxLength ? text[..DraftVoiceNoteConfiguration.TranscriptMaxLength] : text;
     }
 
     /// <summary>Copies the answer into the draft, keeping only values the vertical accepts.</summary>

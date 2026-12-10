@@ -19,6 +19,7 @@ using BaytReel.Core.Sources;
 using BaytReel.Core.Verticals;
 using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Core.Verticals.RealEstate.Rules;
+using BaytReel.Core.Speech;
 using BaytReel.Core.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -120,6 +121,8 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<StorageOptions>().BindConfiguration(StorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.TryAddSingleton<S3Store>();
         services.AddScoped<IObjectStorage, TenantObjectStorage>();
+        services.AddOptions<SpeechOptions>().BindConfiguration(SpeechOptions.SectionName);
+        services.TryAddSingleton<ISpeechTranscriber, AzureSpeechTranscriber>();
         services.AddHostedService<StorageStartup>();
     }
 
