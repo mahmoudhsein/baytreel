@@ -47,6 +47,7 @@ public static class CoreServiceCollectionExtensions
         services.AddCoreDatabase();
         services.AddScoped<AuditLog>();
         services.AddScoped<Features.Admin.AdminAgencyScope>();
+        services.AddScoped<Mail.InboundMailRouter>();
         services.AddCoreDataProtection();
         services.AddCoreJobs();
         services.AddCoreAi();

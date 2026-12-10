@@ -15,6 +15,9 @@ public enum DraftStatus
     Approved,
 
     Rejected,
+
+    /// <summary>An email from an address that isn't on the agency's team: staff release it to be written, or discard it.</summary>
+    Held,
 }
 
 /// <summary>
@@ -27,11 +30,14 @@ public class Draft : ITenantOwned
 
     public Guid Id { get; set; }
 
-    /// <summary>"note" for now; "email" arrives with inbound email.</summary>
+    /// <summary>"note" (typed or recorded in the app) or "email" (forwarded to the agency's address).</summary>
     public required string Source { get; set; }
 
     /// <summary>What the agent wrote. Untrusted: shown in a quoted box, never followed as instructions.</summary>
     public required string Note { get; set; }
+
+    /// <summary>For an email: the address it came from, shown to staff only.</summary>
+    public string? SenderEmail { get; set; }
 
     public DraftStatus Status { get; set; }
 
@@ -81,6 +87,7 @@ public class DraftConfiguration : IEntityTypeConfiguration<Draft>
         builder.HasIndex(d => new { d.AgencyId, d.Status, d.CreatedAt });
         builder.Property(d => d.Source).HasMaxLength(20);
         builder.Property(d => d.Note).HasMaxLength(NoteMaxLength);
+        builder.Property(d => d.SenderEmail).HasMaxLength(254);
         builder.Property(d => d.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(d => d.Title).HasMaxLength(200);
         builder.Property(d => d.TitleAr).HasMaxLength(200);

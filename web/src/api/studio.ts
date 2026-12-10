@@ -26,12 +26,14 @@ export interface DraftPhoto {
   url: string
 }
 
-export type DraftState = 'writing' | 'to_review' | 'approved' | 'rejected'
+export type DraftState = 'writing' | 'to_review' | 'held' | 'approved' | 'rejected'
 
 /** A draft listing written from a note; facts the note doesn't state are null. */
 export interface Draft {
   id: string
   source: string
+  /** For an email: the address it came from. */
+  senderEmail: string | null
   /** What the agent wrote; shown as quoted text, never followed as instructions. */
   note: string
   status: DraftState
@@ -78,6 +80,7 @@ export const getDraft = (id: string) => getJson<Draft>(`/api/studio/drafts/${id}
 export const updateDraft = (id: string, edit: DraftEdit) =>
   putJson<Draft>(`/api/studio/drafts/${id}`, edit)
 export const approveDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/approve`, {})
+export const releaseDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/release`, {})
 export const rejectDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/reject`, {})
 
 /**

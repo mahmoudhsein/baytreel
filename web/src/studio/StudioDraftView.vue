@@ -6,6 +6,7 @@ import {
   approveDraft,
   getDraft,
   rejectDraft,
+  releaseDraft,
   removePhoto,
   updateDraft,
   type Draft,
@@ -166,6 +167,15 @@ async function reject() {
   if (result) await router.push({ name: 'studio-drafts' })
 }
 
+async function release() {
+  const result = await run(() => releaseDraft(id))
+  if (result) {
+    loading.value = true
+    clearTimeout(timer)
+    await load()
+  }
+}
+
 async function dropPhoto(photoId: string) {
   const done = await run(() => removePhoto(photoId).then(() => true))
   if (done && draft.value) {
@@ -247,6 +257,15 @@ onBeforeUnmount(() => clearTimeout(timer))
           <p v-else-if="draft.status === 'rejected'" class="banner" data-test="draft-rejected">
             {{ t('studio.draft.rejected') }}
           </p>
+          <div v-else-if="draft.status === 'held'" class="card stack" data-test="draft-held">
+            <p class="banner"><AppIcon name="alert" />{{ t('studio.draft.held', { from: draft.senderEmail ?? '' }) }}</p>
+            <p v-if="errorKey" class="error-text" role="alert" data-test="draft-error">{{ t(errorKey) }}</p>
+            <div class="actions">
+              <button type="button" class="btn btn-danger" :disabled="busy" data-test="draft-discard" @click="reject">{{ t('studio.draft.discard') }}</button>
+              <span class="grow"></span>
+              <button type="button" class="btn btn-primary" :disabled="busy" data-test="draft-release" @click="release">{{ t('studio.draft.release') }}</button>
+            </div>
+          </div>
           <template v-else>
             <p v-if="draft.writerFailed" class="banner" data-test="draft-writer-failed">
               <AppIcon name="alert" />{{ writerMessage }}
@@ -256,7 +275,7 @@ onBeforeUnmount(() => clearTimeout(timer))
             </p>
           </template>
 
-          <form class="card stack" novalidate data-test="draft-form" @submit.prevent="save">
+          <form v-if="draft.status !== 'held'" class="card stack" novalidate data-test="draft-form" @submit.prevent="save">
             <fieldset class="stack" :disabled="!editable || busy">
               <div class="form-grid">
                 <div class="field">

@@ -23,6 +23,7 @@ function makeRouter() {
 const draft: Draft = {
   id: 'd1',
   source: 'note',
+  senderEmail: null,
   note: 'badaro 2 bed 130m 4th floor, 210k',
   status: 'to_review',
   title: '2-bedroom apartment for sale in Badaro',
@@ -244,6 +245,51 @@ describe('Studio voice notes', () => {
     await wrapper.find('[data-test=note-form]').trigger('submit')
     await flushPromises()
     expect(calls[3]!.body).toEqual({ note: '', photoIds: [], voiceNoteId: 'v1' })
+  })
+})
+
+describe('Studio held emails', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const held: Draft = { ...draft, source: 'email', senderEmail: 'broker@other.com', status: 'held' }
+
+  it('shows who a held email came from and hides the form until staff decide', async () => {
+    stub([[200, held]])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-held]').text()).toContain('broker@other.com')
+    expect(wrapper.find('[data-test=draft-form]').exists()).toBe(false)
+  })
+
+  it('releases a held email so it gets written', async () => {
+    const calls = stub([
+      [200, held],
+      [200, { ...held, status: 'writing' }],
+      [200, { ...draft, status: 'writing' }],
+    ])
+    const { wrapper } = await open()
+
+    await wrapper.find('[data-test=draft-release]').trigger('click')
+    await flushPromises()
+
+    expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/drafts/d1/release' })
+    expect(wrapper.find('[data-test=draft-writing]').exists()).toBe(true)
+  })
+
+  it('discards a held email and goes back to the list', async () => {
+    const calls = stub([
+      [200, held],
+      [200, { ...held, status: 'rejected' }],
+    ])
+    const { wrapper, router } = await open()
+
+    await wrapper.find('[data-test=draft-discard]').trigger('click')
+    await flushPromises()
+
+    expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/drafts/d1/reject' })
+    expect(router.currentRoute.value.name).toBe('studio-drafts')
   })
 })
 

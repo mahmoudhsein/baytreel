@@ -27,7 +27,7 @@ public sealed class StudioInboxOptions
     public string? InboxDomain { get; set; }
 }
 
-/// <summary>How many drafts wait in each state. Held and exported arrive with inbound email and exports.</summary>
+/// <summary>How many drafts wait in each state. Exported arrives with exports.</summary>
 public sealed record DraftCounts(int ToReview, int Held, int Approved, int Exported);
 
 /// <param name="InboxAddress">The address agents forward to; null while the agency has none yet.</param>
@@ -57,6 +57,7 @@ public sealed record UpdateDraftRequest(
 public sealed record DraftResponse(
     Guid Id,
     string Source,
+    string? SenderEmail,
     string Note,
     string Status,
     string? Title,
@@ -103,6 +104,7 @@ public static class DraftEndpoints
         group.MapGet("/{id:guid}", Get).WithName("StudioDraft");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("StudioUpdateDraft");
         group.MapPost("/{id:guid}/approve", Approve).RequireAgency(MemberRole.Staff).WithName("StudioApproveDraft");
+        group.MapPost("/{id:guid}/release", Release).RequireAgency(MemberRole.Staff).WithName("StudioReleaseDraft");
         group.MapPost("/{id:guid}/reject", Reject).RequireAgency(MemberRole.Staff).WithName("StudioRejectDraft");
         return app;
     }
@@ -131,9 +133,9 @@ public static class DraftEndpoints
 
         var names = await NamesAsync(core, drafts.Select(d => d.CreatedByUserId), cancellationToken);
         var items = drafts.Select(d => new DraftSummary(
-            d.Id, d.Title ?? FirstLine(d.Note), names.GetValueOrDefault(d.CreatedByUserId) ?? string.Empty, Wire(d.Status), d.CreatedAt)).ToList();
+            d.Id, d.Title ?? FirstLine(d.Note), names.GetValueOrDefault(d.CreatedByUserId) ?? d.SenderEmail ?? string.Empty, Wire(d.Status), d.CreatedAt)).ToList();
         return TypedResults.Ok(new DraftsOverview(
-            address, new DraftCounts(Count(DraftStatus.ToReview, DraftStatus.Writing), 0, Count(DraftStatus.Approved), 0), items));
+            address, new DraftCounts(Count(DraftStatus.ToReview, DraftStatus.Writing), Count(DraftStatus.Held), Count(DraftStatus.Approved), 0), items));
     }
 
     private static async Task<Results<Ok<DraftResponse>, ValidationProblem>> Create(
@@ -318,6 +320,33 @@ public static class DraftEndpoints
         return await DecideAsync(draft, DraftStatus.Approved, "studio.draft_approved", studio, core, storage, tenant, audit, time, cancellationToken);
     }
 
+    /// <summary>Staff accept a held email: it is written like any other note.</summary>
+    private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Release(
+        Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, IJobQueue jobs, ITenantContext tenant, AuditLog audit, TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var draft = await studio.Drafts.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        if (draft is null)
+        {
+            return Problems.NotFound();
+        }
+
+        if (draft.Status != DraftStatus.Held)
+        {
+            return Closed();
+        }
+
+        var before = Snapshot(draft);
+        draft.Status = DraftStatus.Writing;
+        draft.UpdatedAt = time.GetUtcNow();
+        await SaveAsync(studio, core, audit, "studio.draft_released", draft, before, Snapshot(draft), cancellationToken);
+        await jobs.EnqueueAsync(
+            new WriteDraft(draft.Id),
+            new EnqueueOptions { IdempotencyKey = $"studio-write:{draft.Id:N}", Priority = JobPriority.Interactive },
+            cancellationToken);
+        return TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
+    }
+
     private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Reject(
         Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
@@ -327,7 +356,7 @@ public static class DraftEndpoints
             return Problems.NotFound();
         }
 
-        if (draft.Status != DraftStatus.ToReview)
+        if (draft.Status is not (DraftStatus.ToReview or DraftStatus.Held))
         {
             return Closed();
         }
@@ -380,6 +409,7 @@ public static class DraftEndpoints
     private static string Wire(DraftStatus status) => status switch
     {
         DraftStatus.Approved => "approved",
+        DraftStatus.Held => "held",
         _ => "to_review",
     };
 
@@ -419,7 +449,7 @@ public static class DraftEndpoints
         var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == d.Id).OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync(cancellationToken);
         var voice = await studio.VoiceNotes.AsNoTracking().SingleOrDefaultAsync(v => v.DraftId == d.Id, cancellationToken);
         return new DraftResponse(
-            d.Id, d.Source, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Approved => "approved", DraftStatus.Rejected => "rejected", _ => "to_review" },
+            d.Id, d.Source, d.SenderEmail, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Approved => "approved", DraftStatus.Rejected => "rejected", DraftStatus.Held => "held", _ => "to_review" },
             d.Title, d.TitleAr, d.DealType, d.Category, d.Location, d.PriceAmount,
             JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.AttributesJson, JsonDefaults.Options) ?? [],
             d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null, d.WriterError, voice?.Transcript,
