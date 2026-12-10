@@ -34,6 +34,14 @@ services:
       - storage-data:/data
       - ./dev/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
 
+  # Virus scanner for uploads (Studio photos); the first start downloads its signatures, which takes a few minutes.
+  clamav:
+    image: clamav/clamav:stable
+    container_name: baytreel-clamav
+    restart: unless-stopped
+    ports:
+      - "3310:3310"
+
 volumes:
   postgres-data:
   storage-data:

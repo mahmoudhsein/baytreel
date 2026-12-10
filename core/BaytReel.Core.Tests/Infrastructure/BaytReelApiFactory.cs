@@ -1,4 +1,5 @@
 using BaytReel.Core.Ai;
+using BaytReel.Core.Security;
 using BaytReel.Core.Features.Auth;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -26,6 +27,9 @@ public sealed class BaytReelApiFactory(
 
     /// <summary>Answers model calls; never a real model in tests.</summary>
     public FakeAiProvider Ai { get; } = new();
+
+    /// <summary>Answers file scans; clean unless a test sets another verdict.</summary>
+    public FakeMalwareScanner Scanner { get; } = new();
 
     private Task<HttpClient>? _admin;
 
@@ -62,6 +66,8 @@ public sealed class BaytReelApiFactory(
             services.AddSingleton<IOtpSender>(OtpSender);
             services.RemoveAll<IAiProvider>();
             services.AddSingleton<IAiProvider>(Ai);
+            services.RemoveAll<IMalwareScanner>();
+            services.AddSingleton<IMalwareScanner>(Scanner);
             extraServices?.Invoke(services);
         });
     }
