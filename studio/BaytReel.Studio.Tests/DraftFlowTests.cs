@@ -149,14 +149,18 @@ public sealed class DraftFlowTests(ApiFixture fixture)
         var approved = await ReadAsync(await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/approve", null));
         Assert.Equal("approved", approved.Status);
         await (await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/reject", null)).AssertProblemAsync(HttpStatusCode.Conflict, StudioErrorCodes.DraftClosed);
-        await (await agency.Owner.PutAsJsonAsync($"/api/studio/drafts/{created.Id}", new { title = "x" })).AssertProblemAsync(HttpStatusCode.Conflict, StudioErrorCodes.DraftClosed);
+        // An approved draft can still be corrected, but not emptied of its required facts.
+        await (await agency.Owner.PutAsJsonAsync($"/api/studio/drafts/{created.Id}", new { title = "x" })).AssertProblemAsync(HttpStatusCode.Conflict, StudioErrorCodes.DraftIncomplete);
+        var corrected = await ReadAsync(await agency.Owner.PutAsJsonAsync(
+            $"/api/studio/drafts/{created.Id}", new { title = "Corrected title", dealType = "sale", category = "Apartment", location = "Badaro", priceAmount = 200000 }));
+        Assert.Equal(("approved", "Corrected title", 200000L), (corrected.Status, corrected.Title, corrected.PriceAmount));
         list = await agency.Owner.GetFromJsonAsync<DraftsOverview>("/api/studio/drafts", JsonDefaults.Options);
         Assert.Equal((0, 1), (list!.Counts.ToReview, list.Counts.Approved));
 
         await using var scope = _factory.Services.CreateAsyncScope();
         await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
         var actions = await db.AuditLog.Where(a => a.AgencyId == agency.Id && a.EntityType == "draft").Select(a => a.Action).ToListAsync();
-        Assert.Equal(["studio.draft_approved", "studio.draft_created", "studio.draft_edited"], actions.Order());
+        Assert.Equal(["studio.draft_approved", "studio.draft_created", "studio.draft_edited", "studio.draft_edited"], actions.Order());
     }
 
     [Fact]
@@ -176,6 +180,24 @@ public sealed class DraftFlowTests(ApiFixture fixture)
         Assert.Equal("rejected", (await ReadAsync(await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/reject", null))).Status);
         var list = await agency.Owner.GetFromJsonAsync<DraftsOverview>("/api/studio/drafts", JsonDefaults.Options);
         Assert.Empty(list!.Items);
+    }
+
+    [Fact]
+    public async Task ADraftIsDeletedOnceWritten_NotWhileItIsBeingWritten()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "apartment jounieh 2 bed 150k" }));
+        await (await agency.Owner.DeleteAsync($"/api/studio/drafts/{created.Id}")).AssertProblemAsync(HttpStatusCode.Conflict, StudioErrorCodes.DraftWriting);
+
+        _factory.Ai.Answer(Written);
+        await WriteAsync(agency.Id, created.Id);
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.DeleteAsync($"/api/studio/drafts/{created.Id}")).StatusCode);
+
+        var list = await agency.Owner.GetFromJsonAsync<DraftsOverview>("/api/studio/drafts", JsonDefaults.Options);
+        Assert.Empty(list!.Items);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        Assert.Contains("studio.draft_deleted", await db.AuditLog.Where(a => a.AgencyId == agency.Id && a.EntityType == "draft").Select(a => a.Action).ToListAsync());
     }
 
     [Fact]
@@ -203,6 +225,7 @@ public sealed class DraftFlowTests(ApiFixture fixture)
         await (await other.Owner.PutAsJsonAsync($"/api/studio/drafts/{created.Id}", new { title = "x" })).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         await (await other.Owner.PostAsync($"/api/studio/drafts/{created.Id}/approve", null)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         await (await other.Owner.PostAsync($"/api/studio/drafts/{created.Id}/reject", null)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+        await (await other.Owner.DeleteAsync($"/api/studio/drafts/{created.Id}")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         Assert.Empty((await other.Owner.GetFromJsonAsync<DraftsOverview>("/api/studio/drafts", JsonDefaults.Options))!.Items);
     }
 }

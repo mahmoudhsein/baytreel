@@ -2,9 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getDrafts, type DraftStatus, type DraftsOverview } from '@/api/studio'
+import { getDrafts, removeDraft, type DraftStatus, type DraftSummary, type DraftsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
 
@@ -19,6 +20,25 @@ const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const filter = ref<DraftStatus | null>(null)
 const copied = ref(false)
+const deleting = ref<DraftSummary | null>(null)
+const removing = ref(false)
+
+async function remove() {
+  const draft = deleting.value
+  if (!draft) return
+  removing.value = true
+  errorKey.value = null
+  try {
+    await removeDraft(draft.id)
+    deleting.value = null
+    overview.value = await getDrafts()
+  } catch (e) {
+    deleting.value = null
+    errorKey.value = errorMessageKey(e)
+  } finally {
+    removing.value = false
+  }
+}
 
 const filters = computed(() => {
   const c = overview.value?.counts
@@ -62,7 +82,7 @@ onMounted(async () => {
 <template>
   <section class="drafts">
     <p v-if="errorKey" class="error" role="alert" data-test="drafts-error">{{ t(errorKey) }}</p>
-    <p v-else-if="loading" class="muted">…</p>
+    <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
       <div class="top">
         <RouterLink :to="{ name: 'studio-new' }" class="btn btn-primary" data-test="drafts-new">
@@ -96,7 +116,7 @@ onMounted(async () => {
       </div>
 
       <ul v-if="items.length" class="list" data-test="drafts-list">
-        <li v-for="d in items" :key="d.id">
+        <li v-for="d in items" :key="d.id" class="row">
           <RouterLink
             :to="{ name: 'studio-draft', params: { id: d.id } }"
             class="card item"
@@ -110,6 +130,16 @@ onMounted(async () => {
             </span>
             <span class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
           </RouterLink>
+          <button
+            type="button"
+            class="btn row-delete"
+            :aria-label="t('studio.drafts.delete')"
+            :title="t('studio.drafts.delete')"
+            :data-test="`draft-delete-${d.id}`"
+            @click="deleting = d"
+          >
+            <AppIcon name="trash" small />
+          </button>
         </li>
       </ul>
       <EmptyState
@@ -119,6 +149,16 @@ onMounted(async () => {
         data-test="drafts-empty"
       />
     </template>
+    <ConfirmDialog
+      :open="deleting !== null"
+      :title="t('studio.drafts.deleteTitle')"
+      :message="t('studio.drafts.deleteText', { title: deleting?.title ?? '' })"
+      :confirm-label="t('studio.drafts.delete')"
+      :cancel-label="t('studio.drafts.keep')"
+      :busy="removing"
+      @confirm="remove"
+      @cancel="deleting = null"
+    />
   </section>
 </template>
 
@@ -193,7 +233,28 @@ onMounted(async () => {
 
 .top {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
+}
+
+.row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.row .item {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.row-delete {
+  flex: none;
+  padding-inline: 14px;
+  color: var(--soft);
+}
+
+.row-delete:hover:not(:disabled) {
+  color: var(--coral);
 }
 
 .item {

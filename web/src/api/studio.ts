@@ -18,6 +18,7 @@ export interface DraftsOverview {
   items: DraftSummary[]
 }
 
+export const removeDraft = (id: string) => deleteJson(`/api/studio/drafts/${id}`)
 export const getDrafts = () => getJson<DraftsOverview>('/api/studio/drafts')
 
 export interface DraftPhoto {

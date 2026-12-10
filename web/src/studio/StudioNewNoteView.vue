@@ -196,7 +196,7 @@ async function submit() {
         <span class="notice">{{ t('studio.note.voiceReady') }}</span>
         <button type="button" class="btn btn-small" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
       </div>
-      <label class="choose">
+      <label v-if="studioFeatures.audioUpload" class="choose">
         <span class="hint">{{ t('studio.note.chooseAudio') }}</span>
         <input type="file" accept="audio/*" class="input" data-test="voice-input" @change="chooseAudio" />
       </label>

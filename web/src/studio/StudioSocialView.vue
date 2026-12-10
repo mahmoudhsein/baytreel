@@ -2,9 +2,10 @@
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getPosts, removePost, type PostsOverview } from '@/api/studio'
+import { getPosts, removePost, type PostSummary, type PostsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime } from '@/core/format'
 
@@ -17,20 +18,22 @@ const { t, locale } = useI18n()
 const overview = ref<PostsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
-const confirmingId = ref<string | null>(null)
-const removingId = ref<string | null>(null)
+const deleting = ref<PostSummary | null>(null)
+const removing = ref(false)
 
-async function remove(id: string) {
+async function remove() {
+  const post = deleting.value
+  if (!post) return
   errorKey.value = null
-  removingId.value = id
+  removing.value = true
   try {
-    await removePost(id)
-    if (overview.value) overview.value.posts = overview.value.posts.filter((p) => p.id !== id)
-    confirmingId.value = null
+    await removePost(post.id)
+    if (overview.value) overview.value.posts = overview.value.posts.filter((p) => p.id !== post.id)
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
-    removingId.value = null
+    deleting.value = null
+    removing.value = false
   }
 }
 
@@ -91,34 +94,28 @@ onMounted(async () => {
               <button
                 type="button"
                 class="btn btn-icon"
-                :disabled="p.status === 'writing' || removingId !== null"
+                :disabled="p.status === 'writing'"
                 :aria-label="t('studio.social.delete')"
                 :data-test="`post-delete-${p.id}`"
-                @click="confirmingId = confirmingId === p.id ? null : p.id"
+                @click="deleting = p"
               >
                 <AppIcon name="trash" small />
-              </button>
-            </div>
-            <div v-if="confirmingId === p.id" class="card confirm" role="alert" :data-test="`post-confirm-${p.id}`">
-              <span>{{ t('studio.social.deleteAsk') }}</span>
-              <span class="grow"></span>
-              <button type="button" class="btn btn-small" :disabled="removingId !== null" @click="confirmingId = null">
-                {{ t('studio.social.deleteCancel') }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-danger btn-small"
-                :disabled="removingId !== null"
-                :data-test="`post-confirm-yes-${p.id}`"
-                @click="remove(p.id)"
-              >
-                {{ t('studio.social.delete') }}
               </button>
             </div>
           </li>
         </ul>
       </template>
     </template>
+    <ConfirmDialog
+      :open="deleting !== null"
+      :title="t('studio.social.deleteTitle')"
+      :message="t('studio.social.deleteText')"
+      :confirm-label="t('studio.social.delete')"
+      :cancel-label="t('studio.social.keep')"
+      :busy="removing"
+      @confirm="remove"
+      @cancel="deleting = null"
+    />
   </section>
 </template>
 
@@ -165,13 +162,6 @@ h2 {
 .grow {
   flex: 1;
   min-inline-size: 0;
-}
-
-.confirm {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-block-start: 8px;
 }
 
 .thumb {

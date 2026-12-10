@@ -308,10 +308,10 @@ describe('Studio social', () => {
     const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    expect(wrapper.find('[data-test=post-confirm-p1]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=confirm-dialog]').exists()).toBe(false)
     await wrapper.find('[data-test=post-delete-p1]').trigger('click')
-    expect(wrapper.find('[data-test=post-confirm-p1]').exists()).toBe(true)
-    await wrapper.find('[data-test=post-confirm-yes-p1]').trigger('click')
+    expect(wrapper.find('[data-test=confirm-dialog]').text()).toContain('Delete this post?')
+    await wrapper.find('[data-test=confirm-yes]').trigger('click')
     await flushPromises()
 
     expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/api/studio/posts/p1' })
@@ -326,7 +326,7 @@ describe('Studio social', () => {
     await flushPromises()
 
     await wrapper.find('[data-test=post-delete]').trigger('click')
-    await wrapper.find('[data-test=post-delete-yes]').trigger('click')
+    await wrapper.find('[data-test=confirm-yes]').trigger('click')
     await flushPromises()
 
     expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/api/studio/posts/p1' })
