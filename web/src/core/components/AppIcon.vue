@@ -26,6 +26,7 @@ const paths = {
   check: 'M5 12l5 5L20 7',
   alert: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   plus: 'M12 5v14M5 12h14',
+  chevron: 'M6 9l6 6 6-6',
   sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
 } as const
 

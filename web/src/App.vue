@@ -80,6 +80,26 @@ const sideAgencyNav = computed<NavItem[]>(() =>
   auth.currentAgency ? [...agencyPages.value, settingsNav] : [],
 )
 
+/** Product pages group under their product's name; more products (Studio, Assistant) join later. */
+const fixGroup = computed(() =>
+  auth.currentAgency && agencyStore.has('fix')
+    ? {
+        id: 'fix',
+        icon: 'sparkle' as IconName,
+        labelKey: 'nav.fix',
+        items: [listingsNav, reviewNav],
+      }
+    : null,
+)
+/** Pages that stay top level: everything the product group does not hold. */
+const sideLooseNav = computed<NavItem[]>(() =>
+  sideAgencyNav.value.filter((item) => !fixGroup.value?.items.includes(item)),
+)
+const fixChildActive = computed(() => fixGroup.value?.items.some((i) => isActive(i.name)) ?? false)
+const fixOpen = ref(false)
+// Opens by itself when the page shown is one of its children; the person can still close it.
+watch(fixChildActive, (on) => on && (fixOpen.value = true), { immediate: true })
+
 /** Phone tab bar: Today, the agency's pages, Admin for BaytReel staff, and More. */
 const tabs = computed<NavItem[]>(() => [
   homeNav,
@@ -154,8 +174,36 @@ async function signOut() {
       <!-- The agency's pages live inside its box, so it's clear whose pages they are. -->
       <AgencyContext :compact="collapsed">
         <nav class="nav" :aria-label="t('nav.agency')">
+          <div v-if="fixGroup" class="group" data-test="nav-group-fix">
+            <button
+              v-if="!collapsed"
+              type="button"
+              class="group-head"
+              :class="{ on: fixChildActive && !fixOpen }"
+              :aria-expanded="fixOpen"
+              aria-controls="nav-group-fix-items"
+              data-test="nav-fix"
+              @click="fixOpen = !fixOpen"
+            >
+              <AppIcon :name="fixGroup.icon" /><span class="label">{{ t(fixGroup.labelKey) }}</span>
+              <AppIcon name="chevron" small class="caret" :class="{ open: fixOpen }" />
+            </button>
+            <!-- Collapsed to icons there is no room for a heading: the pages show flat. -->
+            <div v-show="fixOpen || collapsed" id="nav-group-fix-items" class="group-items">
+              <RouterLink
+                v-for="item in fixGroup.items"
+                :key="item.name"
+                :to="{ name: item.name }"
+                :class="{ on: isActive(item.name) }"
+                :title="collapsed ? t(item.labelKey) : undefined"
+                :data-test="`nav-${item.name}`"
+              >
+                <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
+              </RouterLink>
+            </div>
+          </div>
           <RouterLink
-            v-for="item in sideAgencyNav"
+            v-for="item in sideLooseNav"
             :key="item.name"
             :to="{ name: item.name }"
             :class="{ on: isActive(item.name) }"
@@ -367,8 +415,59 @@ async function signOut() {
   text-decoration: none;
 }
 
-.nav a:hover {
+.nav a:hover,
+.group-head:hover {
   background: var(--bg);
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.group-head.on {
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-weight: 600;
+}
+
+.group-head .label {
+  flex: 1;
+}
+
+.caret {
+  transition: transform 0.15s;
+}
+
+.caret.open {
+  transform: rotate(180deg);
+}
+
+.group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-block-start: 2px;
+  margin-inline-start: 14px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.collapsed .group-items {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
 }
 
 .nav a.on {
