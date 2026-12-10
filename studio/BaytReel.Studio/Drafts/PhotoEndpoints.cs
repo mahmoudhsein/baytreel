@@ -167,7 +167,7 @@ public static class PhotoEndpoints
         if (photo.DraftId is { } draftId)
         {
             var draft = await studio.Drafts.AsNoTracking().SingleAsync(d => d.Id == draftId, cancellationToken);
-            if (draft.Status is not (DraftStatus.ToReview or DraftStatus.Writing))
+            if (draft.Status is not (DraftStatus.ToReview or DraftStatus.Writing or DraftStatus.Held))
             {
                 return Problems.WithCode(StatusCodes.Status409Conflict, StudioErrorCodes.DraftClosed, "This draft was already decided.");
             }

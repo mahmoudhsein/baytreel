@@ -89,6 +89,11 @@ namespace BaytReel.Studio.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("price_amount");
 
+                    b.Property<string>("SenderEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("sender_email");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasMaxLength(20)

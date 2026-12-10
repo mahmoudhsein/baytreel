@@ -702,7 +702,10 @@
       "speech_unavailable": "We couldn't turn the voice note into text this time. Fill in the details below.",
       "speech_rejected": "We couldn't understand this recording. Fill in the details below.",
       "no_text": "There was nothing to read in this recording. Fill in the details below.",
-      "voiceNote": "Voice note"
+      "voiceNote": "Voice note",
+      "held": "This email came from {from}, which isn't on your team. Use it only if you trust it: BaytReel will then read it and write a draft.",
+      "release": "Use this email",
+      "discard": "Discard"
     }
   },
   "fix": {
