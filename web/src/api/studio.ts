@@ -20,11 +20,10 @@ export interface DraftsOverview {
 
 export const getDrafts = () => getJson<DraftsOverview>('/api/studio/drafts')
 
-/** "scanning": not shown yet; "ready": has a link; "rejected": failed the safety check and was removed. */
 export interface DraftPhoto {
   id: string
-  status: 'scanning' | 'ready' | 'rejected'
-  url: string | null
+  status: 'ready'
+  url: string
 }
 
 export type DraftState = 'writing' | 'to_review' | 'approved' | 'rejected'

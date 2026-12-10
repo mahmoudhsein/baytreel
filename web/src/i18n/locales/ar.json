@@ -684,8 +684,6 @@
       },
       "separator": "، ",
       "photos": "الصور",
-      "photoScanning": "جارٍ الفحص…",
-      "photoRejected": "أُزيلت: لم تجتز فحص الأمان",
       "removePhoto": "إزالة الصورة"
     }
   },

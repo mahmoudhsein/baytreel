@@ -120,8 +120,6 @@ public static class CoreServiceCollectionExtensions
         services.AddOptions<StorageOptions>().BindConfiguration(StorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.TryAddSingleton<S3Store>();
         services.AddScoped<IObjectStorage, TenantObjectStorage>();
-        services.AddOptions<MalwareScanOptions>().BindConfiguration(MalwareScanOptions.SectionName);
-        services.TryAddSingleton<IMalwareScanner, ClamAvScanner>();
         services.AddHostedService<StorageStartup>();
     }
 

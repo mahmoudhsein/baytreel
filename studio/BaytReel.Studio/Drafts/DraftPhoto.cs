@@ -9,13 +9,8 @@ public enum PhotoStatus
     /// <summary>The upload URL was issued; the file hasn't been confirmed yet.</summary>
     Uploading,
 
-    /// <summary>Uploaded and type-checked; waiting for the malware scan. Hidden from everyone until it passes.</summary>
-    Scanning,
-
+    /// <summary>Uploaded and checked by content and size; shown to staff.</summary>
     Ready,
-
-    /// <summary>Failed the safety check; the file was deleted.</summary>
-    Rejected,
 }
 
 /// <summary>A photo sent with a note or email for a draft. It's attached to the draft when the draft is created.</summary>

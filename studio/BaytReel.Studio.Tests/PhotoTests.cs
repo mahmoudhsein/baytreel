@@ -2,10 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using BaytReel.Core.Common;
-using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
-using BaytReel.Core.Security;
-using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
 using BaytReel.Studio.Drafts;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,31 +28,17 @@ public sealed class PhotoTests(ApiFixture fixture)
         return (upload, await agency.Owner.PostAsync($"/api/studio/photos/{upload.Id}/complete", null));
     }
 
-    private async Task ScanAsync(Guid agencyId, Guid photoId)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
-        await scope.ServiceProvider.GetRequiredService<ScanDraftPhotoHandler>()
-            .HandleAsync(new ScanDraftPhoto(photoId), new JobContext(Guid.NewGuid(), ScanDraftPhotoHandler.JobType, agencyId, 1, 3), default);
-    }
-
     [Fact]
-    public async Task APhoto_IsHiddenUntilScanned_ThenShownOnTheDraft_AndCanBeRemoved()
+    public async Task APhoto_ShowsOnTheDraftOnceChecked_AndCanBeRemoved()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
         var (upload, complete) = await UploadAsync(agency, Jpeg);
         complete.EnsureSuccessStatusCode();
-        Assert.Equal("scanning", (await complete.Content.ReadFromJsonAsync<PhotoResponse>(JsonDefaults.Options))!.Status);
+        Assert.Equal("ready", (await complete.Content.ReadFromJsonAsync<PhotoResponse>(JsonDefaults.Options))!.Status);
 
         var draft = await (await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "apartment jounieh", photoIds = new[] { upload.Id } }))
             .Content.ReadFromJsonAsync<DraftResponse>(JsonDefaults.Options);
         var photo = Assert.Single(draft!.Photos);
-        Assert.Equal("scanning", photo.Status);
-        Assert.Null(photo.Url);
-
-        await ScanAsync(agency.Id, upload.Id);
-        draft = await agency.Owner.GetFromJsonAsync<DraftResponse>($"/api/studio/drafts/{draft.Id}", JsonDefaults.Options);
-        photo = Assert.Single(draft!.Photos);
         Assert.Equal("ready", photo.Status);
         using var http = new HttpClient();
         Assert.Equal(Jpeg, await http.GetByteArrayAsync(photo.Url));
@@ -79,30 +62,14 @@ public sealed class PhotoTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task AnInfectedPhoto_IsRejected_AndAnUnavailableScannerKeepsItHidden()
+    public async Task APhotoThatWasNeverConfirmed_CannotBeAttached()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
-        var (infected, _) = await UploadAsync(agency, Jpeg);
-        var (waiting, _) = await UploadAsync(agency, Jpeg);
+        var start = await agency.Owner.PostAsJsonAsync("/api/studio/photos", new { contentType = "image/jpeg", sizeBytes = 100 });
+        var upload = (await start.Content.ReadFromJsonAsync<PhotoUploadResponse>(JsonDefaults.Options))!;
 
-        try
-        {
-            _factory.Scanner.Verdict = ScanVerdict.Infected;
-            await ScanAsync(agency.Id, infected.Id);
-            _factory.Scanner.Verdict = ScanVerdict.Unavailable;
-            await Assert.ThrowsAsync<InvalidOperationException>(() => ScanAsync(agency.Id, waiting.Id));
-        }
-        finally
-        {
-            _factory.Scanner.Verdict = ScanVerdict.Clean;
-        }
-
-        var draft = await (await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "villa beit mery", photoIds = new[] { waiting.Id } }))
-            .Content.ReadFromJsonAsync<DraftResponse>(JsonDefaults.Options);
-        Assert.Equal("scanning", draft!.Photos[0].Status);
-        Assert.Null(draft.Photos[0].Url);
-        // A rejected photo can't be attached.
-        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "x", photoIds = new[] { infected.Id } })).StatusCode);
+        await (await agency.Owner.PostAsync($"/api/studio/photos/{upload.Id}/complete", null)).AssertProblemAsync(HttpStatusCode.Conflict, StudioPhotoCodes.NotUploaded);
+        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "x", photoIds = new[] { upload.Id } })).StatusCode);
     }
 
     [Fact]

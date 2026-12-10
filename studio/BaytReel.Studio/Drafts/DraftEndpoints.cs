@@ -162,7 +162,7 @@ public static class DraftEndpoints
         }
 
         var photos = await studio.DraftPhotos.Where(p => photoIds.Contains(p.Id)).ToListAsync(cancellationToken);
-        if (photos.Count != photoIds.Count || photos.Any(p => p.DraftId is not null || p.Status is PhotoStatus.Uploading or PhotoStatus.Rejected))
+        if (photos.Count != photoIds.Count || photos.Any(p => p.DraftId is not null || p.Status != PhotoStatus.Ready))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["photoIds"] = [ValidationCodes.NotAllowed] });
         }
@@ -400,7 +400,7 @@ public static class DraftEndpoints
             d.Title, d.TitleAr, d.DealType, d.Category, d.Location, d.PriceAmount,
             JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.AttributesJson, JsonDefaults.Options) ?? [],
             d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null,
-            photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), p.Status == PhotoStatus.Ready ? storage.PresignGet(p.StorageKey) : null)).ToList(),
+            photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), storage.PresignGet(p.StorageKey))).ToList(),
             d.CreatedAt, d.DecidedAt);
     }
 

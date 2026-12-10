@@ -3,7 +3,6 @@ using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
-using BaytReel.Core.Security;
 using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Web;
@@ -31,8 +30,8 @@ public sealed record StartPhotoRequest(string? ContentType, long? SizeBytes);
 /// <summary>Where the browser PUTs the file (straight to storage; the API never handles the bytes).</summary>
 public sealed record PhotoUploadResponse(Guid Id, string UploadUrl, string ContentType);
 
-/// <param name="Status">"scanning" (not shown yet), "ready" or "rejected".</param>
-/// <param name="Url">A short-lived link to the picture; only for a ready photo.</param>
+/// <param name="Status">"ready" once the upload was checked.</param>
+/// <param name="Url">A short-lived link to the picture.</param>
 public sealed record PhotoResponse(Guid Id, string Status, string? Url);
 
 public static class StudioPhotoCodes
@@ -42,9 +41,7 @@ public static class StudioPhotoCodes
     public const string Format = "photo_format";
 }
 
-public sealed record ScanDraftPhoto(Guid PhotoId);
-
-/// <summary>Photos for drafts (architecture §6.1): checked by content and size, scanned, shown only when clean.</summary>
+/// <summary>Photos for drafts (architecture §6.1): checked by content and size, then shown on the draft.</summary>
 public static class PhotoEndpoints
 {
     private static readonly Dictionary<string, string> Extensions = new()
@@ -107,7 +104,7 @@ public static class PhotoEndpoints
 
     /// <summary>Checks what reached storage (size, then the file's own first bytes), then queues the scan.</summary>
     private static async Task<Results<Ok<PhotoResponse>, ProblemHttpResult>> Complete(
-        Guid id, StudioDbContext studio, IObjectStorage storage, IJobQueue jobs, IOptions<StudioPhotoOptions> options, CancellationToken cancellationToken)
+        Guid id, StudioDbContext studio, IObjectStorage storage, IOptions<StudioPhotoOptions> options, CancellationToken cancellationToken)
     {
         var photo = await studio.DraftPhotos.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (photo is null)
@@ -117,7 +114,7 @@ public static class PhotoEndpoints
 
         if (photo.Status != PhotoStatus.Uploading)
         {
-            return TypedResults.Ok(new PhotoResponse(photo.Id, Wire(photo.Status), null));
+            return TypedResults.Ok(new PhotoResponse(photo.Id, Wire(photo.Status), storage.PresignGet(photo.StorageKey)));
         }
 
         var size = await storage.GetSizeAsync(photo.StorageKey, cancellationToken);
@@ -153,13 +150,9 @@ public static class PhotoEndpoints
         }
 
         photo.SizeBytes = size.Value;
-        photo.Status = PhotoStatus.Scanning;
+        photo.Status = PhotoStatus.Ready;
         await studio.SaveChangesAsync(cancellationToken);
-        await jobs.EnqueueAsync(
-            new ScanDraftPhoto(photo.Id),
-            new EnqueueOptions { IdempotencyKey = $"studio-scan:{photo.Id:N}", Priority = JobPriority.Interactive },
-            cancellationToken);
-        return TypedResults.Ok(new PhotoResponse(photo.Id, Wire(photo.Status), null));
+        return TypedResults.Ok(new PhotoResponse(photo.Id, Wire(photo.Status), storage.PresignGet(photo.StorageKey)));
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> Remove(
@@ -212,49 +205,5 @@ public static class PhotoEndpoints
         _ => false,
     };
 
-    public static string Wire(PhotoStatus status) => status switch
-    {
-        PhotoStatus.Ready => "ready",
-        PhotoStatus.Rejected => "rejected",
-        _ => "scanning",
-    };
-}
-
-/// <summary>Scans an uploaded photo (job <c>studio.scan_photo</c>); only a clean one is ever shown or read by the writer.</summary>
-public sealed class ScanDraftPhotoHandler(StudioDbContext studio, IObjectStorage storage, IMalwareScanner scanner) : IJobHandler<ScanDraftPhoto>
-{
-    public const string JobType = "studio.scan_photo";
-
-    public async Task HandleAsync(ScanDraftPhoto payload, JobContext context, CancellationToken cancellationToken)
-    {
-        var photo = await studio.DraftPhotos.SingleOrDefaultAsync(p => p.Id == payload.PhotoId, cancellationToken);
-        if (photo is null || photo.Status != PhotoStatus.Scanning)
-        {
-            return;
-        }
-
-        await using var stream = await storage.OpenReadAsync(photo.StorageKey, cancellationToken);
-        if (stream is null)
-        {
-            photo.Status = PhotoStatus.Rejected;
-            await studio.SaveChangesAsync(cancellationToken);
-            return;
-        }
-
-        switch (await scanner.ScanAsync(stream, cancellationToken))
-        {
-            case ScanVerdict.Clean:
-                photo.Status = PhotoStatus.Ready;
-                break;
-            case ScanVerdict.Infected:
-                photo.Status = PhotoStatus.Rejected;
-                await storage.DeleteAsync([photo.StorageKey], cancellationToken);
-                break;
-            default:
-                // No scanner answered: stay hidden and let the queue try again later.
-                throw new InvalidOperationException("The malware scanner is not available.");
-        }
-
-        await studio.SaveChangesAsync(cancellationToken);
-    }
+    public static string Wire(PhotoStatus status) => status == PhotoStatus.Ready ? "ready" : "uploading";
 }

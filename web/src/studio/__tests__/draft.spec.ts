@@ -150,13 +150,9 @@ describe('Studio draft photos', () => {
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    vi.useRealTimers()
-  })
+  afterEach(() => vi.unstubAllGlobals())
 
-  it('shows a ready photo, hides one still being checked, and removes a photo', async () => {
-    vi.useFakeTimers()
+  it('shows the photos and removes one', async () => {
     const calls = stub([
       [
         200,
@@ -164,7 +160,7 @@ describe('Studio draft photos', () => {
           ...draft,
           photos: [
             { id: 'p1', status: 'ready', url: 'https://files.example/p1.jpg' },
-            { id: 'p2', status: 'scanning', url: null },
+            { id: 'p2', status: 'ready', url: 'https://files.example/p2.jpg' },
           ],
         },
       ],
@@ -178,8 +174,7 @@ describe('Studio draft photos', () => {
     const items = wrapper.findAll('[data-test=draft-photos] li')
     expect(items).toHaveLength(2)
     expect(items[0]!.find('img').attributes('src')).toBe('https://files.example/p1.jpg')
-    expect(items[1]!.find('img').exists()).toBe(false)
-    expect(items[1]!.text()).toContain('Checking')
+    expect(items[1]!.find('img').attributes('src')).toBe('https://files.example/p2.jpg')
 
     await items[0]!.find('[data-test=draft-photo-remove]').trigger('click')
     await flushPromises()
@@ -217,7 +212,7 @@ describe('Studio new note', () => {
     const calls = stub([
       [200, { id: 'p1', uploadUrl: 'https://files.example/put', contentType: 'image/jpeg' }],
       [200, {}],
-      [200, { id: 'p1', status: 'scanning', url: null }],
+      [200, { id: 'p1', status: 'ready', url: 'https://files.example/p1.jpg' }],
       [200, { ...draft, status: 'writing' }],
     ])
     const router = makeRouter()

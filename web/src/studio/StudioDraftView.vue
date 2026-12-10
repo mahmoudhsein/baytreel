@@ -29,8 +29,6 @@ const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 const busy = ref(false)
 const saved = ref(false)
-/** Once staff start typing, a refresh for photos must not overwrite their edits. */
-const editedSinceLoad = ref(false)
 const language = ref<'en' | 'ar'>('en')
 
 interface Form {
@@ -176,12 +174,13 @@ let timer: ReturnType<typeof setTimeout> | undefined
 async function load() {
   try {
     const d = await getDraft(id)
-    // Keep checking while the note is being written or a photo is still being checked.
-    const waiting = d.status === 'writing' || d.photos.some((p) => p.status === 'scanning')
-    if (d.status === 'writing') draft.value = d
-    else if (draft.value === null || draft.value.status === 'writing' || !editedSinceLoad.value) fill(d)
-    else draft.value = { ...draft.value, photos: d.photos }
-    if (waiting) timer = setTimeout(load, 2000)
+    // Keep checking while the note is being written.
+    if (d.status === 'writing') {
+      draft.value = d
+      timer = setTimeout(load, 2000)
+    } else {
+      fill(d)
+    }
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -210,10 +209,8 @@ onBeforeUnmount(() => clearTimeout(timer))
         <template v-if="draft.photos.length">
           <b>{{ t('studio.draft.photos') }}</b>
           <ul class="photos" data-test="draft-photos">
-            <li v-for="p in draft.photos" :key="p.id" class="photo" :class="p.status">
-              <img v-if="p.url" :src="p.url" alt="" />
-              <span v-else-if="p.status === 'scanning'" class="state">{{ t('studio.draft.photoScanning') }}</span>
-              <span v-else class="state bad">{{ t('studio.draft.photoRejected') }}</span>
+            <li v-for="p in draft.photos" :key="p.id" class="photo">
+              <img :src="p.url" alt="" />
               <button
                 v-if="editable"
                 type="button"
@@ -247,7 +244,7 @@ onBeforeUnmount(() => clearTimeout(timer))
             </p>
           </template>
 
-          <form class="card stack" novalidate data-test="draft-form" @input="editedSinceLoad = true" @submit.prevent="save">
+          <form class="card stack" novalidate data-test="draft-form" @submit.prevent="save">
             <fieldset class="stack" :disabled="!editable || busy">
               <div class="form-grid">
                 <div class="field">
@@ -415,17 +412,6 @@ fieldset {
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
-}
-
-.state {
-  padding: 4px;
-  color: var(--soft);
-  font-size: 12px;
-  text-align: center;
-}
-
-.state.bad {
-  color: var(--coral);
 }
 
 .x {

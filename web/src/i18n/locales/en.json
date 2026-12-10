@@ -684,8 +684,6 @@
       },
       "separator": ", ",
       "photos": "Photos",
-      "photoScanning": "Checking…",
-      "photoRejected": "Removed: failed the safety check",
       "removePhoto": "Remove photo"
     }
   },
