@@ -705,7 +705,13 @@
       "voiceNote": "Voice note",
       "held": "This email came from {from}, which isn't on your team. Use it only if you trust it: BaytReel will then read it and write a draft.",
       "release": "Use this email",
-      "discard": "Discard"
+      "discard": "Discard",
+      "budget_exceeded": "This month's reading allowance for your agency is used up, so the note wasn't read. Fill in the details below, or ask BaytReel to raise it.",
+      "not_configured": "Reading notes isn't switched on yet, so the note wasn't read. Fill in the details below.",
+      "provider_error": "We couldn't reach the reading service this time. Fill in the details below.",
+      "max_tokens": "The note was too long to read in one go. Fill in the details below.",
+      "invalid_output": "We couldn't make sense of the result this time. Fill in the details below.",
+      "refused": "The note couldn't be read. Fill in the details below."
     }
   },
   "fix": {

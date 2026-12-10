@@ -8,6 +8,7 @@ using BaytReel.Core.Verticals;
 using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Studio.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Studio.Drafts;
 
@@ -18,7 +19,8 @@ public sealed record WriteDraft(Guid DraftId);
 /// vertical's rules reject is dropped; when the writer can't answer the draft still opens for staff to fill in.
 /// </summary>
 public sealed class WriteDraftHandler(
-    StudioDbContext studio, IAiService ai, ISpeechTranscriber speech, IObjectStorage storage, VerticalRegistry verticals, TimeProvider time)
+    StudioDbContext studio, IAiService ai, ISpeechTranscriber speech, IObjectStorage storage, VerticalRegistry verticals, TimeProvider time,
+    ILogger<WriteDraftHandler> logger)
     : IJobHandler<WriteDraft>
 {
     public const string JobType = "studio.write_draft";
@@ -86,10 +88,18 @@ public sealed class WriteDraftHandler(
             catch (AiBudgetExceededException)
             {
                 draft.WriterError = "budget_exceeded";
+                logger.LogWarning("Draft {DraftId} was not written: the agency's AI budget is used up", draft.Id);
             }
             catch (AiUnavailableException e)
             {
                 draft.WriterError = e.Code;
+                logger.LogWarning(e, "Draft {DraftId} was not written: the model call failed with {Code}", draft.Id, e.Code);
+            }
+            catch (Exception e) when (e is not OperationCanceledException && context.Attempt >= context.MaxAttempts)
+            {
+                // Out of retries: open the draft for staff rather than leave it "writing" for good.
+                draft.WriterError = "unexpected";
+                logger.LogError(e, "Draft {DraftId} was not written: unexpected failure on the last attempt", draft.Id);
             }
         }
 
