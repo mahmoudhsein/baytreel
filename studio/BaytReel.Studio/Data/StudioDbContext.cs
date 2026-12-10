@@ -1,0 +1,22 @@
+using BaytReel.Core.Data;
+using BaytReel.Core.Tenancy;
+using BaytReel.Studio.Drafts;
+using Microsoft.EntityFrameworkCore;
+
+namespace BaytReel.Studio.Data;
+
+/// <summary>The studio schema: Studio's own tables, with their own migrations history. App role only.</summary>
+public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options, ITenantContext tenant, bool platform)
+    : TenantDbContext(options, tenant, platform)
+{
+    public const string Schema = "studio";
+
+    public DbSet<Draft> Drafts => Set<Draft>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(StudioDbContext).Assembly);
+        ApplyTenantFilters(modelBuilder);
+    }
+}
