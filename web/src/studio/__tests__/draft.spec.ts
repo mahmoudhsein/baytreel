@@ -6,6 +6,7 @@ import { i18n } from '@/i18n'
 import type { Draft } from '@/api/studio'
 import StudioDraftView from '../StudioDraftView.vue'
 import StudioNewNoteView from '../StudioNewNoteView.vue'
+import { studioFeatures } from '../features'
 
 const page = { template: '<div />' }
 
@@ -193,10 +194,14 @@ describe('Studio draft photos', () => {
 
 describe('Studio voice notes', () => {
   beforeEach(() => {
+    studioFeatures.voiceNotes = true
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    studioFeatures.voiceNotes = false
+    vi.unstubAllGlobals()
+  })
 
   it('shows the transcript beside the recording on the draft', async () => {
     stub([
@@ -360,5 +365,14 @@ describe('Studio new note', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test=note-error]').text()).toBe('Required.')
+  })
+
+  it('hides the audio option while voice notes are switched off', async () => {
+    stub([])
+    const router = makeRouter()
+    await router.push('/studio/new')
+    const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test=note-voice]').exists()).toBe(false)
   })
 })

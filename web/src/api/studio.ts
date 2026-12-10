@@ -216,6 +216,7 @@ export const createPost = (draftId: string, formats: PostFormat[], coverPhotoId?
 export const getPost = (id: string) => getJson<Post>(`/api/studio/posts/${id}`)
 export const updatePost = (id: string, edit: PostEdit) =>
   putJson<Post>(`/api/studio/posts/${id}`, edit)
+export const removePost = (id: string) => deleteJson(`/api/studio/posts/${id}`)
 export const rewritePost = (id: string) => postJson<Post>(`/api/studio/posts/${id}/rewrite`, {})
 
 /** One planned frame of a reel; the browser makes the video from the plan. */

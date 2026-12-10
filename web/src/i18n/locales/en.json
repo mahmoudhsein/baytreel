@@ -737,7 +737,10 @@
         "instagram_post": "A photo with a short caption and hashtags (4:5).",
         "instagram_story": "A full-screen picture with a few words on it (9:16).",
         "facebook_post": "A photo with a longer text and few hashtags."
-      }
+      },
+      "delete": "Delete",
+      "deleteAsk": "Delete this post? The listing and its photos stay.",
+      "deleteCancel": "Keep it"
     },
     "post": {
       "title": "Social post",

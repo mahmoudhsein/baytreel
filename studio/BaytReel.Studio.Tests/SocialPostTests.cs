@@ -185,6 +185,24 @@ public sealed class SocialPostTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task DeletesAPost_ButNotWhileItIsBeingWritten_AndKeepsTheDraft()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
+
+        Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.DeleteAsync($"/api/studio/posts/{created.Id}")).StatusCode);
+        _factory.Ai.Answer(Captions);
+        await WritePostAsync(agency.Id, created.Id);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.DeleteAsync($"/api/studio/posts/{created.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync($"/api/studio/posts/{created.Id}")).StatusCode);
+        var overview = await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"));
+        Assert.Empty(overview.Posts);
+        Assert.Single(overview.Listings);
+    }
+
+    [Fact]
     public async Task AnotherAgencysPosts_AreNotFound()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
@@ -195,6 +213,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.GetAsync($"/api/studio/posts/{created.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PutAsJsonAsync($"/api/studio/posts/{created.Id}", new { captionEn = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.DeleteAsync($"/api/studio/posts/{created.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId })).StatusCode);
         Assert.Empty((await ReadAsync<PostsOverview>(await other.Owner.GetAsync("/api/studio/posts"))).Posts);
     }
