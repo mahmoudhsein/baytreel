@@ -68,9 +68,16 @@ interface NavItem {
 const homeNav: NavItem = { name: 'home', icon: 'home', labelKey: 'nav.today' }
 const listingsNav: NavItem = { name: 'listings', icon: 'list', labelKey: 'nav.listings' }
 const reviewNav: NavItem = { name: 'fix-queue', icon: 'check', labelKey: 'nav.review' }
+const draftsNav: NavItem = { name: 'studio-drafts', icon: 'mail', labelKey: 'nav.drafts' }
 /** The agency's own pages, in menu order. */
 const agencyPages = computed<NavItem[]>(() =>
-  auth.currentAgency ? [listingsNav, ...(agencyStore.has('fix') ? [reviewNav] : [])] : [],
+  auth.currentAgency
+    ? [
+        listingsNav,
+        ...(agencyStore.has('fix') ? [reviewNav] : []),
+        ...(agencyStore.has('studio') ? [draftsNav] : []),
+      ]
+    : [],
 )
 const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
 const settingsNav: NavItem = { name: 'settings-profile', icon: 'gear', labelKey: 'nav.settings' }
@@ -80,25 +87,45 @@ const sideAgencyNav = computed<NavItem[]>(() =>
   auth.currentAgency ? [...agencyPages.value, settingsNav] : [],
 )
 
-/** Product pages group under their product's name; more products (Studio, Assistant) join later. */
-const fixGroup = computed(() =>
-  auth.currentAgency && agencyStore.has('fix')
-    ? {
-        id: 'fix',
-        icon: 'sparkle' as IconName,
-        labelKey: 'nav.fix',
-        items: [listingsNav, reviewNav],
-      }
-    : null,
-)
-/** Pages that stay top level: everything the product group does not hold. */
+interface NavGroup {
+  id: string
+  icon: IconName
+  labelKey: string
+  items: NavItem[]
+}
+
+/** Product pages group under their product's name (collapsible); settings stay top level. */
+const navGroups = computed<NavGroup[]>(() => {
+  if (!auth.currentAgency) return []
+  const groups: NavGroup[] = []
+  if (agencyStore.has('fix')) {
+    groups.push({ id: 'fix', icon: 'sparkle', labelKey: 'nav.fix', items: [listingsNav, reviewNav] })
+  }
+  if (agencyStore.has('studio')) {
+    groups.push({ id: 'studio', icon: 'image', labelKey: 'nav.studio', items: [draftsNav] })
+  }
+  return groups
+})
+/** Pages that stay top level: everything the product groups do not hold. */
 const sideLooseNav = computed<NavItem[]>(() =>
-  sideAgencyNav.value.filter((item) => !fixGroup.value?.items.includes(item)),
+  sideAgencyNav.value.filter((item) => !navGroups.value.some((g) => g.items.includes(item))),
 )
-const fixChildActive = computed(() => fixGroup.value?.items.some((i) => isActive(i.name)) ?? false)
-const fixOpen = ref(false)
-// Opens by itself when the page shown is one of its children; the person can still close it.
-watch(fixChildActive, (on) => on && (fixOpen.value = true), { immediate: true })
+const openGroups = ref<Record<string, boolean>>({})
+const groupChildActive = (group: NavGroup) => group.items.some((i) => isActive(i.name))
+// A group opens by itself when the page shown is one of its children; the person can still close it.
+watch(
+  navGroups,
+  (groups) => {
+    for (const g of groups) if (groupChildActive(g)) openGroups.value[g.id] = true
+  },
+  { immediate: true },
+)
+watch(
+  () => route.name,
+  () => {
+    for (const g of navGroups.value) if (groupChildActive(g)) openGroups.value[g.id] = true
+  },
+)
 
 /** Phone tab bar: Today, the agency's pages, Admin for BaytReel staff, and More. */
 const tabs = computed<NavItem[]>(() => [
@@ -174,24 +201,33 @@ async function signOut() {
       <!-- The agency's pages live inside its box, so it's clear whose pages they are. -->
       <AgencyContext :compact="collapsed">
         <nav class="nav" :aria-label="t('nav.agency')">
-          <div v-if="fixGroup" class="group" data-test="nav-group-fix">
+          <div
+            v-for="group in navGroups"
+            :key="group.id"
+            class="group"
+            :data-test="`nav-group-${group.id}`"
+          >
             <button
               v-if="!collapsed"
               type="button"
               class="group-head"
-              :class="{ on: fixChildActive && !fixOpen }"
-              :aria-expanded="fixOpen"
-              aria-controls="nav-group-fix-items"
-              data-test="nav-fix"
-              @click="fixOpen = !fixOpen"
+              :class="{ on: groupChildActive(group) && !openGroups[group.id] }"
+              :aria-expanded="!!openGroups[group.id]"
+              :aria-controls="`nav-group-${group.id}-items`"
+              :data-test="`nav-${group.id}`"
+              @click="openGroups[group.id] = !openGroups[group.id]"
             >
-              <AppIcon :name="fixGroup.icon" /><span class="label">{{ t(fixGroup.labelKey) }}</span>
-              <AppIcon name="chevron" small class="caret" :class="{ open: fixOpen }" />
+              <AppIcon :name="group.icon" /><span class="label">{{ t(group.labelKey) }}</span>
+              <AppIcon name="chevron" small class="caret" :class="{ open: openGroups[group.id] }" />
             </button>
             <!-- Collapsed to icons there is no room for a heading: the pages show flat. -->
-            <div v-show="fixOpen || collapsed" id="nav-group-fix-items" class="group-items">
+            <div
+              v-show="openGroups[group.id] || collapsed"
+              :id="`nav-group-${group.id}-items`"
+              class="group-items"
+            >
               <RouterLink
-                v-for="item in fixGroup.items"
+                v-for="item in group.items"
                 :key="item.name"
                 :to="{ name: item.name }"
                 :class="{ on: isActive(item.name) }"

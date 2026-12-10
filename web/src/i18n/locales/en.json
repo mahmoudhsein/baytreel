@@ -105,6 +105,8 @@
     "profile": "Agency profile",
     "listings": "Listings",
     "fix": "BaytReel Fix",
+    "studio": "BaytReel Studio",
+    "drafts": "Drafts",
     "review": "Review",
     "collapse": "Collapse menu",
     "expand": "Expand menu"
@@ -599,6 +601,27 @@
     "actions": {
       "fix": "Fix",
       "check": "Check"
+    }
+  },
+  "studio": {
+    "drafts": {
+      "title": "Drafts",
+      "inboxLabel": "Agents forward new listings to",
+      "copy": "Copy",
+      "copied": "Copied",
+      "filterToReview": "To review",
+      "filterHeld": "Held",
+      "filterApproved": "Approved",
+      "filterExported": "Exported",
+      "status": {
+        "to_review": "To review",
+        "held": "Held for review",
+        "approved": "Approved",
+        "exported": "Exported"
+      },
+      "empty": "New listings that agents send by email or note will show up here, ready for you to check and approve.",
+      "emptyFiltered": "Nothing here at the moment.",
+      "loadFailed": "We couldn't load the drafts."
     }
   },
   "fix": {

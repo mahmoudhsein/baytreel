@@ -1,6 +1,7 @@
 using BaytReel.Core;
 using BaytReel.Core.Sources;
 using BaytReel.Fix;
+using BaytReel.Studio;
 using BaytReel.Worker.Rendering;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -8,6 +9,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddBaytReelCore(builder.Configuration);
 builder.Services.AddBaytReelWorker();
 builder.Services.AddFix();
+builder.Services.AddStudio();
 
 // Website syncs open pages that need JavaScript in a headless browser; the API has none.
 builder.Services.AddOptions<RenderOptions>().BindConfiguration(RenderOptions.SectionName);

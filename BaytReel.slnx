@@ -10,4 +10,8 @@
     <Project Path="fix/BaytReel.Fix/BaytReel.Fix.csproj" />
     <Project Path="fix/BaytReel.Fix.Tests/BaytReel.Fix.Tests.csproj" />
   </Folder>
+  <Folder Name="/studio/">
+    <Project Path="studio/BaytReel.Studio/BaytReel.Studio.csproj" />
+    <Project Path="studio/BaytReel.Studio.Tests/BaytReel.Studio.Tests.csproj" />
+  </Folder>
 </Solution>
