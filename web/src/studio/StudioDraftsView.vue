@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getDrafts, type DraftStatus, type DraftsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
@@ -63,6 +64,11 @@ onMounted(async () => {
     <p v-if="errorKey" class="error" role="alert" data-test="drafts-error">{{ t(errorKey) }}</p>
     <p v-else-if="loading" class="muted">…</p>
     <template v-else-if="overview">
+      <div class="top">
+        <RouterLink :to="{ name: 'studio-new' }" class="btn btn-primary" data-test="drafts-new">
+          <AppIcon name="plus" small />{{ t('studio.drafts.new') }}
+        </RouterLink>
+      </div>
       <div v-if="overview.inboxAddress" class="card inbox" data-test="drafts-inbox">
         <span class="mark" aria-hidden="true"><AppIcon name="mail" /></span>
         <span class="text">
@@ -90,12 +96,20 @@ onMounted(async () => {
       </div>
 
       <ul v-if="items.length" class="list" data-test="drafts-list">
-        <li v-for="d in items" :key="d.id" class="card item">
-          <span class="text">
-            <b>{{ d.title }}</b>
-            <span class="muted small">{{ d.from }} · {{ formatDateTime(d.receivedAt, locale) }}</span>
-          </span>
-          <span class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
+        <li v-for="d in items" :key="d.id">
+          <RouterLink
+            :to="{ name: 'studio-draft', params: { id: d.id } }"
+            class="card item"
+            :data-test="`draft-${d.id}`"
+          >
+            <span class="text">
+              <b>{{ d.title }}</b>
+              <span class="muted small">
+                {{ d.from ? `${d.from} · ` : '' }}{{ formatDateTime(d.receivedAt, locale) }}
+              </span>
+            </span>
+            <span class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
+          </RouterLink>
         </li>
       </ul>
       <EmptyState
@@ -177,7 +191,14 @@ onMounted(async () => {
   list-style: none;
 }
 
+.top {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .item {
+  color: inherit;
+  text-decoration: none;
   display: flex;
   align-items: center;
   gap: 12px;

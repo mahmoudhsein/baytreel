@@ -76,7 +76,9 @@
     "user_limit_below_users": "The agency has more users than this limit. Remove users first.",
     "invalid_credentials": "The email or password is not correct.",
     "sign_in_locked": "Too many wrong passwords. Try again in 15 minutes, or ask BaytReel for a temporary password.",
-    "agency_code_invalid": "This agency code is not correct. Check it with your manager."
+    "agency_code_invalid": "This agency code is not correct. Check it with your manager.",
+    "draft_closed": "This draft was already decided, so it can't be changed.",
+    "draft_incomplete": "Fill in the missing details before approving."
   },
   "validation": {
     "required": "Required.",
@@ -621,7 +623,57 @@
       },
       "empty": "New listings that agents send by email or note will show up here, ready for you to check and approve.",
       "emptyFiltered": "Nothing here at the moment.",
-      "loadFailed": "We couldn't load the drafts."
+      "loadFailed": "We couldn't load the drafts.",
+      "new": "New note",
+      "open": "Open"
+    },
+    "note": {
+      "title": "New listing",
+      "intro": "Type what the agent knows: the area, price, size, rooms, floor and anything special. Arabic, English or a mix all work.",
+      "label": "Note",
+      "placeholder": "e.g. badaro 2 bed 130m 4th floor, 210k, new building, parking + generator",
+      "submit": "Create draft",
+      "hint": "Nothing is published. You check the draft first."
+    },
+    "draft": {
+      "title": "Draft listing",
+      "noteLabel": "The agent's note",
+      "noteBadge": "Note as written, treated as text only",
+      "writing": "Reading the note and writing the listing…",
+      "writerFailed": "We couldn't read the note automatically. Fill in the details below.",
+      "missing": "Still needed before you can approve: {fields}",
+      "approved": "Approved. The listing is ready for you to use.",
+      "rejected": "Rejected.",
+      "title_en": "Title",
+      "title_ar": "Title (Arabic)",
+      "dealType": "For",
+      "sale": "Sale",
+      "rent": "Rent",
+      "choose": "Choose…",
+      "category": "Property type",
+      "location": "Area",
+      "price": "Price (USD)",
+      "bedrooms": "Bedrooms",
+      "bathrooms": "Bathrooms",
+      "size": "Size (m²)",
+      "floor": "Floor",
+      "payment": "Payment terms",
+      "notInNote": "Not in the note",
+      "description": "Description",
+      "english": "English",
+      "arabic": "العربية",
+      "save": "Save changes",
+      "saved": "Saved",
+      "approve": "Approve listing",
+      "reject": "Reject",
+      "back": "Back to drafts",
+      "fields": {
+        "deal_type": "sale or rent",
+        "category": "property type",
+        "location": "area",
+        "price_amount": "price"
+      },
+      "separator": ", "
     }
   },
   "fix": {

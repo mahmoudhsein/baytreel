@@ -112,6 +112,28 @@ const router = createRouter({
       component: () => import('@/studio/StudioDraftsView.vue'),
       meta: { requiresAuth: true, requiresAgency: true, titleKey: 'studio.drafts.title' },
     },
+    {
+      path: '/studio/new',
+      name: 'studio-new',
+      component: () => import('@/studio/StudioNewNoteView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'studio.note.title',
+        section: 'studio-drafts',
+      },
+    },
+    {
+      path: '/studio/drafts/:id',
+      name: 'studio-draft',
+      component: () => import('@/studio/StudioDraftView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'studio.draft.title',
+        section: 'studio-drafts',
+      },
+    },
     // Settings has one page so far; its section address opens it.
     { path: '/settings', redirect: { name: 'settings-profile' } },
     {
