@@ -78,7 +78,10 @@
     "sign_in_locked": "Too many wrong passwords. Try again in 15 minutes, or ask BaytReel for a temporary password.",
     "agency_code_invalid": "This agency code is not correct. Check it with your manager.",
     "draft_closed": "This draft was already decided, so it can't be changed.",
-    "draft_incomplete": "Fill in the missing details before approving."
+    "draft_incomplete": "Fill in the missing details before approving.",
+    "photo_format": "This file isn't a JPEG, PNG or WebP picture.",
+    "photo_too_large": "This photo is too large.",
+    "photo_not_uploaded": "The photo didn't upload. Try again."
   },
   "validation": {
     "required": "Required.",
@@ -633,7 +636,13 @@
       "label": "Note",
       "placeholder": "e.g. badaro 2 bed 130m 4th floor, 210k, new building, parking + generator",
       "submit": "Create draft",
-      "hint": "Nothing is published. You check the draft first."
+      "hint": "Nothing is published. You check the draft first.",
+      "photos": "Photos",
+      "addPhotos": "Add photos",
+      "uploading": "Uploading…",
+      "photoFailed": "Couldn't upload",
+      "removePhoto": "Remove",
+      "photosHint": "JPEG, PNG or WebP, up to 10 MB each."
     },
     "draft": {
       "title": "Draft listing",
@@ -673,7 +682,11 @@
         "location": "area",
         "price_amount": "price"
       },
-      "separator": ", "
+      "separator": ", ",
+      "photos": "Photos",
+      "photoScanning": "Checking…",
+      "photoRejected": "Removed: failed the safety check",
+      "removePhoto": "Remove photo"
     }
   },
   "fix": {

@@ -36,6 +36,7 @@ const draft: Draft = {
   descriptionAr: null,
   missing: [],
   writerFailed: false,
+  photos: [],
   createdAt: '2026-12-10T10:00:00Z',
   decidedAt: null,
 }
@@ -50,7 +51,7 @@ function stub(responses: Array<[number, unknown]>) {
       calls.push({
         url: String(input),
         method: init?.method ?? 'GET',
-        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       })
       const [status, body] = queue.shift() ?? [200, draft]
       return Promise.resolve(
@@ -144,6 +145,50 @@ describe('Studio draft review', () => {
   })
 })
 
+describe('Studio draft photos', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('shows a ready photo, hides one still being checked, and removes a photo', async () => {
+    vi.useFakeTimers()
+    const calls = stub([
+      [
+        200,
+        {
+          ...draft,
+          photos: [
+            { id: 'p1', status: 'ready', url: 'https://files.example/p1.jpg' },
+            { id: 'p2', status: 'scanning', url: null },
+          ],
+        },
+      ],
+      [200, {}],
+    ])
+    const router = makeRouter()
+    await router.push('/studio/drafts/d1')
+    const wrapper = mount(StudioDraftView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    const items = wrapper.findAll('[data-test=draft-photos] li')
+    expect(items).toHaveLength(2)
+    expect(items[0]!.find('img').attributes('src')).toBe('https://files.example/p1.jpg')
+    expect(items[1]!.find('img').exists()).toBe(false)
+    expect(items[1]!.text()).toContain('Checking')
+
+    await items[0]!.find('[data-test=draft-photo-remove]').trigger('click')
+    await flushPromises()
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/api/studio/photos/p1'))).toBe(true)
+    expect(wrapper.findAll('[data-test=draft-photos] li')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
 describe('Studio new note', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -164,6 +209,38 @@ describe('Studio new note', () => {
     expect(calls[0]).toMatchObject({ method: 'POST', body: { note: 'villa beit mery 3 floors' } })
     expect(router.currentRoute.value.name).toBe('studio-draft')
     expect(router.currentRoute.value.params.id).toBe('d1')
+  })
+
+  it('uploads chosen photos straight away and sends their ids with the note', async () => {
+    URL.createObjectURL = vi.fn<() => string>(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn<() => void>()
+    const calls = stub([
+      [200, { id: 'p1', uploadUrl: 'https://files.example/put', contentType: 'image/jpeg' }],
+      [200, {}],
+      [200, { id: 'p1', status: 'scanning', url: null }],
+      [200, { ...draft, status: 'writing' }],
+    ])
+    const router = makeRouter()
+    await router.push('/studio/new')
+    const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
+
+    const input = wrapper.find('[data-test=note-photo-input]')
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'a.jpg', { type: 'image/jpeg' })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(calls.map((c) => c.method + ' ' + c.url)).toEqual([
+      'POST /api/studio/photos',
+      'PUT https://files.example/put',
+      'POST /api/studio/photos/p1/complete',
+    ])
+    expect(calls[0]!.body).toEqual({ contentType: 'image/jpeg', sizeBytes: 3 })
+
+    await wrapper.find('[data-test=note-input]').setValue('villa beit mery')
+    await wrapper.find('[data-test=note-form]').trigger('submit')
+    await flushPromises()
+    expect(calls[3]!.body).toEqual({ note: 'villa beit mery', photoIds: ['p1'] })
   })
 
   it('shows the field error when the note is empty', async () => {

@@ -1,4 +1,4 @@
-import { getJson, postJson, putJson } from './client'
+import { ApiError, deleteJson, getJson, postJson, putJson } from './client'
 
 export type DraftStatus = 'to_review' | 'held' | 'approved' | 'exported'
 
@@ -19,6 +19,13 @@ export interface DraftsOverview {
 }
 
 export const getDrafts = () => getJson<DraftsOverview>('/api/studio/drafts')
+
+/** "scanning": not shown yet; "ready": has a link; "rejected": failed the safety check and was removed. */
+export interface DraftPhoto {
+  id: string
+  status: 'scanning' | 'ready' | 'rejected'
+  url: string | null
+}
 
 export type DraftState = 'writing' | 'to_review' | 'approved' | 'rejected'
 
@@ -42,6 +49,7 @@ export interface Draft {
   missing: string[]
   /** The note couldn't be read automatically; the fields are for staff to fill in. */
   writerFailed: boolean
+  photos: DraftPhoto[]
   createdAt: string
   decidedAt: string | null
 }
@@ -60,9 +68,30 @@ export type DraftEdit = Pick<
   | 'descriptionAr'
 >
 
-export const createDraft = (note: string) => postJson<Draft>('/api/studio/drafts', { note })
+export const createDraft = (note: string, photoIds: string[] = []) =>
+  postJson<Draft>('/api/studio/drafts', { note, photoIds })
 export const getDraft = (id: string) => getJson<Draft>(`/api/studio/drafts/${id}`)
 export const updateDraft = (id: string, edit: DraftEdit) =>
   putJson<Draft>(`/api/studio/drafts/${id}`, edit)
 export const approveDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/approve`, {})
 export const rejectDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/reject`, {})
+
+/**
+ * Sends one picture: asks for an upload address, puts the file straight to storage (the API never
+ * handles the bytes), then confirms it so it can be checked.
+ */
+export async function uploadPhoto(file: File): Promise<DraftPhoto> {
+  const start = await postJson<{ id: string; uploadUrl: string; contentType: string }>(
+    '/api/studio/photos',
+    { contentType: file.type, sizeBytes: file.size },
+  )
+  const put = await fetch(start.uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': start.contentType },
+    body: file,
+  })
+  if (!put.ok) throw new ApiError(put.status, { errorCode: 'photo_not_uploaded' })
+  return postJson<DraftPhoto>(`/api/studio/photos/${start.id}/complete`, {})
+}
+
+export const removePhoto = (id: string) => deleteJson(`/api/studio/photos/${id}`)
