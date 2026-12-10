@@ -80,7 +80,7 @@ onMounted(async () => {
         <h2>{{ t('studio.social.posts') }}</h2>
         <ul class="list" data-test="social-posts">
           <li v-for="p in overview.posts" :key="p.id" class="post-row">
-            <div class="row">
+            <div class="listing-row">
               <RouterLink :to="{ name: 'studio-post', params: { id: p.id } }" class="card item" :data-test="`post-${p.id}`">
                 <span class="thumb">
                   <img v-if="p.cover" :src="p.cover" alt="" />
@@ -145,11 +145,12 @@ h2 {
   color: inherit;
 }
 
-.row {
+.listing-row {
   position: relative;
 }
 
-.row .item {
+.listing-row .item {
+  inline-size: 100%;
   padding-inline-end: 56px;
 }
 
