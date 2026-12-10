@@ -9,8 +9,8 @@ import StudioSocialView from '../StudioSocialView.vue'
 import StudioNewPostView from '../StudioNewPostView.vue'
 
 const { renderCover, saveAs } = vi.hoisted(() => ({
-  renderCover: vi.fn(() => Promise.resolve(new Blob(['x'], { type: 'image/jpeg' }))),
-  saveAs: vi.fn(),
+  renderCover: vi.fn<(...args: unknown[]) => Promise<Blob>>(() => Promise.resolve(new Blob(['x'], { type: 'image/jpeg' }))),
+  saveAs: vi.fn<(source: Blob | string, name: string) => void>(),
 }))
 vi.mock('../coverImage', async (original) => ({ ...(await original<typeof import('../coverImage')>()), renderCover, saveAs }))
 
