@@ -193,4 +193,64 @@ describe('App shell', () => {
     expect(wrapper.find('[data-test=nav-home]').attributes('title')).toBe('Today')
     expect(localStorage.getItem('baytreel.sideCollapsed')).toBe('1')
   })
+
+  it('groups Listings and Review under BaytReel Fix, opened when a child page shows', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 'a1',
+              name: 'Demo Realty',
+              slug: 'demo',
+              role: 'staff',
+              products: ['fix'],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      ),
+    )
+    const wrapper = await mountApp(agent)
+    await flushPromises()
+    const head = wrapper.find('[data-test=nav-fix]')
+
+    expect(head.text()).toBe('BaytReel Fix')
+    expect(head.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('#nav-group-fix-items').attributes('style')).toContain('display: none')
+
+    await head.trigger('click')
+    expect(head.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('#nav-group-fix-items a').map((a) => a.text())).toEqual([
+      'Listings',
+      'Review',
+    ])
+    expect(wrapper.find('[data-test=nav-settings-profile]').exists()).toBe(true)
+  })
+
+  it('opens BaytReel Fix by itself on one of its pages', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 'a1',
+              name: 'Demo Realty',
+              slug: 'demo',
+              role: 'staff',
+              products: ['fix'],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      ),
+    )
+    const wrapper = await mountApp(agent, '/fix/review')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=nav-fix]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('[data-test=nav-fix-queue]').classes()).toContain('on')
+  })
 })
