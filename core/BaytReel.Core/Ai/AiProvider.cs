@@ -94,11 +94,11 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
         }
         catch (AnthropicApiException ex)
         {
-            throw new AiUnavailableException("provider_error", "Claude request failed.", ex);
+            throw new AiUnavailableException("provider_error", "Claude request failed.", ex) { Detail = ex.GetType().Name + ": " + ex.Message };
         }
         catch (AnthropicIOException ex)
         {
-            throw new AiUnavailableException("provider_error", "Claude unreachable.", ex);
+            throw new AiUnavailableException("provider_error", "Claude unreachable.", ex) { Detail = ex.GetType().Name + ": " + ex.Message };
         }
 
         return Response(message, request.Model);

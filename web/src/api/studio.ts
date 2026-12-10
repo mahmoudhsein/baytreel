@@ -52,6 +52,8 @@ export interface Draft {
   writerFailed: boolean
   /** Why the note wasn't read automatically: speech_not_configured, speech_unavailable, speech_rejected, no_text, budget_exceeded... */
   writerError: string | null
+  /** What the service answered when reading failed; for support, shown under "details". */
+  writerDetail: string | null
   /** What was said in the voice note, as text. */
   transcript: string | null
   voiceNote: { id: string; url: string } | null

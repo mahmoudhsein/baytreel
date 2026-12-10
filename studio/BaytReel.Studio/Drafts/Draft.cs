@@ -64,6 +64,9 @@ public class Draft : ITenantOwned
     /// <summary>Why the writer produced nothing ("budget_exceeded", "provider_error"...); staff then fill it in by hand.</summary>
     public string? WriterError { get; set; }
 
+    /// <summary>What the provider said when the writer failed, for support; never request content.</summary>
+    public string? WriterDetail { get; set; }
+
     public Guid CreatedByUserId { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -98,5 +101,6 @@ public class DraftConfiguration : IEntityTypeConfiguration<Draft>
         builder.Property(d => d.DescriptionEn).HasMaxLength(4000);
         builder.Property(d => d.DescriptionAr).HasMaxLength(4000);
         builder.Property(d => d.WriterError).HasMaxLength(60);
+        builder.Property(d => d.WriterDetail).HasMaxLength(500);
     }
 }

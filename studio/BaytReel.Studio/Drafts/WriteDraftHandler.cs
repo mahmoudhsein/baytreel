@@ -93,6 +93,7 @@ public sealed class WriteDraftHandler(
             catch (AiUnavailableException e)
             {
                 draft.WriterError = e.Code;
+                draft.WriterDetail = e.Detail is { Length: > 500 } detail ? detail[..500] : e.Detail;
                 logger.LogWarning(e, "Draft {DraftId} was not written: the model call failed with {Code}", draft.Id, e.Code);
             }
             catch (Exception e) when (e is not OperationCanceledException && context.Attempt >= context.MaxAttempts)
