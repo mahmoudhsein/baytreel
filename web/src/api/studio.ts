@@ -136,3 +136,68 @@ export async function uploadVoiceNote(audio: Blob): Promise<VoiceNote> {
 }
 
 export const removeVoiceNote = (id: string) => deleteJson(`/api/studio/voice-notes/${id}`)
+
+/** A listing a post can be made for: an approved draft. */
+export interface PostableListing {
+  id: string
+  title: string
+  cover: string | null
+  approvedAt: string
+}
+
+export interface PostSummary {
+  id: string
+  draftId: string
+  title: string
+  status: 'writing' | 'ready'
+  cover: string | null
+  createdAt: string
+}
+
+export interface PostsOverview {
+  listings: PostableListing[]
+  posts: PostSummary[]
+}
+
+/** What the branded frame on the cover shows. */
+export interface PostFrame {
+  agencyNameEn: string | null
+  agencyNameAr: string | null
+  title: string | null
+  location: string | null
+  priceAmount: number | null
+  dealType: string | null
+  primaryColor: string | null
+}
+
+/** A social post for an approved listing; captions are text for staff to edit, copy and post. */
+export interface Post {
+  id: string
+  draftId: string
+  status: 'writing' | 'ready'
+  captionEn: string | null
+  captionAr: string | null
+  coverPhotoId: string | null
+  photos: DraftPhoto[]
+  frame: PostFrame
+  /** The captions couldn't be written automatically; staff write them. */
+  writerFailed: boolean
+  writerError: string | null
+  writerDetail: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PostEdit {
+  captionEn: string | null
+  captionAr: string | null
+  coverPhotoId: string | null
+}
+
+export const getPosts = () => getJson<PostsOverview>('/api/studio/posts')
+export const createPost = (draftId: string, coverPhotoId?: string) =>
+  postJson<Post>('/api/studio/posts', { draftId, coverPhotoId })
+export const getPost = (id: string) => getJson<Post>(`/api/studio/posts/${id}`)
+export const updatePost = (id: string, edit: PostEdit) =>
+  putJson<Post>(`/api/studio/posts/${id}`, edit)
+export const rewritePost = (id: string) => postJson<Post>(`/api/studio/posts/${id}/rewrite`, {})

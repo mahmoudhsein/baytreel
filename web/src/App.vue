@@ -69,13 +69,14 @@ const homeNav: NavItem = { name: 'home', icon: 'home', labelKey: 'nav.today' }
 const listingsNav: NavItem = { name: 'listings', icon: 'list', labelKey: 'nav.listings' }
 const reviewNav: NavItem = { name: 'fix-queue', icon: 'check', labelKey: 'nav.review' }
 const draftsNav: NavItem = { name: 'studio-drafts', icon: 'mail', labelKey: 'nav.drafts' }
+const socialNav: NavItem = { name: 'studio-social', icon: 'image', labelKey: 'nav.social' }
 /** The agency's own pages, in menu order. */
 const agencyPages = computed<NavItem[]>(() =>
   auth.currentAgency
     ? [
         listingsNav,
         ...(agencyStore.has('fix') ? [reviewNav] : []),
-        ...(agencyStore.has('studio') ? [draftsNav] : []),
+        ...(agencyStore.has('studio') ? [draftsNav, socialNav] : []),
       ]
     : [],
 )
@@ -102,7 +103,7 @@ const navGroups = computed<NavGroup[]>(() => {
     groups.push({ id: 'fix', icon: 'sparkle', labelKey: 'nav.fix', items: [listingsNav, reviewNav] })
   }
   if (agencyStore.has('studio')) {
-    groups.push({ id: 'studio', icon: 'image', labelKey: 'nav.studio', items: [draftsNav] })
+    groups.push({ id: 'studio', icon: 'image', labelKey: 'nav.studio', items: [draftsNav, socialNav] })
   }
   return groups
 })

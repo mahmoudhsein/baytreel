@@ -24,6 +24,7 @@ async function mountApp(me: Me | null, path = '/') {
         meta: { requiresAgency: true },
       },
       { path: '/studio', name: 'studio-drafts', component: page, meta: { requiresAgency: true } },
+      { path: '/studio/social', name: 'studio-social', component: page, meta: { requiresAgency: true } },
       {
         path: '/settings/profile',
         name: 'settings-profile',
@@ -254,7 +255,7 @@ describe('App shell', () => {
     expect(wrapper.find('[data-test=nav-fix]').attributes('aria-expanded')).toBe('true')
     expect(wrapper.find('[data-test=nav-fix-queue]').classes()).toContain('on')
   })
-  it('groups Drafts under BaytReel Studio and opens it on its page', async () => {
+  it('groups Drafts and Social under BaytReel Studio and opens it on its page', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>((input) =>
@@ -283,7 +284,7 @@ describe('App shell', () => {
 
     expect(wrapper.find('[data-test=nav-studio]').text()).toBe('BaytReel Studio')
     expect(wrapper.find('[data-test=nav-studio]').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.findAll('#nav-group-studio-items a').map((a) => a.text())).toEqual(['Drafts'])
+    expect(wrapper.findAll('#nav-group-studio-items a').map((a) => a.text())).toEqual(['Drafts', 'Social'])
     expect(wrapper.find('[data-test=nav-studio-drafts]').classes()).toContain('on')
     // Fix stays closed: nothing of it is showing.
     expect(wrapper.find('[data-test=nav-fix]').attributes('aria-expanded')).toBe('false')

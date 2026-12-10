@@ -254,6 +254,14 @@ onBeforeUnmount(() => clearTimeout(timer))
           <p v-if="draft.status === 'approved'" class="banner banner-ok" data-test="draft-approved">
             <AppIcon name="check" />{{ t('studio.draft.approved') }}
           </p>
+          <RouterLink
+            v-if="draft.status === 'approved'"
+            :to="{ name: 'studio-social' }"
+            class="btn"
+            data-test="draft-make-post"
+          >
+            <AppIcon name="image" small />{{ t('studio.social.make') }}
+          </RouterLink>
           <p v-else-if="draft.status === 'rejected'" class="banner" data-test="draft-rejected">
             {{ t('studio.draft.rejected') }}
           </p>

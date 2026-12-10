@@ -1,0 +1,328 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRoute, RouterLink } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { getPost, rewritePost, updatePost, type Post } from '@/api/studio'
+import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import AppIcon from '@/core/components/AppIcon.vue'
+import { formatNumber } from '@/core/format'
+import { renderCover, saveAs } from './coverImage'
+
+/**
+ * A social post for an approved listing (architecture §6.2): the cover in the agency's frame and a caption in
+ * English and Arabic. Staff edit, copy and download, then post by hand; nothing is published from here.
+ */
+const { t, te, locale } = useI18n()
+const route = useRoute()
+const id = String(route.params.id)
+
+const post = ref<Post | null>(null)
+const loading = ref(true)
+const errorKey = ref<string | null>(null)
+const fieldErrors = ref<Record<string, string>>({})
+const busy = ref(false)
+const saved = ref(false)
+const copied = ref(false)
+const language = ref<'en' | 'ar'>('en')
+const cover = ref<string | null>(null)
+const form = reactive({ captionEn: '', captionAr: '' })
+
+function fill(p: Post) {
+  post.value = p
+  form.captionEn = p.captionEn ?? ''
+  form.captionAr = p.captionAr ?? ''
+  cover.value = p.coverPhotoId
+}
+
+const writing = computed(() => post.value?.status === 'writing')
+const coverUrl = computed(() => post.value?.photos.find((p) => p.id === cover.value)?.url ?? null)
+const agencyName = computed(() => {
+  const f = post.value?.frame
+  return (language.value === 'ar' ? f?.agencyNameAr : f?.agencyNameEn) ?? f?.agencyNameEn ?? f?.agencyNameAr ?? ''
+})
+const price = computed(() => {
+  const amount = post.value?.frame.priceAmount
+  return amount ? `$${formatNumber(amount, locale.value)}` : ''
+})
+const caption = computed(() => (language.value === 'ar' ? form.captionAr : form.captionEn))
+const writerMessage = computed(() => {
+  const code = post.value?.writerError ?? ''
+  return te(`studio.draft.${code}`) ? t(`studio.draft.${code}`) : t('studio.post.writerFailed')
+})
+
+async function run<T>(work: () => Promise<T>): Promise<T | undefined> {
+  errorKey.value = null
+  fieldErrors.value = {}
+  busy.value = true
+  try {
+    return await work()
+  } catch (e) {
+    fieldErrors.value = fieldErrorKeys(e)
+    if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(e)
+    return undefined
+  } finally {
+    busy.value = false
+  }
+}
+
+async function save() {
+  const result = await run(() =>
+    updatePost(id, {
+      captionEn: form.captionEn || null,
+      captionAr: form.captionAr || null,
+      coverPhotoId: cover.value,
+    }),
+  )
+  if (result) {
+    fill(result)
+    saved.value = true
+  }
+}
+
+async function again() {
+  const result = await run(() => rewritePost(id))
+  if (result) {
+    saved.value = false
+    post.value = result
+    clearTimeout(timer)
+    timer = setTimeout(load, 2000)
+  }
+}
+
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(caption.value)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2000)
+  } catch {
+    // Clipboard can be blocked; the caption stays on screen to copy by hand.
+  }
+}
+
+/** The cover with its frame as a picture; the plain photo when the browser can't draw it. */
+async function download() {
+  if (!coverUrl.value || !post.value) return
+  busy.value = true
+  try {
+    const blob = await renderCover(
+      coverUrl.value,
+      { name: agencyName.value, price: price.value },
+      post.value.frame.primaryColor,
+    )
+    if (blob) saveAs(blob, 'baytreel-post.jpg')
+    else saveAs(coverUrl.value, 'baytreel-photo.jpg')
+  } finally {
+    busy.value = false
+  }
+}
+
+let timer: ReturnType<typeof setTimeout> | undefined
+/** The captions are written in the background; check again until they are ready. */
+async function load() {
+  try {
+    const p = await getPost(id)
+    if (p.status === 'writing') {
+      post.value = p
+      timer = setTimeout(load, 2000)
+    } else {
+      fill(p)
+    }
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+onBeforeUnmount(() => clearTimeout(timer))
+</script>
+
+<template>
+  <section class="post">
+    <RouterLink :to="{ name: 'studio-social' }" class="back" data-test="post-back">
+      <AppIcon name="back" small flip />{{ t('studio.post.back') }}
+    </RouterLink>
+    <p v-if="errorKey && !post" class="error-text" role="alert" data-test="post-load-error">{{ t(errorKey) }}</p>
+    <p v-else-if="loading" class="muted">…</p>
+    <div v-else-if="post" class="split">
+      <div class="card stack">
+        <div class="cover" data-test="post-cover">
+          <img v-if="coverUrl" :src="coverUrl" alt="" />
+          <span v-else class="none"><AppIcon name="image" />{{ t('studio.post.noPhotos') }}</span>
+          <div v-if="coverUrl" class="frame">
+            <span>{{ agencyName }}</span>
+            <bdi dir="ltr">{{ price }}</bdi>
+          </div>
+        </div>
+        <ul v-if="post.photos.length > 1" class="thumbs" data-test="post-photos">
+          <li v-for="p in post.photos" :key="p.id">
+            <button
+              type="button"
+              class="thumb"
+              :class="{ on: cover === p.id }"
+              :aria-pressed="cover === p.id"
+              :disabled="writing"
+              data-test="post-photo"
+              @click="cover = p.id"
+            >
+              <img :src="p.url" alt="" />
+            </button>
+          </li>
+        </ul>
+        <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
+          <AppIcon name="download" small />{{ t('studio.post.download') }}
+        </button>
+      </div>
+
+      <div class="card stack">
+        <p v-if="writing" class="banner banner-sea" data-test="post-writing">
+          <AppIcon name="clock" />{{ t('studio.post.writing') }}
+        </p>
+        <template v-else>
+          <p v-if="post.writerFailed" class="banner" data-test="post-writer-failed">
+            <AppIcon name="alert" />{{ writerMessage }}
+          </p>
+          <details v-if="post.writerDetail" class="muted small" data-test="post-writer-detail">
+            <summary>{{ t('studio.draft.details') }}</summary>
+            <bdi dir="ltr">{{ post.writerDetail }}</bdi>
+          </details>
+          <nav class="tabs" role="tablist">
+            <button type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
+            <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
+          </nav>
+          <div class="field">
+            <label for="caption">{{ t('studio.post.caption') }}</label>
+            <textarea
+              v-if="language === 'en'"
+              id="caption"
+              v-model="form.captionEn"
+              class="input caption"
+              dir="ltr"
+              :disabled="busy"
+              data-test="post-caption-en"
+            ></textarea>
+            <textarea
+              v-else
+              id="caption"
+              v-model="form.captionAr"
+              class="input caption"
+              dir="rtl"
+              :disabled="busy"
+              data-test="post-caption-ar"
+            ></textarea>
+            <p v-if="fieldErrors.captionEn || fieldErrors.captionAr" class="error-text">
+              {{ t(fieldErrors.captionEn ?? fieldErrors.captionAr ?? '') }}
+            </p>
+          </div>
+          <p class="muted small">{{ t('studio.post.hint') }}</p>
+          <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
+          <p v-if="saved && !errorKey" class="notice" data-test="post-saved">{{ t('studio.draft.saved') }}</p>
+          <div class="actions">
+            <button type="button" class="btn" :disabled="busy" data-test="post-again" @click="again">
+              <AppIcon name="refresh" small />{{ t('studio.post.again') }}
+            </button>
+            <span class="grow"></span>
+            <button type="button" class="btn" :disabled="busy || !caption" data-test="post-copy" @click="copy">
+              <AppIcon name="copy" small />{{ copied ? t('studio.drafts.copied') : t('studio.post.copy') }}
+            </button>
+            <button type="button" class="btn btn-primary" :disabled="busy" data-test="post-save" @click="save">
+              {{ t('studio.draft.save') }}
+            </button>
+          </div>
+        </template>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.post {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sea);
+  text-decoration: none;
+}
+
+.split {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+}
+
+.cover {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.cover img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.none {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  block-size: 100%;
+  color: var(--soft);
+}
+
+.frame {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--sea) 92%, transparent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thumb {
+  inline-size: 56px;
+  block-size: 56px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.thumb.on {
+  border-color: var(--sea);
+}
+
+.thumb img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.caption {
+  min-block-size: 14rem;
+}
+</style>
