@@ -181,6 +181,9 @@ public static class DraftEndpoints
         await using (var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken))
         {
             studio.Drafts.Add(draft);
+            await studio.SaveChangesAsync(cancellationToken);
+
+            // The model has no navigation between the two, so EF can't order the writes: the draft goes in first.
             for (var i = 0; i < photoIds.Count; i++)
             {
                 var photo = photos.Single(p => p.Id == photoIds[i]);
