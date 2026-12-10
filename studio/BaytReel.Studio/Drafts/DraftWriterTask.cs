@@ -61,7 +61,7 @@ public static class DraftWriterTask
         PromptVersion = PromptVersion,
         Product = Product.Studio,
         Urgency = AiUrgency.Interactive,
-        MaxTokens = 2000,
+        MaxTokens = 3000,
         Effort = AiEffort.Low,
         Instructions = Instructions,
         OutputSchema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(new Dictionary<string, object>
