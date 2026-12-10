@@ -1,24 +1,27 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { IssueGroup } from '@/api/fix'
 import type { Finding } from '@/api/listings'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
-import { fieldLabel, findingAction, findingMessage, isPart } from '@/core/listings/findings'
-import FindingTags from '@/core/listings/FindingTags.vue'
+import {
+  decisionChecks,
+  fieldLabel,
+  findingAction,
+  findingMessage,
+  isPart,
+} from '@/core/listings/findings'
 
 /**
- * One issue group on the review home: what the check looks for, how many listings it found, one real
- * before and after from the agency's own listings, and what can be done: review one by one, see the
- * listings, or approve them all where bulk approval allows (confirmed rule fixes; likely ones once
- * the team has approved a sample one by one).
+ * One issue group on the review home: what it looks for, how many listings, one real before and after,
+ * and two actions: skip the group for now, or review it one by one. A group that needs a decision between
+ * listings (duplicates) opens the side-by-side page instead.
  */
-const props = defineProps<{ group: IssueGroup; canBulk: boolean; busy: boolean }>()
-const emit = defineEmits<{ approveAll: [] }>()
+const props = defineProps<{ group: IssueGroup; skipped?: boolean }>()
+const emit = defineEmits<{ skip: []; unskip: [] }>()
 
 const { t, te, locale } = useI18n()
-const confirming = ref(false)
 
 const name = computed(() =>
   te(`fix.checks.${props.group.checkCode}`)
@@ -65,18 +68,31 @@ const message = computed(() =>
   ),
 )
 
-const bulk = computed(() => props.group.bulk)
-const sampleLeft = computed(() => Math.max(0, bulk.value.sampleNeeded - bulk.value.sampleDecided))
-const canApproveAll = computed(() => props.canBulk && bulk.value.unlocked && bulk.value.count > 0)
 const action = computed(() =>
   findingAction({ kind: props.group.kind, suggestedValue: props.group.example.suggestedValue }),
+)
+const isDecision = computed(() => decisionChecks.includes(props.group.checkCode))
+const reviewTarget = computed(() =>
+  props.group.checkCode === 'near_duplicate'
+    ? { name: 'fix-duplicates' }
+    : { name: 'fix-group', params: { kind: props.group.kind, code: props.group.checkCode } },
+)
+const reviewLabel = computed(() =>
+  props.group.checkCode === 'near_duplicate'
+    ? t('fix.review.openDuplicates')
+    : isDecision.value
+      ? t('fix.overview.decideOne')
+      : t('fix.overview.reviewOne'),
 )
 const icon = computed(() => (action.value === 'fix' ? 'check' : 'search'))
 const n = (value: number) => formatNumber(value, locale.value)
 </script>
 
 <template>
-  <article class="card group" :data-test="`group-${group.kind}-${group.checkCode}`">
+  <article
+    :class="['card', 'group', { skipped }]"
+    :data-test="`group-${group.kind}-${group.checkCode}`"
+  >
     <header class="row head">
       <span :class="['icon', action]"><AppIcon :name="icon" small /></span>
       <div class="titles">
@@ -106,89 +122,35 @@ const n = (value: number) => formatNumber(value, locale.value)
 
     <footer class="row wrap foot">
       <span class="small muted">
-        <FindingTags :action="action" :severity="group.severity" />
         {{ t('fix.overview.inListings', { n: n(group.listings) }, group.listings) }}
       </span>
       <span class="spacer"></span>
-      <RouterLink
-        :to="{ name: 'fix-listings', query: { action, code: group.checkCode } }"
-        class="btn btn-small btn-ghost"
-        :data-test="`see-${group.checkCode}`"
-      >
-        {{ t('fix.overview.seeListings') }}
-      </RouterLink>
       <button
-        v-if="canApproveAll && !confirming"
+        v-if="skipped"
         type="button"
-        class="btn btn-small"
-        :disabled="busy"
-        :data-test="`approve-all-${group.checkCode}`"
-        @click="confirming = true"
+        class="btn btn-small btn-ghost"
+        :data-test="`unskip-${group.checkCode}`"
+        @click="emit('unskip')"
       >
-        <AppIcon name="check" small />{{ t('fix.overview.approveAll', { n: n(bulk.count) }) }}
+        {{ t('fix.overview.unskip') }}
+      </button>
+      <button
+        v-else
+        type="button"
+        class="btn btn-small btn-ghost"
+        :data-test="`skip-${group.checkCode}`"
+        @click="emit('skip')"
+      >
+        {{ t('fix.overview.skip') }}
       </button>
       <RouterLink
-        v-if="group.checkCode === 'near_duplicate'"
-        :to="{ name: 'fix-duplicates' }"
-        class="btn btn-small btn-primary"
-      >
-        {{ t('fix.review.openDuplicates') }}<AppIcon name="arrow" small class="arrow" />
-      </RouterLink>
-      <RouterLink
-        v-else
-        :to="{ name: 'fix-group', params: { kind: group.kind, code: group.checkCode } }"
+        :to="reviewTarget"
         class="btn btn-small btn-primary"
         :data-test="`review-${group.checkCode}`"
       >
-        {{ t('fix.overview.reviewOne') }}<AppIcon name="arrow" small class="arrow" />
+        {{ reviewLabel }}<AppIcon name="arrow" small class="arrow" />
       </RouterLink>
     </footer>
-
-    <div v-if="confirming" class="confirm" role="group" data-test="confirm">
-      <p class="small">
-        {{
-          group.kind === 'likely'
-            ? t('fix.overview.confirmLikely', {
-                n: n(bulk.count),
-                approved: n(bulk.sampleApproved),
-                decided: n(bulk.sampleDecided),
-              })
-            : t('fix.overview.confirmSure', { n: n(bulk.count) })
-        }}
-      </p>
-      <div class="row wrap actions">
-        <button
-          type="button"
-          class="btn btn-small btn-ok"
-          :disabled="busy"
-          data-test="confirm-yes"
-          @click="((confirming = false), emit('approveAll'))"
-        >
-          <AppIcon name="check" small />{{ t('fix.overview.confirmYes', { n: n(bulk.count) }) }}
-        </button>
-        <button type="button" class="btn btn-small btn-ghost" @click="confirming = false">
-          {{ t('admin.cancel') }}
-        </button>
-      </div>
-    </div>
-    <p
-      v-else-if="bulk.mode === 'after_sample' && !bulk.unlocked && bulk.count > 0"
-      class="hint lock"
-      data-test="unlock-hint"
-    >
-      <template v-if="sampleLeft > 0">
-        {{ t('fix.overview.unlockHint', { left: n(sampleLeft) }) }}
-        <template v-if="bulk.sampleDecided > 0">
-          {{
-            t('fix.overview.sampleSoFar', {
-              approved: n(bulk.sampleApproved),
-              decided: n(bulk.sampleDecided),
-            })
-          }}
-        </template>
-      </template>
-      <template v-else>{{ t('fix.overview.sampleLow') }}</template>
-    </p>
   </article>
 </template>
 
@@ -308,25 +270,7 @@ const n = (value: number) => formatNumber(value, locale.value)
   margin-inline-start: 4px;
 }
 
-.confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-inline-start: 4px solid var(--ok);
-  border-radius: var(--radius-sm);
-  background: var(--ok-tint);
-}
-
-.confirm p {
-  margin: 0;
-}
-
-.actions {
-  gap: 6px;
-}
-
-.lock {
-  margin: 0;
+.skipped {
+  opacity: 0.6;
 }
 </style>

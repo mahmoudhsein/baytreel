@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import type { Proposal } from '@/api/fix'
+import { bulkApprove, getOverview, type GroupBulk, type Proposal } from '@/api/fix'
 import {
   getListing,
   getOpenFindings,
@@ -14,15 +14,15 @@ import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatNumber, formatUsd } from '@/core/format'
-import FindingTags from '@/core/listings/FindingTags.vue'
-import { findingAction } from '@/core/listings/findings'
+import { reviewTab } from '@/core/listings/findings'
 import { useAuthStore } from '@/core/stores/auth'
 import FindingCard from './FindingCard.vue'
 
 /**
- * One issue group, one finding at a time (the prototype's "review one by one"): the change and its
- * buttons first, the listing it is on beside it (below on phones). Deciding moves to the next one;
- * previous and next step through without deciding. Decisions are the same as on the listing review.
+ * One issue group, one finding at a time ("Review listing 3 of 310"): the listing it is on beside the change and its
+ * buttons (below it on phones). Deciding moves to the next one; previous and next step through without deciding;
+ * Pause goes back to the review home. Where bulk approval allows, "Approve remaining" takes the rest of the group.
+ * Decisions are the same as on the listing review.
  */
 const route = useRoute()
 const { t, te, locale } = useI18n()
@@ -49,7 +49,9 @@ const listing = computed(() =>
 )
 const decidedCount = computed(() => Object.keys(decided.value).length)
 const left = computed(() => Math.max(0, total.value - decidedCount.value))
-const done = computed(() => !loading.value && total.value > 0 && left.value === 0)
+const done = computed(
+  () => !loading.value && ((total.value > 0 && left.value === 0) || bulkDone.value !== null),
+)
 
 /**
  * Loads open findings not seen yet. Decided ones leave the open list, so the first page usually
@@ -137,6 +139,51 @@ function onUndone(findingId: string) {
   decided.value = next
 }
 
+const approvedCount = computed(
+  () => Object.values(decided.value).filter((p) => p.status !== 'rejected').length,
+)
+const keptCount = computed(() => decidedCount.value - approvedCount.value)
+
+/** What bulk approval allows for this group right now; read when the reviewer asks, so the count is current. */
+const bulk = ref<GroupBulk | null>(null)
+const bulkOpen = ref(false)
+const bulkBusy = ref(false)
+const bulkDone = ref<number | null>(null)
+const bulkError = ref<string | null>(null)
+const canBulk = computed(
+  () =>
+    auth.canReview &&
+    reviewTab(current.value ?? { kind: kind.value, suggestedValue: null }) !== 'check',
+)
+
+async function askBulk() {
+  bulkError.value = null
+  try {
+    const overview = await getOverview()
+    const group = overview.groups.find((g) => g.checkCode === code.value && g.kind === kind.value)
+    bulk.value = group?.bulk.unlocked && group.bulk.count > 0 ? group.bulk : null
+    bulkOpen.value = bulk.value !== null
+    if (!bulk.value) bulkError.value = 'fix.group.bulkNotYet'
+  } catch (error) {
+    bulkError.value = errorMessageKey(error)
+  }
+}
+
+async function approveRemaining() {
+  if (!bulk.value) return
+  bulkBusy.value = true
+  try {
+    const result = await bulkApprove(code.value, bulk.value.count, kind.value)
+    bulkDone.value = result.approved
+    bulkOpen.value = false
+    total.value = decidedCount.value
+  } catch (error) {
+    bulkError.value = errorMessageKey(error)
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
 const price = computed(() => {
   const l = listing.value
   if (!l?.priceAmount) return ''
@@ -151,128 +198,192 @@ const n = (value: number) => formatNumber(value, locale.value)
 </script>
 
 <template>
-  <div class="stack group-review">
-    <RouterLink :to="{ name: 'fix-queue' }" class="back small">
-      <AppIcon name="back" small />{{ t('fix.group.back') }}
-    </RouterLink>
-
-    <header class="card head">
-      <div class="row wrap">
-        <h2>{{ checkName }}</h2>
-        <FindingTags v-if="current" :action="findingAction(current)" :severity="current.severity" />
-        <span class="spacer"></span>
-        <span v-if="total > 0" class="small muted num" data-test="position">
-          {{ t('fix.group.position', { n: n(Math.min(index + 1, total)), total: n(total) }) }}
-          · {{ t('fix.group.left', { n: n(left) }) }}
-        </span>
-      </div>
-      <p v-if="te(`fix.about.${code}`)" class="muted small about">{{ t(`fix.about.${code}`) }}</p>
-      <div v-if="total > 0" class="bar" aria-hidden="true">
-        <span :style="{ inlineSize: `${(decidedCount / total) * 100}%` }"></span>
-      </div>
-    </header>
-
-    <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
-    <p v-else-if="loading" class="muted">{{ t('admin.loading') }}</p>
-    <EmptyState
-      v-else-if="done || !current"
-      class="card"
-      icon="check"
-      :text="done ? t('fix.group.done') : t('fix.group.empty')"
-      data-test="group-done"
-    >
-      <RouterLink :to="{ name: 'fix-queue' }" class="btn btn-small btn-primary">{{
-        t('fix.group.back')
-      }}</RouterLink>
-    </EmptyState>
-
-    <div v-else class="pair">
-      <section class="decide stack">
-        <FindingCard
-          :key="current.id"
-          :finding="current"
-          :proposal="decided[current.id] ?? null"
-          :can-decide="auth.canReview"
-          @decided="onDecided"
-          @undone="onUndone"
-        />
-        <p v-if="!auth.canReview" class="hint">{{ t('fix.review.readOnly') }}</p>
-        <div class="row nav">
-          <button
-            type="button"
-            class="btn btn-small"
-            :disabled="index === 0"
-            data-test="previous"
-            @click="go(-1)"
-          >
-            <AppIcon name="back" small />{{ t('fix.group.previous') }}
-          </button>
+  <div class="group-review">
+    <div class="dialog card">
+      <header class="head">
+        <div class="row">
+          <p class="crumb small muted">
+            {{ t('fix.group.crumb') }} / <span>{{ checkName }}</span>
+          </p>
           <span class="spacer"></span>
-          <button
-            type="button"
-            class="btn btn-small"
-            :disabled="exhausted && index >= findings.length - 1"
-            data-test="next"
-            @click="go(1)"
-          >
-            {{ t('fix.group.next') }}<AppIcon name="arrow" small class="arrow" />
-          </button>
-        </div>
-      </section>
-
-      <section class="card listing" data-test="listing">
-        <div class="photo">
-          <img
-            v-if="photo && !photoFailed"
-            :src="photo"
-            alt=""
-            referrerpolicy="no-referrer"
-            @error="photoFailed = true"
-          />
-          <span v-else class="no-photo muted small"
-            ><AppIcon name="image" />{{ t('fix.group.noPhoto') }}</span
-          >
-        </div>
-        <div class="stack info">
-          <span v-if="current.listingRef" class="small muted ref"
-            ><bdi class="ltr">{{ current.listingRef }}</bdi></span
-          >
-          <strong class="title"
-            ><bdi>{{ current.listingTitle || t('listings.untitled') }}</bdi></strong
-          >
-          <span v-if="listing" class="small muted">
-            <bdi v-if="listing.location">{{ listing.location }}</bdi>
-            <template v-if="price">
-              · <bdi class="ltr">{{ price }}</bdi></template
-            >
-          </span>
           <RouterLink
-            :to="{ name: 'fix-review', params: { id: current.listingId } }"
-            class="btn btn-small btn-ghost"
-            data-test="open-listing"
+            :to="{ name: 'fix-queue' }"
+            class="close"
+            :aria-label="t('fix.group.back')"
+            data-test="close"
           >
-            {{ t('fix.group.listing') }}<AppIcon name="arrow" small class="arrow" />
+            <AppIcon name="close" small />
           </RouterLink>
         </div>
-      </section>
+        <h2 v-if="total > 0" data-test="position">
+          {{ t('fix.group.position', { n: n(Math.min(index + 1, total)), total: n(total) }) }}
+        </h2>
+        <h2 v-else>{{ checkName }}</h2>
+        <p v-if="total > 0" class="small muted num">
+          {{ t('fix.group.approvedCount', { n: n(approvedCount) }) }} ·
+          {{ t('fix.group.keptCount', { n: n(keptCount) }) }} ·
+          {{ t('fix.group.left', { n: n(left) }) }}
+        </p>
+      </header>
+
+      <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
+      <p v-else-if="loading" class="muted pad">{{ t('admin.loading') }}</p>
+      <EmptyState
+        v-else-if="done || !current"
+        icon="check"
+        :text="
+          bulkDone !== null
+            ? t('fix.group.bulkDone', { n: n(bulkDone) })
+            : done
+              ? t('fix.group.done')
+              : t('fix.group.empty')
+        "
+        data-test="group-done"
+      >
+        <RouterLink :to="{ name: 'fix-queue' }" class="btn btn-small btn-primary">{{
+          t('fix.group.back')
+        }}</RouterLink>
+      </EmptyState>
+
+      <template v-else>
+        <div class="pair">
+          <section class="listing" data-test="listing">
+            <div class="photo">
+              <img
+                v-if="photo && !photoFailed"
+                :src="photo"
+                alt=""
+                referrerpolicy="no-referrer"
+                @error="photoFailed = true"
+              />
+              <span v-else class="no-photo muted small"
+                ><AppIcon name="image" />{{ t('fix.group.noPhoto') }}</span
+              >
+            </div>
+            <div class="stack info">
+              <span v-if="current.listingRef" class="small muted ref"
+                >{{ t('fix.group.sourceListing') }} ·
+                <bdi class="ltr">{{ current.listingRef }}</bdi></span
+              >
+              <strong class="title"
+                ><bdi>{{ current.listingTitle || t('listings.untitled') }}</bdi></strong
+              >
+              <span v-if="listing" class="small muted">
+                <bdi v-if="listing.location">{{ listing.location }}</bdi>
+                <template v-if="price">
+                  · <bdi class="ltr">{{ price }}</bdi></template
+                >
+              </span>
+              <RouterLink
+                :to="{ name: 'fix-review', params: { id: current.listingId } }"
+                class="btn btn-small btn-ghost"
+                data-test="open-listing"
+              >
+                {{ t('fix.group.listing') }}<AppIcon name="arrow" small class="arrow" flip />
+              </RouterLink>
+            </div>
+          </section>
+
+          <section class="decide stack">
+            <h3 class="about-title">{{ checkName }}</h3>
+            <p v-if="te(`fix.about.${code}`)" class="muted small about">
+              {{ t(`fix.about.${code}`) }}
+            </p>
+            <FindingCard
+              :key="current.id"
+              :finding="current"
+              :proposal="decided[current.id] ?? null"
+              :can-decide="auth.canReview"
+              @decided="onDecided"
+              @undone="onUndone"
+            />
+            <p v-if="!auth.canReview" class="hint">{{ t('fix.review.readOnly') }}</p>
+          </section>
+        </div>
+
+        <footer class="foot">
+          <div class="row nav">
+            <button
+              type="button"
+              class="btn btn-small"
+              :disabled="index === 0"
+              :aria-label="t('fix.group.previous')"
+              data-test="previous"
+              @click="go(-1)"
+            >
+              <AppIcon name="back" small flip />
+            </button>
+            <button
+              type="button"
+              class="btn btn-small"
+              :disabled="exhausted && index >= findings.length - 1"
+              :aria-label="t('fix.group.next')"
+              data-test="next"
+              @click="go(1)"
+            >
+              <AppIcon name="arrow" small flip />
+            </button>
+            <RouterLink
+              :to="{ name: 'fix-queue' }"
+              class="btn btn-small btn-ghost"
+              data-test="pause"
+            >
+              {{ t('fix.group.pause') }}
+            </RouterLink>
+          </div>
+          <div v-if="canBulk" class="bulk">
+            <button
+              v-if="!bulkOpen"
+              type="button"
+              class="link"
+              data-test="approve-remaining"
+              @click="askBulk"
+            >
+              {{ t('fix.group.approveRemaining') }}<AppIcon name="arrow" small flip />
+            </button>
+            <div v-else class="row wrap confirm" data-test="confirm">
+              <span class="small">{{
+                t('fix.group.confirmRemaining', { n: n(bulk?.count ?? 0) })
+              }}</span>
+              <button
+                type="button"
+                class="btn btn-small btn-ok"
+                :disabled="bulkBusy"
+                data-test="confirm-yes"
+                @click="approveRemaining"
+              >
+                {{ t('fix.group.confirmYes', { n: n(bulk?.count ?? 0) }) }}
+              </button>
+              <button type="button" class="btn btn-small btn-ghost" @click="bulkOpen = false">
+                {{ t('admin.cancel') }}
+              </button>
+            </div>
+            <p v-if="bulkError" class="small error-text" role="alert">{{ t(bulkError) }}</p>
+          </div>
+        </footer>
+      </template>
     </div>
   </div>
 </template>
 
 <style scoped>
-.back {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  align-self: flex-start;
-  color: var(--sea);
-  text-decoration: none;
+.group-review {
+  display: flex;
+  justify-content: center;
+}
+
+.dialog {
+  inline-size: min(100%, 920px);
+  padding: 0;
+  overflow: hidden;
 }
 
 .head {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  padding: 14px 18px;
+  border-block-end: 1px solid var(--line);
 }
 
 .head h2 {
@@ -280,61 +391,63 @@ const n = (value: number) => formatNumber(value, locale.value)
   font-size: 20px;
 }
 
-.head .row {
-  gap: 8px;
-  align-items: center;
+.head p {
+  margin: 0;
+}
+
+.crumb {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 999px;
+  color: var(--soft);
+}
+
+.pad {
+  padding: 18px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Desktop: the listing on the start side, the change beside it. Phones: the listing first, then the change. */
+@media (min-width: 760px) {
+  .pair {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .listing {
+    border-inline-end: 1px solid var(--line);
+  }
+}
+
+.decide {
+  gap: 10px;
+  padding: 16px 18px;
+}
+
+.about-title {
+  margin: 0;
+  font-size: 18px;
 }
 
 .about {
   margin: 0;
 }
 
-.bar {
-  overflow: hidden;
-  block-size: 6px;
-  border-radius: 999px;
-  background: var(--line2);
-}
-
-.bar span {
-  display: block;
-  block-size: 100%;
-  background: var(--ok);
-  transition: inline-size 0.3s ease;
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-
-/* Desktop: the listing on the start side, the change beside it. Phones: the change first. */
-@media (min-width: 900px) {
-  .pair {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  }
-
-  .listing {
-    order: -1;
-  }
-}
-
-.nav {
-  gap: 8px;
-}
-
-.btn .arrow {
-  margin-inline-start: 4px;
-}
-
 .listing {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 0;
-  overflow: hidden;
+  padding-block-end: 14px;
 }
 
 .photo {
@@ -358,7 +471,7 @@ const n = (value: number) => formatNumber(value, locale.value)
 
 .info {
   gap: 6px;
-  padding: 0 14px 14px;
+  padding: 0 18px;
 }
 
 .info .btn {
@@ -367,6 +480,7 @@ const n = (value: number) => formatNumber(value, locale.value)
 
 .ref {
   font-weight: 600;
+  text-transform: uppercase;
 }
 
 .title {
@@ -374,7 +488,49 @@ const n = (value: number) => formatNumber(value, locale.value)
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 899px) {
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 18px;
+  border-block-start: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.nav {
+  gap: 8px;
+}
+
+.bulk {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.link {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border: 0;
+  background: none;
+  color: var(--sea);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.confirm {
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn .arrow {
+  margin-inline-start: 4px;
+}
+
+@media (max-width: 759px) {
   .photo {
     aspect-ratio: 16 / 9;
   }

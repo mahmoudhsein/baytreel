@@ -889,7 +889,7 @@
       "newValue": "New value for {field}",
       "approve": "Approve",
       "edit": "Edit",
-      "reject": "Reject",
+      "reject": "Keep as is",
       "saveApprove": "Save and approve",
       "reason": "Reason (optional)",
       "undo": "Undo",
@@ -898,7 +898,7 @@
       "dismissed": "Dismissed",
       "followUp": "Needs follow-up",
       "resolved": "No longer found",
-      "stillOk": "Still correct",
+      "stillOk": "Mark as OK",
       "stillOkReason": "Checked: still correct",
       "needsFollowUp": "Needs follow-up",
       "editField": "Edit the field",
@@ -910,14 +910,17 @@
       "fullListing": "Full listing and history",
       "hint": "Decisions go to the audit log. Approved changes go into the export for the agency to apply; the next sync checks that they are live.",
       "exported": "Exported",
-      "openDuplicates": "Compare and pick one",
+      "openDuplicates": "Compare side by side",
       "choose": "Choose…",
       "priceHint": "Whole US dollars, for example 450000.",
       "numberHint": "A whole number.",
       "removeText": "Remove this text",
       "inField": "In {field}",
-      "fix": "Fix",
-      "checkWhy": "Someone needs to look at this one. BaytReel doesn’t guess a value, and never marks a listing sold or removed."
+      "fix": "Fix it",
+      "checkWhy": "Someone needs to look at this one. BaytReel doesn’t guess a value, and never marks a listing sold or removed.",
+      "current": "Current value",
+      "proposedChange": "Proposed change",
+      "newRef": "Give one a new REF"
     },
     "exports": {
       "title": "Export",
@@ -1029,24 +1032,16 @@
       "inListings": "in 1 listing | in {n} listings",
       "example": "Example",
       "reviewOne": "Review one by one",
-      "seeListings": "See the listings",
-      "approveAll": "Approve all {n}",
-      "confirmSure": "Approve all {n}? Each one is certain, and you can undo it until the export.",
-      "confirmLikely": "Approve the other {n}? Your team approved {approved} of {decided} one by one.",
+      "confirmSure": "Approve all {n} sure changes in {groups} groups? Each one is certain, and you can undo it until the export.",
       "confirmYes": "Yes, approve {n}",
-      "unlockHint": "Decide {left} more one by one to approve the rest at once.",
-      "sampleSoFar": "{approved} of {decided} approved so far.",
-      "sampleLow": "Too many in the sample were edited or rejected, so these stay one by one.",
-      "oneByOne": "A person decides each one.",
       "bulkDone": "{n} approved.",
       "allDone": "Nothing left to review. Every finding has a decision.",
       "allListings": "All listings to review",
-      "listTitle": "What needs work",
-      "onlySmallNotes": "Only small notes are left, below.",
-      "smallNotes": "Small notes: {n} to look at | Small notes: {n} to look at",
-      "smallNotesHint": "Style, spelling and contact details in the text. They don’t change what a listing says, so they sit here out of the way.",
-      "duplicatesCard": "Possible duplicates: {n} group to compare | Possible duplicates: {n} groups to compare",
-      "duplicatesCardSub": "Pick which listing to keep, one group at a time."
+      "skip": "Skip group",
+      "unskip": "Put back",
+      "skipped": "Skipped for now: 1 group | Skipped for now: {n} groups",
+      "decideOne": "Decide one by one",
+      "approveAllSure": "Approve all sure fixes"
     },
     "recent": {
       "title": "Review history",
@@ -1060,15 +1055,25 @@
     },
     "group": {
       "title": "Review one by one",
-      "position": "{n} of {total}",
-      "left": "{n} left",
-      "back": "Review",
+      "position": "Review listing {n} of {total}",
+      "left": "{n} remaining",
+      "back": "Back to review",
       "next": "Next",
       "previous": "Previous",
       "done": "All done. Every finding in this group has a decision.",
       "listing": "Whole listing",
       "noPhoto": "No photo",
-      "empty": "No open findings in this group."
+      "empty": "No open findings in this group.",
+      "crumb": "Cleanup",
+      "approvedCount": "{n} approved",
+      "keptCount": "{n} kept as they are",
+      "sourceListing": "Source listing",
+      "pause": "Pause",
+      "approveRemaining": "Approve the remaining changes in this group",
+      "confirmRemaining": "Approve all {n} remaining?",
+      "confirmYes": "Yes, approve {n}",
+      "bulkDone": "{n} approved. This group is done.",
+      "bulkNotYet": "Not available yet: decide a few more one by one first, then the rest can be approved at once."
     },
     "live": {
       "title": "Live on the website",
@@ -1225,6 +1230,21 @@
         "batch_expired": "the answer didn’t arrive in time.",
         "other": "something went wrong."
       }
+    },
+    "tabs": {
+      "sure": "Sure fixes",
+      "likely": "Likely fixes",
+      "check": "Needs checking",
+      "remaining": "No changes remaining | 1 change remaining | {n} changes remaining",
+      "pill": {
+        "sure": "Sure fix",
+        "likely": "Likely fix",
+        "check": "Needs checking"
+      },
+      "sureAbout": "BaytReel is certain about these. Fix them one by one, or approve all of them at once.",
+      "likelyAbout": "These are probably right. Look at each one, then fix it or keep it as it is.",
+      "checkAbout": "Nothing to apply automatically. A person looks at each one and decides.",
+      "empty": "Nothing here. Try another tab."
     }
   },
   "account": {

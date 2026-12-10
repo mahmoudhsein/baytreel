@@ -568,8 +568,10 @@ see two engines and never choose a step: one **Run** button starts the rule chec
 a finding shows only its label text with a short plain reason ("The text says 8th floor, but the floor field says
 2"), and it has one of two actions, derived from the finding (`findingAction` in the web app, `?action=` on the
 queue): **Fix** when BaytReel knows the right value (a suggested value is stored, apply it) and **Check** when a
-person must look (`verify`, or no suggested value; never a pre-filled guess). No badge, tab, section, filter or
-word on a staff screen says "AI" or "rule", and `kind`, `source` and `check_code` stay internal (the support
+person must look (`verify`, or no suggested value; never a pre-filled guess). The review home has three tabs by certainty
+(Sure fixes, Likely fixes, Needs checking; `reviewTab`: proven fix, probable fix, nothing to apply), and groups that
+need a choice between listings (duplicates) open a side-by-side view instead of an approve-all. No badge, section,
+filter or word on a staff screen says "AI" or "rule", and `kind`, `source` and `check_code` stay internal (the support
 view and the admin screens may use them). `kind` below is how the system decides what can be bulk-approved and
 how a finding is stored, not something staff are shown:
 

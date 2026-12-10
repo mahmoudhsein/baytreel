@@ -1,16 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  bulkApprove,
-  getDuplicates,
-  getOverview,
-  undoBulk,
-  type BulkApproveResult,
-  type FixOverview,
-} from '@/api/fix'
-import type { FindingKind } from '@/api/listings'
+import { bulkApprove, getOverview, undoBulk, type FixOverview, type IssueGroup } from '@/api/fix'
 import { errorMessageKey } from '@/api/errors'
+import { reviewTab, type ReviewTab } from '@/core/listings/findings'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatNumber } from '@/core/format'
@@ -22,11 +15,10 @@ import LiveCard from './LiveCard.vue'
 import EngagementCard from './EngagementCard.vue'
 
 /**
- * The Fix review home (architecture §5, step 4): the catalogue at a glance, cleanup progress, and the
- * open findings grouped by issue in one list (worst first; the many small notes sit in one folded group at the
- * end). Each group shows one real before and after and opens a one-by-one review; groups bulk approval allows
- * can be approved at once.
- * The team's recent decisions sit beside it with undo.
+ * The Fix review home: the catalogue at a glance, cleanup progress, and the open findings in three tabs by how
+ * sure BaytReel is: sure fixes (apply), likely fixes (look, then apply) and needs checking (a person decides).
+ * Each group shows one real before and after and opens a one-by-one review. The team's recent decisions sit beside
+ * it with undo.
  */
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -47,33 +39,40 @@ async function load() {
   }
 }
 
-/** Open duplicate groups waiting for a decision, for the card at the top. */
-const duplicateGroups = ref(0)
-
-async function loadDuplicates() {
-  try {
-    duplicateGroups.value = (await getDuplicates()).filter((g) => g.status === 'open').length
-  } catch {
-    duplicateGroups.value = 0 // the card is a shortcut; the Duplicates page shows any error itself
-  }
-}
-
-onMounted(() => {
-  void load()
-  void loadDuplicates()
-})
+onMounted(() => void load())
 
 const severityRank = { serious: 0, missing: 1, polish: 2 } as const
+const tabs: ReviewTab[] = ['sure', 'likely', 'check']
 
-/** Worst first, then the biggest groups. Groups of small polish notes are folded away so they don't bury real problems. */
+/** Worst first, then the biggest groups. */
 const sorted = computed(() =>
   [...(overview.value?.groups ?? [])].sort(
     (a, b) => severityRank[a.severity] - severityRank[b.severity] || b.count - a.count,
   ),
 )
-const groups = computed(() => sorted.value.filter((g) => g.severity !== 'polish'))
-const smallNotes = computed(() => sorted.value.filter((g) => g.severity === 'polish'))
-const smallCount = computed(() => smallNotes.value.reduce((sum, g) => sum + g.count, 0))
+const tabOf = (g: IssueGroup) =>
+  reviewTab({ kind: g.kind, suggestedValue: g.example.suggestedValue })
+const byTab = computed(() => ({
+  sure: sorted.value.filter((g) => tabOf(g) === 'sure'),
+  likely: sorted.value.filter((g) => tabOf(g) === 'likely'),
+  check: sorted.value.filter((g) => tabOf(g) === 'check'),
+}))
+const remaining = (tab: ReviewTab) => byTab.value[tab].reduce((sum, g) => sum + g.count, 0)
+
+const chosen = ref<ReviewTab | null>(null)
+/** The tab the reviewer picked, else the first one with work left. */
+const tab = computed<ReviewTab>(
+  () => chosen.value ?? tabs.find((name) => byTab.value[name].length > 0) ?? 'sure',
+)
+const shown = computed(() => byTab.value[tab.value])
+
+/** Groups put aside for now, for this visit only: nothing is decided or changed by skipping. */
+const skipped = ref<string[]>([])
+const groupKey = (g: IssueGroup) => `${g.kind}-${g.checkCode}`
+const open = computed(() => shown.value.filter((g) => !skipped.value.includes(groupKey(g))))
+const put = computed(() => shown.value.filter((g) => skipped.value.includes(groupKey(g))))
+const skip = (g: IssueGroup) => (skipped.value = [...skipped.value, groupKey(g)])
+const unskip = (g: IssueGroup) => (skipped.value = skipped.value.filter((k) => k !== groupKey(g)))
 
 const progress = computed(() => overview.value?.progress)
 const share = (n: number) =>
@@ -84,29 +83,41 @@ const percent = computed(() =>
     : 0,
 )
 
-const lastBulk = ref<BulkApproveResult | null>(null)
+/** The sure fixes bulk approval allows: every group of proven fixes, never a group that needs a person. */
+const approvable = computed(() =>
+  byTab.value.sure.filter((g) => g.bulk.unlocked && g.bulk.count > 0),
+)
+const approvableCount = computed(() => approvable.value.reduce((sum, g) => sum + g.bulk.count, 0))
+const confirming = ref(false)
+const lastBatches = ref<{ batchId: string; approved: number }[]>([])
+const lastApproved = computed(() => lastBatches.value.reduce((sum, b) => sum + b.approved, 0))
 const bulkError = ref<string | null>(null)
 const bulkBusy = ref(false)
 
-async function approveAll(code: string, kind: FindingKind, count: number) {
+async function approveAllSure() {
+  confirming.value = false
   bulkBusy.value = true
   bulkError.value = null
+  const done: { batchId: string; approved: number }[] = []
   try {
-    lastBulk.value = await bulkApprove(code, count, kind)
+    for (const g of approvable.value) {
+      done.push(await bulkApprove(g.checkCode, g.bulk.count, g.kind))
+    }
   } catch (error) {
     bulkError.value = errorMessageKey(error)
   } finally {
+    lastBatches.value = done
     bulkBusy.value = false
   }
   await refresh()
 }
 
 async function undoLastBulk() {
-  if (!lastBulk.value) return
+  if (lastBatches.value.length === 0) return
   bulkBusy.value = true
   try {
-    await undoBulk(lastBulk.value.batchId)
-    lastBulk.value = null
+    for (const b of lastBatches.value) await undoBulk(b.batchId)
+    lastBatches.value = []
   } catch (error) {
     bulkError.value = errorMessageKey(error)
   } finally {
@@ -123,25 +134,6 @@ async function refresh() {
 <template>
   <div class="overview">
     <EngagementCard />
-    <RouterLink
-      v-if="duplicateGroups > 0"
-      :to="{ name: 'fix-duplicates' }"
-      class="card dupe-card"
-      data-test="duplicates-card"
-    >
-      <AppIcon name="users" />
-      <span class="dupe-text">
-        <strong>{{
-          t(
-            'fix.overview.duplicatesCard',
-            { n: formatNumber(duplicateGroups, locale) },
-            duplicateGroups,
-          )
-        }}</strong>
-        <span class="muted small">{{ t('fix.overview.duplicatesCardSub') }}</span>
-      </span>
-      <AppIcon name="arrow" class="flip" />
-    </RouterLink>
     <section class="card hero" data-test="hero">
       <p class="eyebrow"><AppIcon name="sparkle" small />{{ t('fix.overview.eyebrow') }}</p>
       <h2 class="headline">{{ t('fix.overview.headline') }}</h2>
@@ -236,21 +228,81 @@ async function refresh() {
 
     <div v-if="overview" class="layout">
       <div class="stack">
-        <div class="row tab-head">
-          <h3>{{ t('fix.overview.listTitle') }}</h3>
-          <span class="muted small">{{
-            t(
-              'fix.overview.changesLeft',
-              { n: formatNumber(overview.totals.openChanges, locale) },
-              overview.totals.openChanges,
-            )
-          }}</span>
+        <div class="tabs" role="tablist" data-test="tabs">
+          <button
+            v-for="(name, i) in tabs"
+            :key="name"
+            type="button"
+            role="tab"
+            :aria-selected="tab === name"
+            :class="['tab', { active: tab === name }]"
+            :data-test="`tab-${name}`"
+            @click="chosen = name"
+          >
+            <AppIcon :name="name === 'sure' ? 'check' : name === 'likely' ? 'sparkle' : 'search'" />
+            <span class="tab-text">
+              <strong>{{ i + 1 }}. {{ t(`fix.tabs.${name}`) }}</strong>
+              <span class="muted small">{{
+                t(
+                  'fix.tabs.remaining',
+                  { n: formatNumber(remaining(name), locale) },
+                  remaining(name),
+                )
+              }}</span>
+            </span>
+          </button>
         </div>
 
-        <div v-if="lastBulk" class="banner banner-ok" data-test="bulk-done">
+        <div class="row tab-head">
+          <h3>{{ t(`fix.tabs.${tab}`) }}</h3>
+          <span class="muted small">{{
+            t('fix.overview.groups', { n: formatNumber(shown.length, locale) }, shown.length)
+          }}</span>
+          <span class="spacer"></span>
+          <button
+            v-if="tab === 'sure' && auth.canReview && approvableCount > 0 && !confirming"
+            type="button"
+            class="btn btn-small"
+            :disabled="bulkBusy"
+            data-test="approve-all-sure"
+            @click="confirming = true"
+          >
+            <AppIcon name="check" small />{{ t('fix.overview.approveAllSure') }}
+          </button>
+        </div>
+        <p class="muted small tab-about">{{ t(`fix.tabs.${tab}About`) }}</p>
+
+        <div v-if="confirming" class="confirm" role="group" data-test="confirm">
+          <p class="small">
+            {{
+              t('fix.overview.confirmSure', {
+                n: formatNumber(approvableCount, locale),
+                groups: formatNumber(approvable.length, locale),
+              })
+            }}
+          </p>
+          <div class="row wrap actions">
+            <button
+              type="button"
+              class="btn btn-small btn-ok"
+              :disabled="bulkBusy"
+              data-test="confirm-yes"
+              @click="approveAllSure"
+            >
+              <AppIcon name="check" small />{{
+                t('fix.overview.confirmYes', { n: formatNumber(approvableCount, locale) })
+              }}
+            </button>
+            <button type="button" class="btn btn-small btn-ghost" @click="confirming = false">
+              {{ t('admin.cancel') }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="lastBatches.length > 0" class="banner banner-ok" data-test="bulk-done">
           <AppIcon name="check" />
           <span class="spacer">{{
-            t('fix.overview.bulkDone', { n: formatNumber(lastBulk.approved, locale) })
+            t('fix.overview.bulkDone', { n: formatNumber(lastApproved, locale) })
           }}</span>
           <button
             type="button"
@@ -265,40 +317,32 @@ async function refresh() {
         <p v-if="bulkError" class="banner banner-bad" role="alert">{{ t(bulkError) }}</p>
 
         <EmptyState
-          v-if="
-            groups.length === 0 && (overview.totals.openChanges === 0 || smallNotes.length === 0)
-          "
+          v-if="shown.length === 0"
           class="card"
           icon="check"
           :text="
-            overview.totals.openChanges === 0
-              ? t('fix.overview.allDone')
-              : t('fix.overview.onlySmallNotes')
+            overview.totals.openChanges === 0 ? t('fix.overview.allDone') : t('fix.tabs.empty')
           "
           data-test="empty"
         />
         <IssueGroupCard
-          v-for="group in groups"
-          :key="`${group.kind}-${group.checkCode}`"
+          v-for="group in open"
+          :key="groupKey(group)"
           :group="group"
-          :can-bulk="auth.canReview"
-          :busy="bulkBusy"
-          @approve-all="approveAll(group.checkCode, group.kind, group.bulk.count)"
+          @skip="skip(group)"
         />
-        <details v-if="smallNotes.length > 0" class="small-notes" data-test="small-notes">
-          <summary>
-            {{ t('fix.overview.smallNotes', { n: formatNumber(smallCount, locale) }, smallCount) }}
-          </summary>
-          <p class="muted small">{{ t('fix.overview.smallNotesHint') }}</p>
+        <template v-if="put.length > 0">
+          <h4 class="muted small skipped-head">
+            {{ t('fix.overview.skipped', { n: formatNumber(put.length, locale) }, put.length) }}
+          </h4>
           <IssueGroupCard
-            v-for="group in smallNotes"
-            :key="`${group.kind}-${group.checkCode}`"
+            v-for="group in put"
+            :key="groupKey(group)"
             :group="group"
-            :can-bulk="auth.canReview"
-            :busy="bulkBusy"
-            @approve-all="approveAll(group.checkCode, group.kind, group.bulk.count)"
+            skipped
+            @unskip="unskip(group)"
           />
-        </details>
+        </template>
       </div>
 
       <FixHistory ref="history" class="history" @changed="load" />
@@ -434,21 +478,6 @@ async function refresh() {
   gap: 8px;
 }
 
-.dupe-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.dupe-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-inline-size: 0;
-}
-
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -478,14 +507,66 @@ async function refresh() {
   font-size: 18px;
 }
 
-.small-notes {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.small-notes summary {
+.tab {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
-  font-weight: 600;
+}
+
+.tab.active {
+  border-color: var(--sea);
+  background: var(--sea-tint);
+}
+
+.tab-text {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+@media (max-width: 719px) {
+  .tabs {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tab-about {
+  margin: 0;
+}
+
+.skipped-head {
+  margin: 4px 0 0;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-inline-start: 4px solid var(--ok);
+  border-radius: var(--radius-sm);
+  background: var(--ok-tint);
+}
+
+.confirm p {
+  margin: 0;
+}
+
+.actions {
+  gap: 6px;
 }
 </style>

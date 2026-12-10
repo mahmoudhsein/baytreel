@@ -15,6 +15,20 @@ export function findingAction(finding: Pick<Finding, 'kind' | 'suggestedValue'>)
   return finding.kind === 'verify' || finding.suggestedValue == null ? 'check' : 'fix'
 }
 
+/**
+ * Which review tab a finding or group belongs to: "sure" (a proven fix), "likely" (a probable fix) or "check"
+ * (nothing to apply: a person looks or decides). The tab says how certain BaytReel is, never which engine found it.
+ */
+export type ReviewTab = 'sure' | 'likely' | 'check'
+
+export function reviewTab(finding: Pick<Finding, 'kind' | 'suggestedValue'>): ReviewTab {
+  if (findingAction(finding) === 'check') return 'check'
+  return finding.kind === 'confirmed' ? 'sure' : 'likely'
+}
+
+/** Checks that need a person to pick between listings, so they never get a one-size "approve". */
+export const decisionChecks = ['near_duplicate', 'duplicate_ref']
+
 export const severityOrder: Record<FindingSeverity, number> = { serious: 0, missing: 1, polish: 2 }
 
 /** A listing field name ("attributes.size_sqm", "price_amount") in the reader's language. */
