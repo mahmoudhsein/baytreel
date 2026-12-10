@@ -1,19 +1,72 @@
 name: CI
 
+# GitHub's free plan gives a private repo a monthly allowance of build minutes, so this workflow spends them
+# carefully: pull requests run only the tests for the part they touch (and skip docs-only changes), a newer push
+# cancels the older run, and the Docker images are built and pushed only on main (or on a pull request that
+# changes the Dockerfiles). Pushes to main always run everything, because the deploy needs it.
 on:
   push:
     branches: [main]
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "tools/**"
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
+  # Decides which parts a pull request touches (a few seconds). On main everything runs.
+  changes:
+    name: Changed parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      api: ${{ steps.diff.outputs.api }}
+      web: ${{ steps.diff.outputs.web }}
+      images: ${{ steps.diff.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            { echo "api=true"; echo "web=true"; echo "images=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE...$HEAD")
+          echo "$files"
+          # The .NET side is everything except the web app and docs.
+          if echo "$files" | grep -qvE '^(web/|docs/|tools/)|\.md$'; then echo "api=true" >> "$GITHUB_OUTPUT"; else echo "api=false" >> "$GITHUB_OUTPUT"; fi
+          if echo "$files" | grep -qE '^web/|^\.github/'; then echo "web=true" >> "$GITHUB_OUTPUT"; else echo "web=false" >> "$GITHUB_OUTPUT"; fi
+          if echo "$files" | grep -qE '^deploy/docker/|^\.github/'; then echo "images=true" >> "$GITHUB_OUTPUT"; else echo "images=false" >> "$GITHUB_OUTPUT"; fi
+
   api:
     name: API (build + test)
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
       - run: dotnet restore
       - run: dotnet build --no-restore --configuration Release
       # The worker's renderer tests open pages in the real headless Chromium.
@@ -24,7 +77,10 @@ jobs:
 
   web:
     name: Web (lint + test + build)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -41,12 +97,15 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # Builds and checks both images. On pull requests that is all; on main the same job pushes them to the
-  # staging registry, in parallel with the tests (deploy only releases them once the tests pass). Layers
-  # are cached between runs (GitHub Actions cache), so only what changed is rebuilt.
+  # Builds and checks both images. It runs on main (where it also pushes them to the staging registry, in
+  # parallel with the tests; deploy only releases them once the tests pass) and on a pull request only when it
+  # changes the Dockerfiles or this workflow. Layers are cached between runs (GitHub Actions cache).
   images:
     name: Docker images
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'staging' || '' }}
     permissions:
       id-token: write
@@ -102,6 +161,7 @@ jobs:
     needs: [api, web, images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: staging
     concurrency: deploy-staging
     permissions:
