@@ -71,7 +71,11 @@ public static class DraftWriterTask
             {
                 ["title"] = new { type = new[] { "string", "null" } },
                 ["titleAr"] = new { type = new[] { "string", "null" } },
-                ["dealType"] = new { type = new[] { "string", "null" }, @enum = vertical.DealTypes.Cast<string?>().Append(null).ToArray() },
+                // The API refuses an enum next to a type list that includes null, so the choice is a union.
+                ["dealType"] = new
+                {
+                    anyOf = new object[] { new { type = "string", @enum = vertical.DealTypes.ToArray() }, new { type = "null" } },
+                },
                 ["category"] = new { type = new[] { "string", "null" } },
                 ["location"] = new { type = new[] { "string", "null" } },
                 ["priceAmount"] = new { type = new[] { "integer", "null" } },

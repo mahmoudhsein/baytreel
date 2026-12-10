@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Net.Http.Json;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
@@ -6,6 +7,8 @@ using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
+using BaytReel.Core.Verticals;
+using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Studio.Drafts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +39,41 @@ public sealed class DraftFlowTests(ApiFixture fixture)
     {
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<DraftResponse>(JsonDefaults.Options))!;
+    }
+
+    [Fact]
+    public void TheWriterSchema_NeverPutsAnEnumNextToANullableTypeList()
+    {
+        // The API answers 400 ("Enum value 'sale' does not match declared type ['string', 'null']") for such a schema.
+        var vertical = _factory.Services.GetRequiredService<VerticalRegistry>().Get(RealEstateVertical.VerticalId);
+        var schema = JsonSerializer.SerializeToElement(DraftWriterTask.For(vertical).OutputSchema);
+
+        static IEnumerable<JsonElement> Nodes(JsonElement e)
+        {
+            yield return e;
+            if (e.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var child in e.EnumerateObject().SelectMany(p => Nodes(p.Value)))
+                {
+                    yield return child;
+                }
+            }
+            else if (e.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var child in e.EnumerateArray().SelectMany(Nodes))
+                {
+                    yield return child;
+                }
+            }
+        }
+
+        var objects = Nodes(schema).Where(n => n.ValueKind == JsonValueKind.Object).ToList();
+        Assert.DoesNotContain(objects, n => n.TryGetProperty("enum", out _) && n.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.Array);
+        Assert.DoesNotContain(objects, n => n.TryGetProperty("enum", out var values) && values.EnumerateArray().Any(v => v.ValueKind == JsonValueKind.Null));
+
+        var deal = schema.GetProperty("properties").GetProperty("dealType").GetProperty("anyOf");
+        Assert.Equal(["rent", "sale"], deal[0].GetProperty("enum").EnumerateArray().Select(v => v.GetString()).Order());
+        Assert.Equal("null", deal[1].GetProperty("type").GetString());
     }
 
     [Fact]
