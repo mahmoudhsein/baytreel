@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   bulkApprove,
+  getDuplicates,
   getOverview,
   undoBulk,
   type BulkApproveResult,
@@ -46,7 +47,21 @@ async function load() {
   }
 }
 
-onMounted(load)
+/** Open duplicate groups waiting for a decision, for the card at the top. */
+const duplicateGroups = ref(0)
+
+async function loadDuplicates() {
+  try {
+    duplicateGroups.value = (await getDuplicates()).filter((g) => g.status === 'open').length
+  } catch {
+    duplicateGroups.value = 0 // the card is a shortcut; the Duplicates page shows any error itself
+  }
+}
+
+onMounted(() => {
+  void load()
+  void loadDuplicates()
+})
 
 const severityRank = { serious: 0, missing: 1, polish: 2 } as const
 
@@ -67,12 +82,6 @@ const percent = computed(() =>
   progress.value && progress.value.total > 0
     ? Math.floor((progress.value.handled / progress.value.total) * 100)
     : 0,
-)
-
-const duplicates = computed(() =>
-  (overview.value?.groups ?? [])
-    .filter((g) => g.checkCode === 'near_duplicate')
-    .reduce((sum, g) => sum + g.count, 0),
 )
 
 const lastBulk = ref<BulkApproveResult | null>(null)
@@ -114,6 +123,25 @@ async function refresh() {
 <template>
   <div class="overview">
     <EngagementCard />
+    <RouterLink
+      v-if="duplicateGroups > 0"
+      :to="{ name: 'fix-duplicates' }"
+      class="card dupe-card"
+      data-test="duplicates-card"
+    >
+      <AppIcon name="users" />
+      <span class="dupe-text">
+        <strong>{{
+          t(
+            'fix.overview.duplicatesCard',
+            { n: formatNumber(duplicateGroups, locale) },
+            duplicateGroups,
+          )
+        }}</strong>
+        <span class="muted small">{{ t('fix.overview.duplicatesCardSub') }}</span>
+      </span>
+      <AppIcon name="arrow" class="flip" />
+    </RouterLink>
     <section class="card hero" data-test="hero">
       <p class="eyebrow"><AppIcon name="sparkle" small />{{ t('fix.overview.eyebrow') }}</p>
       <h2 class="headline">{{ t('fix.overview.headline') }}</h2>
@@ -187,16 +215,6 @@ async function refresh() {
         <RouterLink :to="{ name: 'fix-listings' }" class="btn btn-small" data-test="all-listings">
           <AppIcon name="list" small />{{ t('fix.overview.allListings') }}
         </RouterLink>
-        <RouterLink
-          v-if="duplicates > 0"
-          :to="{ name: 'fix-duplicates' }"
-          class="btn btn-small"
-          data-test="duplicates-link"
-        >
-          <AppIcon name="user" small />{{
-            t('fix.queue.duplicatesLink', { n: formatNumber(duplicates, locale) })
-          }}
-        </RouterLink>
         <RouterLink :to="{ name: 'fix-exports' }" class="btn btn-small" data-test="exports-link">
           <AppIcon name="download" small />{{ t('fix.exports.open') }}
         </RouterLink>
@@ -247,7 +265,9 @@ async function refresh() {
         <p v-if="bulkError" class="banner banner-bad" role="alert">{{ t(bulkError) }}</p>
 
         <EmptyState
-          v-if="groups.length === 0 && (overview.totals.openChanges === 0 || smallNotes.length === 0)"
+          v-if="
+            groups.length === 0 && (overview.totals.openChanges === 0 || smallNotes.length === 0)
+          "
           class="card"
           icon="check"
           :text="
@@ -414,6 +434,21 @@ async function refresh() {
   gap: 8px;
 }
 
+.dupe-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dupe-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -453,5 +488,4 @@ async function refresh() {
   cursor: pointer;
   font-weight: 600;
 }
-
 </style>

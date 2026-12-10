@@ -762,7 +762,13 @@
       "notDuplicatesDone": "Marked as different properties. They won't be flagged again.",
       "firstSeen": "First seen {when}",
       "open": "Open listing",
-      "onSite": "On the website"
+      "onSite": "On the website",
+      "position": "Group {n} of {total}",
+      "previous": "Previous",
+      "skip": "Skip",
+      "next": "Next group",
+      "saveNext": "Save and next group",
+      "save": "Save"
     },
     "about": {
       "deal_type_price": "The price fits the other deal type: a sale priced like a rent, or the reverse.",
@@ -829,7 +835,9 @@
       "listTitle": "What needs work",
       "onlySmallNotes": "Only small notes are left, below.",
       "smallNotes": "Small notes: {n} to look at | Small notes: {n} to look at",
-      "smallNotesHint": "Style, spelling and contact details in the text. They don’t change what a listing says, so they sit here out of the way."
+      "smallNotesHint": "Style, spelling and contact details in the text. They don’t change what a listing says, so they sit here out of the way.",
+      "duplicatesCard": "Possible duplicates: {n} group to compare | Possible duplicates: {n} groups to compare",
+      "duplicatesCardSub": "Pick which listing to keep, one group at a time."
     },
     "recent": {
       "title": "Review history",

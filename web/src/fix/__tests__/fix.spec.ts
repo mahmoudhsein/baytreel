@@ -838,6 +838,9 @@ describe('Fix review', () => {
     )
 
     await wrapper.find('[data-test=keep-d1]').trigger('click')
+    expect(wrapper.find('[data-test=tile-d2] [data-test=tile-status]').text()).toBe('Take down')
+    expect(wrapper.find('[data-test=reasons]').text()).toContain('Similar price and size')
+    await wrapper.find('[data-test=save-next]').trigger('click')
     await flushPromises()
     expect(last()).toEqual({
       key: 'POST /api/fix/duplicates/g1/decision',
@@ -850,6 +853,42 @@ describe('Fix review', () => {
     await flushPromises()
     expect(last()!.key).toBe('DELETE /api/fix/duplicates/g1/decision')
     expect(wrapper.find('[data-test=keep-d1]').exists()).toBe(true)
+  })
+
+  it('shows a Duplicates card at the top of Review only while groups are open', async () => {
+    signIn('staff')
+    answers['GET /api/fix/overview'] = () => json(200, emptyOverview)
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+    answers['GET /api/fix/ai-review'] = () => json(200, { latest: null })
+    answers['GET /api/fix/duplicates'] = () =>
+      json(200, [group, { ...group, key: 'g2' }, { ...group, key: 'g3', status: 'kept' }])
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+    expect(wrapper.find('[data-test=duplicates-card]').text()).toContain('2 groups to compare')
+
+    answers['GET /api/fix/duplicates'] = () => json(200, [])
+    const empty = (await mountView(FixOverviewView, '/fix/review')).wrapper
+    expect(empty.find('[data-test=duplicates-card]').exists()).toBe(false)
+  })
+
+  it('steps through groups one at a time and moves on after saving', async () => {
+    signIn('staff')
+    const g2 = {
+      ...group,
+      key: 'g2',
+      listings: [dupListing('e1', 'EP1', 100, 50), dupListing('e2', 'EP2', 99, 50)],
+    }
+    answers['GET /api/fix/duplicates'] = () => json(200, [group, g2])
+    answers['POST /api/fix/duplicates/g1/decision'] = () =>
+      json(200, { ...group, status: 'kept', keptListingId: 'd1' })
+    const { wrapper } = await mountView(FixDuplicatesView, '/fix/duplicates')
+
+    expect(wrapper.find('[data-test=position]').text()).toBe('Group 1 of 2')
+    expect(wrapper.find('[data-test=save-next]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test=keep-d1]').trigger('click')
+    await wrapper.find('[data-test=save-next]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=position]').text()).toBe('Group 2 of 2')
+    expect(wrapper.find('[data-test=group-g2]').exists()).toBe(true)
   })
 
   it('marks a group as different properties, and viewers only compare', async () => {
@@ -1050,7 +1089,9 @@ describe('Fix review', () => {
     expect(vague.text()).toContain('“Other in Batroun”')
     expect(vague.find('[data-test=action-check]').exists()).toBe(true)
     // Small style notes sit together in one folded group.
-    expect(wrapper.find('[data-test=small-notes] [data-test=group-confirmed-size_format]').exists()).toBe(true)
+    expect(
+      wrapper.find('[data-test=small-notes] [data-test=group-confirmed-size_format]').exists(),
+    ).toBe(true)
   })
 
   it('approves a sure group at once for managers, sending the count and kind, and undoes', async () => {
