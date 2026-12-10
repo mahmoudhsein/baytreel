@@ -48,6 +48,11 @@ export interface Draft {
   missing: string[]
   /** The note couldn't be read automatically; the fields are for staff to fill in. */
   writerFailed: boolean
+  /** Why the note wasn't read automatically: speech_not_configured, speech_unavailable, speech_rejected, no_text, budget_exceeded... */
+  writerError: string | null
+  /** What was said in the voice note, as text. */
+  transcript: string | null
+  voiceNote: { id: string; url: string } | null
   photos: DraftPhoto[]
   createdAt: string
   decidedAt: string | null
@@ -67,8 +72,8 @@ export type DraftEdit = Pick<
   | 'descriptionAr'
 >
 
-export const createDraft = (note: string, photoIds: string[] = []) =>
-  postJson<Draft>('/api/studio/drafts', { note, photoIds })
+export const createDraft = (note: string, photoIds: string[] = [], voiceNoteId?: string) =>
+  postJson<Draft>('/api/studio/drafts', { note, photoIds, voiceNoteId })
 export const getDraft = (id: string) => getJson<Draft>(`/api/studio/drafts/${id}`)
 export const updateDraft = (id: string, edit: DraftEdit) =>
   putJson<Draft>(`/api/studio/drafts/${id}`, edit)
@@ -94,3 +99,35 @@ export async function uploadPhoto(file: File): Promise<DraftPhoto> {
 }
 
 export const removePhoto = (id: string) => deleteJson(`/api/studio/photos/${id}`)
+
+export interface VoiceNote {
+  id: string
+  url: string
+}
+
+/** Browsers and phones name the same formats differently; the API knows these five. */
+function audioType(type: string): string {
+  const base = type.split(';')[0]!.trim().toLowerCase()
+  if (['audio/x-m4a', 'audio/m4a', 'audio/aac', 'audio/x-aac'].includes(base)) return 'audio/mp4'
+  if (['audio/x-wav', 'audio/wave', 'audio/vnd.wave'].includes(base)) return 'audio/wav'
+  if (base === 'audio/mp3') return 'audio/mpeg'
+  return base
+}
+
+/** Sends a recording (or an audio file) the same way as a photo: straight to storage, then confirmed. */
+export async function uploadVoiceNote(audio: Blob): Promise<VoiceNote> {
+  const type = audioType(audio.type)
+  const start = await postJson<{ id: string; uploadUrl: string; contentType: string }>(
+    '/api/studio/voice-notes',
+    { contentType: type, sizeBytes: audio.size },
+  )
+  const put = await fetch(start.uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': start.contentType },
+    body: audio,
+  })
+  if (!put.ok) throw new ApiError(put.status, { errorCode: 'voice_not_uploaded' })
+  return postJson<VoiceNote>(`/api/studio/voice-notes/${start.id}/complete`, {})
+}
+
+export const removeVoiceNote = (id: string) => deleteJson(`/api/studio/voice-notes/${id}`)

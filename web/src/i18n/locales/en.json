@@ -81,7 +81,11 @@
     "draft_incomplete": "Fill in the missing details before approving.",
     "photo_format": "This file isn't a JPEG, PNG or WebP picture.",
     "photo_too_large": "This photo is too large.",
-    "photo_not_uploaded": "The photo didn't upload. Try again."
+    "photo_not_uploaded": "The photo didn't upload. Try again.",
+    "voice_format": "This file isn't a supported recording.",
+    "voice_too_large": "This recording is too large.",
+    "voice_not_uploaded": "The recording didn't upload. Try again.",
+    "microphone_denied": "BaytReel can't use the microphone. Allow it in your browser, or choose an audio file."
   },
   "validation": {
     "required": "Required.",
@@ -642,7 +646,14 @@
       "uploading": "Uploading…",
       "photoFailed": "Couldn't upload",
       "removePhoto": "Remove",
-      "photosHint": "JPEG, PNG or WebP, up to 10 MB each."
+      "photosHint": "JPEG, PNG or WebP, up to 10 MB each.",
+      "voice": "Voice note",
+      "record": "Record",
+      "stop": "Stop",
+      "recording": "Recording {time}",
+      "chooseAudio": "Or choose an audio file",
+      "voiceReady": "Voice note added",
+      "voiceHint": "Say the area, price, size, rooms, floor and anything special."
     },
     "draft": {
       "title": "Draft listing",
@@ -684,7 +695,14 @@
       },
       "separator": ", ",
       "photos": "Photos",
-      "removePhoto": "Remove photo"
+      "removePhoto": "Remove photo",
+      "transcript": "What was said",
+      "noteBadgeVoice": "Transcript, treated as text only",
+      "speech_not_configured": "Voice notes aren't switched on for your agency yet, so the recording wasn't turned into text. Fill in the details below.",
+      "speech_unavailable": "We couldn't turn the voice note into text this time. Fill in the details below.",
+      "speech_rejected": "We couldn't understand this recording. Fill in the details below.",
+      "no_text": "There was nothing to read in this recording. Fill in the details below.",
+      "voiceNote": "Voice note"
     }
   },
   "fix": {

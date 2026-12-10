@@ -18,7 +18,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
  * A draft listing next to the note it came from (architecture §6.1). Staff edit, approve or reject.
  * Facts the note doesn't state stay empty and marked; approval waits for the required ones.
  */
-const { t } = useI18n()
+const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const id = String(route.params.id)
@@ -81,6 +81,10 @@ function fill(d: Draft) {
   form.descriptionAr = text(d.descriptionAr)
 }
 
+const writerMessage = computed(() => {
+  const code = draft.value?.writerError ?? ''
+  return te(`studio.draft.${code}`) ? t(`studio.draft.${code}`) : t('studio.draft.writerFailed')
+})
 const editable = computed(() => draft.value?.status === 'to_review')
 const writing = computed(() => draft.value?.status === 'writing')
 /** Required facts empty in the form right now (the server checks what is saved). */
@@ -205,7 +209,15 @@ onBeforeUnmount(() => clearTimeout(timer))
       <div class="card source">
         <b>{{ t('studio.draft.noteLabel') }}</b>
         <span class="untrusted"><AppIcon name="shield" small />{{ t('studio.draft.noteBadge') }}</span>
-        <blockquote dir="auto" data-test="draft-note">{{ draft.note }}</blockquote>
+        <blockquote v-if="draft.note" dir="auto" data-test="draft-note">{{ draft.note }}</blockquote>
+        <template v-if="draft.voiceNote">
+          <b>{{ t('studio.draft.voiceNote') }}</b>
+          <audio :src="draft.voiceNote.url" controls data-test="draft-audio"></audio>
+          <template v-if="draft.transcript">
+            <span class="untrusted"><AppIcon name="shield" small />{{ t('studio.draft.noteBadgeVoice') }}</span>
+            <blockquote dir="auto" data-test="draft-transcript">{{ draft.transcript }}</blockquote>
+          </template>
+        </template>
         <template v-if="draft.photos.length">
           <b>{{ t('studio.draft.photos') }}</b>
           <ul class="photos" data-test="draft-photos">
@@ -237,7 +249,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           </p>
           <template v-else>
             <p v-if="draft.writerFailed" class="banner" data-test="draft-writer-failed">
-              <AppIcon name="alert" />{{ t('studio.draft.writerFailed') }}
+              <AppIcon name="alert" />{{ writerMessage }}
             </p>
             <p v-if="missing.length" class="banner" data-test="draft-missing">
               <AppIcon name="alert" />{{ missingText }}

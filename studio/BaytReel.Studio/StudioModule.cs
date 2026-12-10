@@ -14,6 +14,7 @@ public static class StudioModule
     {
         services.AddModuleDbContext<StudioDbContext>(StudioDbContext.Schema, (options, tenant, platform) => new StudioDbContext(options, tenant, platform));
         services.AddJobHandler<WriteDraft, WriteDraftHandler>(WriteDraftHandler.JobType, JobPriority.Interactive);
+        services.AddOptions<StudioVoiceOptions>().BindConfiguration(StudioVoiceOptions.SectionName);
         services.AddOptions<StudioPhotoOptions>().BindConfiguration(StudioPhotoOptions.SectionName);
         services.AddOptions<StudioInboxOptions>().BindConfiguration(StudioInboxOptions.SectionName);
         return services;
@@ -23,6 +24,7 @@ public static class StudioModule
     {
         app.MapDraftEndpoints();
         app.MapPhotoEndpoints();
+        app.MapVoiceNoteEndpoints();
         return app;
     }
 }

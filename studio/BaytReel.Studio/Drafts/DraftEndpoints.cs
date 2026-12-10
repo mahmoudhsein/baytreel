@@ -37,7 +37,8 @@ public sealed record DraftsOverview(string? InboxAddress, DraftCounts Counts, IR
 public sealed record DraftSummary(Guid Id, string Title, string From, string Status, DateTimeOffset ReceivedAt);
 
 /// <param name="PhotoIds">Photos already uploaded and confirmed (<c>POST /api/studio/photos</c>), in order.</param>
-public sealed record CreateDraftRequest(string? Note, List<Guid>? PhotoIds);
+/// <param name="VoiceNoteId">A recording already uploaded and confirmed (<c>POST /api/studio/voice-notes</c>); its words are written down for the draft.</param>
+public sealed record CreateDraftRequest(string? Note, List<Guid>? PhotoIds, Guid? VoiceNoteId);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole draft.</summary>
 public sealed record UpdateDraftRequest(
@@ -69,6 +70,9 @@ public sealed record DraftResponse(
     string? DescriptionAr,
     IReadOnlyList<string> Missing,
     bool WriterFailed,
+    string? WriterError,
+    string? Transcript,
+    VoiceNoteResponse? VoiceNote,
     IReadOnlyList<PhotoResponse> Photos,
     DateTimeOffset CreatedAt,
     DateTimeOffset? DecidedAt);
@@ -144,8 +148,8 @@ public static class DraftEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        var note = request.Note?.Trim();
-        if (string.IsNullOrEmpty(note))
+        var note = request.Note?.Trim() ?? string.Empty;
+        if (note.Length == 0 && request.VoiceNoteId is null)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["note"] = [ValidationCodes.Required] });
         }
@@ -165,6 +169,16 @@ public static class DraftEndpoints
         if (photos.Count != photoIds.Count || photos.Any(p => p.DraftId is not null || p.Status != PhotoStatus.Ready))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["photoIds"] = [ValidationCodes.NotAllowed] });
+        }
+
+        DraftVoiceNote? voice = null;
+        if (request.VoiceNoteId is { } voiceId)
+        {
+            voice = await studio.VoiceNotes.SingleOrDefaultAsync(v => v.Id == voiceId, cancellationToken);
+            if (voice is null || voice.DraftId is not null || voice.Status != PhotoStatus.Ready)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["voiceNoteId"] = [ValidationCodes.NotAllowed] });
+            }
         }
 
         var now = time.GetUtcNow();
@@ -191,8 +205,13 @@ public static class DraftEndpoints
                 photo.Position = i;
             }
 
+            if (voice is not null)
+            {
+                voice.DraftId = draft.Id;
+            }
+
             await studio.SaveChangesAsync(cancellationToken);
-            audit.Record(core, "studio.draft_created", "draft", draft.Id.ToString(), after: new { draft.Id, draft.Source, Photos = photoIds.Count });
+            audit.Record(core, "studio.draft_created", "draft", draft.Id.ToString(), after: new { draft.Id, draft.Source, Photos = photoIds.Count, Voice = voice is not null });
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -398,11 +417,13 @@ public static class DraftEndpoints
     private static async Task<DraftResponse> ResponseAsync(Draft d, StudioDbContext studio, IObjectStorage storage, CancellationToken cancellationToken)
     {
         var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == d.Id).OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync(cancellationToken);
+        var voice = await studio.VoiceNotes.AsNoTracking().SingleOrDefaultAsync(v => v.DraftId == d.Id, cancellationToken);
         return new DraftResponse(
             d.Id, d.Source, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Approved => "approved", DraftStatus.Rejected => "rejected", _ => "to_review" },
             d.Title, d.TitleAr, d.DealType, d.Category, d.Location, d.PriceAmount,
             JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.AttributesJson, JsonDefaults.Options) ?? [],
-            d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null,
+            d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null, d.WriterError, voice?.Transcript,
+            voice is null ? null : new VoiceNoteResponse(voice.Id, storage.PresignGet(voice.StorageKey)),
             photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), storage.PresignGet(p.StorageKey))).ToList(),
             d.CreatedAt, d.DecidedAt);
     }

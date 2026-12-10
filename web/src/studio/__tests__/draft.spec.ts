@@ -36,6 +36,9 @@ const draft: Draft = {
   descriptionAr: null,
   missing: [],
   writerFailed: false,
+  writerError: null,
+  transcript: null,
+  voiceNote: null,
   photos: [],
   createdAt: '2026-12-10T10:00:00Z',
   decidedAt: null,
@@ -181,6 +184,66 @@ describe('Studio draft photos', () => {
     expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/api/studio/photos/p1'))).toBe(true)
     expect(wrapper.findAll('[data-test=draft-photos] li')).toHaveLength(1)
     wrapper.unmount()
+  })
+})
+
+describe('Studio voice notes', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows the transcript beside the recording on the draft', async () => {
+    stub([
+      [
+        200,
+        {
+          ...draft,
+          note: '',
+          transcript: 'badaro two bedrooms',
+          voiceNote: { id: 'v1', url: 'https://files.example/v1.webm' },
+        },
+      ],
+    ])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-audio]').attributes('src')).toBe('https://files.example/v1.webm')
+    expect(wrapper.find('[data-test=draft-transcript]').text()).toBe('badaro two bedrooms')
+    expect(wrapper.find('[data-test=draft-note]').exists()).toBe(false)
+  })
+
+  it('explains when voice notes are not switched on and leaves the form to fill in', async () => {
+    stub([[200, { ...draft, writerFailed: true, writerError: 'speech_not_configured', dealType: null, missing: ['deal_type'] }]])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-writer-failed]').text()).toContain("aren't switched on")
+    expect(wrapper.find('[data-test=draft-form]').exists()).toBe(true)
+  })
+
+  it('uploads a chosen audio file and sends its id with the draft', async () => {
+    const calls = stub([
+      [200, { id: 'v1', uploadUrl: 'https://files.example/put', contentType: 'audio/webm' }],
+      [200, {}],
+      [200, { id: 'v1', url: 'https://files.example/v1.webm' }],
+      [200, { ...draft, status: 'writing' }],
+    ])
+    const router = makeRouter()
+    await router.push('/studio/new')
+    const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
+    expect(wrapper.find('[data-test=voice-record]').exists()).toBe(false) // no microphone here
+
+    const input = wrapper.find('[data-test=voice-input]')
+    const file = new File([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])], 'memo.webm', { type: 'audio/webm' })
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    expect(wrapper.find('[data-test=voice-ready]').exists()).toBe(true)
+    expect(calls[0]!.body).toEqual({ contentType: 'audio/webm', sizeBytes: 4 })
+
+    await wrapper.find('[data-test=note-form]').trigger('submit')
+    await flushPromises()
+    expect(calls[3]!.body).toEqual({ note: '', photoIds: [], voiceNoteId: 'v1' })
   })
 })
 
