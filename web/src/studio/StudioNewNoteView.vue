@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { createDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import { studioFeatures } from './features'
 
 /** The fastest way to a draft: type what the agent knows, and Studio writes the listing for review. */
 const { t } = useI18n()
@@ -171,7 +172,7 @@ async function submit() {
       ></textarea>
       <p v-if="noteErrorKey" class="error-text" data-test="note-error">{{ t(noteErrorKey) }}</p>
     </div>
-    <div class="field" data-test="note-voice">
+    <div v-if="studioFeatures.voiceNotes" class="field" data-test="note-voice">
       <label>{{ t('studio.note.voice') }}</label>
       <div class="voice">
         <button

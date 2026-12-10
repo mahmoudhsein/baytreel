@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useRoute, RouterLink } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getPost, rewritePost, updatePost, type Post, type PostFormat } from '@/api/studio'
+import { getPost, removePost, rewritePost, updatePost, type Post, type PostFormat } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
 import { COVER_SIZES, renderCover, saveAs } from './coverImage'
+import { studioFeatures } from './features'
 
 /**
  * A social post for an approved listing (architecture §6.2): the cover in the agency's frame and a caption in
@@ -14,6 +15,7 @@ import { COVER_SIZES, renderCover, saveAs } from './coverImage'
  */
 const { t, te, locale } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const id = String(route.params.id)
 
 const post = ref<Post | null>(null)
@@ -28,8 +30,6 @@ const cover = ref<string | null>(null)
 const format = ref<PostFormat>('instagram_post')
 const form = reactive({ captionEn: '', captionAr: '', storyEn: '', storyAr: '', facebookEn: '', facebookAr: '' })
 type TextKey = keyof typeof form
-/** The reel is hidden for now (agencies post the pictures or videos they already have); the screen stays in place. */
-const showReel = false
 const textKey = computed<TextKey>(() => {
   const base = format.value === 'instagram_story' ? 'story' : format.value === 'facebook_post' ? 'facebook' : 'caption'
   return `${base}${language.value === 'ar' ? 'Ar' : 'En'}` as TextKey
@@ -137,6 +137,13 @@ async function download() {
   } finally {
     busy.value = false
   }
+}
+
+const confirmingDelete = ref(false)
+
+async function remove() {
+  const done = await run(() => removePost(id).then(() => true))
+  if (done) await router.push({ name: 'studio-social' })
 }
 
 const shareMessage = ref<'shared' | 'unsupported' | 'blocked' | null>(null)
@@ -267,7 +274,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         </button>
         <p v-if="shareMessage" class="muted small" role="status" data-test="post-share-message">{{ t(`studio.post.share_${shareMessage}`) }}</p>
         <p v-else-if="coverUrl" class="muted small">{{ t('studio.post.shareHint') }}</p>
-        <template v-if="showReel">
+        <template v-if="studioFeatures.reels">
           <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
             <AppIcon name="image" small />{{ t('studio.post.reel') }}
           </RouterLink>
@@ -312,7 +319,16 @@ onBeforeUnmount(() => clearTimeout(timer))
           <p class="muted small">{{ t('studio.post.hint') }}</p>
           <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
           <p v-if="saved && !errorKey" class="notice" data-test="post-saved">{{ t('studio.draft.saved') }}</p>
+          <div v-if="confirmingDelete" class="actions" role="alert" data-test="post-delete-confirm">
+            <span>{{ t('studio.social.deleteAsk') }}</span>
+            <span class="grow"></span>
+            <button type="button" class="btn btn-small" :disabled="busy" @click="confirmingDelete = false">{{ t('studio.social.deleteCancel') }}</button>
+            <button type="button" class="btn btn-danger btn-small" :disabled="busy" data-test="post-delete-yes" @click="remove">{{ t('studio.social.delete') }}</button>
+          </div>
           <div class="actions">
+            <button type="button" class="btn" :disabled="busy" data-test="post-delete" @click="confirmingDelete = !confirmingDelete">
+              <AppIcon name="trash" small />{{ t('studio.social.delete') }}
+            </button>
             <button type="button" class="btn" :disabled="busy" data-test="post-again" @click="again">
               <AppIcon name="refresh" small />{{ t('studio.post.again') }}
             </button>

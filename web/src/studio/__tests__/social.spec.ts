@@ -7,6 +7,7 @@ import type { Post, PostsOverview } from '@/api/studio'
 import StudioPostView from '../StudioPostView.vue'
 import StudioSocialView from '../StudioSocialView.vue'
 import StudioNewPostView from '../StudioNewPostView.vue'
+import { studioFeatures } from '../features'
 
 const { renderCover, saveAs } = vi.hoisted(() => ({
   renderCover: vi.fn<(...args: unknown[]) => Promise<Blob>>(() => Promise.resolve(new Blob(['x'], { type: 'image/jpeg' }))),
@@ -75,7 +76,7 @@ function stub(responses: Array<[number, unknown]>) {
       })
       const [status, body] = queue.shift() ?? [200, post]
       return Promise.resolve(
-        new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+        new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
       )
     }),
   )
@@ -151,6 +152,11 @@ describe('Studio social', () => {
 
     expect(wrapper.find('[data-test=post-reel]').exists()).toBe(false)
     expect(wrapper.find('[data-test=post-reel-disabled]').exists()).toBe(false)
+
+    studioFeatures.reels = true
+    await flushPromises()
+    expect(wrapper.find('[data-test=post-reel]').exists()).toBe(true)
+    studioFeatures.reels = false
   })
 
   it('lets staff choose formats on the new-post page, then generates', async () => {
@@ -288,5 +294,42 @@ describe('Studio social', () => {
     expect(saveAs).toHaveBeenCalledTimes(1)
     expect(written).toEqual([post.captionEn])
     expect(wrapper.find('[data-test=post-share-message]').text()).toContain("can’t share photos")
+  })
+
+  it('deletes a post from the list after asking, and from the post screen', async () => {
+    setActivePinia(createPinia())
+    const overview: PostsOverview = {
+      listings: [],
+      posts: [{ id: 'p1', draftId: 'd1', title: 'Flat', status: 'ready', cover: null, createdAt: '2026-12-10T10:00:00Z' }],
+    }
+    const calls = stub([[200, overview], [204, null]])
+    const router = makeRouter()
+    await router.push('/studio/social')
+    const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=post-confirm-p1]').exists()).toBe(false)
+    await wrapper.find('[data-test=post-delete-p1]').trigger('click')
+    expect(wrapper.find('[data-test=post-confirm-p1]').exists()).toBe(true)
+    await wrapper.find('[data-test=post-confirm-yes-p1]').trigger('click')
+    await flushPromises()
+
+    expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/api/studio/posts/p1' })
+    expect(wrapper.find('[data-test=post-p1]').exists()).toBe(false)
+  })
+
+  it('goes back to the list after deleting from the post screen', async () => {
+    const calls = stub([[200, post], [204, null]])
+    const router = makeRouter()
+    await router.push('/studio/social/p1')
+    const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    await wrapper.find('[data-test=post-delete]').trigger('click')
+    await wrapper.find('[data-test=post-delete-yes]').trigger('click')
+    await flushPromises()
+
+    expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/api/studio/posts/p1' })
+    expect(router.currentRoute.value.name).toBe('studio-social')
   })
 })

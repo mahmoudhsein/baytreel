@@ -83,6 +83,7 @@ public static class SocialPostEndpoints
         group.MapPost("", Create).RequireAgency(MemberRole.Staff).WithName("StudioCreatePost");
         group.MapGet("/{id:guid}", Get).WithName("StudioPost");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("StudioUpdatePost");
+        group.MapDelete("/{id:guid}", Remove).RequireAgency(MemberRole.Staff).WithName("StudioRemovePost");
         group.MapGet("/{id:guid}/reel", Reel).WithName("StudioPostReel");
         group.MapPost("/{id:guid}/rewrite", Rewrite).RequireAgency(MemberRole.Staff).WithName("StudioRewritePost");
         return app;
@@ -245,6 +246,30 @@ public static class SocialPostEndpoints
         }
 
         return TypedResults.Ok(await ResponseAsync(post, studio, core, storage, tenant, cancellationToken));
+    }
+
+    /// <summary>Deletes a post and its texts; the listing's draft and photos stay.</summary>
+    private static async Task<Results<NoContent, ProblemHttpResult>> Remove(
+        Guid id, StudioDbContext studio, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var post = await studio.SocialPosts.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        if (post is null)
+        {
+            return Problems.NotFound();
+        }
+
+        if (post.Status == PostStatus.Writing)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.PostWriting, "The captions are still being written.");
+        }
+
+        await using var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken);
+        studio.SocialPosts.Remove(post);
+        await studio.SaveChangesAsync(cancellationToken);
+        audit.Record(core, "studio.post_deleted", "social_post", post.Id.ToString(), before: new { post.Id, post.DraftId, post.Formats });
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return TypedResults.NoContent();
     }
 
     /// <summary>Writes the captions again; what staff typed is replaced when the new ones arrive.</summary>
