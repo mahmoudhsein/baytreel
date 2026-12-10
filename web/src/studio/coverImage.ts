@@ -4,19 +4,53 @@ export interface CoverFrame {
   price: string
 }
 
-const SIZE = 1080
+/** The sizes the formats are posted in: Instagram post 4:5, Instagram story 9:16, Facebook post 1.91:1. */
+export const COVER_SIZES = {
+  instagram_post: { width: 1080, height: 1350 },
+  instagram_story: { width: 1080, height: 1920 },
+  facebook_post: { width: 1200, height: 630 },
+} as const
+
+export type CoverFormat = keyof typeof COVER_SIZES
+
+export interface CoverOptions {
+  format?: CoverFormat
+  /** The few words printed on a story image, one line per row. */
+  text?: string
+  rtl?: boolean
+}
+
+function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const lines: string[] = []
+  for (const row of text.split('\n')) {
+    let line = ''
+    for (const word of row.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word
+      if (line && ctx.measureText(next).width > maxWidth) {
+        lines.push(line)
+        line = word
+      } else {
+        line = next
+      }
+    }
+    if (line) lines.push(line)
+  }
+  return lines
+}
 
 /**
- * Draws the cover photo (cropped square) with the agency's frame along the bottom and returns a JPEG.
- * Null when the browser can't read the picture into a canvas (for example the storage doesn't allow it),
- * so the caller can offer the plain photo instead.
+ * Draws the cover photo (cropped to the format's size) with the agency's frame along the bottom and returns a JPEG.
+ * A story also gets its key text on the picture. Null when the browser can't read the picture into a canvas (for
+ * example the storage doesn't allow it), so the caller can offer the plain photo instead.
  */
 export async function renderCover(
   url: string,
   frame: CoverFrame,
   color: string | null,
+  options: CoverOptions = {},
 ): Promise<Blob | null> {
   try {
+    const { width, height } = COVER_SIZES[options.format ?? 'instagram_post']
     const image = new Image()
     image.crossOrigin = 'anonymous'
     await new Promise<void>((resolve, reject) => {
@@ -25,34 +59,52 @@ export async function renderCover(
       image.src = url
     })
     const canvas = document.createElement('canvas')
-    canvas.width = SIZE
-    canvas.height = SIZE
+    canvas.width = width
+    canvas.height = height
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    const side = Math.min(image.naturalWidth, image.naturalHeight)
-    ctx.drawImage(
-      image,
-      (image.naturalWidth - side) / 2,
-      (image.naturalHeight - side) / 2,
-      side,
-      side,
-      0,
-      0,
-      SIZE,
-      SIZE,
-    )
-    const band = 120
-    ctx.fillStyle = color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#0f5c6e'
+    // Fill the whole canvas with the photo, cropping the sides that don't fit.
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
+    const w = image.naturalWidth * scale
+    const h = image.naturalHeight * scale
+    ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h)
+    const band = Math.round(Math.min(width, height) * 0.11)
+    const accent = color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#0f5c6e'
+    const font = Math.round(band * 0.37)
+
+    if (options.format === 'instagram_story' && options.text) {
+      const gradient = ctx.createLinearGradient(0, height * 0.45, 0, height)
+      gradient.addColorStop(0, 'rgba(0,0,0,0)')
+      gradient.addColorStop(1, 'rgba(0,0,0,0.75)')
+      ctx.fillStyle = gradient
+      ctx.fillRect(0, height * 0.45, width, height * 0.55)
+      const size = 84
+      ctx.font = `700 ${size}px sans-serif`
+      ctx.fillStyle = '#ffffff'
+      ctx.textBaseline = 'alphabetic'
+      ctx.textAlign = 'center'
+      ctx.direction = options.rtl ? 'rtl' : 'ltr'
+      const lines = wrap(ctx, options.text, width - 160)
+      const lineHeight = size * 1.25
+      let y = height - band - 90 - (lines.length - 1) * lineHeight
+      for (const line of lines) {
+        ctx.fillText(line, width / 2, y)
+        y += lineHeight
+      }
+      ctx.direction = 'ltr'
+    }
+
+    ctx.fillStyle = accent
     ctx.globalAlpha = 0.92
-    ctx.fillRect(0, SIZE - band, SIZE, band)
+    ctx.fillRect(0, height - band, width, band)
     ctx.globalAlpha = 1
     ctx.fillStyle = '#ffffff'
-    ctx.font = '600 44px sans-serif'
+    ctx.font = `600 ${font}px sans-serif`
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
-    ctx.fillText(frame.name, 40, SIZE - band / 2)
+    ctx.fillText(frame.name, 40, height - band / 2)
     ctx.textAlign = 'right'
-    ctx.fillText(frame.price, SIZE - 40, SIZE - band / 2)
+    ctx.fillText(frame.price, width - 40, height - band / 2)
     return await new Promise<Blob | null>((resolve) => {
       try {
         canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.92)

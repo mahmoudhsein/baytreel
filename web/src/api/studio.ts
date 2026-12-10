@@ -170,13 +170,25 @@ export interface PostFrame {
   primaryColor: string | null
 }
 
-/** A social post for an approved listing; captions are text for staff to edit, copy and post. */
+export type PostFormat = 'instagram_post' | 'instagram_story' | 'facebook_post'
+export const POST_FORMATS: PostFormat[] = ['instagram_post', 'instagram_story', 'facebook_post']
+
+/** A social post for an approved listing; the texts are for staff to edit, copy and post. */
 export interface Post {
   id: string
   draftId: string
   status: 'writing' | 'ready'
+  /** The formats that were asked for. */
+  formats: PostFormat[]
+  /** The Instagram post caption. */
   captionEn: string | null
   captionAr: string | null
+  /** The few words printed on the Instagram story image. */
+  storyEn: string | null
+  storyAr: string | null
+  /** The Facebook post text. */
+  facebookEn: string | null
+  facebookAr: string | null
   coverPhotoId: string | null
   photos: DraftPhoto[]
   frame: PostFrame
@@ -191,12 +203,16 @@ export interface Post {
 export interface PostEdit {
   captionEn: string | null
   captionAr: string | null
+  storyEn: string | null
+  storyAr: string | null
+  facebookEn: string | null
+  facebookAr: string | null
   coverPhotoId: string | null
 }
 
 export const getPosts = () => getJson<PostsOverview>('/api/studio/posts')
-export const createPost = (draftId: string, coverPhotoId?: string) =>
-  postJson<Post>('/api/studio/posts', { draftId, coverPhotoId })
+export const createPost = (draftId: string, formats: PostFormat[], coverPhotoId?: string) =>
+  postJson<Post>('/api/studio/posts', { draftId, formats, coverPhotoId })
 export const getPost = (id: string) => getJson<Post>(`/api/studio/posts/${id}`)
 export const updatePost = (id: string, edit: PostEdit) =>
   putJson<Post>(`/api/studio/posts/${id}`, edit)

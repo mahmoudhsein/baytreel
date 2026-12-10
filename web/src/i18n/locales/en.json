@@ -726,6 +726,18 @@
       "status": {
         "writing": "Writing",
         "ready": "Ready"
+      },
+      "formats": "What do you want to make?",
+      "generate": "Generate",
+      "format": {
+        "instagram_post": "Instagram post",
+        "instagram_story": "Instagram story",
+        "facebook_post": "Facebook post"
+      },
+      "formatHint": {
+        "instagram_post": "A photo with a short caption and hashtags (4:5).",
+        "instagram_story": "A full-screen picture with a few words on it (9:16).",
+        "facebook_post": "A photo with a longer text and few hashtags."
       }
     },
     "post": {
@@ -740,7 +752,18 @@
       "again": "Write again",
       "noPhotos": "This listing has no photos",
       "reel": "Make a reel",
-      "reelNeedsPhotos": "Add photos to the note to make a reel."
+      "reelNeedsPhotos": "Add photos to the note to make a reel.",
+      "story": "Words on the picture",
+      "sizes": {
+        "instagram_post": "1080 × 1350",
+        "instagram_story": "1080 × 1920",
+        "facebook_post": "1200 × 630"
+      },
+      "format": {
+        "instagram_post": "Instagram post",
+        "instagram_story": "Instagram story",
+        "facebook_post": "Facebook post"
+      }
     },
     "reel": {
       "title": "Reel",

@@ -2,11 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getPost, rewritePost, updatePost, type Post } from '@/api/studio'
+import { getPost, rewritePost, updatePost, type Post, type PostFormat } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
-import { renderCover, saveAs } from './coverImage'
+import { COVER_SIZES, renderCover, saveAs } from './coverImage'
 
 /**
  * A social post for an approved listing (architecture §6.2): the cover in the agency's frame and a caption in
@@ -25,12 +25,25 @@ const saved = ref(false)
 const copied = ref(false)
 const language = ref<'en' | 'ar'>('en')
 const cover = ref<string | null>(null)
-const form = reactive({ captionEn: '', captionAr: '' })
+const format = ref<PostFormat>('instagram_post')
+const form = reactive({ captionEn: '', captionAr: '', storyEn: '', storyAr: '', facebookEn: '', facebookAr: '' })
+type TextKey = keyof typeof form
+/** The reel is hidden for now (agencies post the pictures or videos they already have); the screen stays in place. */
+const showReel = false
+const textKey = computed<TextKey>(() => {
+  const base = format.value === 'instagram_story' ? 'story' : format.value === 'facebook_post' ? 'facebook' : 'caption'
+  return `${base}${language.value === 'ar' ? 'Ar' : 'En'}` as TextKey
+})
 
 function fill(p: Post) {
   post.value = p
   form.captionEn = p.captionEn ?? ''
   form.captionAr = p.captionAr ?? ''
+  form.storyEn = p.storyEn ?? ''
+  form.storyAr = p.storyAr ?? ''
+  form.facebookEn = p.facebookEn ?? ''
+  form.facebookAr = p.facebookAr ?? ''
+  if (!p.formats.includes(format.value)) format.value = p.formats[0] ?? 'instagram_post'
   cover.value = p.coverPhotoId
 }
 
@@ -44,7 +57,12 @@ const price = computed(() => {
   const amount = post.value?.frame.priceAmount
   return amount ? `$${formatNumber(amount, locale.value)}` : ''
 })
-const caption = computed(() => (language.value === 'ar' ? form.captionAr : form.captionEn))
+const caption = computed(() => form[textKey.value])
+const ratio = computed(() => {
+  const { width, height } = COVER_SIZES[format.value]
+  return `${width} / ${height}`
+})
+const storyText = computed(() => (language.value === 'ar' ? form.storyAr : form.storyEn))
 const writerMessage = computed(() => {
   const code = post.value?.writerError ?? ''
   return te(`studio.draft.${code}`) ? t(`studio.draft.${code}`) : t('studio.post.writerFailed')
@@ -70,6 +88,10 @@ async function save() {
     updatePost(id, {
       captionEn: form.captionEn || null,
       captionAr: form.captionAr || null,
+      storyEn: form.storyEn || null,
+      storyAr: form.storyAr || null,
+      facebookEn: form.facebookEn || null,
+      facebookAr: form.facebookAr || null,
       coverPhotoId: cover.value,
     }),
   )
@@ -108,8 +130,9 @@ async function download() {
       coverUrl.value,
       { name: agencyName.value, price: price.value },
       post.value.frame.primaryColor,
+      { format: format.value, text: storyText.value, rtl: language.value === 'ar' },
     )
-    if (blob) saveAs(blob, 'baytreel-post.jpg')
+    if (blob) saveAs(blob, `baytreel-${format.value.replace('_', '-')}.jpg`)
     else saveAs(coverUrl.value, 'baytreel-photo.jpg')
   } finally {
     busy.value = false
@@ -147,9 +170,23 @@ onBeforeUnmount(() => clearTimeout(timer))
     <p v-else-if="loading" class="muted">…</p>
     <div v-else-if="post" class="split">
       <div class="card stack">
-        <div class="cover" data-test="post-cover">
+        <nav v-if="post.formats.length > 1" class="tabs" role="tablist" data-test="post-formats">
+          <button
+            v-for="f in post.formats"
+            :key="f"
+            type="button"
+            role="tab"
+            class="tab"
+            :aria-selected="format === f"
+            :data-test="`post-format-${f}`"
+            @click="format = f"
+          >{{ t(`studio.post.format.${f}`) }}</button>
+        </nav>
+        <p class="muted small" data-test="post-size">{{ t(`studio.post.format.${format}`) }} · <bdi dir="ltr">{{ t(`studio.post.sizes.${format}`) }}</bdi></p>
+        <div class="cover" :style="{ aspectRatio: ratio }" data-test="post-cover">
           <img v-if="coverUrl" :src="coverUrl" alt="" />
           <span v-else class="none"><AppIcon name="image" />{{ t('studio.post.noPhotos') }}</span>
+          <p v-if="coverUrl && format === 'instagram_story' && storyText" class="story" :dir="language === 'ar' ? 'rtl' : 'ltr'" data-test="post-story-preview">{{ storyText }}</p>
           <div v-if="coverUrl" class="frame">
             <span>{{ agencyName }}</span>
             <bdi dir="ltr">{{ price }}</bdi>
@@ -173,14 +210,16 @@ onBeforeUnmount(() => clearTimeout(timer))
         <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
           <AppIcon name="download" small />{{ t('studio.post.download') }}
         </button>
-        <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
-          <AppIcon name="image" small />{{ t('studio.post.reel') }}
-        </RouterLink>
-        <template v-else>
-          <button type="button" class="btn" disabled data-test="post-reel-disabled">
+        <template v-if="showReel">
+          <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
             <AppIcon name="image" small />{{ t('studio.post.reel') }}
-          </button>
-          <p v-if="!coverUrl" class="muted" data-test="post-reel-hint">{{ t('studio.post.reelNeedsPhotos') }}</p>
+          </RouterLink>
+          <template v-else>
+            <button type="button" class="btn" disabled data-test="post-reel-disabled">
+              <AppIcon name="image" small />{{ t('studio.post.reel') }}
+            </button>
+            <p v-if="!coverUrl" class="muted" data-test="post-reel-hint">{{ t('studio.post.reelNeedsPhotos') }}</p>
+          </template>
         </template>
       </div>
 
@@ -201,28 +240,17 @@ onBeforeUnmount(() => clearTimeout(timer))
             <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
           </nav>
           <div class="field">
-            <label for="caption">{{ t('studio.post.caption') }}</label>
+            <label for="caption">{{ format === 'instagram_story' ? t('studio.post.story') : t('studio.post.caption') }}</label>
             <textarea
-              v-if="language === 'en'"
               id="caption"
-              v-model="form.captionEn"
+              v-model="form[textKey]"
               class="input caption"
-              dir="ltr"
+              :class="{ short: format === 'instagram_story' }"
+              :dir="language === 'ar' ? 'rtl' : 'ltr'"
               :disabled="busy"
-              data-test="post-caption-en"
+              :data-test="`post-text-${format}-${language}`"
             ></textarea>
-            <textarea
-              v-else
-              id="caption"
-              v-model="form.captionAr"
-              class="input caption"
-              dir="rtl"
-              :disabled="busy"
-              data-test="post-caption-ar"
-            ></textarea>
-            <p v-if="fieldErrors.captionEn || fieldErrors.captionAr" class="error-text">
-              {{ t(fieldErrors.captionEn ?? fieldErrors.captionAr ?? '') }}
-            </p>
+            <p v-if="fieldErrors[textKey]" class="error-text">{{ t(fieldErrors[textKey] ?? '') }}</p>
           </div>
           <p class="muted small">{{ t('studio.post.hint') }}</p>
           <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
@@ -269,7 +297,6 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 .cover {
   position: relative;
-  aspect-ratio: 1;
   border-radius: 12px;
   overflow: hidden;
   background: var(--bg);
@@ -333,5 +360,23 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 .caption {
   min-block-size: 14rem;
+}
+
+.caption.short {
+  min-block-size: 7rem;
+}
+
+.story {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 3.2rem;
+  margin: 0;
+  padding: 0 1rem;
+  text-align: center;
+  white-space: pre-line;
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.7);
 }
 </style>

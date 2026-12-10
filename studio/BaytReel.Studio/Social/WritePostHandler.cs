@@ -44,17 +44,27 @@ public sealed class WritePostHandler(
                 PostWriterTask.Task,
                 new AiRequest
                 {
-                    Task = "Write the English and Arabic captions for this listing's post.",
+                    Task = "Write the requested formats, in English and Arabic, for this listing.",
                     Data =
                     [
                         new AiData("listing", Facts(draft)),
                         new AiData("agency", Agency(profile, agencyName)),
+                        new AiData("formats", JsonSerializer.Serialize(PostFormats.Split(post.Formats))),
                     ],
                     Related = new AiRelated("social_post", post.Id.ToString()),
                 },
                 cancellationToken);
-            post.CaptionEn = Clean(result.Output.CaptionEn);
-            post.CaptionAr = Clean(result.Output.CaptionAr);
+            var formats = PostFormats.Split(post.Formats);
+            var output = result.Output;
+            var instagramPost = formats.Contains(PostFormats.InstagramPost);
+            post.CaptionEn = instagramPost ? Clean(output.CaptionEn, SocialPostConfiguration.CaptionMaxLength) : null;
+            post.CaptionAr = instagramPost ? Clean(output.CaptionAr, SocialPostConfiguration.CaptionMaxLength) : null;
+            var story = formats.Contains(PostFormats.InstagramStory);
+            post.StoryEn = story ? Clean(output.StoryEn, SocialPostConfiguration.StoryMaxLength) : null;
+            post.StoryAr = story ? Clean(output.StoryAr, SocialPostConfiguration.StoryMaxLength) : null;
+            var facebook = formats.Contains(PostFormats.FacebookPost);
+            post.FacebookEn = facebook ? Clean(output.FacebookEn, SocialPostConfiguration.CaptionMaxLength) : null;
+            post.FacebookAr = facebook ? Clean(output.FacebookAr, SocialPostConfiguration.CaptionMaxLength) : null;
         }
         catch (AiBudgetExceededException)
         {
@@ -100,9 +110,9 @@ public sealed class WritePostHandler(
         website = profile?.Website,
     }, JsonDefaults.Options);
 
-    private static string? Clean(string? value)
+    private static string? Clean(string? value, int maxLength)
     {
         var text = value?.Trim();
-        return string.IsNullOrEmpty(text) ? null : text.Length > SocialPostConfiguration.CaptionMaxLength ? text[..SocialPostConfiguration.CaptionMaxLength] : text;
+        return string.IsNullOrEmpty(text) ? null : text.Length > maxLength ? text[..maxLength] : text;
     }
 }
