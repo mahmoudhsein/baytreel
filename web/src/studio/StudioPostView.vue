@@ -139,6 +139,58 @@ async function download() {
   }
 }
 
+const shareMessage = ref<'shared' | 'unsupported' | 'blocked' | null>(null)
+/** Instagram takes at most ten photos in one post. */
+const MAX_SHARED_PHOTOS = 10
+
+/**
+ * Shares the pictures and the caption through the phone's share sheet (Instagram, Facebook, WhatsApp…), so staff
+ * finish the post in that app. The caption is copied as well because some apps ignore shared text. Nothing is posted
+ * from here; browsers without file sharing get the cover as a download and the caption copied.
+ */
+async function share() {
+  if (!coverUrl.value || !post.value) return
+  shareMessage.value = null
+  busy.value = true
+  try {
+    const current = post.value
+    const others = current.photos.filter((p) => p.id !== cover.value)
+    const urls =
+      format.value === 'instagram_story'
+        ? [coverUrl.value]
+        : [coverUrl.value, ...others.map((p) => p.url)].slice(0, MAX_SHARED_PHOTOS)
+    const files: File[] = []
+    for (const [index, url] of urls.entries()) {
+      const blob = await renderCover(
+        url,
+        { name: agencyName.value, price: price.value },
+        current.frame.primaryColor,
+        { format: format.value, text: storyText.value, rtl: language.value === 'ar', plain: index > 0 },
+      )
+      if (!blob) {
+        shareMessage.value = 'blocked'
+        return
+      }
+      files.push(new File([blob], `baytreel-${format.value.replace('_', '-')}-${index + 1}.jpg`, { type: 'image/jpeg' }))
+    }
+    if (caption.value) await copy()
+    if (typeof navigator.canShare !== 'function' || !navigator.canShare({ files })) {
+      shareMessage.value = 'unsupported'
+      saveAs(files[0]!, files[0]!.name)
+      return
+    }
+    try {
+      await navigator.share({ files, text: caption.value })
+      shareMessage.value = 'shared'
+    } catch (e) {
+      // Closing the share sheet is not an error.
+      if (!(e instanceof DOMException && e.name === 'AbortError')) shareMessage.value = 'unsupported'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined
 /** The captions are written in the background; check again until they are ready. */
 async function load() {
@@ -210,6 +262,11 @@ onBeforeUnmount(() => clearTimeout(timer))
         <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
           <AppIcon name="download" small />{{ t('studio.post.download') }}
         </button>
+        <button v-if="coverUrl" type="button" class="btn btn-primary" :disabled="busy || writing" data-test="post-share" @click="share">
+          <AppIcon name="share" small />{{ t('studio.post.share') }}
+        </button>
+        <p v-if="shareMessage" class="muted small" role="status" data-test="post-share-message">{{ t(`studio.post.share_${shareMessage}`) }}</p>
+        <p v-else-if="coverUrl" class="muted small">{{ t('studio.post.shareHint') }}</p>
         <template v-if="showReel">
           <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
             <AppIcon name="image" small />{{ t('studio.post.reel') }}

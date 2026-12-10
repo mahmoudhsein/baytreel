@@ -762,7 +762,12 @@
         "instagram_post": "Instagram post",
         "instagram_story": "Instagram story",
         "facebook_post": "Facebook post"
-      }
+      },
+      "share": "Share",
+      "shareHint": "Opens your phone’s share menu with the photos and the caption. The caption is copied too: paste it if the app leaves it empty.",
+      "share_shared": "Shared. If the app left the caption empty, paste it: it is copied.",
+      "share_unsupported": "This browser can’t share photos. The cover was downloaded and the caption copied. Post from there.",
+      "share_blocked": "The photos couldn’t be loaded to share. Try again in a moment, or download the cover."
     },
     "reel": {
       "title": "Reel",

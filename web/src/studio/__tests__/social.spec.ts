@@ -8,6 +8,12 @@ import StudioPostView from '../StudioPostView.vue'
 import StudioSocialView from '../StudioSocialView.vue'
 import StudioNewPostView from '../StudioNewPostView.vue'
 
+const { renderCover, saveAs } = vi.hoisted(() => ({
+  renderCover: vi.fn<(...args: unknown[]) => Promise<Blob>>(() => Promise.resolve(new Blob(['x'], { type: 'image/jpeg' }))),
+  saveAs: vi.fn<(source: Blob | string, name: string) => void>(),
+}))
+vi.mock('../coverImage', async (original) => ({ ...(await original<typeof import('../coverImage')>()), renderCover, saveAs }))
+
 const page = { template: '<div />' }
 
 function makeRouter() {
@@ -239,5 +245,48 @@ describe('Studio social', () => {
 
     expect(wrapper.find('[data-test=post-writer-failed]').text()).toContain('allowance')
     expect((wrapper.find('[data-test=post-text-instagram_post-en]').element as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('shares every photo and the caption through the share sheet, and copies the caption too', async () => {
+    stub([[200, post]])
+    const written: string[] = []
+    const shared: Array<{ files: File[]; text: string }> = []
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: (text: string) => { written.push(text); return Promise.resolve() } },
+      canShare: () => true,
+      share: (data: { files: File[]; text: string }) => { shared.push(data); return Promise.resolve() },
+    })
+    const router = makeRouter()
+    await router.push('/studio/social/p1')
+    const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    await wrapper.find('[data-test=post-share]').trigger('click')
+    await flushPromises()
+
+    expect(shared).toHaveLength(1)
+    expect(shared[0]!.files.map((f) => f.name)).toEqual(['baytreel-instagram-post-1.jpg', 'baytreel-instagram-post-2.jpg'])
+    expect(shared[0]!.text).toContain('Badaro')
+    expect(written).toEqual([post.captionEn])
+    expect(renderCover.mock.calls.map((c) => (c as unknown[])[3])).toMatchObject([{ plain: false }, { plain: true }])
+    expect(wrapper.find('[data-test=post-share-message]').exists()).toBe(true)
+  })
+
+  it('falls back to a download and the copied caption when the browser cannot share files', async () => {
+    saveAs.mockClear()
+    stub([[200, post]])
+    const written: string[] = []
+    vi.stubGlobal('navigator', { clipboard: { writeText: (text: string) => { written.push(text); return Promise.resolve() } } })
+    const router = makeRouter()
+    await router.push('/studio/social/p1')
+    const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    await wrapper.find('[data-test=post-share]').trigger('click')
+    await flushPromises()
+
+    expect(saveAs).toHaveBeenCalledTimes(1)
+    expect(written).toEqual([post.captionEn])
+    expect(wrapper.find('[data-test=post-share-message]').text()).toContain("can’t share photos")
   })
 })
