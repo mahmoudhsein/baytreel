@@ -40,7 +40,7 @@ export function canMakeReel(): boolean {
 
 async function loadPhoto(url: string): Promise<ImageBitmap> {
   try {
-    const response = await fetch(url, { mode: 'cors' })
+    const response = await fetch(url, { mode: 'cors', cache: 'reload', credentials: 'omit' })
     if (!response.ok) throw new Error('photo')
     return await createImageBitmap(await response.blob())
   } catch {
