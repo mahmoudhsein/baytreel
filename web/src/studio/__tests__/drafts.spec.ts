@@ -81,4 +81,43 @@ describe('Studio drafts', () => {
 
     expect(wrapper.find('[data-test=drafts-error]').exists()).toBe(true)
   })
+
+  it('deletes a draft after a confirm that says what goes with it, and refreshes the list', async () => {
+    const seen: Array<{ url: string; method: string }> = []
+    const queue: Array<[number, unknown]> = [
+      [200, { inboxAddress: null, counts: { ...counts, toReview: 1 }, items: [{ id: '1', title: 'Apartment in Badaro', from: '', status: 'to_review', receivedAt: '2026-12-10T10:00:00Z' }] }],
+      [204, null],
+      [200, { inboxAddress: null, counts, items: [] }],
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        seen.push({ url: String(input), method: init?.method ?? 'GET' })
+        const [status, body] = queue.shift() ?? [200, {}]
+        return Promise.resolve(
+          new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+        )
+      }),
+    )
+    const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=confirm-dialog]').exists()).toBe(false)
+    await wrapper.find('[data-test=draft-delete-1]').trigger('click')
+    const dialog = wrapper.find('[data-test=confirm-dialog]')
+    expect(dialog.text()).toContain('Delete this draft?')
+    expect(dialog.text()).toContain('Apartment in Badaro')
+
+    await wrapper.find('[data-test=confirm-cancel]').trigger('click')
+    expect(wrapper.find('[data-test=confirm-dialog]').exists()).toBe(false)
+    expect(seen).toHaveLength(1)
+
+    await wrapper.find('[data-test=draft-delete-1]').trigger('click')
+    await wrapper.find('[data-test=confirm-yes]').trigger('click')
+    await flushPromises()
+
+    expect(seen[1]).toEqual({ url: '/api/studio/drafts/1', method: 'DELETE' })
+    expect(wrapper.find('[data-test=drafts-empty]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=confirm-dialog]').exists()).toBe(false)
+  })
 })

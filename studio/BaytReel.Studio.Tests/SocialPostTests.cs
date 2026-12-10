@@ -203,6 +203,37 @@ public sealed class SocialPostTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task DeletingADraft_TakesItsPostsAndPhotosWithIt()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.DeleteAsync($"/api/studio/drafts/{draftId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync($"/api/studio/drafts/{draftId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync($"/api/studio/posts/{created.Id}")).StatusCode);
+        var overview = await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"));
+        Assert.Empty(overview.Listings);
+        Assert.Empty(overview.Posts);
+    }
+
+    [Fact]
+    public async Task APhotoCanBeRemovedFromAnApprovedDraft_AndItsPostStillOpens()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
+        var photoId = Assert.Single(created.Photos).Id;
+
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.DeleteAsync($"/api/studio/photos/{photoId}")).StatusCode);
+
+        var post = await ReadAsync<PostResponse>(await agency.Owner.GetAsync($"/api/studio/posts/{created.Id}"));
+        Assert.Empty(post.Photos);
+        Assert.Null(post.CoverPhotoId);
+    }
+
+    [Fact]
     public async Task AnotherAgencysPosts_AreNotFound()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);

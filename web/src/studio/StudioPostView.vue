@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { getPost, removePost, rewritePost, updatePost, type Post, type PostFormat } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
 import { formatNumber } from '@/core/format'
 import { COVER_SIZES, renderCover, saveAs } from './coverImage'
 import { studioFeatures } from './features'
@@ -143,6 +144,7 @@ const confirmingDelete = ref(false)
 
 async function remove() {
   const done = await run(() => removePost(id).then(() => true))
+  confirmingDelete.value = false
   if (done) await router.push({ name: 'studio-social' })
 }
 
@@ -319,14 +321,8 @@ onBeforeUnmount(() => clearTimeout(timer))
           <p class="muted small">{{ t('studio.post.hint') }}</p>
           <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
           <p v-if="saved && !errorKey" class="notice" data-test="post-saved">{{ t('studio.draft.saved') }}</p>
-          <div v-if="confirmingDelete" class="actions" role="alert" data-test="post-delete-confirm">
-            <span>{{ t('studio.social.deleteAsk') }}</span>
-            <span class="grow"></span>
-            <button type="button" class="btn btn-small" :disabled="busy" @click="confirmingDelete = false">{{ t('studio.social.deleteCancel') }}</button>
-            <button type="button" class="btn btn-danger btn-small" :disabled="busy" data-test="post-delete-yes" @click="remove">{{ t('studio.social.delete') }}</button>
-          </div>
           <div class="actions">
-            <button type="button" class="btn" :disabled="busy" data-test="post-delete" @click="confirmingDelete = !confirmingDelete">
+            <button type="button" class="btn" :disabled="busy" data-test="post-delete" @click="confirmingDelete = true">
               <AppIcon name="trash" small />{{ t('studio.social.delete') }}
             </button>
             <button type="button" class="btn" :disabled="busy" data-test="post-again" @click="again">
@@ -343,6 +339,16 @@ onBeforeUnmount(() => clearTimeout(timer))
         </template>
       </div>
     </div>
+    <ConfirmDialog
+      :open="confirmingDelete"
+      :title="t('studio.social.deleteTitle')"
+      :message="t('studio.social.deleteText')"
+      :confirm-label="t('studio.social.delete')"
+      :cancel-label="t('studio.social.keep')"
+      :busy="busy"
+      @confirm="remove"
+      @cancel="confirmingDelete = false"
+    />
   </section>
 </template>
 

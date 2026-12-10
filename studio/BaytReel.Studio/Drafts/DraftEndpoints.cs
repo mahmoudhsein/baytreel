@@ -84,6 +84,9 @@ public static class StudioErrorCodes
     /// <summary>Only a draft waiting for review can be edited, approved or rejected.</summary>
     public const string DraftClosed = "draft_closed";
 
+    /// <summary>A draft still being written can't be deleted yet.</summary>
+    public const string DraftWriting = "draft_writing";
+
     /// <summary>Required facts are empty, so the draft can't be approved yet.</summary>
     public const string DraftIncomplete = "draft_incomplete";
 }
@@ -104,6 +107,7 @@ public static class DraftEndpoints
         group.MapPost("", Create).RequireAgency(MemberRole.Staff).WithName("StudioCreateDraft");
         group.MapGet("/{id:guid}", Get).WithName("StudioDraft");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("StudioUpdateDraft");
+        group.MapDelete("/{id:guid}", Remove).RequireAgency(MemberRole.Staff).WithName("StudioRemoveDraft");
         group.MapPost("/{id:guid}/approve", Approve).RequireAgency(MemberRole.Staff).WithName("StudioApproveDraft");
         group.MapPost("/{id:guid}/release", Release).RequireAgency(MemberRole.Staff).WithName("StudioReleaseDraft");
         group.MapPost("/{id:guid}/reject", Reject).RequireAgency(MemberRole.Staff).WithName("StudioRejectDraft");
@@ -250,7 +254,8 @@ public static class DraftEndpoints
             return Problems.NotFound();
         }
 
-        if (draft.Status != DraftStatus.ToReview)
+        // Staff can keep correcting a draft after approving it; it stays approved as long as the required facts stay filled.
+        if (draft.Status is not (DraftStatus.ToReview or DraftStatus.Approved))
         {
             return Closed();
         }
@@ -294,6 +299,11 @@ public static class DraftEndpoints
         draft.AttributesJson = JsonSerializer.Serialize(attributes.Valid, JsonDefaults.Options);
         draft.DescriptionEn = Blank(request.DescriptionEn);
         draft.DescriptionAr = Blank(request.DescriptionAr);
+        if (draft.Status == DraftStatus.Approved && MissingFacts(draft).Count > 0)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, StudioErrorCodes.DraftIncomplete, "An approved listing keeps its required facts.");
+        }
+
         draft.UpdatedAt = time.GetUtcNow();
         await SaveAsync(studio, core, audit, "studio.draft_edited", draft, before, Snapshot(draft), cancellationToken);
         return TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
@@ -346,6 +356,41 @@ public static class DraftEndpoints
             new EnqueueOptions { IdempotencyKey = $"studio-write:{draft.Id:N}", Priority = JobPriority.Interactive },
             cancellationToken);
         return TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
+    }
+
+    /// <summary>
+    /// Deletes a draft with its photos, voice note and posts (the database cascades), then their files. A draft that is
+    /// still being written waits for the writer to finish first.
+    /// </summary>
+    private static async Task<Results<NoContent, ProblemHttpResult>> Remove(
+        Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var draft = await studio.Drafts.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        if (draft is null)
+        {
+            return Problems.NotFound();
+        }
+
+        if (draft.Status == DraftStatus.Writing)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, StudioErrorCodes.DraftWriting, "The draft is still being written.");
+        }
+
+        var keys = (await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == id).Select(p => p.StorageKey).ToListAsync(cancellationToken))
+            .Concat(await studio.VoiceNotes.AsNoTracking().Where(v => v.DraftId == id).Select(v => v.StorageKey).ToListAsync(cancellationToken))
+            .ToList();
+        await using var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken);
+        studio.Drafts.Remove(draft);
+        await studio.SaveChangesAsync(cancellationToken);
+        audit.Record(core, "studio.draft_deleted", "draft", draft.Id.ToString(), before: new { draft.Id, draft.Title, Status = draft.Status.ToString() });
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        if (keys.Count > 0)
+        {
+            await storage.DeleteAsync(keys, cancellationToken);
+        }
+
+        return TypedResults.NoContent();
     }
 
     private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Reject(

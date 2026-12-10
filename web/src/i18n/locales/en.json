@@ -87,7 +87,8 @@
     "voice_not_uploaded": "The recording didn't upload. Try again.",
     "microphone_denied": "BaytReel can't use the microphone. Allow it in your browser, or choose an audio file.",
     "draft_not_approved": "Posts are made for approved listings only.",
-    "post_writing": "The captions are still being written. Try again in a moment."
+    "post_writing": "The captions are still being written. Try again in a moment.",
+    "draft_writing": "This draft is still being written. Try again in a moment."
   },
   "validation": {
     "required": "Required.",
@@ -635,7 +636,11 @@
       "emptyFiltered": "Nothing here at the moment.",
       "loadFailed": "We couldn't load the drafts.",
       "new": "New note",
-      "open": "Open"
+      "open": "Open",
+      "delete": "Delete",
+      "deleteTitle": "Delete this draft?",
+      "deleteText": "“{title}”, its photos and any posts made from it will be deleted. This can’t be undone.",
+      "keep": "Keep it"
     },
     "note": {
       "title": "New listing",
@@ -715,7 +720,8 @@
       "max_tokens": "The note was too long to read in one go. Fill in the details below.",
       "invalid_output": "We couldn't make sense of the result this time. Fill in the details below.",
       "refused": "The note couldn't be read. Fill in the details below.",
-      "details": "Details for support"
+      "details": "Details for support",
+      "approvedHint": "Changes you save here don’t rewrite posts you already made. Open the post to change its text."
     },
     "social": {
       "title": "Social",
@@ -739,8 +745,9 @@
         "facebook_post": "A photo with a longer text and few hashtags."
       },
       "delete": "Delete",
-      "deleteAsk": "Delete this post? The listing and its photos stay.",
-      "deleteCancel": "Keep it"
+      "deleteTitle": "Delete this post?",
+      "deleteText": "The listing and its photos stay. This can’t be undone.",
+      "keep": "Keep it"
     },
     "post": {
       "title": "Social post",

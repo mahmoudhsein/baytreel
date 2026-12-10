@@ -160,6 +160,26 @@ describe('Studio draft photos', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
+  it('lets staff correct an approved draft and remove its photos, without approve or reject', async () => {
+    stub([
+      [
+        200,
+        {
+          ...draft,
+          status: 'approved',
+          photos: [{ id: 'p1', status: 'ready', url: 'https://files.example/p1.jpg' }],
+        },
+      ],
+    ])
+    const { wrapper } = await open()
+
+    expect(wrapper.find('[data-test=draft-approved-hint]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-save]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-test=draft-photo-remove]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-approve]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=draft-reject]').exists()).toBe(false)
+  })
+
   it('shows the photos and removes one', async () => {
     const calls = stub([
       [
@@ -194,12 +214,12 @@ describe('Studio draft photos', () => {
 
 describe('Studio voice notes', () => {
   beforeEach(() => {
-    studioFeatures.voiceNotes = true
+    studioFeatures.audioUpload = true
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
   afterEach(() => {
-    studioFeatures.voiceNotes = false
+    studioFeatures.audioUpload = false
     vi.unstubAllGlobals()
   })
 
@@ -367,12 +387,13 @@ describe('Studio new note', () => {
     expect(wrapper.find('[data-test=note-error]').text()).toBe('Required.')
   })
 
-  it('hides the audio option while voice notes are switched off', async () => {
+  it('keeps voice recording but hides choosing an audio file', async () => {
     stub([])
     const router = makeRouter()
     await router.push('/studio/new')
     const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
     await flushPromises()
-    expect(wrapper.find('[data-test=note-voice]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=note-voice]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=voice-input]').exists()).toBe(false)
   })
 })

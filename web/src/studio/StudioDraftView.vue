@@ -86,7 +86,9 @@ const writerMessage = computed(() => {
   const code = draft.value?.writerError ?? ''
   return te(`studio.draft.${code}`) ? t(`studio.draft.${code}`) : t('studio.draft.writerFailed')
 })
-const editable = computed(() => draft.value?.status === 'to_review')
+/** A draft can be corrected before and after it is approved; an approved one keeps its required facts. */
+const editable = computed(() => draft.value?.status === 'to_review' || draft.value?.status === 'approved')
+const approved = computed(() => draft.value?.status === 'approved')
 const writing = computed(() => draft.value?.status === 'writing')
 /** Required facts empty in the form right now (the server checks what is saved). */
 const missing = computed(() => {
@@ -362,11 +364,12 @@ onBeforeUnmount(() => clearTimeout(timer))
 
             <p v-if="errorKey" class="error-text" role="alert" data-test="draft-error">{{ t(errorKey) }}</p>
             <p v-if="saved && !errorKey" class="notice" data-test="draft-saved">{{ t('studio.draft.saved') }}</p>
+            <p v-if="approved" class="muted small" data-test="draft-approved-hint">{{ t('studio.draft.approvedHint') }}</p>
             <div v-if="editable" class="actions">
-              <button type="button" class="btn btn-danger" :disabled="busy" data-test="draft-reject" @click="reject">{{ t('studio.draft.reject') }}</button>
+              <button v-if="!approved" type="button" class="btn btn-danger" :disabled="busy" data-test="draft-reject" @click="reject">{{ t('studio.draft.reject') }}</button>
               <span class="grow"></span>
-              <button type="submit" class="btn" :disabled="busy" data-test="draft-save">{{ t('studio.draft.save') }}</button>
-              <button type="button" class="btn btn-primary" :disabled="busy || missing.length > 0" data-test="draft-approve" @click="approve">
+              <button type="submit" class="btn" :class="{ 'btn-primary': approved }" :disabled="busy || (approved && missing.length > 0)" data-test="draft-save">{{ t('studio.draft.save') }}</button>
+              <button v-if="!approved" type="button" class="btn btn-primary" :disabled="busy || missing.length > 0" data-test="draft-approve" @click="approve">
                 <AppIcon name="check" small />{{ t('studio.draft.approve') }}
               </button>
             </div>
