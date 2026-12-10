@@ -16,6 +16,7 @@ function makeRouter() {
       { path: '/studio', name: 'studio-drafts', component: page },
       { path: '/studio/social', name: 'studio-social', component: StudioSocialView },
       { path: '/studio/social/:id', name: 'studio-post', component: StudioPostView },
+      { path: '/studio/social/:id/reel', name: 'studio-reel', component: page },
     ],
   })
 }

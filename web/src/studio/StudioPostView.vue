@@ -173,6 +173,9 @@ onBeforeUnmount(() => clearTimeout(timer))
         <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
           <AppIcon name="download" small />{{ t('studio.post.download') }}
         </button>
+        <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
+          <AppIcon name="image" small />{{ t('studio.post.reel') }}
+        </RouterLink>
       </div>
 
       <div class="card stack">
