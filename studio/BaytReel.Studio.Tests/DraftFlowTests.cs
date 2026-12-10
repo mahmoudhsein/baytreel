@@ -39,6 +39,20 @@ public sealed class DraftFlowTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task WhenTheModelCallFails_TheDraftOpensForStaff_WithTheReasonAndWhatTheServiceSaid()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "villa in Broummana 450k" }));
+
+        _factory.Ai.Fail("provider_error", "AnthropicBadRequestException: output_config.format.schema is not valid");
+        await WriteAsync(agency.Id, created.Id);
+
+        var draft = await ReadAsync(await agency.Owner.GetAsync($"/api/studio/drafts/{created.Id}"));
+        Assert.Equal(("to_review", true, "provider_error"), (draft.Status, draft.WriterFailed, draft.WriterError));
+        Assert.Equal("AnthropicBadRequestException: output_config.format.schema is not valid", draft.WriterDetail);
+    }
+
+    [Fact]
     public async Task AnArabiziRentalNote_IsHandedToTheWriter_WithTheGlossaryThatExplainsIt()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);

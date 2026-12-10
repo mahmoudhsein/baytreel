@@ -711,7 +711,8 @@
       "provider_error": "We couldn't reach the reading service this time. Fill in the details below.",
       "max_tokens": "The note was too long to read in one go. Fill in the details below.",
       "invalid_output": "We couldn't make sense of the result this time. Fill in the details below.",
-      "refused": "The note couldn't be read. Fill in the details below."
+      "refused": "The note couldn't be read. Fill in the details below.",
+      "details": "Details for support"
     }
   },
   "fix": {

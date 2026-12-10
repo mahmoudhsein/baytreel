@@ -15,8 +15,8 @@ public sealed class FakeAiProvider : IAiProvider
     public void Answer(string json, AiTokenUsage? usage = null, AiStop stop = AiStop.EndTurn, string? model = null) =>
         _answers.Enqueue(r => new AiProviderResponse(stop, json, model ?? r.Model, usage ?? new AiTokenUsage(1000, 200, 0, 0)));
 
-    public void Fail(string code = "provider_error") =>
-        _answers.Enqueue(_ => throw new AiUnavailableException(code, "Fake failure."));
+    public void Fail(string code = "provider_error", string? detail = null) =>
+        _answers.Enqueue(_ => throw new AiUnavailableException(code, "Fake failure.") { Detail = detail });
 
     public Task<AiProviderResponse> CompleteAsync(AiProviderRequest request, CancellationToken cancellationToken)
     {

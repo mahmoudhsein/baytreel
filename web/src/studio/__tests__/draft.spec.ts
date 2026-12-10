@@ -38,6 +38,7 @@ const draft: Draft = {
   missing: [],
   writerFailed: false,
   writerError: null,
+  writerDetail: null,
   transcript: null,
   voiceNote: null,
   photos: [],

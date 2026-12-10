@@ -72,6 +72,7 @@ public sealed record DraftResponse(
     IReadOnlyList<string> Missing,
     bool WriterFailed,
     string? WriterError,
+    string? WriterDetail,
     string? Transcript,
     VoiceNoteResponse? VoiceNote,
     IReadOnlyList<PhotoResponse> Photos,
@@ -452,7 +453,7 @@ public static class DraftEndpoints
             d.Id, d.Source, d.SenderEmail, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Approved => "approved", DraftStatus.Rejected => "rejected", DraftStatus.Held => "held", _ => "to_review" },
             d.Title, d.TitleAr, d.DealType, d.Category, d.Location, d.PriceAmount,
             JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.AttributesJson, JsonDefaults.Options) ?? [],
-            d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null, d.WriterError, voice?.Transcript,
+            d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null, d.WriterError, d.WriterDetail, voice?.Transcript,
             voice is null ? null : new VoiceNoteResponse(voice.Id, storage.PresignGet(voice.StorageKey)),
             photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), storage.PresignGet(p.StorageKey))).ToList(),
             d.CreatedAt, d.DecidedAt);

@@ -77,6 +77,9 @@ public sealed class AiUnavailableException(string code, string message, Exceptio
 {
     /// <summary>The ledger's error code: "provider_error", "refused", "max_tokens", "invalid_output", "not_configured".</summary>
     public string Code { get; } = code;
+
+    /// <summary>What the provider said (no request content), for support to read; null when there is nothing more to say.</summary>
+    public string? Detail { get; init; }
 }
 
 /// <summary>The agency's monthly AI budget doesn't allow this call.</summary>

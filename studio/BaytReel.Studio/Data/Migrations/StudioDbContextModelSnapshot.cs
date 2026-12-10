@@ -120,6 +120,11 @@ namespace BaytReel.Studio.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("WriterDetail")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("writer_detail");
+
                     b.Property<string>("WriterError")
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")
