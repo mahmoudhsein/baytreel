@@ -264,6 +264,75 @@ namespace BaytReel.Studio.Data.Migrations
 
                     b.ToTable("draft_voice_notes", "studio");
                 });
+
+            modelBuilder.Entity("BaytReel.Studio.Social.SocialPost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<string>("CaptionAr")
+                        .HasMaxLength(2200)
+                        .HasColumnType("character varying(2200)")
+                        .HasColumnName("caption_ar");
+
+                    b.Property<string>("CaptionEn")
+                        .HasMaxLength(2200)
+                        .HasColumnType("character varying(2200)")
+                        .HasColumnName("caption_en");
+
+                    b.Property<Guid?>("CoverPhotoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_photo_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("WriterDetail")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("writer_detail");
+
+                    b.Property<string>("WriterError")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("writer_error");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_posts");
+
+                    b.HasAlternateKey("AgencyId", "Id")
+                        .HasName("ak_social_posts_agency_id_id");
+
+                    b.HasIndex("AgencyId", "DraftId", "CreatedAt")
+                        .HasDatabaseName("ix_social_posts_agency_id_draft_id_created_at");
+
+                    b.ToTable("social_posts", "studio");
+                });
 #pragma warning restore 612, 618
         }
     }

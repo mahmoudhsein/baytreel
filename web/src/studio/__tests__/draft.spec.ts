@@ -14,6 +14,7 @@ function makeRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/studio', name: 'studio-drafts', component: page },
+      { path: '/studio/social', name: 'studio-social', component: page },
       { path: '/studio/new', name: 'studio-new', component: StudioNewNoteView },
       { path: '/studio/drafts/:id', name: 'studio-draft', component: StudioDraftView },
     ],

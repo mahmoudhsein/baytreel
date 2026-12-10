@@ -3,6 +3,7 @@ using BaytReel.Core.Jobs;
 using BaytReel.Studio.Data;
 using BaytReel.Studio.Drafts;
 using BaytReel.Studio.Inbound;
+using BaytReel.Studio.Social;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,6 +17,7 @@ public static class StudioModule
         services.AddModuleDbContext<StudioDbContext>(StudioDbContext.Schema, (options, tenant, platform) => new StudioDbContext(options, tenant, platform));
         services.AddJobHandler<WriteDraft, WriteDraftHandler>(WriteDraftHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<ProcessInboundEmail, ProcessInboundEmailHandler>(ProcessInboundEmailHandler.JobType, JobPriority.Interactive);
+        services.AddJobHandler<WritePost, WritePostHandler>(WritePostHandler.JobType, JobPriority.Interactive);
         services.AddOptions<StudioInboundOptions>().BindConfiguration(StudioInboundOptions.SectionName);
         services.AddOptions<StudioVoiceOptions>().BindConfiguration(StudioVoiceOptions.SectionName);
         services.AddOptions<StudioPhotoOptions>().BindConfiguration(StudioPhotoOptions.SectionName);
@@ -29,6 +31,7 @@ public static class StudioModule
         app.MapPhotoEndpoints();
         app.MapVoiceNoteEndpoints();
         app.MapInboundEmailEndpoints();
+        app.MapSocialPostEndpoints();
         return app;
     }
 }

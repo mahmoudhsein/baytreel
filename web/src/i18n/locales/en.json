@@ -85,7 +85,9 @@
     "voice_format": "This file isn't a supported recording.",
     "voice_too_large": "This recording is too large.",
     "voice_not_uploaded": "The recording didn't upload. Try again.",
-    "microphone_denied": "BaytReel can't use the microphone. Allow it in your browser, or choose an audio file."
+    "microphone_denied": "BaytReel can't use the microphone. Allow it in your browser, or choose an audio file.",
+    "draft_not_approved": "Posts are made for approved listings only.",
+    "post_writing": "The captions are still being written. Try again in a moment."
   },
   "validation": {
     "required": "Required.",
@@ -118,7 +120,8 @@
     "drafts": "Drafts",
     "review": "Review",
     "collapse": "Collapse menu",
-    "expand": "Expand menu"
+    "expand": "Expand menu",
+    "social": "Social"
   },
   "notFound": {
     "title": "Page not found",
@@ -713,6 +716,29 @@
       "invalid_output": "We couldn't make sense of the result this time. Fill in the details below.",
       "refused": "The note couldn't be read. Fill in the details below.",
       "details": "Details for support"
+    },
+    "social": {
+      "title": "Social",
+      "makeFor": "Make a post for",
+      "make": "Make a post",
+      "noListings": "Approve a draft and it shows up here, ready for a post.",
+      "posts": "Your posts",
+      "status": {
+        "writing": "Writing",
+        "ready": "Ready"
+      }
+    },
+    "post": {
+      "title": "Social post",
+      "back": "Back to social",
+      "writing": "Writing the captions…",
+      "writerFailed": "We couldn't write the captions automatically. Write them below.",
+      "caption": "Caption",
+      "hint": "Check the facts, then copy the caption and download the cover. Post it yourself on Instagram or Facebook.",
+      "copy": "Copy caption",
+      "download": "Download cover",
+      "again": "Write again",
+      "noPhotos": "This listing has no photos"
     }
   },
   "fix": {

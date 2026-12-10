@@ -134,6 +134,23 @@ const router = createRouter({
         section: 'studio-drafts',
       },
     },
+    {
+      path: '/studio/social',
+      name: 'studio-social',
+      component: () => import('@/studio/StudioSocialView.vue'),
+      meta: { requiresAuth: true, requiresAgency: true, titleKey: 'studio.social.title' },
+    },
+    {
+      path: '/studio/social/:id',
+      name: 'studio-post',
+      component: () => import('@/studio/StudioPostView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'studio.post.title',
+        section: 'studio-social',
+      },
+    },
     // Settings has one page so far; its section address opens it.
     { path: '/settings', redirect: { name: 'settings-profile' } },
     {
