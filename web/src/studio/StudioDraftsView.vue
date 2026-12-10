@@ -117,7 +117,7 @@ onMounted(async () => {
       </div>
 
       <ul v-if="items.length" class="list" data-test="drafts-list">
-        <li v-for="d in items" :key="d.id" class="row">
+        <li v-for="d in items" :key="d.id" class="listing-row">
           <RouterLink
             :to="{ name: 'studio-draft', params: { id: d.id } }"
             class="card item"
@@ -232,11 +232,12 @@ onMounted(async () => {
   justify-content: flex-start;
 }
 
-.row {
+.listing-row {
   position: relative;
 }
 
-.row .item {
+.listing-row .item {
+  inline-size: 100%;
   padding-inline-end: 56px;
 }
 .item {
