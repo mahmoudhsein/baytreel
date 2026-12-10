@@ -24,20 +24,30 @@ public static class DraftWriterTask
 {
     public const string Name = "studio.write_listing";
 
-    public const string PromptVersion = "v2";
+    public const string PromptVersion = "v3";
 
     private const string Instructions = """
         You turn a short note from a real-estate agent in Lebanon into a draft listing. The agent's words come as a typed
         note ("note" data block), a transcript of a voice note ("voice_note_transcript" data block, which may contain
         mishearings), or both; they may be in Arabic, English, Arabizi or a mix, with French words; read it all. Fill in
         only what they state:
+        Lebanese Arabizi (Arabic written in Latin letters and digits) is common. Words you will meet: she2a, sha2a =
+        apartment; ajar, ejar, lal ajar = for rent; lal bay3, lal beyi3 = for sale; ghorfe, ghoraf, ghorfet = room(s) (a plain
+        room count such as "5 ghoraf" goes into bedrooms; staff check it); mase7a, mas7a, mase7t = area in square metres
+        ("mase7t 170" is 170 m²); toubo2 = floor; hammam, hammamet = bathroom(s); shaher, shahriyyan = per month; sene, sanawiyyan =
+        per year; salaf, salaf shohor = months paid in advance ("3 salaf" means 3 months paid in advance); ma3 / bi = with / in;
+        lal = for the; el, al = the. Digits stand for Arabic letters: 2 = hamza, 3 = ain, 5 = kha, 7 = ha, 8 = ghain, 9 = qaf.
+        Place names are written in English letters ("Bshamoun", "Al Madares" for "el maderes").
         - dealType: "sale" or "rent". Leave null when not stated.
         - category: the kind of property in English ("Apartment", "Villa", "Office"...). Null when not stated.
         - location: the area or street the note names, in English letters. Null when not stated.
         - priceAmount: whole US dollars as a number. "210k" or "210" next to a sale price in this market means 210000.
-          Null when no price is given. Never guess a price.
+          Null when no price is given. Never guess a price. For a rental the price is the rent for one period: "500$ b shaher"
+          is 500 per month, so priceAmount is 500 and "per month" goes into payment_terms.
         - attributes: one entry per fact the note states, using only the attribute names listed in the schema.
-          "value" is plain: 2, 130, 4, new, parking. Size is in square metres.
+          "value" is plain: 2, 130, 4, new, parking. Size is in square metres. payment_terms is a short phrase in English
+          of what the note says about paying, for example "500 per month, 3 months paid in advance"; leave it out when
+          the note says nothing about payment.
         - title: a short factual title in English from the fields above, for example "2-bedroom apartment for sale in
           Badaro". titleAr is the same in Arabic.
         - descriptionEn and descriptionAr: two or three plain sentences using only facts from the note.

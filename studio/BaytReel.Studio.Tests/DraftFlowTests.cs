@@ -39,6 +39,30 @@ public sealed class DraftFlowTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task AnArabiziRentalNote_IsHandedToTheWriter_WithTheGlossaryThatExplainsIt()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        const string note = "she2a lal ajar bshamoun el maderes 5 ghoraf mase7t 170 500$ b shaher 3 salaf";
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note }));
+
+        _factory.Ai.Answer("""
+            {"title":"5-room apartment for rent in Bshamoun","titleAr":null,"dealType":"rent","category":"Apartment","location":"Bshamoun - Al Madares","priceAmount":500,
+             "attributes":[{"name":"bedrooms","value":"5"},{"name":"size_sqm","value":"170"},{"name":"payment_terms","value":"500 per month, 3 months paid in advance"}],
+             "descriptionEn":"An apartment for rent in Bshamoun, 170 m².","descriptionAr":null}
+            """);
+        await WriteAsync(agency.Id, created.Id);
+
+        var request = _factory.Ai.Requests.Last();
+        Assert.Contains(note, request.User);
+        Assert.Contains("3 salaf", request.System);
+        Assert.Contains("mase7t", request.System);
+        var draft = await ReadAsync(await agency.Owner.GetAsync($"/api/studio/drafts/{created.Id}"));
+        Assert.Equal(("rent", 500L, "to_review"), (draft.DealType, draft.PriceAmount, draft.Status));
+        Assert.Equal("500 per month, 3 months paid in advance", draft.Attributes["payment_terms"].GetString());
+        Assert.Equal("170", draft.Attributes["size_sqm"].ToString());
+    }
+
+    [Fact]
     public async Task ANote_BecomesADraft_StaffEdit_Approve_AndEverythingIsAudited()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
