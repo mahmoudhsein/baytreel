@@ -129,6 +129,18 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-saved]').exists()).toBe(true)
   })
 
+  it('shows the reel button disabled with a hint when the listing has no photos', async () => {
+    stub([[200, { ...post, photos: [], coverPhotoId: null }]])
+    const router = makeRouter()
+    await router.push('/studio/social/p1')
+    const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=post-reel]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=post-reel-disabled]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test=post-reel-hint]').exists()).toBe(true)
+  })
+
   it('shows the Arabic caption on its tab and copies the caption in view', async () => {
     stub([[200, post]])
     const written: string[] = []

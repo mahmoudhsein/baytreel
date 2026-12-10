@@ -176,6 +176,12 @@ onBeforeUnmount(() => clearTimeout(timer))
         <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
           <AppIcon name="image" small />{{ t('studio.post.reel') }}
         </RouterLink>
+        <template v-else>
+          <button type="button" class="btn" disabled data-test="post-reel-disabled">
+            <AppIcon name="image" small />{{ t('studio.post.reel') }}
+          </button>
+          <p v-if="!coverUrl" class="muted" data-test="post-reel-hint">{{ t('studio.post.reelNeedsPhotos') }}</p>
+        </template>
       </div>
 
       <div class="card stack">

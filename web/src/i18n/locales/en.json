@@ -739,7 +739,8 @@
       "download": "Download cover",
       "again": "Write again",
       "noPhotos": "This listing has no photos",
-      "reel": "Make a reel"
+      "reel": "Make a reel",
+      "reelNeedsPhotos": "Add photos to the note to make a reel."
     },
     "reel": {
       "title": "Reel",
