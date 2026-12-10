@@ -18,6 +18,8 @@ export interface CoverOptions {
   /** The few words printed on a story image, one line per row. */
   text?: string
   rtl?: boolean
+  /** Only the photo cropped to the size, with no frame or text (the other photos of a multi-photo post). */
+  plain?: boolean
 }
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
@@ -72,7 +74,7 @@ export async function renderCover(
     const accent = color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#0f5c6e'
     const font = Math.round(band * 0.37)
 
-    if (options.format === 'instagram_story' && options.text) {
+    if (options.format === 'instagram_story' && options.text && !options.plain) {
       const gradient = ctx.createLinearGradient(0, height * 0.45, 0, height)
       gradient.addColorStop(0, 'rgba(0,0,0,0)')
       gradient.addColorStop(1, 'rgba(0,0,0,0.75)')
@@ -94,17 +96,19 @@ export async function renderCover(
       ctx.direction = 'ltr'
     }
 
-    ctx.fillStyle = accent
-    ctx.globalAlpha = 0.92
-    ctx.fillRect(0, height - band, width, band)
-    ctx.globalAlpha = 1
-    ctx.fillStyle = '#ffffff'
-    ctx.font = `600 ${font}px sans-serif`
-    ctx.textBaseline = 'middle'
-    ctx.textAlign = 'left'
-    ctx.fillText(frame.name, 40, height - band / 2)
-    ctx.textAlign = 'right'
-    ctx.fillText(frame.price, width - 40, height - band / 2)
+    if (!options.plain) {
+      ctx.fillStyle = accent
+      ctx.globalAlpha = 0.92
+      ctx.fillRect(0, height - band, width, band)
+      ctx.globalAlpha = 1
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `600 ${font}px sans-serif`
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'left'
+      ctx.fillText(frame.name, 40, height - band / 2)
+      ctx.textAlign = 'right'
+      ctx.fillText(frame.price, width - 40, height - band / 2)
+    }
     return await new Promise<Blob | null>((resolve) => {
       try {
         canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.92)
