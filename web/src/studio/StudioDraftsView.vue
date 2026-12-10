@@ -6,6 +6,7 @@ import { getDrafts, removeDraft, type DraftStatus, type DraftSummary, type Draft
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
+import RowDeleteButton from '@/core/components/RowDeleteButton.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
 
@@ -130,16 +131,11 @@ onMounted(async () => {
             </span>
             <span class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
           </RouterLink>
-          <button
-            type="button"
-            class="btn row-delete"
-            :aria-label="t('studio.drafts.delete')"
-            :title="t('studio.drafts.delete')"
+          <RowDeleteButton
+            :label="t('studio.drafts.delete')"
             :data-test="`draft-delete-${d.id}`"
             @click="deleting = d"
-          >
-            <AppIcon name="trash" small />
-          </button>
+          />
         </li>
       </ul>
       <EmptyState
@@ -237,26 +233,12 @@ onMounted(async () => {
 }
 
 .row {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
+  position: relative;
 }
 
 .row .item {
-  flex: 1;
-  min-inline-size: 0;
+  padding-inline-end: 56px;
 }
-
-.row-delete {
-  flex: none;
-  padding-inline: 14px;
-  color: var(--soft);
-}
-
-.row-delete:hover:not(:disabled) {
-  color: var(--coral);
-}
-
 .item {
   color: inherit;
   text-decoration: none;

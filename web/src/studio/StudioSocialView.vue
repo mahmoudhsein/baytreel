@@ -6,6 +6,7 @@ import { getPosts, removePost, type PostSummary, type PostsOverview } from '@/ap
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
+import RowDeleteButton from '@/core/components/RowDeleteButton.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime } from '@/core/format'
 
@@ -80,7 +81,7 @@ onMounted(async () => {
         <ul class="list" data-test="social-posts">
           <li v-for="p in overview.posts" :key="p.id" class="post-row">
             <div class="row">
-              <RouterLink :to="{ name: 'studio-post', params: { id: p.id } }" class="card item grow" :data-test="`post-${p.id}`">
+              <RouterLink :to="{ name: 'studio-post', params: { id: p.id } }" class="card item" :data-test="`post-${p.id}`">
                 <span class="thumb">
                   <img v-if="p.cover" :src="p.cover" alt="" />
                   <AppIcon v-else name="image" />
@@ -91,16 +92,12 @@ onMounted(async () => {
                 </span>
                 <span class="badge">{{ t(`studio.social.status.${p.status}`) }}</span>
               </RouterLink>
-              <button
-                type="button"
-                class="btn btn-icon"
+              <RowDeleteButton
+                :label="t('studio.social.delete')"
                 :disabled="p.status === 'writing'"
-                :aria-label="t('studio.social.delete')"
                 :data-test="`post-delete-${p.id}`"
                 @click="deleting = p"
-              >
-                <AppIcon name="trash" small />
-              </button>
+              />
             </div>
           </li>
         </ul>
@@ -149,19 +146,11 @@ h2 {
 }
 
 .row {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
+  position: relative;
 }
 
-.btn-icon {
-  align-self: stretch;
-  padding-inline: 14px;
-}
-
-.grow {
-  flex: 1;
-  min-inline-size: 0;
+.row .item {
+  padding-inline-end: 56px;
 }
 
 .thumb {
