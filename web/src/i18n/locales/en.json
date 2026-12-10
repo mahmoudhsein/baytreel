@@ -758,7 +758,7 @@
       "hint": "The video is made on your device and nothing is posted. Download it and post it yourself. No music yet.",
       "noPhotos": "Add photos to this listing to make a reel.",
       "unsupported": "This browser can't make video. Try the latest Chrome, Edge or Safari.",
-      "photosBlocked": "The photos couldn't be read to make the video. Ask BaytReel to allow it."
+      "photosBlocked": "The photos couldn't be loaded to make the video. Please try again in a moment. If it keeps happening, tell BaytReel support."
     }
   },
   "fix": {
