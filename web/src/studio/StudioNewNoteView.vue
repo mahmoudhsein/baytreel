@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { createDraft, removePhoto, uploadPhoto } from '@/api/studio'
+import { createDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 
@@ -53,6 +53,82 @@ async function addFiles(event: Event) {
   )
 }
 
+/** A voice note: recorded here or chosen as a file; it uploads straight away like a photo. */
+const voice = ref<{ id: string; url: string } | null>(null)
+const voiceBusy = ref(false)
+const voiceErrorKey = ref<string | null>(null)
+const recording = ref(false)
+const seconds = ref(0)
+const canRecord =
+  typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function'
+let recorder: MediaRecorder | null = null
+let stream: MediaStream | null = null
+let tick: ReturnType<typeof setInterval> | undefined
+const clock = computed(
+  () => `${Math.floor(seconds.value / 60)}:${String(seconds.value % 60).padStart(2, '0')}`,
+)
+
+async function setVoice(audio: Blob) {
+  voiceErrorKey.value = null
+  voiceBusy.value = true
+  try {
+    if (voice.value) await removeVoiceNote(voice.value.id).catch(() => {})
+    voice.value = await uploadVoiceNote(audio)
+  } catch (e) {
+    voice.value = null
+    voiceErrorKey.value = errorMessageKey(e)
+  } finally {
+    voiceBusy.value = false
+  }
+}
+
+async function startRecording() {
+  voiceErrorKey.value = null
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  } catch {
+    voiceErrorKey.value = 'errors.microphone_denied'
+    return
+  }
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+  const mimeType = types.find((t) => MediaRecorder.isTypeSupported(t))
+  const chunks: Blob[] = []
+  recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+  recorder.ondataavailable = (e) => chunks.push(e.data)
+  recorder.onstop = () => {
+    stream?.getTracks().forEach((track) => track.stop())
+    void setVoice(new Blob(chunks, { type: recorder?.mimeType ?? 'audio/webm' }))
+  }
+  recorder.start()
+  seconds.value = 0
+  recording.value = true
+  tick = setInterval(() => (seconds.value += 1), 1000)
+}
+
+function stopRecording() {
+  clearInterval(tick)
+  recording.value = false
+  recorder?.stop()
+}
+
+async function chooseAudio(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) await setVoice(file)
+}
+
+async function dropVoice() {
+  const current = voice.value
+  voice.value = null
+  if (current) await removeVoiceNote(current.id).catch(() => {})
+}
+
+onBeforeUnmount(() => {
+  clearInterval(tick)
+  stream?.getTracks().forEach((track) => track.stop())
+})
+
 async function dropPhoto(item: Picked) {
   picked.value = picked.value.filter((p) => p.key !== item.key)
   URL.revokeObjectURL(item.preview)
@@ -66,6 +142,7 @@ async function submit() {
     const draft = await createDraft(
       note.value,
       picked.value.flatMap((p) => (p.id && p.state === 'ok' ? [p.id] : [])),
+      voice.value?.id,
     )
     await router.push({ name: 'studio-draft', params: { id: draft.id } })
   } catch (e) {
@@ -94,6 +171,37 @@ async function submit() {
       ></textarea>
       <p v-if="noteErrorKey" class="error-text" data-test="note-error">{{ t(noteErrorKey) }}</p>
     </div>
+    <div class="field" data-test="note-voice">
+      <label>{{ t('studio.note.voice') }}</label>
+      <div class="voice">
+        <button
+          v-if="canRecord && !recording"
+          type="button"
+          class="btn"
+          :disabled="voiceBusy"
+          data-test="voice-record"
+          @click="startRecording"
+        >
+          <AppIcon name="plus" small />{{ t('studio.note.record') }}
+        </button>
+        <button v-if="recording" type="button" class="btn btn-danger" data-test="voice-stop" @click="stopRecording">
+          {{ t('studio.note.stop') }}
+        </button>
+        <span v-if="recording" class="muted" data-test="voice-clock">{{ t('studio.note.recording', { time: clock }) }}</span>
+        <span v-else-if="voiceBusy" class="muted">{{ t('studio.note.uploading') }}</span>
+      </div>
+      <div v-if="voice" class="voice" data-test="voice-ready">
+        <audio :src="voice.url" controls></audio>
+        <span class="notice">{{ t('studio.note.voiceReady') }}</span>
+        <button type="button" class="btn btn-small" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
+      </div>
+      <label class="choose">
+        <span class="hint">{{ t('studio.note.chooseAudio') }}</span>
+        <input type="file" accept="audio/*" class="input" data-test="voice-input" @change="chooseAudio" />
+      </label>
+      <p v-if="voiceErrorKey" class="error-text" role="alert" data-test="voice-error">{{ t(voiceErrorKey) }}</p>
+      <p class="hint">{{ t('studio.note.voiceHint') }}</p>
+    </div>
     <div class="field">
       <label for="photos">{{ t('studio.note.photos') }}</label>
       <ul v-if="picked.length" class="thumbs" data-test="note-photos">
@@ -111,13 +219,25 @@ async function submit() {
     </div>
     <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
     <p class="hint">{{ t('studio.note.hint') }}</p>
-    <button type="submit" class="btn btn-primary btn-block" :disabled="busy || uploading" data-test="note-submit">
+    <button type="submit" class="btn btn-primary btn-block" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
       <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
     </button>
   </form>
 </template>
 
 <style scoped>
+.voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.choose {
+  display: grid;
+  gap: 4px;
+}
+
 .thumbs {
   display: flex;
   flex-wrap: wrap;
