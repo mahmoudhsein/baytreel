@@ -256,7 +256,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           </p>
           <RouterLink
             v-if="draft.status === 'approved'"
-            :to="{ name: 'studio-social' }"
+            :to="{ name: 'studio-post-new', params: { draftId: draft.id } }"
             class="btn"
             data-test="draft-make-post"
           >

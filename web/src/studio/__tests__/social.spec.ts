@@ -6,6 +6,7 @@ import { i18n } from '@/i18n'
 import type { Post, PostsOverview } from '@/api/studio'
 import StudioPostView from '../StudioPostView.vue'
 import StudioSocialView from '../StudioSocialView.vue'
+import StudioNewPostView from '../StudioNewPostView.vue'
 
 const page = { template: '<div />' }
 
@@ -15,6 +16,7 @@ function makeRouter() {
     routes: [
       { path: '/studio', name: 'studio-drafts', component: page },
       { path: '/studio/social', name: 'studio-social', component: StudioSocialView },
+      { path: '/studio/social/new/:draftId', name: 'studio-post-new', component: StudioNewPostView },
       { path: '/studio/social/:id', name: 'studio-post', component: StudioPostView },
       { path: '/studio/social/:id/reel', name: 'studio-reel', component: page },
     ],
@@ -80,24 +82,24 @@ describe('Studio social', () => {
     vi.useRealTimers()
   })
 
-  it('lists approved listings and makes a post for the one chosen', async () => {
+  it('lists approved listings, each opening its own new-post page', async () => {
     setActivePinia(createPinia())
     const overview: PostsOverview = {
       listings: [{ id: 'd1', title: '2-bedroom apartment in Badaro', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
       posts: [],
     }
-    const calls = stub([[200, overview], [200, { ...post, status: 'writing' }], [200, { ...post, status: 'writing' }]])
+    stub([[200, overview]])
     const router = makeRouter()
     await router.push('/studio/social')
     const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-test=social-listings]').text()).toContain('2-bedroom apartment in Badaro')
+    expect(wrapper.find('[data-test=social-formats]').exists()).toBe(false)
     await wrapper.find('[data-test=social-make-d1]').trigger('click')
     await flushPromises()
-
-    expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/posts', body: { draftId: 'd1', formats: ['instagram_post'] } })
-    expect(router.currentRoute.value.name).toBe('studio-post')
+    expect(router.currentRoute.value.name).toBe('studio-post-new')
+    expect(router.currentRoute.value.params.draftId).toBe('d1')
   })
 
   it('says so when nothing is approved yet', async () => {
@@ -145,7 +147,7 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-reel-disabled]').exists()).toBe(false)
   })
 
-  it('lets staff choose formats before generating', async () => {
+  it('lets staff choose formats on the new-post page, then generates', async () => {
     setActivePinia(createPinia())
     const overview: PostsOverview = {
       listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
@@ -153,21 +155,41 @@ describe('Studio social', () => {
     }
     const calls = stub([[200, overview], [200, { ...post, status: 'writing' }], [200, { ...post, status: 'writing' }]])
     const router = makeRouter()
-    await router.push('/studio/social')
-    const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
+    await router.push('/studio/social/new/d1')
+    const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    await wrapper.find('[data-test=social-format-instagram_story]').setValue(true)
-    await wrapper.find('[data-test=social-format-facebook_post]').setValue(true)
-    await wrapper.find('[data-test=social-format-instagram_post]').setValue(false)
-    await wrapper.find('[data-test=social-make-d1]').trigger('click')
+    expect(wrapper.find('[data-test=new-listing]').text()).toContain('Flat')
+    expect((wrapper.find('[data-test=new-check-instagram_post]').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.find('[data-test=new-check-instagram_story]').setValue(true)
+    await wrapper.find('[data-test=new-check-facebook_post]').setValue(true)
+    await wrapper.find('[data-test=new-check-instagram_post]').setValue(false)
+    expect(wrapper.find('[data-test=new-format-instagram_story]').classes()).toContain('on')
+    await wrapper.find('[data-test=new-generate]').trigger('click')
     await flushPromises()
 
-    expect(calls[1]).toMatchObject({ body: { draftId: 'd1', formats: ['instagram_story', 'facebook_post'] } })
+    expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/posts', body: { draftId: 'd1', formats: ['instagram_story', 'facebook_post'] } })
+    expect(router.currentRoute.value.name).toBe('studio-post')
+  })
 
-    await wrapper.find('[data-test=social-format-instagram_story]').setValue(false)
-    await wrapper.find('[data-test=social-format-facebook_post]').setValue(false)
-    expect(wrapper.find('[data-test=social-make-d1]').attributes('disabled')).toBeDefined()
+  it('disables Generate when no format is chosen, and says so for a listing that is not approved', async () => {
+    const overview: PostsOverview = {
+      listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
+      posts: [],
+    }
+    stub([[200, overview]])
+    const router = makeRouter()
+    await router.push('/studio/social/new/d1')
+    const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    await wrapper.find('[data-test=new-check-instagram_post]').setValue(false)
+    expect(wrapper.find('[data-test=new-generate]').attributes('disabled')).toBeDefined()
+
+    stub([[200, overview]])
+    await router.push('/studio/social/new/other')
+    const missing = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(missing.find('[data-test=new-not-found]').exists()).toBe(true)
   })
 
   it('shows a tab for each chosen format with its own text', async () => {
