@@ -727,7 +727,6 @@
         "writing": "Writing",
         "ready": "Ready"
       },
-      "formats": "What do you want to make?",
       "generate": "Generate",
       "format": {
         "instagram_post": "Instagram post",
@@ -782,6 +781,17 @@
       "noPhotos": "Add photos to this listing to make a reel.",
       "unsupported": "This browser can't make video. Try the latest Chrome, Edge or Safari.",
       "photosBlocked": "The photos couldn't be loaded to make the video. Please try again in a moment. If it keeps happening, tell BaytReel support."
+    },
+    "newPost": {
+      "title": "New post",
+      "for": "Making a post for",
+      "choose": "What do you want to make?",
+      "chooseHint": "Pick one or more. Each one is written in English and Arabic.",
+      "generate": "Generate",
+      "generating": "Generating…",
+      "notFound": "This listing is not ready for a post. Approve its draft first.",
+      "back": "Back to social",
+      "selected": "Selected"
     }
   },
   "fix": {
