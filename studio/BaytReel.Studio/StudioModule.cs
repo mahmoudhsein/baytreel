@@ -14,6 +14,7 @@ public static class StudioModule
     {
         services.AddModuleDbContext<StudioDbContext>(StudioDbContext.Schema, (options, tenant, platform) => new StudioDbContext(options, tenant, platform));
         services.AddJobHandler<WriteDraft, WriteDraftHandler>(WriteDraftHandler.JobType, JobPriority.Interactive);
+        services.AddOptions<StudioPhotoOptions>().BindConfiguration(StudioPhotoOptions.SectionName);
         services.AddOptions<StudioInboxOptions>().BindConfiguration(StudioInboxOptions.SectionName);
         return services;
     }
@@ -21,6 +22,7 @@ public static class StudioModule
     public static IEndpointRouteBuilder MapStudioEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapDraftEndpoints();
+        app.MapPhotoEndpoints();
         return app;
     }
 }

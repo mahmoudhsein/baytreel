@@ -4,6 +4,7 @@ using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
+using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Verticals;
 using BaytReel.Core.Verticals.RealEstate;
@@ -35,7 +36,8 @@ public sealed record DraftsOverview(string? InboxAddress, DraftCounts Counts, IR
 /// <summary>One draft in the inbox list.</summary>
 public sealed record DraftSummary(Guid Id, string Title, string From, string Status, DateTimeOffset ReceivedAt);
 
-public sealed record CreateDraftRequest(string? Note);
+/// <param name="PhotoIds">Photos already uploaded and confirmed (<c>POST /api/studio/photos</c>), in order.</param>
+public sealed record CreateDraftRequest(string? Note, List<Guid>? PhotoIds);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole draft.</summary>
 public sealed record UpdateDraftRequest(
@@ -67,6 +69,7 @@ public sealed record DraftResponse(
     string? DescriptionAr,
     IReadOnlyList<string> Missing,
     bool WriterFailed,
+    IReadOnlyList<PhotoResponse> Photos,
     DateTimeOffset CreatedAt,
     DateTimeOffset? DecidedAt);
 
@@ -133,7 +136,9 @@ public static class DraftEndpoints
         CreateDraftRequest request,
         StudioDbContext studio,
         CoreDbContext core,
+        IObjectStorage storage,
         ITenantContext tenant,
+        IOptions<StudioPhotoOptions> photoOptions,
         IJobQueue jobs,
         AuditLog audit,
         TimeProvider time,
@@ -148,6 +153,18 @@ public static class DraftEndpoints
         if (note.Length > DraftConfiguration.NoteMaxLength)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["note"] = [ValidationCodes.TooLong] });
+        }
+
+        var photoIds = (request.PhotoIds ?? []).Distinct().ToList();
+        if (photoIds.Count > photoOptions.Value.MaxPerDraft)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["photoIds"] = [ValidationCodes.TooMany] });
+        }
+
+        var photos = await studio.DraftPhotos.Where(p => photoIds.Contains(p.Id)).ToListAsync(cancellationToken);
+        if (photos.Count != photoIds.Count || photos.Any(p => p.DraftId is not null || p.Status != PhotoStatus.Ready))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["photoIds"] = [ValidationCodes.NotAllowed] });
         }
 
         var now = time.GetUtcNow();
@@ -165,7 +182,17 @@ public static class DraftEndpoints
         {
             studio.Drafts.Add(draft);
             await studio.SaveChangesAsync(cancellationToken);
-            audit.Record(core, "studio.draft_created", "draft", draft.Id.ToString(), after: new { draft.Id, draft.Source });
+
+            // The model has no navigation between the two, so EF can't order the writes: the draft goes in first.
+            for (var i = 0; i < photoIds.Count; i++)
+            {
+                var photo = photos.Single(p => p.Id == photoIds[i]);
+                photo.DraftId = draft.Id;
+                photo.Position = i;
+            }
+
+            await studio.SaveChangesAsync(cancellationToken);
+            audit.Record(core, "studio.draft_created", "draft", draft.Id.ToString(), after: new { draft.Id, draft.Source, Photos = photoIds.Count });
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -175,13 +202,13 @@ public static class DraftEndpoints
             new WriteDraft(draft.Id),
             new EnqueueOptions { IdempotencyKey = $"studio-write:{draft.Id:N}", Priority = JobPriority.Interactive },
             cancellationToken);
-        return TypedResults.Ok(Response(draft));
+        return TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
     }
 
-    private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Get(Guid id, StudioDbContext studio, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Get(Guid id, StudioDbContext studio, IObjectStorage storage, CancellationToken cancellationToken)
     {
         var draft = await studio.Drafts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
-        return draft is null ? Problems.NotFound() : TypedResults.Ok(Response(draft));
+        return draft is null ? Problems.NotFound() : TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
     }
 
     private static async Task<Results<Ok<DraftResponse>, ValidationProblem, ProblemHttpResult>> Update(
@@ -189,6 +216,7 @@ public static class DraftEndpoints
         UpdateDraftRequest request,
         StudioDbContext studio,
         CoreDbContext core,
+        IObjectStorage storage,
         VerticalRegistry verticals,
         AuditLog audit,
         TimeProvider time,
@@ -246,11 +274,11 @@ public static class DraftEndpoints
         draft.DescriptionAr = Blank(request.DescriptionAr);
         draft.UpdatedAt = time.GetUtcNow();
         await SaveAsync(studio, core, audit, "studio.draft_edited", draft, before, Snapshot(draft), cancellationToken);
-        return TypedResults.Ok(Response(draft));
+        return TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
     }
 
     private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Approve(
-        Guid id, StudioDbContext studio, CoreDbContext core, ITenantContext tenant, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+        Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
         var draft = await studio.Drafts.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
         if (draft is null)
@@ -268,11 +296,11 @@ public static class DraftEndpoints
             return Problems.WithCode(StatusCodes.Status409Conflict, StudioErrorCodes.DraftIncomplete, "Fill in the missing facts before approving.");
         }
 
-        return await DecideAsync(draft, DraftStatus.Approved, "studio.draft_approved", studio, core, tenant, audit, time, cancellationToken);
+        return await DecideAsync(draft, DraftStatus.Approved, "studio.draft_approved", studio, core, storage, tenant, audit, time, cancellationToken);
     }
 
     private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Reject(
-        Guid id, StudioDbContext studio, CoreDbContext core, ITenantContext tenant, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+        Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
         var draft = await studio.Drafts.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
         if (draft is null)
@@ -285,11 +313,11 @@ public static class DraftEndpoints
             return Closed();
         }
 
-        return await DecideAsync(draft, DraftStatus.Rejected, "studio.draft_rejected", studio, core, tenant, audit, time, cancellationToken);
+        return await DecideAsync(draft, DraftStatus.Rejected, "studio.draft_rejected", studio, core, storage, tenant, audit, time, cancellationToken);
     }
 
     private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> DecideAsync(
-        Draft draft, DraftStatus status, string action, StudioDbContext studio, CoreDbContext core, ITenantContext tenant,
+        Draft draft, DraftStatus status, string action, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant,
         AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
         var before = Snapshot(draft);
@@ -298,7 +326,7 @@ public static class DraftEndpoints
         draft.DecidedAt = time.GetUtcNow();
         draft.UpdatedAt = draft.DecidedAt.Value;
         await SaveAsync(studio, core, audit, action, draft, before, Snapshot(draft), cancellationToken);
-        return TypedResults.Ok(Response(draft));
+        return TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
     }
 
     private static async Task SaveAsync(
@@ -367,11 +395,17 @@ public static class DraftEndpoints
         return missing;
     }
 
-    private static DraftResponse Response(Draft d) => new(
-        d.Id, d.Source, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Approved => "approved", DraftStatus.Rejected => "rejected", _ => "to_review" },
-        d.Title, d.TitleAr, d.DealType, d.Category, d.Location, d.PriceAmount,
-        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.AttributesJson, JsonDefaults.Options) ?? [],
-        d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null, d.CreatedAt, d.DecidedAt);
+    private static async Task<DraftResponse> ResponseAsync(Draft d, StudioDbContext studio, IObjectStorage storage, CancellationToken cancellationToken)
+    {
+        var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == d.Id).OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync(cancellationToken);
+        return new DraftResponse(
+            d.Id, d.Source, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Approved => "approved", DraftStatus.Rejected => "rejected", _ => "to_review" },
+            d.Title, d.TitleAr, d.DealType, d.Category, d.Location, d.PriceAmount,
+            JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.AttributesJson, JsonDefaults.Options) ?? [],
+            d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null,
+            photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), storage.PresignGet(p.StorageKey))).ToList(),
+            d.CreatedAt, d.DecidedAt);
+    }
 
     private static async Task<Dictionary<Guid, string?>> NamesAsync(CoreDbContext core, IEnumerable<Guid> userIds, CancellationToken cancellationToken)
     {

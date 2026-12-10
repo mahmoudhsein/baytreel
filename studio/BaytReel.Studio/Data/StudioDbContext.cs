@@ -13,6 +13,8 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options, I
 
     public DbSet<Draft> Drafts => Set<Draft>();
 
+    public DbSet<DraftPhoto> DraftPhotos => Set<DraftPhoto>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);

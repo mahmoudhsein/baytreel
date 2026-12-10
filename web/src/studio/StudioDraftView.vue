@@ -6,6 +6,7 @@ import {
   approveDraft,
   getDraft,
   rejectDraft,
+  removePhoto,
   updateDraft,
   type Draft,
   type DraftEdit,
@@ -161,11 +162,19 @@ async function reject() {
   if (result) await router.push({ name: 'studio-drafts' })
 }
 
+async function dropPhoto(photoId: string) {
+  const done = await run(() => removePhoto(photoId).then(() => true))
+  if (done && draft.value) {
+    draft.value = { ...draft.value, photos: draft.value.photos.filter((p) => p.id !== photoId) }
+  }
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined
 /** The note is read in the background; check again until the draft is ready. */
 async function load() {
   try {
     const d = await getDraft(id)
+    // Keep checking while the note is being written.
     if (d.status === 'writing') {
       draft.value = d
       timer = setTimeout(load, 2000)
@@ -197,6 +206,22 @@ onBeforeUnmount(() => clearTimeout(timer))
         <b>{{ t('studio.draft.noteLabel') }}</b>
         <span class="untrusted"><AppIcon name="shield" small />{{ t('studio.draft.noteBadge') }}</span>
         <blockquote dir="auto" data-test="draft-note">{{ draft.note }}</blockquote>
+        <template v-if="draft.photos.length">
+          <b>{{ t('studio.draft.photos') }}</b>
+          <ul class="photos" data-test="draft-photos">
+            <li v-for="p in draft.photos" :key="p.id" class="photo">
+              <img :src="p.url" alt="" />
+              <button
+                v-if="editable"
+                type="button"
+                class="x"
+                :aria-label="t('studio.draft.removePhoto')"
+                data-test="draft-photo-remove"
+                @click="dropPhoto(p.id)"
+              >×</button>
+            </li>
+          </ul>
+        </template>
       </div>
 
       <div class="edit">
@@ -360,6 +385,47 @@ fieldset {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 96px;
+  block-size: 76px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.photo img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.x {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  inline-size: 22px;
+  block-size: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+  color: #fff;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .wide {
