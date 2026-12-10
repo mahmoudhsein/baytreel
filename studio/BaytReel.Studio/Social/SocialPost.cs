@@ -25,9 +25,23 @@ public class SocialPost : ITenantOwned
 
     public Guid DraftId { get; set; }
 
+    /// <summary>The formats staff asked for, comma-separated wire names (see <see cref="PostFormats"/>).</summary>
+    public string Formats { get; set; } = PostFormats.InstagramPost;
+
+    /// <summary>The Instagram post caption (with hashtags).</summary>
     public string? CaptionEn { get; set; }
 
     public string? CaptionAr { get; set; }
+
+    /// <summary>The few words printed on the Instagram story image.</summary>
+    public string? StoryEn { get; set; }
+
+    public string? StoryAr { get; set; }
+
+    /// <summary>The Facebook post caption.</summary>
+    public string? FacebookEn { get; set; }
+
+    public string? FacebookAr { get; set; }
 
     /// <summary>One of the draft's photos; the first when null.</summary>
     public Guid? CoverPhotoId { get; set; }
@@ -50,6 +64,8 @@ public class SocialPostConfiguration : IEntityTypeConfiguration<SocialPost>
 {
     public const int CaptionMaxLength = 2200;
 
+    public const int StoryMaxLength = 300;
+
     public void Configure(EntityTypeBuilder<SocialPost> builder)
     {
         builder.ToTable("social_posts");
@@ -58,8 +74,39 @@ public class SocialPostConfiguration : IEntityTypeConfiguration<SocialPost>
         builder.HasIndex(p => new { p.AgencyId, p.DraftId, p.CreatedAt });
         builder.Property(p => p.CaptionEn).HasMaxLength(CaptionMaxLength);
         builder.Property(p => p.CaptionAr).HasMaxLength(CaptionMaxLength);
+        builder.Property(p => p.Formats).HasMaxLength(80).IsRequired();
+        builder.Property(p => p.StoryEn).HasMaxLength(StoryMaxLength);
+        builder.Property(p => p.StoryAr).HasMaxLength(StoryMaxLength);
+        builder.Property(p => p.FacebookEn).HasMaxLength(CaptionMaxLength);
+        builder.Property(p => p.FacebookAr).HasMaxLength(CaptionMaxLength);
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(p => p.WriterError).HasMaxLength(60);
         builder.Property(p => p.WriterDetail).HasMaxLength(500);
     }
+}
+
+/// <summary>The formats a post can be made in, by wire name.</summary>
+public static class PostFormats
+{
+    public const string InstagramPost = "instagram_post";
+
+    public const string InstagramStory = "instagram_story";
+
+    public const string FacebookPost = "facebook_post";
+
+    public static readonly IReadOnlyList<string> All = [InstagramPost, InstagramStory, FacebookPost];
+
+    /// <summary>The valid, de-duplicated formats in display order; null when any name is unknown or none is given.</summary>
+    public static IReadOnlyList<string>? Normalize(IEnumerable<string>? requested)
+    {
+        var list = requested?.Select(f => f.Trim()).Where(f => f.Length > 0).Distinct().ToList();
+        if (list is null || list.Count == 0 || list.Any(f => !All.Contains(f)))
+        {
+            return null;
+        }
+
+        return All.Where(list.Contains).ToList();
+    }
+
+    public static IReadOnlyList<string> Split(string formats) => formats.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

@@ -726,6 +726,18 @@
       "status": {
         "writing": "قيد الكتابة",
         "ready": "جاهز"
+      },
+      "formats": "ماذا تريد أن تنشئ؟",
+      "generate": "إنشاء",
+      "format": {
+        "instagram_post": "منشور إنستغرام",
+        "instagram_story": "ستوري إنستغرام",
+        "facebook_post": "منشور فيسبوك"
+      },
+      "formatHint": {
+        "instagram_post": "صورة مع وصف قصير وهاشتاغات (4:5).",
+        "instagram_story": "صورة بملء الشاشة مع بضع كلمات عليها (9:16).",
+        "facebook_post": "صورة مع نص أطول وهاشتاغات قليلة."
       }
     },
     "post": {
@@ -740,7 +752,18 @@
       "again": "كتابة من جديد",
       "noPhotos": "لا توجد صور لهذا العقار",
       "reel": "إنشاء ريل",
-      "reelNeedsPhotos": "أضف صوراً إلى الملاحظة لإنشاء ريل."
+      "reelNeedsPhotos": "أضف صوراً إلى الملاحظة لإنشاء ريل.",
+      "story": "الكلمات على الصورة",
+      "sizes": {
+        "instagram_post": "1080 × 1350",
+        "instagram_story": "1080 × 1920",
+        "facebook_post": "1200 × 630"
+      },
+      "format": {
+        "instagram_post": "منشور إنستغرام",
+        "instagram_story": "ستوري إنستغرام",
+        "facebook_post": "منشور فيسبوك"
+      }
     },
     "reel": {
       "title": "ريل",

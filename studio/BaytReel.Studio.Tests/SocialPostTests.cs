@@ -118,6 +118,42 @@ public sealed class SocialPostTests(ApiFixture fixture)
         Assert.Equal(created.Id, Assert.Single(list.Posts).Id);
     }
 
+    private const string AllFormats = """
+        {"captionEn":"Instagram caption #Badaro","captionAr":"وصف انستغرام #بدارو","storyEn":"Badaro\n2 bedrooms\n$210,000","storyAr":"بدارو\nغرفتا نوم\n210,000$",
+         "facebookEn":"A 2-bedroom apartment in Badaro. Message us!","facebookAr":"شقة من غرفتي نوم في بدارو. راسلونا!"}
+        """;
+
+    [Fact]
+    public async Task WritesOnlyTheRequestedFormats()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync(
+            "/api/studio/posts", new { draftId, formats = new[] { "facebook_post", "instagram_story" } }));
+        Assert.Equal(new[] { "instagram_story", "facebook_post" }, created.Formats.ToArray());
+        _factory.Ai.Answer(AllFormats);
+        await WritePostAsync(agency.Id, created.Id);
+
+        var post = await ReadAsync<PostResponse>(await agency.Owner.GetAsync($"/api/studio/posts/{created.Id}"));
+        Assert.Null(post.CaptionEn);
+        Assert.Null(post.CaptionAr);
+        Assert.Contains("2 bedrooms", post.StoryEn);
+        Assert.Contains("بدارو", post.StoryAr);
+        Assert.Contains("Message us", post.FacebookEn);
+        Assert.Contains("راسلونا", post.FacebookAr);
+        Assert.Contains("instagram_story", _factory.Ai.Requests.Last().User);
+
+        var edited = await ReadAsync<PostResponse>(await agency.Owner.PutAsJsonAsync(
+            $"/api/studio/posts/{created.Id}", new { storyEn = "Short", facebookEn = "Longer text", coverPhotoId = post.Photos[0].Id }));
+        Assert.Equal(("Short", "Longer text", (string?)null), (edited.StoryEn, edited.FacebookEn, edited.StoryAr));
+
+        var none = await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId, formats = new[] { "tiktok" } });
+        Assert.Equal(HttpStatusCode.BadRequest, none.StatusCode);
+        var empty = await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId, formats = Array.Empty<string>() });
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+    }
+
     [Fact]
     public async Task OnlyApprovedListingsGetPosts_AndTheCoverMustBeOneOfTheirPhotos()
     {

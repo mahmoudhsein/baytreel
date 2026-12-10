@@ -17,10 +17,12 @@ using Microsoft.EntityFrameworkCore;
 namespace BaytReel.Studio.Social;
 
 /// <param name="CoverPhotoId">One of the draft's photos; the first when left out.</param>
-public sealed record CreatePostRequest(Guid DraftId, Guid? CoverPhotoId);
+/// <param name="Formats">The formats to make (<see cref="PostFormats"/>); an Instagram post when left out.</param>
+public sealed record CreatePostRequest(Guid DraftId, Guid? CoverPhotoId, IReadOnlyList<string>? Formats = null);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole post.</summary>
-public sealed record UpdatePostRequest(string? CaptionEn, string? CaptionAr, Guid? CoverPhotoId);
+public sealed record UpdatePostRequest(
+    string? CaptionEn, string? CaptionAr, Guid? CoverPhotoId, string? StoryEn = null, string? StoryAr = null, string? FacebookEn = null, string? FacebookAr = null);
 
 /// <param name="Cover">A short-lived link to the cover photo, or null when the listing has no photos.</param>
 public sealed record PostSummary(Guid Id, Guid DraftId, string Title, string Status, string? Cover, DateTimeOffset CreatedAt);
@@ -35,8 +37,13 @@ public sealed record PostResponse(
     Guid Id,
     Guid DraftId,
     string Status,
+    IReadOnlyList<string> Formats,
     string? CaptionEn,
     string? CaptionAr,
+    string? StoryEn,
+    string? StoryAr,
+    string? FacebookEn,
+    string? FacebookAr,
     Guid? CoverPhotoId,
     IReadOnlyList<PhotoResponse> Photos,
     PostFrame Frame,
@@ -127,9 +134,16 @@ public static class SocialPostEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["coverPhotoId"] = [ValidationCodes.NotAllowed] });
         }
 
+        var formats = PostFormats.Normalize(request.Formats ?? [PostFormats.InstagramPost]);
+        if (formats is null)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["formats"] = [ValidationCodes.NotAllowed] });
+        }
+
         var now = time.GetUtcNow();
         var post = new SocialPost
         {
+            Formats = string.Join(',', formats),
             Id = Guid.CreateVersion7(now),
             DraftId = draft.Id,
             CoverPhotoId = request.CoverPhotoId,
@@ -199,6 +213,10 @@ public static class SocialPostEndpoints
         var errors = new Dictionary<string, string[]>();
         CheckLength(errors, "captionEn", request.CaptionEn);
         CheckLength(errors, "captionAr", request.CaptionAr);
+        CheckLength(errors, "storyEn", request.StoryEn, SocialPostConfiguration.StoryMaxLength);
+        CheckLength(errors, "storyAr", request.StoryAr, SocialPostConfiguration.StoryMaxLength);
+        CheckLength(errors, "facebookEn", request.FacebookEn);
+        CheckLength(errors, "facebookAr", request.FacebookAr);
         if (request.CoverPhotoId is { } cover && !await studio.DraftPhotos.AnyAsync(p => p.Id == cover && p.DraftId == post.DraftId, cancellationToken))
         {
             errors["coverPhotoId"] = [ValidationCodes.NotAllowed];
@@ -209,15 +227,19 @@ public static class SocialPostEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        var before = new { post.CaptionEn, post.CaptionAr, post.CoverPhotoId };
+        var before = new { post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr, post.CoverPhotoId };
         post.CaptionEn = Blank(request.CaptionEn);
         post.CaptionAr = Blank(request.CaptionAr);
+        post.StoryEn = Blank(request.StoryEn);
+        post.StoryAr = Blank(request.StoryAr);
+        post.FacebookEn = Blank(request.FacebookEn);
+        post.FacebookAr = Blank(request.FacebookAr);
         post.CoverPhotoId = request.CoverPhotoId;
         post.UpdatedAt = time.GetUtcNow();
         await using (var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken))
         {
             await studio.SaveChangesAsync(cancellationToken);
-            audit.Record(core, "studio.post_edited", "social_post", post.Id.ToString(), before: before, after: new { post.CaptionEn, post.CaptionAr, post.CoverPhotoId });
+            audit.Record(core, "studio.post_edited", "social_post", post.Id.ToString(), before: before, after: new { post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr, post.CoverPhotoId });
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -266,16 +288,16 @@ public static class SocialPostEndpoints
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var agencyName = await core.Agencies.AsNoTracking().Where(a => a.Id == tenant.AgencyId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
         return new PostResponse(
-            post.Id, post.DraftId, Wire(post.Status), post.CaptionEn, post.CaptionAr,
+            post.Id, post.DraftId, Wire(post.Status), PostFormats.Split(post.Formats), post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr,
             photos.FirstOrDefault(p => p.Id == post.CoverPhotoId)?.Id ?? photos.FirstOrDefault()?.Id,
             photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), storage.PresignGet(p.StorageKey))).ToList(),
             new PostFrame(profile?.DisplayNameEn ?? agencyName, profile?.DisplayNameAr, draft.Title, draft.Location, draft.PriceAmount, draft.DealType, profile?.PrimaryColor),
             post.WriterError is not null, post.WriterError, post.WriterDetail, post.CreatedAt, post.UpdatedAt);
     }
 
-    private static void CheckLength(Dictionary<string, string[]> errors, string field, string? value)
+    private static void CheckLength(Dictionary<string, string[]> errors, string field, string? value, int max = SocialPostConfiguration.CaptionMaxLength)
     {
-        if (value is not null && value.Trim().Length > SocialPostConfiguration.CaptionMaxLength)
+        if (value is not null && value.Trim().Length > max)
         {
             errors[field] = [ValidationCodes.TooLong];
         }

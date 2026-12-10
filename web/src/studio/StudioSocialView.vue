@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { createPost, getPosts, type PostsOverview } from '@/api/studio'
+import { createPost, getPosts, POST_FORMATS, type PostFormat, type PostsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
@@ -19,12 +19,13 @@ const overview = ref<PostsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const busyId = ref<string | null>(null)
+const formats = ref<PostFormat[]>(['instagram_post'])
 
 async function make(draftId: string) {
   errorKey.value = null
   busyId.value = draftId
   try {
-    const post = await createPost(draftId)
+    const post = await createPost(draftId, POST_FORMATS.filter((f) => formats.value.includes(f)))
     await router.push({ name: 'studio-post', params: { id: post.id } })
   } catch (e) {
     errorKey.value = errorMessageKey(e)
@@ -49,6 +50,16 @@ onMounted(async () => {
     <p v-if="errorKey" class="error" role="alert" data-test="social-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
+      <h2>{{ t('studio.social.formats') }}</h2>
+      <div class="card formats" data-test="social-formats">
+        <label v-for="f in POST_FORMATS" :key="f" class="format">
+          <input v-model="formats" type="checkbox" :value="f" :data-test="`social-format-${f}`" />
+          <span class="text">
+            <b>{{ t(`studio.social.format.${f}`) }}</b>
+            <span class="muted small">{{ t(`studio.social.formatHint.${f}`) }}</span>
+          </span>
+        </label>
+      </div>
       <h2>{{ t('studio.social.makeFor') }}</h2>
       <ul v-if="overview.listings.length" class="list" data-test="social-listings">
         <li v-for="l in overview.listings" :key="l.id" class="card item">
@@ -63,11 +74,11 @@ onMounted(async () => {
           <button
             type="button"
             class="btn btn-primary btn-small"
-            :disabled="busyId !== null"
+            :disabled="busyId !== null || formats.length === 0"
             :data-test="`social-make-${l.id}`"
             @click="make(l.id)"
           >
-            <AppIcon name="image" small />{{ t('studio.social.make') }}
+            <AppIcon name="image" small />{{ t('studio.social.generate') }}
           </button>
         </li>
       </ul>
@@ -105,6 +116,19 @@ onMounted(async () => {
 h2 {
   margin: 0;
   font-size: 16px;
+}
+
+.formats {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.format {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
 }
 
 .list {
