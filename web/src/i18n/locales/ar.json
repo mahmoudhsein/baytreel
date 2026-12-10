@@ -105,6 +105,8 @@
     "profile": "ملف الوكالة",
     "listings": "العقارات",
     "fix": "BaytReel Fix",
+    "studio": "BaytReel Studio",
+    "drafts": "المسودّات",
     "review": "المراجعة",
     "collapse": "طيّ القائمة",
     "expand": "توسيع القائمة"
@@ -599,6 +601,27 @@
     "actions": {
       "fix": "تصحيح",
       "check": "تحقّق"
+    }
+  },
+  "studio": {
+    "drafts": {
+      "title": "المسودّات",
+      "inboxLabel": "يرسل الوكلاء العقارات الجديدة إلى",
+      "copy": "نسخ",
+      "copied": "تم النسخ",
+      "filterToReview": "للمراجعة",
+      "filterHeld": "محتجزة",
+      "filterApproved": "موافق عليها",
+      "filterExported": "مُصدَّرة",
+      "status": {
+        "to_review": "للمراجعة",
+        "held": "بانتظار المراجعة",
+        "approved": "موافق عليها",
+        "exported": "مُصدَّرة"
+      },
+      "empty": "العقارات الجديدة التي يرسلها الوكلاء بالبريد أو بملاحظة ستظهر هنا لتراجعها وتوافق عليها.",
+      "emptyFiltered": "لا شيء هنا حاليًا.",
+      "loadFailed": "تعذّر تحميل المسودّات."
     }
   },
   "fix": {

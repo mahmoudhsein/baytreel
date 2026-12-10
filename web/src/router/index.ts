@@ -106,6 +106,12 @@ const router = createRouter({
         section: 'fix-queue',
       },
     },
+    {
+      path: '/studio',
+      name: 'studio-drafts',
+      component: () => import('@/studio/StudioDraftsView.vue'),
+      meta: { requiresAuth: true, requiresAgency: true, titleKey: 'studio.drafts.title' },
+    },
     // Settings has one page so far; its section address opens it.
     { path: '/settings', redirect: { name: 'settings-profile' } },
     {
