@@ -12,7 +12,6 @@ import {
 } from '@/api/listings'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
-import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatNumber, formatUsd } from '@/core/format'
 import { reviewTab } from '@/core/listings/findings'
@@ -205,7 +204,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <header class="head">
         <div class="row">
           <p class="crumb small muted">
-            {{ t('fix.group.crumb') }} / <span>{{ checkName }}</span>
+            {{ t('fix.group.crumb') }}
           </p>
           <span class="spacer"></span>
           <RouterLink
@@ -292,15 +291,12 @@ const n = (value: number) => formatNumber(value, locale.value)
           </section>
 
           <section class="decide stack">
-            <h3 class="about-title">
-              {{ checkName }}
-              <InfoTip v-if="te(`fix.about.${code}`)" :text="t(`fix.about.${code}`)" />
-            </h3>
             <FindingCard
               :key="current.id"
               :finding="current"
               :proposal="decided[current.id] ?? null"
               :can-decide="auth.canReview"
+              :title="checkName"
               @decided="onDecided"
               @undone="onUndone"
             />
@@ -437,13 +433,9 @@ const n = (value: number) => formatNumber(value, locale.value)
 }
 
 .decide {
+  align-content: start;
   gap: 10px;
   padding: 16px 18px;
-}
-
-.about-title {
-  margin: 0;
-  font-size: 18px;
 }
 
 .listing {
