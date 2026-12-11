@@ -3,14 +3,12 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FixOverview } from '@/api/fix'
 import AppIcon from '@/core/components/AppIcon.vue'
-import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
-import LiveCard from './LiveCard.vue'
 import EngagementCard from './EngagementCard.vue'
 
 /**
- * How the cleanup is going, at the top of Review: the engagement, the catalogue at a glance, cleanup progress and the
- * live check of exported fixes. The files for the agency are on Exports.
+ * How the cleanup is going, at the top of Review: the engagement, the catalogue at a glance and cleanup progress. The files
+ * for the agency are on Exports.
  */
 const props = defineProps<{ overview: FixOverview | null }>()
 const { t, locale } = useI18n()
@@ -30,10 +28,6 @@ const percent = computed(() =>
     <EngagementCard />
     <section class="card hero" data-test="hero">
       <p class="eyebrow"><AppIcon name="sparkle" small />{{ t('fix.overview.eyebrow') }}</p>
-      <h2 class="headline">
-        {{ t('fix.overview.headline') }} <InfoTip :text="t('fix.overview.sub')" data-test="sub" />
-      </h2>
-
       <dl v-if="overview" class="stats" data-test="totals">
         <div>
           <dt>{{ t('fix.overview.checked') }}</dt>
@@ -97,24 +91,7 @@ const percent = computed(() =>
           </li>
         </ul>
       </div>
-
-      <div class="row wrap links">
-        <RouterLink :to="{ name: 'fix-listings' }" class="btn btn-small" data-test="all-listings">
-          <AppIcon name="list" small />{{ t('fix.overview.allListings') }}
-        </RouterLink>
-        <RouterLink :to="{ name: 'fix-exports' }" class="btn btn-small" data-test="exports-link">
-          <AppIcon name="download" small />{{ t('fix.exports.open') }}
-        </RouterLink>
-        <RouterLink :to="{ name: 'fix-report' }" class="btn btn-small" data-test="report-link">
-          <AppIcon name="chart" small />{{ t('fix.report.open') }}
-        </RouterLink>
-      </div>
     </section>
-
-    <LiveCard
-      v-if="overview && overview.verification.exported > 0"
-      :summary="overview.verification"
-    />
   </div>
 </template>
 
@@ -141,12 +118,6 @@ const percent = computed(() =>
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-.headline {
-  margin: 0;
-  font-size: clamp(22px, 3.2vw, 30px);
-  line-height: 1.2;
 }
 
 .stats {
@@ -236,9 +207,5 @@ const percent = computed(() =>
   inline-size: 9px;
   block-size: 9px;
   border-radius: 50%;
-}
-
-.links {
-  gap: 8px;
 }
 </style>
