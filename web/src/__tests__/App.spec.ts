@@ -18,20 +18,14 @@ async function mountApp(me: Me | null, path = '/') {
       { path: '/more', name: 'more', component: page },
       { path: '/listings', name: 'listings', component: page },
       {
-        path: '/fix/overview',
-        name: 'fix-overview',
+        path: '/fix/review',
+        name: 'fix-queue',
         component: page,
         meta: { requiresAgency: true },
       },
       {
         path: '/fix/exports',
         name: 'fix-exports',
-        component: page,
-        meta: { requiresAgency: true },
-      },
-      {
-        path: '/fix/review',
-        name: 'fix-queue',
         component: page,
         meta: { requiresAgency: true },
       },
@@ -213,7 +207,7 @@ describe('App shell', () => {
     expect(localStorage.getItem('baytreel.sideCollapsed')).toBe('1')
   })
 
-  it('groups Listings, Overview, Review and Exports under BaytReel Fix, with the counts,, opened when a child page shows', async () => {
+  it('groups Listings, Review and Exports under BaytReel Fix, with the counts,, opened when a child page shows', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>((url) =>
@@ -251,7 +245,6 @@ describe('App shell', () => {
     expect(head.attributes('aria-expanded')).toBe('true')
     expect(wrapper.findAll('#nav-group-fix-items a').map((a) => a.text())).toEqual([
       'Listings',
-      'Overview',
       'Review372',
       'Exports68',
     ])

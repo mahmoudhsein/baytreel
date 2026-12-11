@@ -1,44 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getOverview, type FixOverview } from '@/api/fix'
-import { errorMessageKey } from '@/api/errors'
+import type { FixOverview } from '@/api/fix'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
-import { useFixCountsStore } from '@/core/stores/fixCounts'
-import FixHistory from './FixHistory.vue'
 import LiveCard from './LiveCard.vue'
 import EngagementCard from './EngagementCard.vue'
 
 /**
- * The Fix overview: how the cleanup is going. The engagement, the catalogue at a glance, cleanup progress, the
- * live check of exported fixes, and the team's recent decisions with undo. Deciding happens
- * on Review; the files for the agency are on Exports.
+ * How the cleanup is going, at the top of Review: the engagement, the catalogue at a glance, cleanup progress and the
+ * live check of exported fixes. The files for the agency are on Exports.
  */
+const props = defineProps<{ overview: FixOverview | null }>()
 const { t, locale } = useI18n()
-const fixCounts = useFixCountsStore()
 
-const overview = ref<FixOverview | null>(null)
-const loading = ref(true)
-const errorKey = ref<string | null>(null)
-const history = ref<InstanceType<typeof FixHistory> | null>(null)
-
-async function load() {
-  errorKey.value = null
-  try {
-    overview.value = await getOverview()
-    fixCounts.set(overview.value)
-  } catch (error) {
-    errorKey.value = errorMessageKey(error)
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(() => void load())
-
-const progress = computed(() => overview.value?.progress)
+const progress = computed(() => props.overview?.progress)
 const share = (n: number) =>
   progress.value && progress.value.total > 0 ? `${(n / progress.value.total) * 100}%` : '0%'
 const percent = computed(() =>
@@ -49,7 +26,7 @@ const percent = computed(() =>
 </script>
 
 <template>
-  <div class="overview">
+  <div class="summary">
     <EngagementCard />
     <section class="card hero" data-test="hero">
       <p class="eyebrow"><AppIcon name="sparkle" small />{{ t('fix.overview.eyebrow') }}</p>
@@ -138,16 +115,11 @@ const percent = computed(() =>
       v-if="overview && overview.verification.exported > 0"
       :summary="overview.verification"
     />
-
-    <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
-    <p v-else-if="loading" class="muted">{{ t('admin.loading') }}</p>
-
-    <FixHistory ref="history" class="history" @changed="load" />
   </div>
 </template>
 
 <style scoped>
-.overview {
+.summary {
   display: flex;
   flex-direction: column;
   gap: 14px;

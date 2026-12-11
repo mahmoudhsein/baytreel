@@ -11,11 +11,13 @@ import { formatNumber } from '@/core/format'
 import { useFixCountsStore } from '@/core/stores/fixCounts'
 import { useAuthStore } from '@/core/stores/auth'
 import IssueGroupCard from './IssueGroupCard.vue'
+import FixSummary from './FixSummary.vue'
+import FixHistory from './FixHistory.vue'
 
 /**
  * Fix review: the open findings in three tabs by how sure BaytReel is: sure fixes (apply), likely fixes (look, then
  * apply) and needs checking (a person decides). Each group shows one real before and after and opens a one-by-one
- * review. How the cleanup is going is on Overview; the files for the agency are on Exports.
+ * review. How the cleanup is going is at the top and the team's recent decisions at the bottom; the files for the agency are on Exports.
  */
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -122,17 +124,7 @@ async function refresh() {
 
 <template>
   <div class="overview">
-    <p v-if="overview" class="muted small strip" data-test="remaining">
-      {{
-        t(
-          'fix.overview.changesLeft',
-          { n: formatNumber(overview.totals.openChanges, locale) },
-          overview.totals.openChanges,
-        )
-      }}
-      ·
-      <RouterLink :to="{ name: 'fix-overview' }">{{ t('fix.nav.overview') }}</RouterLink>
-    </p>
+    <FixSummary :overview="overview" />
 
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-else-if="loading" class="muted">{{ t('admin.loading') }}</p>
@@ -248,6 +240,8 @@ async function refresh() {
         />
       </template>
     </div>
+
+    <FixHistory class="history" @changed="refresh" />
   </div>
 </template>
 
@@ -256,10 +250,6 @@ async function refresh() {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-.strip {
-  margin: 0;
 }
 
 .tab-head {
