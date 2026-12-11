@@ -18,13 +18,13 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-/** Quick filters; "possibly removed" is never hidden, so it gets its own chip. */
+/** Quick filters. */
 const filters = {
   all: {},
   sale: { dealType: 'sale' },
   rent: { dealType: 'rent' },
   findings: { hasFindings: true },
-  possibly_removed: { status: 'possibly_removed' },
+  changed: { changedInLastSync: true },
 } satisfies Record<string, ListingQuery>
 type Filter = keyof typeof filters
 
@@ -73,7 +73,7 @@ async function load() {
   try {
     const answer = await listListings({
       ...filters[filter.value],
-      ref: refQuery.value || undefined,
+      q: refQuery.value || undefined,
       page: page.value,
     })
     if (request !== latest) return
@@ -122,7 +122,7 @@ const hasNext = computed(
         v-model="search"
         class="input"
         type="search"
-        dir="ltr"
+        dir="auto"
         autocomplete="off"
         :placeholder="t('listings.searchPlaceholder')"
         data-test="search"

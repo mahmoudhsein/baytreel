@@ -220,7 +220,7 @@ describe('listings', () => {
     expect(wrapper.find('[data-test=sync]').exists()).toBe(false)
   })
 
-  it('filters by chip and searches by REF from the first page', async () => {
+  it('filters by chip and searches by REF, title or area from the first page', async () => {
     fetchMock.mockImplementation(async () => json({ items: [], total: 0, page: 1, pageSize: 50 }))
     const { wrapper } = await mountAt('/listings?page=3', ListingsView)
 
@@ -228,10 +228,18 @@ describe('listings', () => {
     await flushPromises()
     expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?hasFindings=true&page=1')
 
+    // "Changed in last sync" is a chip; "possibly removed" no longer is.
+    expect(wrapper.find('[data-test=filter-possibly_removed]').exists()).toBe(false)
+    await wrapper.find('[data-test=filter-changed]').trigger('click')
+    await flushPromises()
+    expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?changedInLastSync=true&page=1')
+    await wrapper.find('[data-test=filter-findings]').trigger('click')
+    await flushPromises()
+
     await wrapper.find('[data-test=search]').setValue(' rh199 ')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?hasFindings=true&ref=rh199&page=1')
+    expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?hasFindings=true&q=rh199&page=1')
     expect(wrapper.find('[data-test=empty]').text()).toBe('No listings match.')
   })
 

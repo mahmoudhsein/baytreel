@@ -433,8 +433,8 @@
   "listings": {
     "title": "Listings",
     "detailTitle": "Listing",
-    "searchLabel": "Search by REF",
-    "searchPlaceholder": "Search by REF",
+    "searchLabel": "Search by REF, area or title",
+    "searchPlaceholder": "Search by REF, area or title",
     "search": "Search",
     "filters": "Filters",
     "filter": {
@@ -442,7 +442,7 @@
       "sale": "Sale",
       "rent": "Rent",
       "findings": "Has findings",
-      "possibly_removed": "Possibly removed"
+      "changed": "Changed in last sync"
     },
     "empty": "No listings yet. They appear after the first sync of a listing source.",
     "sync": "Sync",

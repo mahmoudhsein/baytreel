@@ -94,10 +94,13 @@ export interface FindingSummary {
 
 export interface ListingQuery {
   page?: number
-  ref?: string
+  /** One search box: REF, title or area. */
+  q?: string
   status?: ListingStatus
   dealType?: string
   hasFindings?: boolean
+  /** Listings the most recent sync added or changed. */
+  changedInLastSync?: boolean
 }
 
 export function listListings(query: ListingQuery = {}) {

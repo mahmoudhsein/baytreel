@@ -6,6 +6,7 @@ using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Listings;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Sources;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
 using BaytReel.Core.Verticals.RealEstate;
@@ -193,6 +194,7 @@ public sealed class ListingTests(ApiFixture fixture) : IAsyncLifetime
     {
         var agency = await _factory.CreateAgencyAsync();
         Guid sale, rent;
+        SyncRun lastRun;
         {
             var (scope, store, db) = await ForAgencyAsync(agency.Id);
             await using var _ = scope;
@@ -210,7 +212,11 @@ public sealed class ListingTests(ApiFixture fixture) : IAsyncLifetime
                 Id = Guid.NewGuid(), ListingId = rent, CheckCode = "title_format", Kind = FindingKind.Likely,
                 Severity = FindingSeverity.Polish, Fingerprint = "f2", CreatedAt = DateTimeOffset.UtcNow, Status = FindingStatus.Rejected,
             });
+            var now = _factory.Time.GetUtcNow();
+            // An older sync, then the most recent one, which wrote both listings.
+            db.SyncRuns.Add(new SyncRun { AgencyId = agency.Id, Id = Guid.CreateVersion7(), SourceId = source.Id, StartedAt = now.AddHours(-3), FinishedAt = now.AddHours(-2), Status = SyncRunStatus.Complete });
             await db.SaveChangesAsync();
+            lastRun = new SyncRun { AgencyId = agency.Id, Id = Guid.CreateVersion7(), SourceId = source.Id, StartedAt = now.AddMinutes(-1), FinishedAt = now.AddMinutes(1), Status = SyncRunStatus.Complete };
         }
 
         var owner = await _factory.AddMemberAsync(agency);
@@ -220,6 +226,24 @@ public sealed class ListingTests(ApiFixture fixture) : IAsyncLifetime
         Assert.Equal([rent], await Ids("dealType=rent"));
         Assert.Equal([sale], await Ids("hasFindings=true"));
         Assert.Equal([rent], await Ids("hasFindings=false"));
+
+        // One search box: REF, title or area; wildcard characters are plain text.
+        Assert.Equal([rent], await Ids("q=rh19950"));
+        Assert.Equal(2, (await Ids("q=achraf")).Count);
+        Assert.Equal(2, (await Ids("q=beirut")).Count);
+        Assert.Empty(await Ids("q=zzz"));
+        Assert.Empty(await Ids("q=%25"));
+
+        // Changed in the last sync: the latest sync ended before the listings were written, so none yet.
+        Assert.Empty(await Ids("changedInLastSync=true"));
+        {
+            var (scope, _, db) = await ForAgencyAsync(agency.Id);
+            await using var _s = scope;
+            db.SyncRuns.Add(lastRun);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(2, (await Ids("changedInLastSync=true")).Count);
         var page = await owner.GetFromJsonAsync<ListingPage>("/api/listings", JsonDefaults.Options);
         Assert.Equal(1, page!.Items.Single(i => i.Id == sale).OpenFindings);
         Assert.Equal("https://cdn.example.com/1.jpg", page.Items.Single(i => i.Id == sale).PhotoUrl);
