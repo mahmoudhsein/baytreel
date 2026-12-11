@@ -192,7 +192,7 @@ describe('listings', () => {
     expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?page=1')
   })
 
-  it('shows a listing with facts, findings, history and its page on the website', async () => {
+  it('shows a listing with facts, findings and its page on the website', async () => {
     const detail: ListingDetail = {
       id: 'l1',
       vertical: 'real_estate',
@@ -229,36 +229,11 @@ describe('listings', () => {
     fetchMock
       .mockResolvedValueOnce(json(detail))
       .mockResolvedValueOnce(json([finding({ field: 'attributes.bathrooms' })]))
-      .mockResolvedValueOnce(
-        json([
-          {
-            id: 'v2',
-            changedAt: '2026-11-28T02:00:00Z',
-            actorType: 'sync',
-            actorUserId: null,
-            sourceId: 's1',
-            changedFields: ['price_amount'],
-            before: { price_amount: 1500 },
-            after: { price_amount: 1450 },
-          },
-          {
-            id: 'v1',
-            changedAt: '2026-10-30T02:00:00Z',
-            actorType: 'import',
-            actorUserId: null,
-            sourceId: 's1',
-            changedFields: [],
-            before: null,
-            after: {},
-          },
-        ]),
-      )
     const { wrapper } = await mountAt('/listings/l1', ListingView)
 
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       '/api/listings/l1',
       '/api/listings/l1/findings',
-      '/api/listings/l1/versions',
     ])
     expect(wrapper.find('[data-test=price]').text()).toBe('$1,450 / month')
     const facts = wrapper.find('[data-test=facts]').text()
@@ -267,9 +242,10 @@ describe('listings', () => {
     expect(facts).toContain('Semi furnished')
     expect(facts).toContain('BathroomsEmpty')
     expect(wrapper.find('[data-test=findings]').text()).toContain('Bathrooms is empty.')
-    const history = wrapper.find('[data-test=history]').text()
-    expect(history).toContain('Changed: Price')
-    expect(history).toContain('First seen')
+    // No history, sources, tags or hints: just the findings, and the page on the website.
+    expect(wrapper.find('[data-test=history]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=sources]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=findings]').text()).not.toMatch(/Missing|Polish|Fix|Check/)
     expect(wrapper.find('[data-test=view-on-site]').attributes('href')).toBe(
       'https://agency.example/p/1',
     )

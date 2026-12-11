@@ -470,25 +470,9 @@
     "emptyValue": "فارغ",
     "photoN": "الصورة {n}",
     "description": "الوصف",
-    "descriptionSource": "النص الأصلي كما نُشر.",
     "openFindings": "ملاحظات مفتوحة",
     "noFindings": "لا توجد ملاحظات مفتوحة.",
-    "reviewInFix": "راجِع في BaytReel Fix",
-    "findingsHint": "الفحوصات تقترح فقط. لا يتغيّر شيء في العقار قبل أن يوافق عليه شخص في BaytReel Fix.",
-    "history": {
-      "title": "السجل",
-      "firstSeen": "أوّل ظهور",
-      "status": "تغيّرت الحالة إلى {status}",
-      "changed": "تغيّر: {fields}"
-    },
-    "actors": {
-      "sync": "المزامنة",
-      "import": "استيراد ملف",
-      "staff": "الفريق",
-      "ai_draft_approved": "مسودّة موافق عليها"
-    },
-    "sources": "المصادر",
-    "lastSeen": "آخر ظهور",
+    "reviewInFix": "مراجعة",
     "viewOnWebsite": "عرض على الموقع",
     "fields": {
       "property_type": "النوع",
