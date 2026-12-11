@@ -197,7 +197,7 @@ async function refresh() {
                 t('fix.overview.confirmYes', { n: formatNumber(approvableCount, locale) })
               }}
             </button>
-            <button type="button" class="btn btn-small btn-ghost" @click="confirming = false">
+            <button type="button" class="btn-link small" @click="confirming = false">
               {{ t('admin.cancel') }}
             </button>
           </div>
@@ -210,7 +210,7 @@ async function refresh() {
           }}</span>
           <button
             type="button"
-            class="btn btn-small btn-ghost"
+            class="btn-link small"
             :disabled="bulkBusy"
             data-test="bulk-undo"
             @click="undoLastBulk"

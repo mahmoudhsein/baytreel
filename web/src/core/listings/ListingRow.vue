@@ -26,14 +26,9 @@ const { t, locale } = useI18n()
         <bdi v-if="listing.location">{{ listing.location }}</bdi>
         <template v-if="listing.location && listing.ref"> · </template>
         <bdi v-if="listing.ref" class="ref" dir="ltr">{{ listing.ref }}</bdi>
-      </span>
-      <span v-if="listing.dealType || listing.status !== 'active'" class="row wrap badges">
-        <span v-if="listing.dealType" class="badge badge-sea">{{
-          t(`listings.deal.${listing.dealType}`)
-        }}</span>
-        <span v-if="listing.status !== 'active'" class="badge badge-amber">{{
-          t(`listings.status.${listing.status}`)
-        }}</span>
+        <template v-if="listing.status !== 'active'">
+          · <span class="status">{{ t(`listings.status.${listing.status}`) }}</span>
+        </template>
       </span>
     </span>
     <span class="end">
@@ -91,9 +86,8 @@ const { t, locale } = useI18n()
   font-variant-numeric: tabular-nums;
 }
 
-.badges {
-  gap: 6px;
-  margin-block-start: 2px;
+.status {
+  color: var(--amber);
 }
 
 .end {

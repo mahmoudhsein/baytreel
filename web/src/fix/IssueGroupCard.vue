@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { IssueGroup } from '@/api/fix'
 import type { Finding } from '@/api/listings'
 import AppIcon from '@/core/components/AppIcon.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
 import {
   checkIcon,
@@ -97,8 +98,7 @@ const n = (value: number) => formatNumber(value, locale.value)
     <header class="row head">
       <span :class="['icon', action]"><AppIcon :name="icon" small /></span>
       <div class="titles">
-        <h4>{{ name }}</h4>
-        <p v-if="about" class="muted small">{{ about }}</p>
+        <h4>{{ name }} <InfoTip v-if="about" :text="about" /></h4>
       </div>
       <span class="count num" :aria-label="String(group.count)">{{ n(group.count) }}</span>
     </header>
@@ -129,7 +129,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <button
         v-if="skipped"
         type="button"
-        class="btn btn-small btn-ghost"
+        class="btn-link small"
         :data-test="`unskip-${group.checkCode}`"
         @click="emit('unskip')"
       >
@@ -138,7 +138,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <button
         v-else
         type="button"
-        class="btn btn-small btn-ghost"
+        class="btn-link small"
         :data-test="`skip-${group.checkCode}`"
         @click="emit('skip')"
       >
@@ -193,26 +193,19 @@ const n = (value: number) => formatNumber(value, locale.value)
   font-size: 16px;
 }
 
-.titles p {
-  margin: 2px 0 0;
-}
-
 .count {
   flex: none;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--line2);
-  font-size: 14px;
-  font-weight: 700;
+  color: var(--soft);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .example {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg);
+  padding-block: 10px;
+  border-block: 1px solid var(--line2);
   overflow-wrap: anywhere;
 }
 

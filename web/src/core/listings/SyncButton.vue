@@ -76,7 +76,7 @@ async function start() {
   <span v-if="auth.canReview && eligible.length > 0" class="sync" data-test="sync">
     <button
       type="button"
-      class="btn btn-small"
+      class="btn btn-small btn-primary"
       :disabled="syncing"
       :aria-busy="syncing"
       data-test="sync-start"
