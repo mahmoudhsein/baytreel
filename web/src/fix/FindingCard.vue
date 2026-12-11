@@ -25,6 +25,8 @@ const props = defineProps<{
   finding: Finding
   proposal: Proposal | null
   canDecide: boolean
+  /** The check's name, shown once between the category tag and the description (the one-by-one review). */
+  title?: string
 }>()
 
 const emit = defineEmits<{
@@ -140,7 +142,7 @@ const decidedLine = computed(() => {
   <div :class="['finding', { done: !!proposal || resolved }]" :data-test="`finding-${finding.id}`">
     <div class="row wrap head">
       <span :class="['pill', tab]" :data-test="`tab-${tab}`">{{ t(`fix.tabs.pill.${tab}`) }}</span>
-      <span v-if="field" class="muted small">{{ field }}</span>
+      <span v-if="field && !title" class="muted small">{{ field }}</span>
       <span class="spacer"></span>
       <span v-if="statusBadge" :class="['badge', statusBadge.cls]" data-test="status">
         <AppIcon v-if="statusBadge.cls" name="check" small />{{ statusBadge.text }}
@@ -152,8 +154,11 @@ const decidedLine = computed(() => {
         t('fix.review.resolved')
       }}</span>
     </div>
+    <h3 v-if="title" class="title" data-test="finding-title">{{ title }}</h3>
     <div class="row message-row">
-      <strong class="message">{{ findingMessage(finding, t, te) }}</strong>
+      <component :is="title ? 'span' : 'strong'" class="message" :class="{ plain: !!title }">{{
+        findingMessage(finding, t, te)
+      }}</component>
       <InfoTip v-if="isVerify && !isDuplicate" :text="t('fix.review.checkWhy')" />
     </div>
 
@@ -380,6 +385,16 @@ const decidedLine = computed(() => {
 
 .message {
   font-weight: 600;
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.message.plain {
+  color: var(--soft);
+  font-weight: 400;
 }
 
 .message-row {
