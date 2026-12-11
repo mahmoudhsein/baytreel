@@ -133,7 +133,7 @@ describe('listings', () => {
     // The check button is a separate chunk, loaded when the page needs it.
     await vi.waitFor(() => expect(wrapper.find('[data-test=run]').exists()).toBe(true))
     await flushPromises()
-    expect(wrapper.find('[data-test=run-start]').text()).toBe('Check listings')
+    expect(wrapper.find('[data-test=run-start]').exists()).toBe(false)
     expect(wrapper.find('[data-test=run]').text()).toContain('No check yet.')
   })
 

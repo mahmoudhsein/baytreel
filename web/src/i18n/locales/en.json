@@ -1213,7 +1213,6 @@
       }
     },
     "run": {
-      "start": "Check listings",
       "queued": "Getting the listings ready…",
       "submitted": "{n} listings are being read. The first findings are already in the list; the rest arrive within a few hours, at the latest within a day.",
       "done": "Last check {date}: {n} listings read, {raised} new findings.",

@@ -28,6 +28,8 @@ public static class FixModule
         services.AddJobHandler<CollectAiReview, CollectAiReviewHandler>(CollectAiReviewHandler.JobType, JobPriority.Bulk);
         services.AddJobHandler<VerifyFixes, VerifyFixesHandler>(VerifyFixesHandler.JobType, JobPriority.Bulk);
         services.AddScoped<ISyncFinishedListener, VerifyAfterSync>();
+        services.AddScoped<AiReviewStarter>();
+        services.AddScoped<ISyncFinishedListener, AiReviewAfterSync>();
         services.AddOptions<FixPricingOptions>().BindConfiguration(FixPricingOptions.SectionName);
         return services;
     }

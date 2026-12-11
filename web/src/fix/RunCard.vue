@@ -1,26 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getRun, startRun, type CheckRun } from '@/api/fix'
-import { errorMessageKey } from '@/api/errors'
-import AppIcon from '@/core/components/AppIcon.vue'
+import { getRun, type CheckRun } from '@/api/fix'
 import { formatDateTime, formatNumber } from '@/core/format'
-import { useAuthStore } from '@/core/stores/auth'
 
 /**
- * The one Run button (architecture §4.8), shown small on the Listings page: checks the listings already in BaytReel
- * that changed since their last check and adds what it finds to the review list. It does not read the agency's
- * website (a sync does that). Staff never choose a step; the full answer can take a few hours, and everyone sees
- * how the latest run is going.
+ * How the latest check is going, shown small on the Listings page (architecture §4.8). Nobody starts it: the rule
+ * checks and the review of changed listings run by themselves after every sync. The full answer can take a few
+ * hours, and everyone sees how the latest run is going, including why it stopped.
  */
 const emit = defineEmits<{ finished: [] }>()
 const { t, te, locale } = useI18n()
-const auth = useAuthStore()
 
 const run = ref<CheckRun | null>(null)
 const loaded = ref(false)
-const busy = ref(false)
-const errorKey = ref<string | null>(null)
 
 const running = computed(() => run.value?.status === 'queued' || run.value?.status === 'submitted')
 let timer: ReturnType<typeof setInterval> | undefined
@@ -45,18 +38,6 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => clearInterval(timer))
 
-async function start() {
-  busy.value = true
-  errorKey.value = null
-  try {
-    run.value = await startRun()
-  } catch (error) {
-    errorKey.value = errorMessageKey(error)
-  } finally {
-    busy.value = false
-  }
-}
-
 const reason = (error: string | null) =>
   t(error && te(`fix.run.reasons.${error}`) ? `fix.run.reasons.${error}` : 'fix.run.reasons.other')
 const n = (value: number) => formatNumber(value, locale.value)
@@ -64,18 +45,6 @@ const n = (value: number) => formatNumber(value, locale.value)
 
 <template>
   <div class="run" data-test="run">
-    <div v-if="auth.canReview && !running" class="row">
-      <button
-        type="button"
-        class="btn btn-small btn-primary"
-        :disabled="busy"
-        data-test="run-start"
-        @click="start"
-      >
-        <AppIcon name="sparkle" small />{{ t('fix.run.start') }}
-      </button>
-    </div>
-
     <template v-if="run">
       <p v-if="run.status === 'queued'" class="small" data-test="run-status">
         {{ t('fix.run.queued') }}
@@ -97,8 +66,6 @@ const n = (value: number) => formatNumber(value, locale.value)
       </p>
     </template>
     <p v-else-if="loaded" class="muted small">{{ t('fix.run.never') }}</p>
-
-    <p v-if="errorKey" class="error-text small" role="alert">{{ t(errorKey) }}</p>
   </div>
 </template>
 
