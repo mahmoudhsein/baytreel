@@ -517,6 +517,17 @@ describe('Fix review', () => {
     expect(link.attributes('target')).toBe('_blank')
   })
 
+  it('says so when a listing has no website address to open', async () => {
+    signIn('staff')
+    answers['GET /api/listings/l1'] = () =>
+      json(200, { ...listing, sources: [{ ...listing.sources[0], url: null }] })
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    expect(wrapper.find('[data-test=view-on-site]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=no-site-url]').text()).toContain('no website address')
+  })
+
   it('asks for a check, with no suggested value, when there is nothing to apply', async () => {
     signIn('staff')
     const cover = {

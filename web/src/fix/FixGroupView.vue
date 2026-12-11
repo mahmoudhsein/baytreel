@@ -284,6 +284,9 @@ const n = (value: number) => formatNumber(value, locale.value)
                 data-test="view-on-site"
                 ><AppIcon name="link" small />{{ t('listings.viewOnWebsite') }}</a
               >
+              <span v-else-if="listing" class="muted small" data-test="no-site-url">{{
+                t('listings.noWebsiteUrl')
+              }}</span>
             </div>
           </section>
 

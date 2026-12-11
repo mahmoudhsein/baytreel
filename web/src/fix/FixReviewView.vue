@@ -152,6 +152,9 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
             data-test="view-on-site"
             ><AppIcon name="link" small />{{ t('listings.viewOnWebsite') }}</a
           >
+          <span v-else class="muted small" data-test="no-site-url">{{
+            t('listings.noWebsiteUrl')
+          }}</span>
         </div>
       </div>
 

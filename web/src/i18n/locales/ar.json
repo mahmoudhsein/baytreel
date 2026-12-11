@@ -553,7 +553,8 @@
         "semi_furnished": "نصف مفروش",
         "unfurnished": "غير مفروش"
       }
-    }
+    },
+    "noWebsiteUrl": "لا يوجد عنوان موقع لهذا الإعلان، لذا لا توجد صفحة لفتحها."
   },
   "findings": {
     "severities": {
