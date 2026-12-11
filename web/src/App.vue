@@ -92,7 +92,6 @@ const reviewNav: NavItem = {
   labelKey: 'nav.review',
   count: 'toReview',
 }
-const overviewNav: NavItem = { name: 'fix-overview', icon: 'chart', labelKey: 'nav.overview' }
 const exportsNav: NavItem = {
   name: 'fix-exports',
   icon: 'download',
@@ -135,7 +134,7 @@ const navGroups = computed<NavGroup[]>(() => {
       id: 'fix',
       icon: 'sparkle',
       labelKey: 'nav.fix',
-      items: [listingsNav, overviewNav, reviewNav, exportsNav],
+      items: [listingsNav, reviewNav, exportsNav],
     })
   }
   if (agencyStore.has('studio')) {

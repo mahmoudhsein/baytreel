@@ -8,7 +8,6 @@ import type { Me, MemberRole } from '@/api/auth'
 import { useAuthStore } from '@/core/stores/auth'
 import FixQueueView from '../FixQueueView.vue'
 import FixOverviewView from '../FixOverviewView.vue'
-import FixSummaryView from '../FixSummaryView.vue'
 import RunCard from '../RunCard.vue'
 import FixGroupView from '../FixGroupView.vue'
 import FixReviewView from '../FixReviewView.vue'
@@ -245,7 +244,6 @@ async function mountView(component: object, path: string) {
     history: createMemoryHistory(),
     routes: [
       { path: '/fix/review', name: 'fix-queue', component: FixOverviewView },
-      { path: '/fix/overview', name: 'fix-overview', component: FixSummaryView },
       { path: '/fix/review/listings', name: 'fix-listings', component: FixQueueView },
       { path: '/fix/review/issues/:kind/:code', name: 'fix-group', component: FixGroupView },
       { path: '/fix/review/:id', name: 'fix-review', component: FixReviewView },
@@ -1062,12 +1060,12 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=agent]').exists()).toBe(false)
   })
 
-  it('opens the overview with totals and progress', async () => {
+  it('opens Review with totals, progress and recent decisions on top of the tabs', async () => {
     signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
 
-    const { wrapper } = await mountView(FixSummaryView, '/fix/overview')
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
     const totals = wrapper.find('[data-test=totals]').text()
     expect(totals).toContain('1,240')
@@ -1075,8 +1073,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=progress]').text()).toContain('128 of 500 handled')
     expect(wrapper.find('[data-test=progress]').text()).toContain('25%')
     expect(wrapper.find('[data-test=history-empty]').exists()).toBe(true)
-    // Deciding happens on Review, not here.
-    expect(wrapper.find('[data-test=tabs]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=tabs]').exists()).toBe(true)
   })
 
   it('opens Review with tabs and issue groups with an example', async () => {
@@ -1085,8 +1082,6 @@ describe('Fix review', () => {
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
-    expect(wrapper.find('[data-test=remaining]').text()).toContain('372 changes left')
-    expect(wrapper.find('[data-test=totals]').exists()).toBe(false)
     // Tabs say how sure BaytReel is, never which engine found it.
     expect(wrapper.find('[data-test=tab-sure]').text()).toContain('326 changes remaining')
     expect(wrapper.find('[data-test=tab-likely]').text()).toContain('30 changes remaining')
@@ -1216,7 +1211,7 @@ describe('Fix review', () => {
       ])
     answers['DELETE /api/fix/findings/f1/decision'] = () => json(204)
 
-    const { wrapper } = await mountView(FixSummaryView, '/fix/overview')
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
     const bulk = wrapper.find('[data-test=decision-b1]')
     expect(bulk.text()).toContain('Approved 326 at once')

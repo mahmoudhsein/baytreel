@@ -33,11 +33,6 @@ async function signOut() {
 
     <div class="card list">
       <template v-if="auth.currentAgency && agencyStore.has('fix')">
-        <RouterLink :to="{ name: 'fix-overview' }" class="item" data-test="more-fix-overview">
-          <AppIcon name="chart" /><span class="spacer"
-            >{{ t('nav.fix') }} · {{ t('nav.overview') }}</span
-          >
-        </RouterLink>
         <RouterLink :to="{ name: 'fix-exports' }" class="item" data-test="more-fix-exports">
           <AppIcon name="download" /><span class="spacer"
             >{{ t('nav.fix') }} · {{ t('nav.exports') }}</span

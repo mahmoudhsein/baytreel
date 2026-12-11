@@ -69,7 +69,6 @@ async function mountWith(component: object, props: object = {}) {
     history: createMemoryHistory(),
     routes: [
       { path: '/fix/review', name: 'fix-queue', component: { template: '<p />' } },
-      { path: '/fix/overview', name: 'fix-overview', component: { template: '<p />' } },
       { path: '/fix/live', name: 'fix-live', component: FixLiveView },
       { path: '/fix/report', name: 'fix-report', component: FixReportView },
       { path: '/listings/:id', name: 'listing', component: { template: '<p />' } },
