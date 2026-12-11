@@ -1,4 +1,5 @@
-import '@fontsource-variable/readex-pro'
+import '@fontsource-variable/plus-jakarta-sans'
+import '@fontsource-variable/cairo'
 import './assets/main.css'
 
 import { createApp } from 'vue'

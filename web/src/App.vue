@@ -397,7 +397,6 @@ async function signOut() {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  border-block-end: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(6px);
 }
@@ -432,6 +431,8 @@ async function signOut() {
   padding: 6px 4px calc(10px + env(safe-area-inset-bottom, 0px));
   border-block-start: 1px solid var(--line);
   background: var(--card);
+  border-start-start-radius: 22px;
+  border-start-end-radius: 22px;
 }
 
 .tabbar a {
@@ -492,6 +493,7 @@ async function signOut() {
   border-radius: var(--radius-sm);
   color: var(--ink);
   font-size: 15px;
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -499,7 +501,8 @@ async function signOut() {
   margin-inline-start: auto;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--line2);
+  background: var(--navy-hover);
+  color: #fff;
   font-size: 12px;
   font-weight: 700;
 }
@@ -510,7 +513,8 @@ async function signOut() {
 
 .nav a:hover,
 .group-head:hover {
-  background: var(--bg);
+  background: var(--navy-hover);
+  color: #fff;
 }
 
 .group-head {
@@ -530,8 +534,8 @@ async function signOut() {
 }
 
 .group-head.on {
-  background: var(--sea-tint);
-  color: var(--sea);
+  background: var(--navy-hover);
+  color: #fff;
   font-weight: 600;
 }
 
@@ -564,15 +568,28 @@ async function signOut() {
 }
 
 .nav a.on {
-  background: var(--sea-tint);
-  color: var(--sea);
+  background: var(--sea-strong);
+  color: var(--on-sea);
   font-weight: 600;
+}
+
+.nav a.on .count {
+  background: #ffffff33;
+}
+
+.nav a:focus-visible,
+.group-head:focus-visible {
+  outline: 2px solid #4fd1a8;
+  outline-offset: 1px;
 }
 
 .nav-heading {
   margin: 12px 10px 0;
-  color: var(--soft);
-  font-size: 12px;
+  color: #7f93ad;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .me {
@@ -595,8 +612,8 @@ async function signOut() {
   inline-size: 32px;
   block-size: 32px;
   border-radius: 50%;
-  background: var(--sea-tint);
-  color: var(--sea);
+  background: var(--navy-hover);
+  color: #fff;
   font-size: 13px;
   font-weight: 600;
 }
@@ -647,9 +664,26 @@ async function signOut() {
     gap: 12px;
     block-size: 100vh;
     overflow: auto;
-    padding: 14px 12px;
-    border-inline-end: 1px solid var(--line);
-    background: var(--card);
+    padding: 22px 14px;
+    border-start-end-radius: 26px;
+    border-end-end-radius: 26px;
+    background: var(--navy);
+    color: var(--navy-soft);
+    /* The menu is dark in both themes: the shared tokens are re-pointed for what sits inside it. */
+    --ink: #e6edf6;
+    --soft: var(--navy-soft);
+    --line: #243652;
+    --card: var(--navy-hover);
+    --bg: var(--navy-hover);
+    --sea: #4fd1a8;
+  }
+
+  .side :deep(.brand) {
+    color: #fff;
+  }
+
+  .side :deep(.brand-mark) {
+    border-radius: 10px;
   }
 
   .tabbar,
