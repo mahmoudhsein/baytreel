@@ -389,7 +389,6 @@ export interface FixReport {
   examples: ReportExample[]
 }
 
-export const getReport = () => getJson<FixReport>('/api/fix/report')
 
 /** A team comment on a listing under review; canDelete when the reader wrote it or manages the agency. */
 export interface ListingComment {

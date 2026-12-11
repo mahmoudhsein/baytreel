@@ -1110,43 +1110,6 @@
       "first100": "Showing the first 100.",
       "anyValue": "A new value, filled in by the agency"
     },
-    "report": {
-      "title": "Cleanup report",
-      "print": "Print or save as PDF",
-      "headline": "Your catalogue cleanup",
-      "generated": "Report of {when}",
-      "lastExport": "last export {when}",
-      "tiles": {
-        "checked": "Listings checked",
-        "found": "Issues found",
-        "fixed": "Fixed",
-        "kept": "Kept as they were",
-        "exported": "Sent in exports",
-        "live": "Live on the website"
-      },
-      "sentence": "The checks flagged {listings} listings. Your team fixed {fixed} issues, and {live} of those fixes already show on the website.",
-      "removals": "1 duplicate listing is to be taken down. | {n} duplicate listings are to be taken down.",
-      "byCheck": "By check",
-      "nothing": "No issues found yet.",
-      "columns": {
-        "check": "Check",
-        "found": "Found",
-        "fixed": "Fixed",
-        "kept": "Kept",
-        "exported": "Exported",
-        "live": "Live"
-      },
-      "examples": "Before and after",
-      "before": "Before",
-      "after": "After",
-      "liveBadge": "Live",
-      "footnote": "BaytReel never changes the website itself. \"Live\" means the last sync read the approved value on the site.",
-      "openLeft": "1 issue still waits for a decision. | {n} issues still wait for a decision.",
-      "open": "Cleanup report",
-      "closedOn": "Closed on {when}",
-      "showToday": "See today's numbers",
-      "showClosing": "See the report as it was at closing"
-    },
     "comments": {
       "title": "Comments",
       "none": "No comments yet. Leave a note for the team, for example what the owner said.",
@@ -1193,7 +1156,6 @@
       "price": "Agreed price {price}",
       "agreedOn": "Agreed on {date}",
       "closedOn": "Closed on {date}",
-      "closingReport": "Closing report",
       "status": {
         "agreed": "In progress",
         "closed": "Closed",

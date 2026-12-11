@@ -249,7 +249,6 @@ async function mountView(component: object, path: string) {
       { path: '/fix/review/:id', name: 'fix-review', component: FixReviewView },
       { path: '/fix/exports', name: 'fix-exports', component: FixExportsView },
       { path: '/fix/duplicates', name: 'fix-duplicates', component: FixDuplicatesView },
-      { path: '/fix/report', name: 'fix-report', component: { template: '<p />' } },
       { path: '/fix/live', name: 'fix-live', component: { template: '<p />' } },
       { path: '/listings/:id', name: 'listing', component: { template: '<p />' } },
     ],

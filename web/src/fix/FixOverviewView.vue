@@ -26,6 +26,7 @@ const fixCounts = useFixCountsStore()
 const overview = ref<FixOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
+const history = ref<InstanceType<typeof FixHistory> | null>(null)
 
 async function load() {
   errorKey.value = null
@@ -118,7 +119,7 @@ async function undoLastBulk() {
 }
 
 async function refresh() {
-  await load()
+  await Promise.all([load(), history.value?.reload()])
 }
 </script>
 
@@ -129,119 +130,127 @@ async function refresh() {
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-else-if="loading" class="muted">{{ t('admin.loading') }}</p>
 
-    <div v-if="overview" class="stack">
-      <div class="tabs" role="tablist" data-test="tabs">
-        <button
-          v-for="(name, i) in tabs"
-          :key="name"
-          type="button"
-          role="tab"
-          :aria-selected="tab === name"
-          :class="['tab', { active: tab === name }]"
-          :data-test="`tab-${name}`"
-          @click="chosen = name"
-        >
-          <AppIcon :name="name === 'sure' ? 'check' : name === 'likely' ? 'sparkle' : 'search'" />
-          <span class="tab-text">
-            <strong>{{ i + 1 }}. {{ t(`fix.tabs.${name}`) }}</strong>
-            <span class="muted small">{{
-              t('fix.tabs.remaining', { n: formatNumber(remaining(name), locale) }, remaining(name))
-            }}</span>
-          </span>
-        </button>
-      </div>
-
-      <div class="row tab-head">
-        <h3>{{ t(`fix.tabs.${tab}`) }}</h3>
-        <InfoTip :text="t(`fix.tabs.${tab}About`)" data-test="tab-about" />
-        <span class="muted small">{{
-          t('fix.overview.groups', { n: formatNumber(shown.length, locale) }, shown.length)
-        }}</span>
-        <span class="spacer"></span>
-        <button
-          v-if="tab === 'sure' && auth.canReview && approvableCount > 0 && !confirming"
-          type="button"
-          class="btn btn-small"
-          :disabled="bulkBusy"
-          data-test="approve-all-sure"
-          @click="confirming = true"
-        >
-          <AppIcon name="check" small />{{ t('fix.overview.approveAllSure') }}
-        </button>
-      </div>
-
-      <div v-if="confirming" class="confirm" role="group" data-test="confirm">
-        <p class="small">
-          {{
-            t('fix.overview.confirmSure', {
-              n: formatNumber(approvableCount, locale),
-              groups: formatNumber(approvable.length, locale),
-            })
-          }}
-        </p>
-        <div class="row wrap actions">
+    <div v-if="overview" class="layout">
+      <div class="stack">
+        <div class="tabs" role="tablist" data-test="tabs">
           <button
+            v-for="(name, i) in tabs"
+            :key="name"
             type="button"
-            class="btn btn-small btn-ok"
-            :disabled="bulkBusy"
-            data-test="confirm-yes"
-            @click="approveAllSure"
+            role="tab"
+            :aria-selected="tab === name"
+            :class="['tab', { active: tab === name }]"
+            :data-test="`tab-${name}`"
+            @click="chosen = name"
           >
-            <AppIcon name="check" small />{{
-              t('fix.overview.confirmYes', { n: formatNumber(approvableCount, locale) })
-            }}
-          </button>
-          <button type="button" class="btn btn-small btn-ghost" @click="confirming = false">
-            {{ t('admin.cancel') }}
+            <AppIcon :name="name === 'sure' ? 'check' : name === 'likely' ? 'sparkle' : 'search'" />
+            <span class="tab-text">
+              <strong>{{ i + 1 }}. {{ t(`fix.tabs.${name}`) }}</strong>
+              <span class="muted small">{{
+                t(
+                  'fix.tabs.remaining',
+                  { n: formatNumber(remaining(name), locale) },
+                  remaining(name),
+                )
+              }}</span>
+            </span>
           </button>
         </div>
-      </div>
 
-      <div v-if="lastBatches.length > 0" class="banner banner-ok" data-test="bulk-done">
-        <AppIcon name="check" />
-        <span class="spacer">{{
-          t('fix.overview.bulkDone', { n: formatNumber(lastApproved, locale) })
-        }}</span>
-        <button
-          type="button"
-          class="btn btn-small btn-ghost"
-          :disabled="bulkBusy"
-          data-test="bulk-undo"
-          @click="undoLastBulk"
-        >
-          {{ t('fix.queue.bulk.undo') }}
-        </button>
-      </div>
-      <p v-if="bulkError" class="banner banner-bad" role="alert">{{ t(bulkError) }}</p>
+        <div class="row tab-head">
+          <h3>{{ t(`fix.tabs.${tab}`) }}</h3>
+          <InfoTip :text="t(`fix.tabs.${tab}About`)" data-test="tab-about" />
+          <span class="muted small">{{
+            t('fix.overview.groups', { n: formatNumber(shown.length, locale) }, shown.length)
+          }}</span>
+          <span class="spacer"></span>
+          <button
+            v-if="tab === 'sure' && auth.canReview && approvableCount > 0 && !confirming"
+            type="button"
+            class="btn btn-small"
+            :disabled="bulkBusy"
+            data-test="approve-all-sure"
+            @click="confirming = true"
+          >
+            <AppIcon name="check" small />{{ t('fix.overview.approveAllSure') }}
+          </button>
+        </div>
 
-      <EmptyState
-        v-if="shown.length === 0"
-        class="card"
-        icon="check"
-        :text="overview.totals.openChanges === 0 ? t('fix.overview.allDone') : t('fix.tabs.empty')"
-        data-test="empty"
-      />
-      <IssueGroupCard
-        v-for="group in open"
-        :key="groupKey(group)"
-        :group="group"
-        @skip="skip(group)"
-      />
-      <template v-if="put.length > 0">
-        <h4 class="muted small skipped-head">
-          {{ t('fix.overview.skipped', { n: formatNumber(put.length, locale) }, put.length) }}
-        </h4>
+        <div v-if="confirming" class="confirm" role="group" data-test="confirm">
+          <p class="small">
+            {{
+              t('fix.overview.confirmSure', {
+                n: formatNumber(approvableCount, locale),
+                groups: formatNumber(approvable.length, locale),
+              })
+            }}
+          </p>
+          <div class="row wrap actions">
+            <button
+              type="button"
+              class="btn btn-small btn-ok"
+              :disabled="bulkBusy"
+              data-test="confirm-yes"
+              @click="approveAllSure"
+            >
+              <AppIcon name="check" small />{{
+                t('fix.overview.confirmYes', { n: formatNumber(approvableCount, locale) })
+              }}
+            </button>
+            <button type="button" class="btn btn-small btn-ghost" @click="confirming = false">
+              {{ t('admin.cancel') }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="lastBatches.length > 0" class="banner banner-ok" data-test="bulk-done">
+          <AppIcon name="check" />
+          <span class="spacer">{{
+            t('fix.overview.bulkDone', { n: formatNumber(lastApproved, locale) })
+          }}</span>
+          <button
+            type="button"
+            class="btn btn-small btn-ghost"
+            :disabled="bulkBusy"
+            data-test="bulk-undo"
+            @click="undoLastBulk"
+          >
+            {{ t('fix.queue.bulk.undo') }}
+          </button>
+        </div>
+        <p v-if="bulkError" class="banner banner-bad" role="alert">{{ t(bulkError) }}</p>
+
+        <EmptyState
+          v-if="shown.length === 0"
+          class="card"
+          icon="check"
+          :text="
+            overview.totals.openChanges === 0 ? t('fix.overview.allDone') : t('fix.tabs.empty')
+          "
+          data-test="empty"
+        />
         <IssueGroupCard
-          v-for="group in put"
+          v-for="group in open"
           :key="groupKey(group)"
           :group="group"
-          skipped
-          @unskip="unskip(group)"
+          @skip="skip(group)"
         />
-      </template>
-    </div>
+        <template v-if="put.length > 0">
+          <h4 class="muted small skipped-head">
+            {{ t('fix.overview.skipped', { n: formatNumber(put.length, locale) }, put.length) }}
+          </h4>
+          <IssueGroupCard
+            v-for="group in put"
+            :key="groupKey(group)"
+            :group="group"
+            skipped
+            @unskip="unskip(group)"
+          />
+        </template>
+      </div>
 
-    <FixHistory class="history" @changed="refresh" />
+      <FixHistory ref="history" class="history" @changed="load" />
+    </div>
   </div>
 </template>
 
@@ -250,6 +259,24 @@ async function refresh() {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .history {
+    position: sticky;
+    inset-block-start: 80px;
+  }
 }
 
 .tab-head {
