@@ -36,9 +36,8 @@ const emit = defineEmits<{
 
 const { t, te, locale } = useI18n()
 
-const mode = ref<'idle' | 'edit' | 'reject'>('idle')
+const mode = ref<'idle' | 'edit'>('idle')
 const value = ref('')
-const reason = ref('')
 const busy = ref(false)
 const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
@@ -84,13 +83,7 @@ function startEdit() {
   mode.value = 'edit'
 }
 
-function startReject() {
-  reason.value = ''
-  fieldErrors.value = {}
-  mode.value = 'reject'
-}
-
-async function send(action: DecisionAction, extra: { value?: string; reason?: string } = {}) {
+async function send(action: DecisionAction, extra: { value?: string } = {}) {
   busy.value = true
   errorKey.value = null
   fieldErrors.value = {}
@@ -236,26 +229,8 @@ const decidedLine = computed(() => {
     </div>
 
     <p v-if="proposal" class="muted small decided" data-test="decided">
-      {{ decidedLine
-      }}<template v-if="proposal.reason">
-        · “<bdi dir="auto">{{ proposal.reason }}</bdi
-        >”</template
-      >
+      {{ decidedLine }}
     </p>
-
-    <div v-if="mode === 'reject'" class="field">
-      <label :for="`reason-${finding.id}`">{{ t('fix.review.reason') }}</label>
-      <input
-        :id="`reason-${finding.id}`"
-        v-model="reason"
-        class="input"
-        maxlength="500"
-        dir="auto"
-        :aria-invalid="!!fieldErrors.reason"
-        data-test="reject-reason"
-      />
-      <span v-if="fieldErrors.reason" class="error-text">{{ t(fieldErrors.reason) }}</span>
-    </div>
 
     <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
 
@@ -295,27 +270,13 @@ const decidedLine = computed(() => {
           {{ t('admin.cancel') }}
         </button>
       </template>
-      <template v-else-if="mode === 'reject'">
-        <button
-          type="button"
-          class="btn btn-small"
-          :disabled="busy"
-          data-test="confirm-reject"
-          @click="send('reject', { reason: reason || undefined })"
-        >
-          {{ isVerify ? t('fix.review.dismiss') : t('fix.review.reject') }}
-        </button>
-        <button type="button" class="btn-link small" @click="mode = 'idle'">
-          {{ t('admin.cancel') }}
-        </button>
-      </template>
       <template v-else-if="isVerify">
         <button
           type="button"
           class="btn btn-small btn-ok"
           :disabled="busy"
           data-test="still-ok"
-          @click="send('reject', { reason: t('fix.review.stillOkReason') })"
+          @click="send('reject')"
         >
           {{ t('fix.review.stillOk') }}
         </button>
@@ -355,7 +316,7 @@ const decidedLine = computed(() => {
           class="btn-link small"
           :disabled="busy"
           data-test="reject"
-          @click="startReject"
+          @click="send('reject')"
         >
           {{ t('fix.review.reject') }}
         </button>

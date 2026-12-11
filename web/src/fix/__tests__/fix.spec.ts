@@ -383,7 +383,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=bulk]').exists()).toBe(true)
   })
 
-  it('approves a suggestion, edits another value, undoes, and dismisses a verify finding with a reason', async () => {
+  it('approves a suggestion, edits another value, undoes, and dismisses a verify finding', async () => {
     signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l1/findings?status=all'] = () =>
@@ -436,7 +436,7 @@ describe('Fix review', () => {
     const outdated = () => wrapper.find('[data-test=finding-f2]')
     await outdated().find('[data-test=still-ok]').trigger('click')
     await flushPromises()
-    expect(last()!.body).toEqual({ action: 'reject', reason: 'Checked: still correct' })
+    expect(last()!.body).toEqual({ action: 'reject' })
     expect(outdated().find('[data-test=status]').text()).toBe('Dismissed')
 
     expect(wrapper.find('[data-test=all-done]').exists()).toBe(true)
