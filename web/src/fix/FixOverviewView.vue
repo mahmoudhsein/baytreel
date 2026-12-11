@@ -5,6 +5,7 @@ import { bulkApprove, getOverview, undoBulk, type FixOverview, type IssueGroup }
 import { errorMessageKey } from '@/api/errors'
 import { reviewTab, type ReviewTab } from '@/core/listings/findings'
 import AppIcon from '@/core/components/AppIcon.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatNumber } from '@/core/format'
 import { useAuthStore } from '@/core/stores/auth'
@@ -136,8 +137,9 @@ async function refresh() {
     <EngagementCard />
     <section class="card hero" data-test="hero">
       <p class="eyebrow"><AppIcon name="sparkle" small />{{ t('fix.overview.eyebrow') }}</p>
-      <h2 class="headline">{{ t('fix.overview.headline') }}</h2>
-      <p class="muted sub">{{ t('fix.overview.sub') }}</p>
+      <h2 class="headline">
+        {{ t('fix.overview.headline') }} <InfoTip :text="t('fix.overview.sub')" data-test="sub" />
+      </h2>
 
       <dl v-if="overview" class="stats" data-test="totals">
         <div>
@@ -255,6 +257,7 @@ async function refresh() {
 
         <div class="row tab-head">
           <h3>{{ t(`fix.tabs.${tab}`) }}</h3>
+          <InfoTip :text="t(`fix.tabs.${tab}About`)" data-test="tab-about" />
           <span class="muted small">{{
             t('fix.overview.groups', { n: formatNumber(shown.length, locale) }, shown.length)
           }}</span>
@@ -270,7 +273,6 @@ async function refresh() {
             <AppIcon name="check" small />{{ t('fix.overview.approveAllSure') }}
           </button>
         </div>
-        <p class="muted small tab-about">{{ t(`fix.tabs.${tab}About`) }}</p>
 
         <div v-if="confirming" class="confirm" role="group" data-test="confirm">
           <p class="small">
@@ -379,10 +381,6 @@ async function refresh() {
   margin: 0;
   font-size: clamp(22px, 3.2vw, 30px);
   line-height: 1.2;
-}
-
-.sub {
-  margin: 0;
 }
 
 .stats {
@@ -542,10 +540,6 @@ async function refresh() {
   .tabs {
     grid-template-columns: 1fr;
   }
-}
-
-.tab-about {
-  margin: 0;
 }
 
 .skipped-head {

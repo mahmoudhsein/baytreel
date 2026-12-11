@@ -12,6 +12,7 @@ import {
 } from '@/api/listings'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatNumber, formatUsd } from '@/core/format'
 import { reviewTab } from '@/core/listings/findings'
@@ -291,10 +292,10 @@ const n = (value: number) => formatNumber(value, locale.value)
           </section>
 
           <section class="decide stack">
-            <h3 class="about-title">{{ checkName }}</h3>
-            <p v-if="te(`fix.about.${code}`)" class="muted small about">
-              {{ t(`fix.about.${code}`) }}
-            </p>
+            <h3 class="about-title">
+              {{ checkName }}
+              <InfoTip v-if="te(`fix.about.${code}`)" :text="t(`fix.about.${code}`)" />
+            </h3>
             <FindingCard
               :key="current.id"
               :finding="current"
@@ -443,10 +444,6 @@ const n = (value: number) => formatNumber(value, locale.value)
 .about-title {
   margin: 0;
   font-size: 18px;
-}
-
-.about {
-  margin: 0;
 }
 
 .listing {
