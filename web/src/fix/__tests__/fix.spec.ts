@@ -434,11 +434,9 @@ describe('Fix review', () => {
     expect(title().text()).toContain('Your edit')
 
     const outdated = () => wrapper.find('[data-test=finding-f2]')
-    await outdated().find('[data-test=reject]').trigger('click')
-    await outdated().find('[data-test=reject-reason]').setValue('Owner confirmed')
-    await outdated().find('[data-test=confirm-reject]').trigger('click')
+    await outdated().find('[data-test=still-ok]').trigger('click')
     await flushPromises()
-    expect(last()!.body).toEqual({ action: 'reject', reason: 'Owner confirmed' })
+    expect(last()!.body).toEqual({ action: 'reject', reason: 'Checked: still correct' })
     expect(outdated().find('[data-test=status]').text()).toBe('Dismissed')
 
     expect(wrapper.find('[data-test=all-done]').exists()).toBe(true)
@@ -521,7 +519,7 @@ describe('Fix review', () => {
     answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
     const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
     expect(wrapper.find('[data-test=check-hint]').text()).toContain('Someone needs to look')
-    expect(wrapper.find('[data-test=action-check]').text()).toBe('Check')
+    expect(wrapper.find('[data-test=tab-check]').text()).toBe('Needs checking')
     expect(wrapper.text()).not.toMatch(/\bAI\b|\brule\b|Likely/i)
   })
 
@@ -855,21 +853,6 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=keep-d1]').exists()).toBe(true)
   })
 
-  it('shows a Duplicates card at the top of Review only while groups are open', async () => {
-    signIn('staff')
-    answers['GET /api/fix/overview'] = () => json(200, emptyOverview)
-    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
-    answers['GET /api/fix/ai-review'] = () => json(200, { latest: null })
-    answers['GET /api/fix/duplicates'] = () =>
-      json(200, [group, { ...group, key: 'g2' }, { ...group, key: 'g3', status: 'kept' }])
-    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
-    expect(wrapper.find('[data-test=duplicates-card]').text()).toContain('2 groups to compare')
-
-    answers['GET /api/fix/duplicates'] = () => json(200, [])
-    const empty = (await mountView(FixOverviewView, '/fix/review')).wrapper
-    expect(empty.find('[data-test=duplicates-card]').exists()).toBe(false)
-  })
-
   it('steps through groups one at a time and moves on after saving', async () => {
     signIn('staff')
     const g2 = {
@@ -1053,7 +1036,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=agent]').exists()).toBe(false)
   })
 
-  it('opens the review home with totals, progress and issue groups with an example', async () => {
+  it('opens the review home with totals, progress, tabs and issue groups with an example', async () => {
     signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
@@ -1065,9 +1048,11 @@ describe('Fix review', () => {
     expect(totals).toContain('860')
     expect(wrapper.find('[data-test=progress]').text()).toContain('128 of 500 handled')
     expect(wrapper.find('[data-test=progress]').text()).toContain('25%')
-    // One list, not tabs by how sure a check is.
-    expect(wrapper.find('[role=tablist]').exists()).toBe(false)
-    expect(wrapper.text()).not.toMatch(/Sure fixes|Likely fixes|\bAI\b/)
+    // Tabs say how sure BaytReel is, never which engine found it.
+    expect(wrapper.find('[data-test=tab-sure]').text()).toContain('326 changes remaining')
+    expect(wrapper.find('[data-test=tab-likely]').text()).toContain('30 changes remaining')
+    expect(wrapper.find('[data-test=tab-check]').text()).toContain('16 changes remaining')
+    expect(wrapper.text()).not.toMatch(/\bAI\b|\brules?\b|Serious/)
 
     const card = wrapper.find('[data-test=group-confirmed-size_format]')
     expect(card.text()).toContain('Size written differently')
@@ -1078,23 +1063,52 @@ describe('Fix review', () => {
     expect(card.find('[data-test=review-size_format]').attributes('href')).toBe(
       '/fix/review/issues/confirmed/size_format',
     )
-    expect(card.find('[data-test=see-size_format]').attributes('href')).toBe(
-      '/fix/review/listings?action=fix&code=size_format',
-    )
-    // Everyone in the agency can approve all of a confirmed check.
-    expect(card.find('[data-test=approve-all-size_format]').exists()).toBe(true)
+    // The group offers two actions only, and the other tabs' groups are not on this tab.
+    expect(card.find('[data-test=see-size_format]').exists()).toBe(false)
+    expect(card.find('[data-test=skip-size_format]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(false)
     expect(wrapper.find('[data-test=history-empty]').exists()).toBe(true)
 
+    await wrapper.find('[data-test=tab-check]').trigger('click')
     const vague = wrapper.find('[data-test=group-verify-vague_location]')
     expect(vague.text()).toContain('“Other in Batroun”')
-    expect(vague.find('[data-test=action-check]').exists()).toBe(true)
-    // Small style notes sit together in one folded group.
-    expect(
-      wrapper.find('[data-test=small-notes] [data-test=group-confirmed-size_format]').exists(),
-    ).toBe(true)
+    expect(vague.find('[data-test=approve-all-vague_location]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
   })
 
-  it('approves a sure group at once for managers, sending the count and kind, and undoes', async () => {
+  it('skips a group for now and puts it back', async () => {
+    signIn('staff')
+    answers['GET /api/fix/overview'] = () => json(200, overview)
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+
+    await wrapper.find('[data-test=skip-size_format]').trigger('click')
+    expect(wrapper.find('[data-test=unskip-size_format]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Skipped for now: 1 group')
+    await wrapper.find('[data-test=unskip-size_format]').trigger('click')
+    expect(wrapper.find('[data-test=skip-size_format]').exists()).toBe(true)
+  })
+
+  it('sends a duplicate group to the side-by-side page, never to an approve-all', async () => {
+    signIn('staff')
+    const dupes = {
+      ...vagueGroup,
+      checkCode: 'near_duplicate',
+      kind: 'likely',
+      example: { ...vagueGroup.example, field: null, currentValue: null },
+    }
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups: [dupes] })
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+    // No suggested value: it sits under "Needs checking", not "Likely fixes".
+    expect(wrapper.find('[data-test=tab-check]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=review-near_duplicate]').attributes('href')).toBe(
+      '/fix/duplicates',
+    )
+    expect(wrapper.find('[data-test=review-near_duplicate]').text()).toContain('side by side')
+  })
+
+  it('approves all sure fixes at once, sending each count and kind, and undoes', async () => {
     signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
@@ -1102,7 +1116,7 @@ describe('Fix review', () => {
     answers['DELETE /api/fix/bulk/b1'] = () => json(200, { batchId: 'b1', approved: 326 })
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
-    await wrapper.find('[data-test=approve-all-size_format]').trigger('click')
+    await wrapper.find('[data-test=approve-all-sure]').trigger('click')
     expect(wrapper.find('[data-test=confirm]').text()).toContain('Each one is certain')
     await wrapper.find('[data-test=confirm-yes]').trigger('click')
     await flushPromises()
@@ -1118,16 +1132,16 @@ describe('Fix review', () => {
     expect(calls.map((c) => c.key)).toContain('DELETE /api/fix/bulk/b1')
   })
 
-  it('keeps a likely group one by one until its sample is approved', async () => {
+  it('keeps a likely group one by one: no approve-all on its tab', async () => {
     signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
-    const card = wrapper.find('[data-test=group-likely-ai_typo]')
-    expect(card.find('[data-test=approve-all-ai_typo]').exists()).toBe(false)
-    expect(card.find('[data-test=unlock-hint]').text()).toContain('Decide 12 more one by one')
-    expect(card.find('[data-test=unlock-hint]').text()).toContain('8 of 8 approved so far')
+    await wrapper.find('[data-test=tab-likely]').trigger('click')
+    expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=review-ai_typo]').exists()).toBe(true)
   })
 
   it('shows the review history and undoes a decision from it', async () => {
@@ -1209,7 +1223,7 @@ describe('Fix review', () => {
       '/fix/review/issues/confirmed/contact_in_text',
     )
 
-    expect(wrapper.find('[data-test=position]').text()).toContain('1 of 2')
+    expect(wrapper.find('[data-test=position]').text()).toBe('Review listing 1 of 2')
     const card = wrapper.find('[data-test=finding-c1]')
     expect(card.text()).toContain('phone number')
     expect(card.text()).toContain('In Description')
@@ -1222,8 +1236,8 @@ describe('Fix review', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test=finding-c2]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=position]').text()).toContain('2 of 2')
-    expect(wrapper.find('[data-test=position]').text()).toContain('1 left')
+    expect(wrapper.find('[data-test=position]').text()).toBe('Review listing 2 of 2')
+    expect(wrapper.text()).toContain('1 remaining')
     vi.useRealTimers()
   })
 })

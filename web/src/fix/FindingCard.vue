@@ -6,8 +6,13 @@ import type { Finding } from '@/api/listings'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingAction, findingMessage, isPart } from '@/core/listings/findings'
-import FindingTags from '@/core/listings/FindingTags.vue'
+import {
+  fieldLabel,
+  findingAction,
+  findingMessage,
+  isPart,
+  reviewTab,
+} from '@/core/listings/findings'
 import { displayValue, fieldEditor } from '@/core/listings/fieldValues'
 
 /**
@@ -35,6 +40,7 @@ const busy = ref(false)
 const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
+const tab = computed(() => reviewTab(props.finding))
 const isDuplicate = computed(() => props.finding.checkCode === 'near_duplicate')
 // Fix: there is a value to apply. Check: a person looks (no value is suggested).
 const isVerify = computed(() => findingAction(props.finding) === 'check')
@@ -132,8 +138,8 @@ const decidedLine = computed(() => {
 <template>
   <div :class="['finding', { done: !!proposal || resolved }]" :data-test="`finding-${finding.id}`">
     <div class="row wrap head">
-      <FindingTags :action="findingAction(finding)" :severity="finding.severity" />
-      <span v-if="field" class="muted small">· {{ field }}</span>
+      <span :class="['pill', tab]" :data-test="`tab-${tab}`">{{ t(`fix.tabs.pill.${tab}`) }}</span>
+      <span v-if="field" class="muted small">{{ field }}</span>
       <span class="spacer"></span>
       <span v-if="statusBadge" :class="['badge', statusBadge.cls]" data-test="status">
         <AppIcon v-if="statusBadge.cls" name="check" small />{{ statusBadge.text }}
@@ -153,7 +159,7 @@ const decidedLine = computed(() => {
     <div v-if="showDiff" class="diff">
       <div class="old">
         <small
-          >{{ t('fix.review.now')
+          >{{ t('fix.review.current')
           }}<template v-if="part"> · {{ t('fix.review.inField', { field }) }}</template></small
         >
         <bdi dir="auto" class="value">{{
@@ -162,7 +168,7 @@ const decidedLine = computed(() => {
       </div>
       <div class="new">
         <small>{{
-          proposal?.status === 'edited' ? t('fix.review.edited') : t('fix.review.proposed')
+          proposal?.status === 'edited' ? t('fix.review.edited') : t('fix.review.proposedChange')
         }}</small>
         <template v-if="mode === 'edit'">
           <select
@@ -286,7 +292,7 @@ const decidedLine = computed(() => {
       <template v-else-if="mode === 'reject'">
         <button
           type="button"
-          class="btn btn-small btn-danger"
+          class="btn btn-small"
           :disabled="busy"
           data-test="confirm-reject"
           @click="send('reject', { reason: reason || undefined })"
@@ -314,7 +320,11 @@ const decidedLine = computed(() => {
           data-test="follow-up"
           @click="send('approve')"
         >
-          {{ t('fix.review.needsFollowUp') }}
+          {{
+            finding.checkCode === 'duplicate_ref'
+              ? t('fix.review.newRef')
+              : t('fix.review.needsFollowUp')
+          }}
         </button>
         <button
           v-if="canEdit"
@@ -325,15 +335,6 @@ const decidedLine = computed(() => {
           @click="startEdit"
         >
           {{ t('fix.review.editField') }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-small btn-ghost"
-          :disabled="busy"
-          data-test="reject"
-          @click="startReject"
-        >
-          {{ t('fix.review.dismiss') }}
         </button>
       </template>
       <template v-else>
@@ -358,7 +359,7 @@ const decidedLine = computed(() => {
         </button>
         <button
           type="button"
-          class="btn btn-small btn-danger"
+          class="btn btn-small"
           :disabled="busy"
           data-test="reject"
           @click="startReject"
@@ -426,17 +427,35 @@ const decidedLine = computed(() => {
 }
 
 .old {
-  background: var(--line2);
-  text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--soft) 60%, transparent);
+  background: var(--coral-tint);
 }
 
-.old small {
-  text-decoration: none;
+.old .value {
+  color: var(--coral);
 }
 
 .new {
+  border-inline-start: 3px solid var(--ok);
   background: var(--ok-tint);
+}
+
+.new .value {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pill.check {
+  background: var(--line2);
+  color: var(--soft);
 }
 
 /* Lines removed from a description keep their line breaks. */
