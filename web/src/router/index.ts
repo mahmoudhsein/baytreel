@@ -46,6 +46,12 @@ const router = createRouter({
       },
     },
     {
+      path: '/fix/overview',
+      name: 'fix-overview',
+      component: () => import('@/fix/FixSummaryView.vue'),
+      meta: { requiresAuth: true, requiresAgency: true, titleKey: 'fix.nav.overview' },
+    },
+    {
       path: '/fix/review',
       name: 'fix-queue',
       component: () => import('@/fix/FixOverviewView.vue'),
@@ -103,7 +109,6 @@ const router = createRouter({
         requiresAuth: true,
         requiresAgency: true,
         titleKey: 'fix.exports.title',
-        section: 'fix-queue',
       },
     },
     {
@@ -183,7 +188,7 @@ const router = createRouter({
         requiresAuth: true,
         requiresAgency: true,
         titleKey: 'fix.live.title',
-        section: 'fix-queue',
+        section: 'fix-overview',
       },
     },
     {
@@ -194,7 +199,7 @@ const router = createRouter({
         requiresAuth: true,
         requiresAgency: true,
         titleKey: 'fix.report.title',
-        section: 'fix-queue',
+        section: 'fix-overview',
       },
     },
     {

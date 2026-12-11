@@ -1,4 +1,5 @@
 import type { Finding, FindingSeverity } from '@/api/listings'
+import type { IconName } from '@/core/components/AppIcon.vue'
 
 /** The parts of vue-i18n these helpers use, so both useI18n() and i18n.global fit. */
 export type Translate = (key: string, params?: Record<string, unknown>) => string
@@ -146,3 +147,38 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
 
 /** True when a finding changes a piece of a field (a word, some lines), not the whole field. */
 export const isPart = (finding: Pick<Finding, 'params'>) => finding.params?.part === 'true'
+
+const checkIcons: Record<string, IconName> = {
+  deal_type_price: 'swap',
+  price_per_sqm: 'tag',
+  instalment_price: 'tag',
+  price_outlier: 'tag',
+  price_vs_text: 'tag',
+  starting_price: 'tag',
+  missing_field: 'list',
+  detail_in_text: 'list',
+  ai_missing_detail: 'list',
+  title_format: 'text',
+  known_typo: 'text',
+  ai_typo: 'text',
+  type_vs_title: 'text',
+  ref_mismatch: 'copy',
+  duplicate_ref: 'copy',
+  near_duplicate: 'copy',
+  shared_cover_photo: 'image',
+  photo_label: 'image',
+  possibly_outdated: 'clock',
+  ai_rent_period: 'clock',
+  contact_in_text: 'phone',
+  size_format: 'ruler',
+  area_vs_text: 'ruler',
+  vague_location: 'pin',
+  location_vs_title: 'pin',
+  language_mismatch: 'globe',
+  counts_vs_text: 'home',
+  details_contradict: 'alert',
+  ai_mismatch: 'alert',
+}
+
+/** The icon for a group of findings, by what the check looks at; a list icon for checks we have no picture for. */
+export const checkIcon = (code: string): IconName => checkIcons[code] ?? 'list'

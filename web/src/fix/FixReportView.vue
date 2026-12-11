@@ -74,7 +74,7 @@ function print() {
 <template>
   <div class="stack report">
     <div class="row wrap no-print">
-      <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
+      <BackLink :to="{ name: 'fix-overview' }" :label="t('fix.nav.overview')" />
       <span class="spacer"></span>
       <button v-if="report" type="button" class="btn btn-small" data-test="print" @click="print">
         <AppIcon name="download" small />{{ t('fix.report.print') }}

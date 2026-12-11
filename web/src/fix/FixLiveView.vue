@@ -59,7 +59,7 @@ const approved = (field: string | null, value: string | null) =>
 
 <template>
   <div class="stack">
-    <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
+    <BackLink :to="{ name: 'fix-overview' }" :label="t('fix.nav.overview')" />
     <p class="hint">{{ t('fix.live.hint') }}</p>
 
     <LiveCard

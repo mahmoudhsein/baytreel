@@ -42,7 +42,10 @@ describe('findings as staff see them', () => {
     )
     expect(area).toBe('The text says 332 m², but the size field says 232 m².')
     const counts = findingMessage(
-      finding({ checkCode: 'counts_vs_text', params: { what: 'bathrooms', field: '7', text: '9' } }),
+      finding({
+        checkCode: 'counts_vs_text',
+        params: { what: 'bathrooms', field: '7', text: '9' },
+      }),
       t,
       te,
     )
@@ -54,5 +57,16 @@ describe('findings as staff see them', () => {
     )
     expect(type).toMatch(/house/i)
     expect(`${area} ${counts} ${type}`).not.toMatch(/\bAI\b|\brule/i)
+  })
+})
+
+describe('checkIcon', () => {
+  it('picks an icon by what the check looks at, with a list icon for unknown checks', async () => {
+    const { checkIcon } = await import('../findings')
+    expect(checkIcon('deal_type_price')).toBe('swap')
+    expect(checkIcon('price_outlier')).toBe('tag')
+    expect(checkIcon('near_duplicate')).toBe('copy')
+    expect(checkIcon('contact_in_text')).toBe('phone')
+    expect(checkIcon('something_new')).toBe('list')
   })
 })

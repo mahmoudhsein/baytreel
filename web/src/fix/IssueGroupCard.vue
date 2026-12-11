@@ -6,6 +6,7 @@ import type { Finding } from '@/api/listings'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
 import {
+  checkIcon,
   decisionChecks,
   fieldLabel,
   findingAction,
@@ -84,7 +85,7 @@ const reviewLabel = computed(() =>
       ? t('fix.overview.decideOne')
       : t('fix.overview.reviewOne'),
 )
-const icon = computed(() => (action.value === 'fix' ? 'check' : 'search'))
+const icon = computed(() => checkIcon(props.group.checkCode))
 const n = (value: number) => formatNumber(value, locale.value)
 </script>
 

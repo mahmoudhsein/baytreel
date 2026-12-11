@@ -18,13 +18,30 @@ async function mountApp(me: Me | null, path = '/') {
       { path: '/more', name: 'more', component: page },
       { path: '/listings', name: 'listings', component: page },
       {
+        path: '/fix/overview',
+        name: 'fix-overview',
+        component: page,
+        meta: { requiresAgency: true },
+      },
+      {
+        path: '/fix/exports',
+        name: 'fix-exports',
+        component: page,
+        meta: { requiresAgency: true },
+      },
+      {
         path: '/fix/review',
         name: 'fix-queue',
         component: page,
         meta: { requiresAgency: true },
       },
       { path: '/studio', name: 'studio-drafts', component: page, meta: { requiresAgency: true } },
-      { path: '/studio/social', name: 'studio-social', component: page, meta: { requiresAgency: true } },
+      {
+        path: '/studio/social',
+        name: 'studio-social',
+        component: page,
+        meta: { requiresAgency: true },
+      },
       {
         path: '/settings/profile',
         name: 'settings-profile',
@@ -196,19 +213,26 @@ describe('App shell', () => {
     expect(localStorage.getItem('baytreel.sideCollapsed')).toBe('1')
   })
 
-  it('groups Listings and Review under BaytReel Fix, opened when a child page shows', async () => {
+  it('groups Listings, Overview, Review and Exports under BaytReel Fix, with the counts,, opened when a child page shows', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>(() =>
+      vi.fn<typeof fetch>((url) =>
         Promise.resolve(
           new Response(
-            JSON.stringify({
-              id: 'a1',
-              name: 'Demo Realty',
-              slug: 'demo',
-              role: 'staff',
-              products: ['fix'],
-            }),
+            JSON.stringify(
+              String(url) === '/api/fix/overview'
+                ? {
+                    totals: { openChanges: 372 },
+                    progress: { approved: 100, edited: 8, exported: 40 },
+                  }
+                : {
+                    id: 'a1',
+                    name: 'Demo Realty',
+                    slug: 'demo',
+                    role: 'staff',
+                    products: ['fix'],
+                  },
+            ),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           ),
         ),
@@ -222,11 +246,14 @@ describe('App shell', () => {
     expect(head.attributes('aria-expanded')).toBe('false')
     expect(wrapper.find('#nav-group-fix-items').attributes('style')).toContain('display: none')
 
+    await flushPromises()
     await head.trigger('click')
     expect(head.attributes('aria-expanded')).toBe('true')
     expect(wrapper.findAll('#nav-group-fix-items a').map((a) => a.text())).toEqual([
       'Listings',
-      'Review',
+      'Overview',
+      'Review372',
+      'Exports68',
     ])
     expect(wrapper.find('[data-test=nav-settings-profile]').exists()).toBe(true)
   })
@@ -284,7 +311,10 @@ describe('App shell', () => {
 
     expect(wrapper.find('[data-test=nav-studio]').text()).toBe('BaytReel Studio')
     expect(wrapper.find('[data-test=nav-studio]').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.findAll('#nav-group-studio-items a').map((a) => a.text())).toEqual(['Drafts', 'Social'])
+    expect(wrapper.findAll('#nav-group-studio-items a').map((a) => a.text())).toEqual([
+      'Drafts',
+      'Social',
+    ])
     expect(wrapper.find('[data-test=nav-studio-drafts]').classes()).toContain('on')
     // Fix stays closed: nothing of it is showing.
     expect(wrapper.find('[data-test=nav-fix]').attributes('aria-expanded')).toBe('false')

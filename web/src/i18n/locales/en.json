@@ -122,7 +122,9 @@
     "review": "Review",
     "collapse": "Collapse menu",
     "expand": "Expand menu",
-    "social": "Social"
+    "social": "Social",
+    "overview": "Overview",
+    "exports": "Exports"
   },
   "notFound": {
     "title": "Page not found",
@@ -1242,6 +1244,9 @@
       "likelyAbout": "These are probably right. Look at each one, then fix it or keep it as it is.",
       "checkAbout": "Nothing to apply automatically. A person looks at each one and decides.",
       "empty": "Nothing here. Try another tab."
+    },
+    "nav": {
+      "overview": "Overview"
     }
   },
   "account": {
