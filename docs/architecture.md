@@ -787,7 +787,7 @@ website or CRM; the output is an export the agency applies, which the next night
    cleanup, worked out from what happened (run: a complete sync finished, the AI review being optional; review:
    nothing left to decide; export: every approved fix exported; verify: every exported fix checked
    and none waiting to go live; report: closed). The price, quote and notes never reach agency users (the API leaves them out, not just the screen); only a platform admin sees them, in the admin panel and in a support view. The
-   report page shows a closed cleanup's report as it stood, with today's numbers on request.
+   The web app no longer has a report page (removed at mahmoud's request); the API still serves the report.
 2. **Run.** A `fix_run` takes a snapshot of the agency's active listings, runs rules on all of them,
    AI review through the Batch API, near-duplicate detection, and stores findings. Progress shows in
    the web app. A run over ~8,600 listings is designed to finish overnight.
@@ -884,7 +884,7 @@ website or CRM; the output is an export the agency applies, which the next night
    the site goes back) and `verified_at`. `GET /api/fix/overview` carries the summary (web: "Live on
    the website" card on the review home); `GET /api/fix/verification?status=` lists the fixes not
    live yet (web `/fix/live`) with the listing's current value and link. The summary report is
-   `GET /api/fix/report` (web `/fix/report`, printable): totals, counts by check from found to live,
+   `GET /api/fix/report` (no web page any more): totals, counts by check from found to live,
    and one before/after example per check, live ones first. Closing the engagement (step 1) keeps a
    copy of it.
 

@@ -8,7 +8,6 @@ import { useAuthStore } from '@/core/stores/auth'
 import type { MemberRole } from '@/api/auth'
 import FixLiveView from '../FixLiveView.vue'
 import LiveCard from '../LiveCard.vue'
-import FixReportView from '../FixReportView.vue'
 import EngagementCard from '../EngagementCard.vue'
 
 function json(status: number, body: unknown = {}) {
@@ -70,7 +69,6 @@ async function mountWith(component: object, props: object = {}) {
     routes: [
       { path: '/fix/review', name: 'fix-queue', component: { template: '<p />' } },
       { path: '/fix/live', name: 'fix-live', component: FixLiveView },
-      { path: '/fix/report', name: 'fix-report', component: FixReportView },
       { path: '/listings/:id', name: 'listing', component: { template: '<p />' } },
     ],
   })
@@ -159,95 +157,6 @@ describe('Fix verification', () => {
     expect(wrapper.find('[data-test=live-card]').exists()).toBe(false)
   })
 
-  it('prints the cleanup report with counts by check and a before and after', async () => {
-    answers['/api/fix/report'] = () =>
-      json(200, {
-        generatedAt: '2026-12-07T09:00:00Z',
-        firstDecisionAt: '2026-12-01T09:00:00Z',
-        lastExportAt: '2026-12-05T10:00:00Z',
-        totals: {
-          listingsChecked: 1240,
-          listingsWithFindings: 380,
-          found: 520,
-          open: 12,
-          fixed: 430,
-          kept: 78,
-          removals: 4,
-          exported: 400,
-          live: 310,
-        },
-        checks: [
-          {
-            checkCode: 'title_format',
-            kind: 'confirmed',
-            found: 300,
-            open: 0,
-            fixed: 290,
-            kept: 10,
-            exported: 290,
-            live: 250,
-          },
-        ],
-        examples: [
-          {
-            listingRef: 'RH19950',
-            checkCode: 'title_format',
-            field: 'title',
-            before: 'APARTMENT/SALE/MAR MIKHAEL',
-            after: 'Apartment for sale in Mar Mikhael',
-            live: true,
-          },
-        ],
-      })
-    const printed = vi.fn<() => void>()
-    vi.stubGlobal('print', printed)
-
-    const wrapper = await mountWith(FixReportView)
-
-    expect(wrapper.find('[data-test=tiles]').text()).toContain('1,240')
-    expect(wrapper.find('[data-test=summary]').text()).toContain(
-      'Your team fixed 430 issues, and 310 of those fixes already show on the website.',
-    )
-    expect(wrapper.find('[data-test=summary]').text()).toContain(
-      '4 duplicate listings are to be taken down.',
-    )
-    expect(wrapper.find('[data-test=summary]').text()).toContain(
-      '12 issues still wait for a decision.',
-    )
-    const row = wrapper.find('[data-test=check-title_format]')
-    expect(row.text()).toContain('Title format')
-    expect(row.text()).toContain('290')
-    const example = wrapper.find('[data-test=example]')
-    expect(example.text()).toContain('APARTMENT/SALE/MAR MIKHAEL')
-    expect(example.text()).toContain('Apartment for sale in Mar Mikhael')
-    expect(example.text()).toContain('Live')
-
-    await wrapper.find('[data-test=print]').trigger('click')
-    expect(printed).toHaveBeenCalled()
-
-    i18n.global.locale.value = 'ar'
-    await flushPromises()
-    expect(wrapper.find('[data-test=summary]').text()).toContain('صحّح فريقك')
-  })
-
-  const report = (live: number) => ({
-    generatedAt: '2026-12-20T09:00:00Z',
-    firstDecisionAt: '2026-12-01T09:00:00Z',
-    lastExportAt: '2026-12-05T10:00:00Z',
-    totals: {
-      listingsChecked: 1240,
-      listingsWithFindings: 380,
-      found: 520,
-      open: 0,
-      fixed: 430,
-      kept: 90,
-      removals: 4,
-      exported: 430,
-      live,
-    },
-    checks: [],
-    examples: [],
-  })
   const engagement = (extra: object = {}) => ({
     id: 'e1',
     status: 'agreed',
@@ -293,27 +202,5 @@ describe('Fix verification', () => {
     answers['/api/fix/engagement'] = () => json(200, { current: null })
     const empty = await mountWith(EngagementCard)
     expect(empty.find('[data-test=engagement]').exists()).toBe(false)
-  })
-
-  it("shows a closed cleanup's report as it stood, and today's numbers on request", async () => {
-    answers['/api/fix/report'] = () => json(200, report(400))
-    answers['/api/fix/engagement'] = () =>
-      json(200, {
-        current: engagement({
-          status: 'closed',
-          closedAt: '2026-12-15T10:00:00Z',
-          closingReport: report(310),
-        }),
-      })
-    const wrapper = await mountWith(FixReportView)
-
-    expect(wrapper.find('[data-test=meta]').text()).toContain('Full cleanup · Closed on')
-    expect(wrapper.find('[data-test=tiles]').text()).toContain('310')
-    await wrapper.find('[data-test=toggle-live]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test=tiles]').text()).toContain('400')
-    expect(wrapper.find('[data-test=toggle-live]').text()).toBe(
-      'See the report as it was at closing',
-    )
   })
 })

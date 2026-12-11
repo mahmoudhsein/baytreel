@@ -3,7 +3,6 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getEngagement, type FixEngagement } from '@/api/fix'
 import { formatDateTime, formatNumber, formatUsd } from '@/core/format'
-import AppIcon from '@/core/components/AppIcon.vue'
 import EngagementStages from './EngagementStages.vue'
 
 /**
@@ -56,14 +55,6 @@ const badge: Record<FixEngagement['status'], string> = {
       <span v-else>{{
         t('fix.engagement.agreedOn', { date: formatDateTime(engagement.createdAt, locale) })
       }}</span>
-      <RouterLink
-        v-if="engagement.closingReport"
-        :to="{ name: 'fix-report' }"
-        class="report-link"
-        data-test="closing-report"
-      >
-        <AppIcon name="chart" small />{{ t('fix.engagement.closingReport') }}
-      </RouterLink>
     </p>
   </section>
 </template>
@@ -79,13 +70,5 @@ const badge: Record<FixEngagement['status'], string> = {
   gap: 4px;
   align-items: center;
   margin: 0;
-}
-
-.report-link {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  margin-inline-start: auto;
-  color: var(--sea);
 }
 </style>
