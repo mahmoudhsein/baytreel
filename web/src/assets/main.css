@@ -1,59 +1,73 @@
 /*
- * BaytReel design system (product design, Dec 2026): sand ground, deep sea blue leading, coral for
- * problems, amber for "likely", green for done; Readex Pro for Arabic and Latin. Logical CSS only, so
+ * BaytReel design system, direction C "Slate & Mint" (Dec 2026): cool slate ground, dark navy side
+ * menu, one mint accent for main actions, coral for problems, amber for "likely"; Plus Jakarta Sans
+ * for Latin and Cairo for Arabic. Logical CSS only, so
  * the Arabic layout is the English one mirrored. Phone first (390px); 820px+ adds the sidebar.
  */
 :root {
-  --bg: #f5f2ec;
+  --bg: #eef2f6;
   --card: #ffffff;
-  --ink: #15212b;
-  --soft: #5b6872;
-  --line: #e4ded3;
-  --line2: #efeae1;
-  --sea: #0c4a6e;
-  --sea-strong: #0c4a6e;
-  --sea-hover: #0a3d5b;
-  --sea-tint: #e3f0f7;
+  --ink: #0f1b2d;
+  --soft: #55657a;
+  --line: #e2e8f0;
+  --line2: #edf1f5;
+  /* Mint is the single accent. --sea keeps its old name: it is the accent for text and focus, and
+     --sea-strong fills main buttons. Both are mint tones that keep 4.5:1 against white. */
+  --sea: #0a7d62;
+  --sea-strong: #0a7d62;
+  --sea-hover: #086a53;
+  --sea-tint: #dcf4ec;
   --on-sea: #ffffff;
   --coral: #c8391a;
   --coral-tint: #fdebe5;
-  --amber: #9a6200;
-  --amber-tint: #fbf0d9;
-  --ok: #11795a;
-  --ok-tint: #dff3ea;
+  --amber: #9a5400;
+  --amber-tint: #fef0d6;
+  --ok: #0a7d62;
+  --ok-tint: #dcf4ec;
   --on-ok: #ffffff;
-  --slate: #4b5866;
-  --slate-tint: #eceff2;
+  --slate: #4b5b70;
+  --slate-tint: #e8edf3;
+  --navy: #0f1b2d;
+  --navy-hover: #1a2a42;
+  --navy-soft: #9fb0c6;
 
   --font:
-    'Readex Pro Variable', 'Readex Pro', system-ui, 'Segoe UI', Tahoma, 'Noto Sans Arabic',
-    sans-serif;
-  --radius: 12px;
-  --radius-sm: 10px;
+    'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Cairo Variable', 'Cairo', system-ui,
+    'Segoe UI', Tahoma, 'Noto Sans Arabic', sans-serif;
+  --font-ar: 'Cairo Variable', 'Cairo', 'Segoe UI', Tahoma, 'Noto Sans Arabic', sans-serif;
+  --radius: 22px;
+  --radius-sm: 14px;
+  --radius-pill: 99px;
+  --shadow-card: 0 1px 2px #0f1b2d0a, 0 4px 14px #0f1b2d08;
 
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f161c;
-    --card: #18222b;
-    --ink: #e8eef2;
-    --soft: #9fb0bc;
-    --line: #28343e;
-    --line2: #202b34;
-    --sea: #7cc4ea;
-    --sea-tint: #16303f;
-    --coral: #ff7a59;
+    --bg: #0b1320;
+    --card: #131f33;
+    --ink: #e8eef6;
+    --soft: #9fb0c6;
+    --line: #243652;
+    --line2: #1b2a42;
+    --sea: #4fd1a8;
+    --sea-tint: #12352f;
+    --coral: #ff8266;
     --coral-tint: #3a201a;
     --amber: #f2b84b;
     --amber-tint: #33280f;
-    --ok: #5fd3a6;
-    --ok-tint: #123227;
+    --ok: #4fd1a8;
+    --ok-tint: #12352f;
     --on-ok: #0b2318;
-    --slate: #b4c0ca;
-    --slate-tint: #232e37;
+    --slate: #b4c3d6;
+    --slate-tint: #1d2c45;
+    --shadow-card: none;
   }
+}
+
+[dir='rtl'] {
+  font-family: var(--font-ar);
 }
 
 *,
@@ -75,7 +89,7 @@ body {
   min-height: 100vh;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.55 var(--font);
+  font: 15px/1.55 var(--font);
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
@@ -96,17 +110,23 @@ a {
   color: var(--sea);
 }
 
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--sea);
+  outline-offset: 2px;
+}
+
 h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
 h1 {
-  font-size: 1.375rem;
+  font-size: 1.5rem;
 }
 
 h2 {
@@ -156,9 +176,10 @@ h2 {
 
 .card {
   padding: 14px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--card);
+  box-shadow: var(--shadow-card);
 }
 
 .card > h2 {
@@ -202,7 +223,7 @@ h2 {
 
 .input:focus,
 .input:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--sea) 50%, transparent);
+  outline: 3px solid color-mix(in srgb, var(--sea) 40%, transparent);
   outline-offset: 1px;
   border-color: var(--sea);
 }
@@ -255,9 +276,9 @@ textarea.input.code {
   justify-content: center;
   gap: 6px;
   min-height: 44px;
-  padding: 9px 14px;
+  padding: 9px 18px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--card);
   color: var(--ink);
   font-size: 15px;
@@ -279,6 +300,8 @@ textarea.input.code {
   border-color: var(--sea-strong);
   background: var(--sea-strong);
   color: var(--on-sea);
+  font-weight: 600;
+  box-shadow: 0 4px 12px #0a7d623a;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -326,9 +349,14 @@ textarea.input.code {
   padding: 4px 0;
   border: 0;
   background: none;
-  color: var(--sea);
+  color: var(--soft);
   font-weight: 500;
   text-decoration: none;
+}
+
+.btn-link:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
 }
 
 .btn-link:disabled {
@@ -343,7 +371,7 @@ textarea.input.code {
   inline-size: 40px;
   block-size: 40px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   background: var(--card);
   color: var(--ink);
 }
@@ -352,16 +380,18 @@ textarea.input.code {
 
 .tabs {
   display: flex;
-  gap: 2px;
+  gap: 0;
   overflow-x: auto;
-  border-block-end: 1px solid var(--line);
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--slate-tint);
   scrollbar-width: none;
 }
 
 .tab {
-  padding: 9px 12px;
+  padding: 7px 16px;
   border: 0;
-  border-block-end: 2px solid transparent;
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--soft);
   font-size: 15px;
@@ -369,9 +399,10 @@ textarea.input.code {
 }
 
 .tab[aria-selected='true'] {
-  border-block-end-color: var(--sea);
+  background: var(--card);
   color: var(--ink);
   font-weight: 600;
+  box-shadow: 0 1px 3px #0f1b2d1a;
 }
 
 /* Listing facts as small tiles; an empty fact is hatched so it stands out (product design). */
@@ -385,7 +416,7 @@ textarea.input.code {
 
 .facts > div {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--bg);
 }
 
@@ -583,7 +614,7 @@ textarea.input.code {
   flex: none;
   inline-size: 28px;
   block-size: 28px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--sea-strong);
   color: var(--on-sea);
   font-size: 14px;
@@ -669,8 +700,8 @@ textarea.input.code {
 }
 
 .chip {
-  padding: 5px 12px;
-  border: 1px solid var(--line);
+  padding: 6px 15px;
+  border: 1px solid transparent;
   border-radius: 99px;
   background: var(--card);
   color: var(--ink);
@@ -679,9 +710,9 @@ textarea.input.code {
 }
 
 .chip[aria-pressed='true'] {
-  border-color: var(--sea);
-  background: var(--sea-tint);
-  color: var(--sea);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
   font-weight: 500;
 }
 
