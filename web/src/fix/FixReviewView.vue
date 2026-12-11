@@ -6,13 +6,13 @@ import { getProposals, getQueue, type Proposal } from '@/api/fix'
 import { getListing, getListingFindings, type Finding, type ListingDetail } from '@/api/listings'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 import BackLink from '@/core/components/BackLink.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { severityOrder } from '@/core/listings/findings'
 import { factRows } from '@/core/listings/listingFacts'
 import { formatPrice } from '@/core/listings/price'
 import FindingCard from './FindingCard.vue'
-import ListingComments from './ListingComments.vue'
 import ReviewPresence from './ReviewPresence.vue'
 
 /**
@@ -110,7 +110,11 @@ const price = computed(() =>
 )
 
 const facts = computed(() =>
-  listing.value ? factRows(listing.value.attributes, listing.value.category, t, te) : [],
+  listing.value
+    ? factRows(listing.value.attributes, listing.value.category, t, te).filter(
+        (f) => !/amenit|features?$/i.test(f.name),
+      )
+    : [],
 )
 
 const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url ?? null)
@@ -163,12 +167,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
             data-test="view-on-site"
             ><AppIcon name="link" small />{{ t('listings.viewOnWebsite') }}</a
           >
-          <RouterLink
-            :to="{ name: 'listing', params: { id: listing.id } }"
-            class="btn btn-small btn-ghost"
-          >
-            {{ t('fix.review.fullListing') }}
-          </RouterLink>
         </div>
       </div>
 
@@ -181,7 +179,9 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           }}
         </p>
         <div class="row">
-          <h2 class="spacer">{{ t('fix.review.findings') }}</h2>
+          <h2>{{ t('fix.review.findings') }}</h2>
+          <InfoTip :text="t('fix.review.hint')" />
+          <span class="spacer"></span>
           <span class="muted small" data-test="open-count">{{
             t('fix.review.openCount', { n: openCount }, openCount)
           }}</span>
@@ -215,8 +215,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
             {{ t('fix.review.nextListing') }}
           </button>
         </div>
-        <p class="hint">{{ t('fix.review.hint') }}</p>
-        <ListingComments :listing-id="listing.id" />
       </div>
     </div>
   </div>

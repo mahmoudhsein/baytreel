@@ -502,6 +502,20 @@ describe('Fix review', () => {
     expect(price().find('.error-text').text()).toBe('Not supported.')
   })
 
+  it('shows the listing without amenities, comments or a full-listing link, and links to the website', async () => {
+    signIn('staff')
+    answers['GET /api/listings/l1'] = () =>
+      json(200, { ...listing, attributes: { bedrooms: 2, amenities: 'Pool, Gym' } })
+    answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [titleFinding])
+    answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
+    const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
+    expect(wrapper.find('[data-test=listing]').text()).not.toMatch(/amenities|Pool, Gym/i)
+    expect(wrapper.text()).not.toMatch(/Full listing and history|Comments/i)
+    const link = wrapper.find('[data-test=view-on-site]')
+    expect(link.attributes('href')).toBe('https://agency.example/p/1')
+    expect(link.attributes('target')).toBe('_blank')
+  })
+
   it('asks for a check, with no suggested value, when there is nothing to apply', async () => {
     signIn('staff')
     const cover = {
@@ -518,7 +532,13 @@ describe('Fix review', () => {
     answers['GET /api/listings/l1/findings?status=all'] = () => json(200, [cover])
     answers['GET /api/fix/listings/l1/proposals'] = () => json(200, [])
     const { wrapper } = await mountView(FixReviewView, '/fix/review/l1')
-    expect(wrapper.find('[data-test=check-hint]').text()).toContain('Someone needs to look')
+    // The explanation sits behind an info icon, not in the card; and there is no follow-up button.
+    expect(
+      wrapper.find('[data-test=finding-f5] [data-test=info]').attributes('aria-label'),
+    ).toContain('Someone needs to look')
+    expect(wrapper.find('[data-test=check-hint]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=follow-up]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=still-ok]').text()).toBe('Mark as OK')
     expect(wrapper.find('[data-test=tab-check]').text()).toBe('Needs checking')
     expect(wrapper.text()).not.toMatch(/\bAI\b|\brule\b|Likely/i)
   })

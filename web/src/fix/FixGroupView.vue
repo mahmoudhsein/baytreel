@@ -191,6 +191,7 @@ const price = computed(() => {
     ? `${formatNumber(l.priceAmount, locale.value)} ${l.priceCurrency}`
     : formatUsd(l.priceAmount, locale.value)
 })
+const siteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url ?? null)
 const photo = computed(() => listing.value?.photoUrls[0] ?? null)
 const photoFailed = ref(false)
 watch(photo, () => (photoFailed.value = false))
@@ -274,13 +275,15 @@ const n = (value: number) => formatNumber(value, locale.value)
                   · <bdi class="ltr">{{ price }}</bdi></template
                 >
               </span>
-              <RouterLink
-                :to="{ name: 'fix-review', params: { id: current.listingId } }"
+              <a
+                v-if="siteUrl"
+                :href="siteUrl"
                 class="btn btn-small btn-ghost"
-                data-test="open-listing"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-test="view-on-site"
+                ><AppIcon name="link" small />{{ t('listings.viewOnWebsite') }}</a
               >
-                {{ t('fix.group.listing') }}<AppIcon name="arrow" small class="arrow" flip />
-              </RouterLink>
             </div>
           </section>
 
