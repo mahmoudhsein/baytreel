@@ -114,10 +114,6 @@ const statusBadge = (status: string) =>
 
 <template>
   <div class="stack">
-    <RouterLink :to="{ name: 'fix-queue' }" class="back small">
-      <AppIcon name="back" small flip />{{ t('fix.review.backToQueue') }}
-    </RouterLink>
-
     <p v-if="loading && !overview" class="muted">{{ t('admin.loading') }}</p>
     <template v-else>
       <div class="card stack" data-test="waiting">

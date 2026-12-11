@@ -5,10 +5,12 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
 import ChangePasswordCard from '@/core/components/ChangePasswordCard.vue'
 import { useAuthStore } from '@/core/stores/auth'
+import { useAgencyStore } from '@/core/stores/agency'
 import { signOutSession } from '@/api/auth'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const agencyStore = useAgencyStore()
 const router = useRouter()
 
 async function signOut() {
@@ -30,6 +32,18 @@ async function signOut() {
     <ChangePasswordCard />
 
     <div class="card list">
+      <template v-if="auth.currentAgency && agencyStore.has('fix')">
+        <RouterLink :to="{ name: 'fix-overview' }" class="item" data-test="more-fix-overview">
+          <AppIcon name="chart" /><span class="spacer"
+            >{{ t('nav.fix') }} · {{ t('nav.overview') }}</span
+          >
+        </RouterLink>
+        <RouterLink :to="{ name: 'fix-exports' }" class="item" data-test="more-fix-exports">
+          <AppIcon name="download" /><span class="spacer"
+            >{{ t('nav.fix') }} · {{ t('nav.exports') }}</span
+          >
+        </RouterLink>
+      </template>
       <RouterLink
         v-if="auth.currentAgency"
         :to="{ name: 'settings-profile' }"

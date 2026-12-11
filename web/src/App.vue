@@ -9,19 +9,36 @@ import AgencyContext from '@/core/components/AgencyContext.vue'
 import { resolveNavigation } from '@/router/guard'
 import { useAuthStore } from '@/core/stores/auth'
 import { useAgencyStore } from '@/core/stores/agency'
+import { useFixCountsStore } from '@/core/stores/fixCounts'
 import { signOutSession } from '@/api/auth'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const agencyStore = useAgencyStore()
+const fixCounts = useFixCountsStore()
 // Products decide which areas the navigation shows; reload them when the agency changes.
 watch(
   () => (auth.isAuthenticated ? (auth.currentAgency?.id ?? null) : null),
-  (id) => void agencyStore.load(id),
+  (id) => {
+    void agencyStore.load(id)
+    fixCounts.reset()
+  },
   { immediate: true },
 )
 const route = useRoute()
 const router = useRouter()
+
+// The Fix menu numbers: read once the agency's products are known, and again after moving between Fix pages.
+watch(
+  () => [agencyStore.has('fix'), route.name] as const,
+  ([hasFix, name], previous) => {
+    if (!hasFix) return
+    const justOpened = !previous?.[0]
+    if (justOpened || (typeof name === 'string' && name.startsWith('fix-')))
+      void fixCounts.refresh()
+  },
+  { immediate: true },
+)
 
 // Leaving the agency (ending the last support view) moves off pages that need one.
 watch(
@@ -62,12 +79,26 @@ interface NavItem {
   name: string
   icon: IconName
   labelKey: string
+  /** A number shown beside the name, read from the Fix counts (shown even at 0). */
+  count?: 'toReview' | 'toExport'
 }
 
 // Product areas join this list as they're built; an agency only sees products it has.
 const homeNav: NavItem = { name: 'home', icon: 'home', labelKey: 'nav.today' }
 const listingsNav: NavItem = { name: 'listings', icon: 'list', labelKey: 'nav.listings' }
-const reviewNav: NavItem = { name: 'fix-queue', icon: 'check', labelKey: 'nav.review' }
+const reviewNav: NavItem = {
+  name: 'fix-queue',
+  icon: 'check',
+  labelKey: 'nav.review',
+  count: 'toReview',
+}
+const overviewNav: NavItem = { name: 'fix-overview', icon: 'chart', labelKey: 'nav.overview' }
+const exportsNav: NavItem = {
+  name: 'fix-exports',
+  icon: 'download',
+  labelKey: 'nav.exports',
+  count: 'toExport',
+}
 const draftsNav: NavItem = { name: 'studio-drafts', icon: 'mail', labelKey: 'nav.drafts' }
 const socialNav: NavItem = { name: 'studio-social', icon: 'image', labelKey: 'nav.social' }
 /** The agency's own pages, in menu order. */
@@ -100,10 +131,20 @@ const navGroups = computed<NavGroup[]>(() => {
   if (!auth.currentAgency) return []
   const groups: NavGroup[] = []
   if (agencyStore.has('fix')) {
-    groups.push({ id: 'fix', icon: 'sparkle', labelKey: 'nav.fix', items: [listingsNav, reviewNav] })
+    groups.push({
+      id: 'fix',
+      icon: 'sparkle',
+      labelKey: 'nav.fix',
+      items: [listingsNav, overviewNav, reviewNav, exportsNav],
+    })
   }
   if (agencyStore.has('studio')) {
-    groups.push({ id: 'studio', icon: 'image', labelKey: 'nav.studio', items: [draftsNav, socialNav] })
+    groups.push({
+      id: 'studio',
+      icon: 'image',
+      labelKey: 'nav.studio',
+      items: [draftsNav, socialNav],
+    })
   }
   return groups
 })
@@ -236,6 +277,9 @@ async function signOut() {
                 :data-test="`nav-${item.name}`"
               >
                 <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
+                <span v-if="item.count" class="count num" :data-test="`count-${item.count}`">{{
+                  fixCounts[item.count]
+                }}</span>
               </RouterLink>
             </div>
           </div>
@@ -450,6 +494,19 @@ async function signOut() {
   color: var(--ink);
   font-size: 15px;
   text-decoration: none;
+}
+
+.nav a .count {
+  margin-inline-start: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--line2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.collapsed .nav a .count {
+  display: none;
 }
 
 .nav a:hover,
