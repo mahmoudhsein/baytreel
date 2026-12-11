@@ -7,14 +7,13 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
 import { useFixCountsStore } from '@/core/stores/fixCounts'
-import RunCard from './RunCard.vue'
 import FixHistory from './FixHistory.vue'
 import LiveCard from './LiveCard.vue'
 import EngagementCard from './EngagementCard.vue'
 
 /**
  * The Fix overview: how the cleanup is going. The engagement, the catalogue at a glance, cleanup progress, the
- * Run checks card, the live check of exported fixes, and the team's recent decisions with undo. Deciding happens
+ * live check of exported fixes, and the team's recent decisions with undo. Deciding happens
  * on Review; the files for the agency are on Exports.
  */
 const { t, locale } = useI18n()
@@ -47,10 +46,6 @@ const percent = computed(() =>
     ? Math.floor((progress.value.handled / progress.value.total) * 100)
     : 0,
 )
-
-async function refresh() {
-  await Promise.all([load(), history.value?.reload()])
-}
 </script>
 
 <template>
@@ -143,8 +138,6 @@ async function refresh() {
       v-if="overview && overview.verification.exported > 0"
       :summary="overview.verification"
     />
-
-    <RunCard @finished="refresh" />
 
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-else-if="loading" class="muted">{{ t('admin.loading') }}</p>

@@ -70,11 +70,8 @@ public static class AiReviewEndpoints
     private static async Task<Results<Ok<AiReviewRunResponse>, ValidationProblem, ProblemHttpResult>> Start(
         StartAiReviewRequest? request,
         CoreDbContext core,
-        FixDbContext fix,
-        IJobQueue queue,
+        AiReviewStarter starter,
         ITenantContext tenant,
-        AuditLog audit,
-        TimeProvider time,
         CancellationToken cancellationToken)
     {
         if (request?.Limit is { } limit && limit is < 1 or > MaxLimit)
@@ -82,31 +79,11 @@ public static class AiReviewEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["limit"] = [ValidationCodes.OutOfRange] });
         }
 
-        if (await fix.AiReviewRuns.AnyAsync(r => r.Status == AiReviewStatus.Queued || r.Status == AiReviewStatus.Submitted, cancellationToken))
+        var run = await starter.StartAsync(tenant.UserId!.Value, request?.Limit, cancellationToken);
+        if (run is null)
         {
             return Problems.WithCode(StatusCodes.Status409Conflict, Running, "An AI review is already running.");
         }
-
-        var now = time.GetUtcNow();
-        var run = new AiReviewRun
-        {
-            Id = Guid.CreateVersion7(now),
-            Status = AiReviewStatus.Queued,
-            Limit = request?.Limit,
-            RequestedByUserId = tenant.UserId!.Value,
-            RequestedAt = now,
-        };
-
-        await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
-        fix.AiReviewRuns.Add(run);
-        await fix.SaveChangesAsync(cancellationToken);
-        // One Run: the rule checks and the AI review start together; staff never choose between them. The AI's answers
-        // come hours later and are kept only for fields the rules did not already raise (CollectAiReviewHandler).
-        await queue.EnqueueAsync(new CheckListings(), new EnqueueOptions { IdempotencyKey = $"fix-run-checks-{run.Id:N}" }, cancellationToken);
-        await queue.EnqueueAsync(new SubmitAiReview(run.Id), new EnqueueOptions { IdempotencyKey = $"fix-ai-review-{run.Id:N}" }, cancellationToken);
-        audit.Record(core, "fix.ai_review_started", "fix_ai_review_run", run.Id.ToString(), after: new { run.Limit });
-        await core.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
 
         var names = await ProposalEndpoints.NamesAsync(core, [run.RequestedByUserId], cancellationToken);
         return TypedResults.Ok(Response(run, names));

@@ -1,25 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getRun, startRun, type CheckRun } from '@/api/fix'
-import { errorMessageKey } from '@/api/errors'
-import AppIcon from '@/core/components/AppIcon.vue'
+import { getRun, type CheckRun } from '@/api/fix'
 import { formatDateTime, formatNumber } from '@/core/format'
-import { useAuthStore } from '@/core/stores/auth'
 
 /**
- * The one Run button (architecture §4.8): checks every listing that changed since its last run and adds what it
- * finds to the same list of findings. Staff never choose a step; the full answer can take a few hours, and
- * everyone sees how the latest run is going.
+ * How the latest check is going, shown small on the Listings page (architecture §4.8). Nobody starts it: the rule
+ * checks and the review of changed listings run by themselves after every sync. The full answer can take a few
+ * hours, and everyone sees how the latest run is going, including why it stopped.
  */
 const emit = defineEmits<{ finished: [] }>()
 const { t, te, locale } = useI18n()
-const auth = useAuthStore()
 
 const run = ref<CheckRun | null>(null)
 const loaded = ref(false)
-const busy = ref(false)
-const errorKey = ref<string | null>(null)
 
 const running = computed(() => run.value?.status === 'queued' || run.value?.status === 'submitted')
 let timer: ReturnType<typeof setInterval> | undefined
@@ -44,32 +38,13 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => clearInterval(timer))
 
-async function start() {
-  busy.value = true
-  errorKey.value = null
-  try {
-    run.value = await startRun()
-  } catch (error) {
-    errorKey.value = errorMessageKey(error)
-  } finally {
-    busy.value = false
-  }
-}
-
 const reason = (error: string | null) =>
-  t(
-    error && te(`fix.run.reasons.${error}`)
-      ? `fix.run.reasons.${error}`
-      : 'fix.run.reasons.other',
-  )
+  t(error && te(`fix.run.reasons.${error}`) ? `fix.run.reasons.${error}` : 'fix.run.reasons.other')
 const n = (value: number) => formatNumber(value, locale.value)
 </script>
 
 <template>
-  <div class="card stack run" data-test="run">
-    <h2><AppIcon name="sparkle" />{{ t('fix.run.title') }}</h2>
-    <p class="muted small">{{ t('fix.run.body') }}</p>
-
+  <div class="run" data-test="run">
     <template v-if="run">
       <p v-if="run.status === 'queued'" class="small" data-test="run-status">
         {{ t('fix.run.queued') }}
@@ -80,49 +55,29 @@ const n = (value: number) => formatNumber(value, locale.value)
       <p v-else-if="run.status === 'failed'" class="small error-text" data-test="run-status">
         {{ t('fix.run.failed', { reason: reason(run.error) }) }}
       </p>
-      <template v-else>
-        <p class="small" data-test="run-status">
-          {{
-            t('fix.run.done', {
-              date: formatDateTime(run.completedAt, locale),
-              n: n(run.listings),
-              raised: n(run.raised),
-            })
-          }}
-        </p>
-        <p v-if="run.unchanged" class="muted small">
-          {{ t('fix.run.unchanged', { n: n(run.unchanged) }) }}
-        </p>
-        <p v-if="run.failed" class="muted small">
-          {{ t('fix.run.noAnswer', { n: n(run.failed) }) }}
-        </p>
-      </template>
+      <p v-else class="small muted" data-test="run-status">
+        {{
+          t('fix.run.done', {
+            date: formatDateTime(run.completedAt, locale),
+            n: n(run.listings),
+            raised: n(run.raised),
+          })
+        }}
+      </p>
     </template>
     <p v-else-if="loaded" class="muted small">{{ t('fix.run.never') }}</p>
-
-    <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
-    <div v-if="auth.canReview && !running" class="row wrap start">
-      <button
-        type="button"
-        class="btn btn-small btn-primary"
-        :disabled="busy"
-        data-test="run-start"
-        @click="start"
-      >
-        {{ t('fix.run.start') }}
-      </button>
-    </div>
   </div>
 </template>
 
 <style scoped>
-.run h2 {
+.run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.run p {
   margin: 0;
 }
-
-.start {
-  align-items: end;
-  gap: 10px;
-}
-
 </style>

@@ -329,4 +329,31 @@ public sealed class AiReviewTests(ApiFixture fixture)
         Assert.Empty(fixOutdated!.Items);
         await (await agency.Owner.GetAsync("/api/fix/queue?action=sure")).AssertValidationErrorAsync("action", ValidationCodes.Unsupported);
     }
+
+    [Fact]
+    public async Task AfterASync_AnAgencyWithFixGetsOneAutomaticReviewBehindTheRuleChecks_AndOthersGetNone()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var without = await _factory.CreateAgencyAsync();
+
+        async Task<List<AiReviewRun>> SyncFinishedAsync(Guid agencyId) => await InAgencyAsync(agencyId, async services =>
+        {
+            foreach (var listener in services.GetServices<ISyncFinishedListener>().OfType<AiReviewAfterSync>())
+            {
+                await listener.OnSyncFinishedAsync(new SyncRun { Id = Guid.CreateVersion7(), AgencyId = agencyId }, default);
+            }
+
+            return await services.GetRequiredService<BaytReel.Fix.Data.FixDbContext>().AiReviewRuns.AsNoTracking().ToListAsync();
+        });
+
+        var runs = await SyncFinishedAsync(agency.Id);
+        var run = Assert.Single(runs);
+        Assert.Equal(AiReviewStatus.Queued, run.Status);
+        Assert.Equal(Guid.Empty, run.RequestedByUserId);
+
+        // A second sync while the review is still waiting does not start another.
+        Assert.Single(await SyncFinishedAsync(agency.Id));
+
+        Assert.Empty(await SyncFinishedAsync(without.Id));
+    }
 }
