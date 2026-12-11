@@ -2,22 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import {
-  getListing,
-  getListingFindings,
-  getListingVersions,
-  type Finding,
-  type ListingDetail,
-  type ListingVersion,
-} from '@/api/listings'
+import { getListing, getListingFindings, type Finding, type ListingDetail } from '@/api/listings'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import BackLink from '@/core/components/BackLink.vue'
 import { factRows } from './listingFacts'
 import { displayValue } from './fieldValues'
-import { formatDateTime } from '@/core/format'
-import { fieldLabel, findingAction, findingMessage } from './findings'
-import FindingTags from './FindingTags.vue'
+import { findingMessage } from './findings'
 import ListingThumb from './ListingThumb.vue'
 import { useAgencyStore } from '@/core/stores/agency'
 import { formatPrice } from './price'
@@ -29,7 +20,6 @@ const MAX_PHOTOS = 6
 
 const listing = ref<ListingDetail | null>(null)
 const findings = ref<Finding[]>([])
-const versions = ref<ListingVersion[]>([])
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 
@@ -37,11 +27,7 @@ async function load(id: string) {
   loading.value = true
   errorKey.value = null
   try {
-    ;[listing.value, findings.value, versions.value] = await Promise.all([
-      getListing(id),
-      getListingFindings(id),
-      getListingVersions(id),
-    ])
+    ;[listing.value, findings.value] = await Promise.all([getListing(id), getListingFindings(id)])
   } catch (error) {
     listing.value = null
     errorKey.value = errorMessageKey(error)
@@ -75,18 +61,6 @@ const price = computed(() =>
 )
 
 const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url ?? null)
-
-function versionText(version: ListingVersion): string {
-  if (!version.before) return t('listings.history.firstSeen')
-  if (version.changedFields.length === 1 && version.changedFields[0] === 'status') {
-    const status = String(version.after.status ?? '')
-    return t('listings.history.status', {
-      status: te(`listings.status.${status}`) ? t(`listings.status.${status}`) : status,
-    })
-  }
-  const fields = version.changedFields.map((f) => fieldLabel(f, t, te))
-  return t('listings.history.changed', { fields: fields.join(t('findings.listSeparator')) })
-}
 </script>
 
 <template>
@@ -136,7 +110,6 @@ function versionText(version: ListingVersion): string {
         <div v-if="listing.description" class="card">
           <h2>{{ t('listings.description') }}</h2>
           <p class="description" dir="auto">{{ listing.description }}</p>
-          <p class="hint">{{ t('listings.descriptionSource') }}</p>
         </div>
       </div>
 
@@ -152,7 +125,6 @@ function versionText(version: ListingVersion): string {
           <ul v-else class="plain-list">
             <li v-for="finding in findings" :key="finding.id" class="finding">
               <span>{{ findingMessage(finding, t, te) }}</span>
-              <FindingTags :action="findingAction(finding)" :severity="finding.severity" />
               <span v-if="finding.suggestedValue" class="small suggestion">
                 {{ t('findings.suggested') }}:
                 <bdi dir="auto">{{
@@ -168,42 +140,17 @@ function versionText(version: ListingVersion): string {
             data-test="review-in-fix"
             >{{ t('listings.reviewInFix') }}</RouterLink
           >
-          <p class="hint">{{ t('listings.findingsHint') }}</p>
         </div>
 
-        <div class="card" data-test="history">
-          <h2><AppIcon name="clock" />{{ t('listings.history.title') }}</h2>
-          <ol class="plain-list timeline">
-            <li v-for="version in versions" :key="version.id">
-              <span>{{ versionText(version) }}</span>
-              <span class="muted small"
-                >{{ t(`listings.actors.${version.actorType}`) }} ·
-                {{ formatDateTime(version.changedAt, locale) }}</span
-              >
-            </li>
-          </ol>
-        </div>
-
-        <div class="card" data-test="sources">
-          <h2><AppIcon name="link" />{{ t('listings.sources') }}</h2>
-          <ul class="plain-list">
-            <li v-for="source in listing.sources" :key="source.sourceId" class="source">
-              <span>{{ source.sourceName }}</span>
-              <span class="muted small"
-                >{{ t('listings.lastSeen') }}: {{ formatDateTime(source.lastSeenAt, locale) }}</span
-              >
-            </li>
-          </ul>
-          <a
-            v-if="websiteUrl"
-            :href="websiteUrl"
-            class="btn btn-small btn-block view-site"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-test="view-on-site"
-            ><AppIcon name="link" small />{{ t('listings.viewOnWebsite') }}</a
-          >
-        </div>
+        <a
+          v-if="websiteUrl"
+          :href="websiteUrl"
+          class="btn btn-small btn-block"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-test="view-on-site"
+          ><AppIcon name="link" small />{{ t('listings.viewOnWebsite') }}</a
+        >
       </div>
     </div>
   </div>
@@ -277,35 +224,12 @@ function versionText(version: ListingVersion): string {
 
 .finding,
 .source,
-.timeline li {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .finding {
   padding-block-end: 10px;
   border-block-end: 1px solid var(--line2);
 }
 
-.tags {
-  gap: 6px;
-}
-
 .suggestion {
   color: var(--ok);
-}
-
-.timeline li {
-  padding-inline-start: 14px;
-  border-inline-start: 2px solid var(--line);
-}
-
-.view-site {
-  margin-block-start: 12px;
-}
-
-.hint {
-  margin-block-start: 10px;
 }
 </style>

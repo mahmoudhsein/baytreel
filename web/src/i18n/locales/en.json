@@ -470,25 +470,9 @@
     "emptyValue": "Empty",
     "photoN": "Photo {n}",
     "description": "Description",
-    "descriptionSource": "Source text, as published.",
     "openFindings": "Open findings",
     "noFindings": "No open findings.",
-    "reviewInFix": "Review in BaytReel Fix",
-    "findingsHint": "Checks only suggest. Nothing changes on the listing until a person approves it in BaytReel Fix.",
-    "history": {
-      "title": "History",
-      "firstSeen": "First seen",
-      "status": "Status changed to {status}",
-      "changed": "Changed: {fields}"
-    },
-    "actors": {
-      "sync": "Sync",
-      "import": "File import",
-      "staff": "Staff",
-      "ai_draft_approved": "Approved draft"
-    },
-    "sources": "Sources",
-    "lastSeen": "Last seen",
+    "reviewInFix": "Review",
     "viewOnWebsite": "View on the website",
     "fields": {
       "property_type": "Type",
