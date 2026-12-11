@@ -3,6 +3,7 @@ using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Sources;
 using BaytReel.Core.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -79,8 +80,10 @@ public static class ListingEndpoints
         CoreDbContext db,
         string? status,
         string? @ref,
+        string? q,
         string? dealType,
         bool? hasFindings,
+        bool? changedInLastSync,
         int page = 1,
         int pageSize = 50,
         CancellationToken cancellationToken = default)
@@ -116,6 +119,35 @@ public static class ListingEndpoints
         if (ListingStore.NormalizeRef(@ref) is { } reference)
         {
             query = query.Where(l => l.Ref != null && l.Ref.StartsWith(reference));
+        }
+
+        if (q?.Trim() is { Length: > 0 } text)
+        {
+            // One box for REF, title or area: the REF by its normal form (prefix), the words anywhere in the title or area.
+            var like = "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            var normalized = ListingStore.NormalizeRef(text);
+            query = query.Where(l =>
+                (normalized != null && l.Ref != null && l.Ref.StartsWith(normalized))
+                || (l.Title != null && EF.Functions.ILike(l.Title, like))
+                || (l.Location != null && EF.Functions.ILike(l.Location, like)));
+        }
+
+        if (changedInLastSync == true)
+        {
+            // Listings the most recent finished sync added or changed (its own versions, written while it ran).
+            var last = await db.Set<SyncRun>().AsNoTracking().Where(r => r.FinishedAt != null)
+                .OrderByDescending(r => r.StartedAt).Select(r => new { r.SourceId, r.StartedAt, r.FinishedAt }).FirstOrDefaultAsync(cancellationToken);
+            if (last is null)
+            {
+                query = query.Where(l => false);
+            }
+            else
+            {
+                var changed = db.ListingVersions
+                    .Where(v => v.SourceId == last.SourceId && v.ChangedAt >= last.StartedAt && v.ChangedAt <= last.FinishedAt)
+                    .Select(v => v.ListingId);
+                query = query.Where(l => changed.Contains(l.Id));
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(dealType))
