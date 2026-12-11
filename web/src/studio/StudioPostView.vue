@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { useRoute, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getPost, removePost, rewritePost, updatePost, type Post, type PostFormat } from '@/api/studio'
+import { getPost, rewritePost, updatePost, type Post, type PostFormat } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
-import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
 import { COVER_SIZES, renderCover, saveAs } from './coverImage'
 import { studioFeatures } from './features'
@@ -16,7 +16,6 @@ import { studioFeatures } from './features'
  */
 const { t, te, locale } = useI18n()
 const route = useRoute()
-const router = useRouter()
 const id = String(route.params.id)
 
 const post = ref<Post | null>(null)
@@ -59,6 +58,7 @@ const price = computed(() => {
   return amount ? `$${formatNumber(amount, locale.value)}` : ''
 })
 const caption = computed(() => form[textKey.value])
+const infoText = computed(() => `${t(`studio.post.format.${format.value}`)} · ${t(`studio.post.sizes.${format.value}`)}`)
 const ratio = computed(() => {
   const { width, height } = COVER_SIZES[format.value]
   return `${width} / ${height}`
@@ -138,14 +138,6 @@ async function download() {
   } finally {
     busy.value = false
   }
-}
-
-const confirmingDelete = ref(false)
-
-async function remove() {
-  const done = await run(() => removePost(id).then(() => true))
-  confirmingDelete.value = false
-  if (done) await router.push({ name: 'studio-social' })
 }
 
 const shareMessage = ref<'shared' | 'unsupported' | 'blocked' | null>(null)
@@ -231,6 +223,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     <p v-else-if="loading" class="muted">…</p>
     <div v-else-if="post" class="split">
       <div class="card stack">
+        <div class="head">
         <nav v-if="post.formats.length > 1" class="tabs" role="tablist" data-test="post-formats">
           <button
             v-for="f in post.formats"
@@ -243,7 +236,8 @@ onBeforeUnmount(() => clearTimeout(timer))
             @click="format = f"
           >{{ t(`studio.post.format.${f}`) }}</button>
         </nav>
-        <p class="muted small" data-test="post-size">{{ t(`studio.post.format.${format}`) }} · <bdi dir="ltr">{{ t(`studio.post.sizes.${format}`) }}</bdi></p>
+        <InfoTip class="tools" :text="infoText" data-test="post-info" />
+        </div>
         <div class="cover" :style="{ aspectRatio: ratio }" data-test="post-cover">
           <img v-if="coverUrl" :src="coverUrl" alt="" />
           <span v-else class="none"><AppIcon name="image" />{{ t('studio.post.noPhotos') }}</span>
@@ -301,10 +295,37 @@ onBeforeUnmount(() => clearTimeout(timer))
             <summary>{{ t('studio.draft.details') }}</summary>
             <bdi dir="ltr">{{ post.writerDetail }}</bdi>
           </details>
-          <nav class="tabs" role="tablist">
-            <button type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
-            <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
-          </nav>
+          <div class="head">
+            <nav class="tabs" role="tablist">
+              <button type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
+              <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
+            </nav>
+            <span class="tools">
+              <button
+                type="button"
+                class="icon-btn"
+                :disabled="busy"
+                :aria-label="t('studio.post.again')"
+                :title="t('studio.post.again')"
+                data-test="post-again"
+                @click="again"
+              >
+                <AppIcon name="refresh" small />
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                :class="{ done: copied }"
+                :disabled="busy || !caption"
+                :aria-label="copied ? t('studio.drafts.copied') : t('studio.post.copy')"
+                :title="copied ? t('studio.drafts.copied') : t('studio.post.copy')"
+                data-test="post-copy"
+                @click="copy"
+              >
+                <AppIcon :name="copied ? 'check' : 'copy'" small />
+              </button>
+            </span>
+          </div>
           <div class="field">
             <label for="caption">{{ format === 'instagram_story' ? t('studio.post.story') : t('studio.post.caption') }}</label>
             <textarea
@@ -318,20 +339,10 @@ onBeforeUnmount(() => clearTimeout(timer))
             ></textarea>
             <p v-if="fieldErrors[textKey]" class="error-text">{{ t(fieldErrors[textKey] ?? '') }}</p>
           </div>
-          <p class="muted small">{{ t('studio.post.hint') }}</p>
           <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
           <p v-if="saved && !errorKey" class="notice" data-test="post-saved">{{ t('studio.draft.saved') }}</p>
           <div class="actions">
-            <button type="button" class="btn" :disabled="busy" data-test="post-delete" @click="confirmingDelete = true">
-              <AppIcon name="trash" small />{{ t('studio.social.delete') }}
-            </button>
-            <button type="button" class="btn" :disabled="busy" data-test="post-again" @click="again">
-              <AppIcon name="refresh" small />{{ t('studio.post.again') }}
-            </button>
             <span class="grow"></span>
-            <button type="button" class="btn" :disabled="busy || !caption" data-test="post-copy" @click="copy">
-              <AppIcon name="copy" small />{{ copied ? t('studio.drafts.copied') : t('studio.post.copy') }}
-            </button>
             <button type="button" class="btn btn-primary" :disabled="busy" data-test="post-save" @click="save">
               {{ t('studio.draft.save') }}
             </button>
@@ -339,16 +350,6 @@ onBeforeUnmount(() => clearTimeout(timer))
         </template>
       </div>
     </div>
-    <ConfirmDialog
-      :open="confirmingDelete"
-      :title="t('studio.social.deleteTitle')"
-      :message="t('studio.social.deleteText')"
-      :confirm-label="t('studio.social.delete')"
-      :cancel-label="t('studio.social.keep')"
-      :busy="busy"
-      @confirm="remove"
-      @cancel="confirmingDelete = false"
-    />
   </section>
 </template>
 
@@ -439,6 +440,56 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 .caption {
   min-block-size: 14rem;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.head :deep(.tip) {
+  inset-inline-start: auto;
+  inset-inline-end: -4px;
+  transform: none !important;
+}
+
+.tools {
+  display: inline-flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.icon-btn:hover:not(:disabled),
+.icon-btn:focus-visible {
+  background: var(--sea-tint);
+  color: var(--sea);
+}
+
+.icon-btn.done {
+  color: var(--ok);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .caption.short {

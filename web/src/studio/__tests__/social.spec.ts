@@ -216,11 +216,11 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-format-instagram_post]').exists()).toBe(false)
     expect((wrapper.find('[data-test=post-text-instagram_story-en]').element as HTMLTextAreaElement).value).toContain('$210,000')
     expect(wrapper.find('[data-test=post-story-preview]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=post-size]').text()).toContain('1080 × 1920')
+    expect(wrapper.find('[data-test=post-info]').attributes('title')).toContain('1080 × 1920')
 
     await wrapper.find('[data-test=post-format-facebook_post]').trigger('click')
     expect((wrapper.find('[data-test=post-text-facebook_post-en]').element as HTMLTextAreaElement).value).toBe('A longer Facebook text')
-    expect(wrapper.find('[data-test=post-size]').text()).toContain('1200 × 630')
+    expect(wrapper.find('[data-test=post-info]').attributes('title')).toContain('1200 × 630')
     await wrapper.find('[data-test=post-copy]').trigger('click')
     await flushPromises()
     expect(written).toEqual(['A longer Facebook text'])
@@ -318,18 +318,16 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-p1]').exists()).toBe(false)
   })
 
-  it('goes back to the list after deleting from the post screen', async () => {
-    const calls = stub([[200, post], [204, null]])
+  it('has no delete button on the post screen, and keeps again and copy as icons at the top', async () => {
+    stub([[200, post]])
     const router = makeRouter()
     await router.push('/studio/social/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    await wrapper.find('[data-test=post-delete]').trigger('click')
-    await wrapper.find('[data-test=confirm-yes]').trigger('click')
-    await flushPromises()
-
-    expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/api/studio/posts/p1' })
-    expect(router.currentRoute.value.name).toBe('studio-social')
+    expect(wrapper.find('[data-test=post-delete]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=post-again]').classes()).toContain('icon-btn')
+    expect(wrapper.find('[data-test=post-again]').attributes('aria-label')).toBe('Write again')
+    expect(wrapper.find('[data-test=post-copy]').attributes('aria-label')).toBe('Copy caption')
   })
 })
