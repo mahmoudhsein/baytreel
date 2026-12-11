@@ -612,7 +612,6 @@
       "copy": "Copy",
       "copied": "Copied",
       "filterToReview": "To review",
-      "filterHeld": "Held",
       "filterApproved": "Approved",
       "filterExported": "Exported",
       "status": {
@@ -633,11 +632,9 @@
     },
     "note": {
       "title": "New listing",
-      "intro": "Type what the agent knows: the area, price, size, rooms, floor and anything special. Arabic, English or a mix all work.",
       "label": "Note",
       "placeholder": "e.g. badaro 2 bed 130m 4th floor, 210k, new building, parking + generator",
       "submit": "Create draft",
-      "hint": "Nothing is published. You check the draft first.",
       "photos": "Photos",
       "addPhotos": "Add photos",
       "uploading": "Uploading…",
@@ -729,8 +726,8 @@
         "facebook_post": "Facebook post"
       },
       "formatHint": {
-        "instagram_post": "A photo with a short caption and hashtags (4:5).",
-        "instagram_story": "A full-screen picture with a few words on it (9:16).",
+        "instagram_post": "A photo with a short caption and hashtags.",
+        "instagram_story": "A full-screen picture with a few words on it.",
         "facebook_post": "A photo with a longer text and few hashtags."
       },
       "delete": "Delete",
@@ -790,7 +787,6 @@
       "title": "New post",
       "for": "Making a post for",
       "choose": "What do you want to make?",
-      "chooseHint": "Pick one or more. Each one is written in English and Arabic.",
       "generate": "Generate",
       "generating": "Generating…",
       "notFound": "This listing is not ready for a post. Approve its draft first.",
