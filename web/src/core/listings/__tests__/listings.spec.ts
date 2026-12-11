@@ -164,6 +164,11 @@ describe('listings', () => {
       source('s1'),
       source('s2', { permissionOnFile: false }),
       source('s3', { kind: 'file', fileUploadedAt: null }),
+      source('s4', {
+        kind: 'file',
+        permissionOnFile: false,
+        fileUploadedAt: '2026-12-01T00:00:00Z',
+      }),
     ]
     let failWith: number | null = null
     fetchMock.mockImplementation(async (url, init) => {
@@ -184,8 +189,8 @@ describe('listings', () => {
     expect(button.text()).toBe('Sync')
     await button.trigger('click')
     await flushPromises()
-    // Only the source with permission on file, and it shows as working.
-    expect(posts).toEqual(['/api/sources/s1/sync'])
+    // A website with permission on file and a file that was uploaded; the others are left out. It shows as working.
+    expect(posts).toEqual(['/api/sources/s1/sync', '/api/sources/s4/sync'])
     expect(wrapper.find('[data-test=sync-start]').text()).toBe('Syncing…')
     expect(wrapper.find('[data-test=sync-start]').attributes('disabled')).toBeDefined()
 

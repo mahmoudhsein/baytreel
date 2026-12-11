@@ -7,8 +7,8 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import { useAuthStore } from '@/core/stores/auth'
 
 /**
- * Reads the agency's own sources again (architecture §4.5), for staff. Only a source the agency agreed to have read
- * (permission on file), that is switched on, and, for a file, has its file. The rule checks and the review of changed
+ * Reads the agency's own sources again (architecture §4.5), for staff. Only a source that is switched on and either
+ * agreed by the agency (permission on file) or a file the agency gave us. The rule checks and the review of changed
  * listings follow by themselves when a sync finishes. Shows that it is working, and why when it can't.
  */
 const emit = defineEmits<{ finished: [] }>()
@@ -20,9 +20,11 @@ const starting = ref(false)
 const errorKey = ref<string | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
 
+// A website or API source is read only with the agency's permission on file; a file source is the agency's own upload,
+// so it only needs its file.
 const eligible = computed(() =>
   sources.value.filter(
-    (s) => s.enabled && s.permissionOnFile && (s.kind !== 'file' || !!s.fileUploadedAt),
+    (s) => s.enabled && (s.kind === 'file' ? !!s.fileUploadedAt : s.permissionOnFile),
   ),
 )
 const syncing = computed(() => starting.value || eligible.value.some((s) => s.syncing))

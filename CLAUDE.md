@@ -180,8 +180,8 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   from what the AI sees (`ApiRedaction`). Tests answer API calls with `FakeWebsite.Api`.
 - Read an agency's website only with its permission: a platform admin adds a website source (by its
   address only) only for an agency that agreed, and adding it records that. Sources are read when an
-  admin presses Sync now, or when agency staff press Sync on the Listings page (only for an enabled source with
-  permission on file; a file source needs its file); no nightly schedule unless asked for. There is no reader setup in the UI:
+  admin presses Sync now, or when agency staff press Sync on the Listings page (only for an enabled source: a
+  website or API source with permission on file, or a file source that has its file); no nightly schedule unless asked for. There is no reader setup in the UI:
   when a website has no reader map, the sync first works it out with the AI (`ReaderMapDetector`:
   links from the sitemap or home page, then two sample pages with contact details redacted), and a
   map the AI made that later reads nothing is worked out again, and so is one made by an older detector
