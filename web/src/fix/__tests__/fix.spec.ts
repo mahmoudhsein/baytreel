@@ -9,6 +9,7 @@ import { useAuthStore } from '@/core/stores/auth'
 import FixQueueView from '../FixQueueView.vue'
 import FixOverviewView from '../FixOverviewView.vue'
 import FixSummaryView from '../FixSummaryView.vue'
+import RunCard from '../RunCard.vue'
 import FixGroupView from '../FixGroupView.vue'
 import FixReviewView from '../FixReviewView.vue'
 import FixExportsView from '../FixExportsView.vue'
@@ -979,14 +980,14 @@ describe('Fix review', () => {
     answers['POST /api/fix/ai-review'] = () =>
       json(200, { ...done, id: 'r2', status: 'queued', limit: 25, listings: 0, completedAt: null })
 
-    const { wrapper } = await mountView(FixSummaryView, '/fix/overview')
+    const { wrapper } = await mountView(RunCard, '/fix/overview')
 
     const card = wrapper.find('[data-test=run]')
     expect(card.find('[data-test=run-status]').text()).toContain(
       '120 listings read, 14 new findings',
     )
-    expect(card.text()).toContain('30 listings were skipped')
-    expect(card.text()).toContain('2 listings got no answer')
+    // Short: the last check and one button, no long description or skipped line.
+    expect(card.text()).not.toMatch(/skipped|no answer|One button/)
     // One button; staff never choose a step or a sample size.
     expect(card.findAll('button')).toHaveLength(1)
     expect(card.text()).not.toMatch(/\bAI\b|\brules?\b/)
@@ -1023,7 +1024,7 @@ describe('Fix review', () => {
 
     answers['GET /api/fix/overview'] = () => json(200, emptyOverview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
-    const { wrapper } = await mountView(FixSummaryView, '/fix/overview')
+    const { wrapper } = await mountView(RunCard, '/fix/overview')
 
     expect(wrapper.find('[data-test=run-status]').text()).toContain('limit is used up')
     expect(wrapper.find('[data-test=run-start]').exists()).toBe(true)

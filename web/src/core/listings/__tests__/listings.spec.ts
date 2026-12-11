@@ -7,6 +7,8 @@ import type { Finding, ListingDetail, ListingSummary } from '@/api/listings'
 import ListingsView from '../ListingsView.vue'
 import ListingView from '../ListingView.vue'
 import { findingMessage } from '../findings'
+import { useAgencyStore } from '@/core/stores/agency'
+import { useAuthStore } from '@/core/stores/auth'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -103,6 +105,36 @@ describe('listings', () => {
     await flushPromises()
     expect(router.currentRoute.value.query.page).toBe('2')
     expect(fetchMock.mock.calls[1]![0]).toBe('/api/listings?page=2')
+  })
+
+  it('shows the small check button and last check only to an agency that has Fix', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).startsWith('/api/fix/ai-review')
+        ? json({ latest: null })
+        : json({ items: [], total: 0, page: 1, pageSize: 50 }),
+    )
+    const without = await mountAt('/listings', ListingsView)
+    expect(without.wrapper.find('[data-test=run]').exists()).toBe(false)
+
+    useAgencyStore().products = ['fix']
+    useAuthStore().signIn({
+      accessToken: 't',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      me: {
+        id: 'u1',
+        email: 'person@agency.com',
+        name: 'Rana Khoury',
+        language: 'en',
+        isPlatformAdmin: false,
+        agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
+      },
+    })
+    const { wrapper } = await mountAt('/listings', ListingsView)
+    // The check button is a separate chunk, loaded when the page needs it.
+    await vi.waitFor(() => expect(wrapper.find('[data-test=run]').exists()).toBe(true))
+    await flushPromises()
+    expect(wrapper.find('[data-test=run-start]').text()).toBe('Check listings')
+    expect(wrapper.find('[data-test=run]').text()).toContain('No check yet.')
   })
 
   it('filters by chip and searches by REF from the first page', async () => {

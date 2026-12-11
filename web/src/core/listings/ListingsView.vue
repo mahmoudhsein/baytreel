@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import EmptyState from '@/core/components/EmptyState.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listListings, type ListingPage, type ListingQuery } from '@/api/listings'
 import { errorMessageKey } from '@/api/errors'
 import { formatNumber } from '@/core/format'
+import { useAgencyStore } from '@/core/stores/agency'
 import ListingRow from './ListingRow.vue'
+
+// BaytReel Fix's check button sits on this page for agencies that have Fix; others never load it.
+const CheckListings = defineAsyncComponent(() => import('@/fix/RunCard.vue'))
+const agencyStore = useAgencyStore()
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -117,6 +122,8 @@ const hasNext = computed(
       />
       <button class="btn" type="submit">{{ t('listings.search') }}</button>
     </form>
+
+    <CheckListings v-if="agencyStore.has('fix')" @finished="load" />
 
     <div class="chips" role="group" :aria-label="t('listings.filters')">
       <button

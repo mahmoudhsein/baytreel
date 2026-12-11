@@ -8,9 +8,10 @@ import { formatDateTime, formatNumber } from '@/core/format'
 import { useAuthStore } from '@/core/stores/auth'
 
 /**
- * The one Run button (architecture §4.8): checks every listing that changed since its last run and adds what it
- * finds to the same list of findings. Staff never choose a step; the full answer can take a few hours, and
- * everyone sees how the latest run is going.
+ * The one Run button (architecture §4.8), shown small on the Listings page: checks the listings already in BaytReel
+ * that changed since their last check and adds what it finds to the review list. It does not read the agency's
+ * website (a sync does that). Staff never choose a step; the full answer can take a few hours, and everyone sees
+ * how the latest run is going.
  */
 const emit = defineEmits<{ finished: [] }>()
 const { t, te, locale } = useI18n()
@@ -57,18 +58,23 @@ async function start() {
 }
 
 const reason = (error: string | null) =>
-  t(
-    error && te(`fix.run.reasons.${error}`)
-      ? `fix.run.reasons.${error}`
-      : 'fix.run.reasons.other',
-  )
+  t(error && te(`fix.run.reasons.${error}`) ? `fix.run.reasons.${error}` : 'fix.run.reasons.other')
 const n = (value: number) => formatNumber(value, locale.value)
 </script>
 
 <template>
-  <div class="card stack run" data-test="run">
-    <h2><AppIcon name="sparkle" />{{ t('fix.run.title') }}</h2>
-    <p class="muted small">{{ t('fix.run.body') }}</p>
+  <div class="run" data-test="run">
+    <div v-if="auth.canReview && !running" class="row">
+      <button
+        type="button"
+        class="btn btn-small btn-primary"
+        :disabled="busy"
+        data-test="run-start"
+        @click="start"
+      >
+        <AppIcon name="sparkle" small />{{ t('fix.run.start') }}
+      </button>
+    </div>
 
     <template v-if="run">
       <p v-if="run.status === 'queued'" class="small" data-test="run-status">
@@ -80,49 +86,31 @@ const n = (value: number) => formatNumber(value, locale.value)
       <p v-else-if="run.status === 'failed'" class="small error-text" data-test="run-status">
         {{ t('fix.run.failed', { reason: reason(run.error) }) }}
       </p>
-      <template v-else>
-        <p class="small" data-test="run-status">
-          {{
-            t('fix.run.done', {
-              date: formatDateTime(run.completedAt, locale),
-              n: n(run.listings),
-              raised: n(run.raised),
-            })
-          }}
-        </p>
-        <p v-if="run.unchanged" class="muted small">
-          {{ t('fix.run.unchanged', { n: n(run.unchanged) }) }}
-        </p>
-        <p v-if="run.failed" class="muted small">
-          {{ t('fix.run.noAnswer', { n: n(run.failed) }) }}
-        </p>
-      </template>
+      <p v-else class="small muted" data-test="run-status">
+        {{
+          t('fix.run.done', {
+            date: formatDateTime(run.completedAt, locale),
+            n: n(run.listings),
+            raised: n(run.raised),
+          })
+        }}
+      </p>
     </template>
     <p v-else-if="loaded" class="muted small">{{ t('fix.run.never') }}</p>
 
-    <p v-if="errorKey" class="error-text" role="alert">{{ t(errorKey) }}</p>
-    <div v-if="auth.canReview && !running" class="row wrap start">
-      <button
-        type="button"
-        class="btn btn-small btn-primary"
-        :disabled="busy"
-        data-test="run-start"
-        @click="start"
-      >
-        {{ t('fix.run.start') }}
-      </button>
-    </div>
+    <p v-if="errorKey" class="error-text small" role="alert">{{ t(errorKey) }}</p>
   </div>
 </template>
 
 <style scoped>
-.run h2 {
+.run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.run p {
   margin: 0;
 }
-
-.start {
-  align-items: end;
-  gap: 10px;
-}
-
 </style>
