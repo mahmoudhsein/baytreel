@@ -157,7 +157,6 @@ async function submit() {
 
 <template>
   <form class="note card" novalidate data-test="note-form" @submit.prevent="submit">
-    <p class="muted">{{ t('studio.note.intro') }}</p>
     <div class="field">
       <label for="note">{{ t('studio.note.label') }}</label>
       <textarea
@@ -219,7 +218,6 @@ async function submit() {
       <p class="hint">{{ t('studio.note.photosHint') }}</p>
     </div>
     <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
-    <p class="hint">{{ t('studio.note.hint') }}</p>
     <button type="submit" class="btn btn-primary btn-block" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
       <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
     </button>

@@ -47,7 +47,6 @@ describe('Studio drafts', () => {
     expect(wrapper.find('[data-test=drafts-inbox]').exists()).toBe(false)
     expect(wrapper.findAll('.chip').map((c) => c.text())).toEqual([
       'To review 0',
-      'Held 0',
       'Approved 0',
       'Exported 0',
     ])

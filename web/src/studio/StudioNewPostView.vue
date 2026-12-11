@@ -88,10 +88,7 @@ onMounted(async () => {
         </span>
       </div>
 
-      <div>
-        <h2>{{ t('studio.newPost.choose') }}</h2>
-        <p class="muted small">{{ t('studio.newPost.chooseHint') }}</p>
-      </div>
+      <h2>{{ t('studio.newPost.choose') }}</h2>
 
       <div class="options" role="group" :aria-label="t('studio.newPost.choose')" data-test="new-formats">
         <label
@@ -115,7 +112,7 @@ onMounted(async () => {
           </span>
           <span class="info">
             <span class="name"><AppIcon :name="shapes[f].icon" small />{{ t(`studio.post.format.${f}`) }}</span>
-            <span class="muted small">{{ t(`studio.social.formatHint.${f}`) }}</span>
+            <span class="muted small hint">{{ t(`studio.social.formatHint.${f}`) }}</span>
             <bdi class="ratio" dir="ltr">{{ shapes[f].label }}</bdi>
           </span>
         </label>
@@ -195,13 +192,13 @@ p {
 .options {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
 
 .option {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
   padding: 14px;
   border: 2px solid var(--line);
@@ -271,21 +268,36 @@ p {
 
 .info {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 3px;
+  align-items: flex-start;
+  gap: 4px;
   min-inline-size: 0;
-  padding-inline-end: 22px;
 }
 
 .name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding-inline-end: 30px;
   font-weight: 600;
+  line-height: 1.3;
+}
+
+.name :deep(svg) {
+  flex: none;
+}
+
+.hint {
+  line-height: 1.4;
 }
 
 .ratio {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sea) 10%, transparent);
+  color: var(--sea);
   font-size: 12px;
-  color: var(--soft);
+  font-weight: 600;
 }
 </style>

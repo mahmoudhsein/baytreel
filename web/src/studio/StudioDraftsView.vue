@@ -45,7 +45,6 @@ const filters = computed(() => {
   const c = overview.value?.counts
   return [
     { status: 'to_review' as const, label: 'studio.drafts.filterToReview', count: c?.toReview ?? 0 },
-    { status: 'held' as const, label: 'studio.drafts.filterHeld', count: c?.held ?? 0 },
     { status: 'approved' as const, label: 'studio.drafts.filterApproved', count: c?.approved ?? 0 },
     { status: 'exported' as const, label: 'studio.drafts.filterExported', count: c?.exported ?? 0 },
   ]
