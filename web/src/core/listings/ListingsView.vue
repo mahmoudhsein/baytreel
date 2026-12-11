@@ -8,6 +8,7 @@ import { errorMessageKey } from '@/api/errors'
 import { formatNumber } from '@/core/format'
 import { useAgencyStore } from '@/core/stores/agency'
 import ListingRow from './ListingRow.vue'
+import SyncButton from './SyncButton.vue'
 
 // BaytReel Fix's check button sits on this page for agencies that have Fix; others never load it.
 const CheckListings = defineAsyncComponent(() => import('@/fix/RunCard.vue'))
@@ -56,6 +57,13 @@ function go(changes: { filter?: Filter; page?: number; ref?: string }) {
 
 /** Filters can change while a page loads; only the latest request's answer is shown. */
 let latest = 0
+
+/** The check line is read again when a sync finishes: its checks are queued a moment later. */
+const checkKey = ref(0)
+function synced() {
+  checkKey.value++
+  void load()
+}
 
 async function load() {
   const request = ++latest
@@ -123,7 +131,10 @@ const hasNext = computed(
       <button class="btn" type="submit">{{ t('listings.search') }}</button>
     </form>
 
-    <CheckListings v-if="agencyStore.has('fix')" @finished="load" />
+    <div class="row wrap upkeep">
+      <SyncButton @finished="synced" />
+      <CheckListings v-if="agencyStore.has('fix')" :key="checkKey" @finished="load" />
+    </div>
 
     <div class="chips" role="group" :aria-label="t('listings.filters')">
       <button
@@ -184,6 +195,11 @@ const hasNext = computed(
 </template>
 
 <style scoped>
+.upkeep {
+  gap: 8px 14px;
+  align-items: center;
+}
+
 .list {
   padding-block: 2px;
   transition: opacity 0.15s;

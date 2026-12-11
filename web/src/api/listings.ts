@@ -1,4 +1,4 @@
-import { getJson } from './client'
+import { getJson, request } from './client'
 
 export type ListingStatus = 'draft' | 'active' | 'possibly_removed' | 'removed'
 export type FindingKind = 'confirmed' | 'likely' | 'verify'
@@ -132,3 +132,22 @@ export const getOpenFindings = (code: string, kind: FindingKind, page = 1) =>
   getJson<FindingPage>(
     `/api/findings?status=open&code=${encodeURIComponent(code)}&kind=${encodeURIComponent(kind)}&page=${page}&pageSize=100`,
   )
+
+/** A source the agency's own users may sync: its health as the API reports it (agency view). */
+export interface AgencySource {
+  id: string
+  name: string
+  kind: string
+  enabled: boolean
+  /** The platform admin recorded that the agency agreed to have this source read. */
+  permissionOnFile: boolean
+  fileUploadedAt?: string | null
+  /** A sync of this source is queued or running. */
+  syncing?: boolean
+}
+
+export const listAgencySources = () => getJson<AgencySource[]>('/api/sources')
+
+export async function syncAgencySource(sourceId: string): Promise<void> {
+  await request(`/api/sources/${sourceId}/sync`, { method: 'POST' })
+}

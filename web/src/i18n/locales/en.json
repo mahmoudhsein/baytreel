@@ -445,6 +445,8 @@
       "possibly_removed": "Possibly removed"
     },
     "empty": "No listings yet. They appear after the first sync of a listing source.",
+    "sync": "Sync",
+    "syncing": "Syncing…",
     "noMatch": "No listings match.",
     "range": "Showing {from}–{to} of {total}",
     "previous": "Previous",

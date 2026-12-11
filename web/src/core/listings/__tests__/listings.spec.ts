@@ -137,6 +137,89 @@ describe('listings', () => {
     expect(wrapper.find('[data-test=run]').text()).toContain('No check yet.')
   })
 
+  it('syncs only the sources the agency agreed to, shows progress and says when it fails', async () => {
+    useAuthStore().signIn({
+      accessToken: 't',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      me: {
+        id: 'u1',
+        email: 'person@agency.com',
+        name: 'Rana Khoury',
+        language: 'en',
+        isPlatformAdmin: false,
+        agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
+      },
+    })
+    const source = (id: string, extra: object = {}) => ({
+      id,
+      name: id,
+      kind: 'website',
+      enabled: true,
+      permissionOnFile: true,
+      syncing: false,
+      ...extra,
+    })
+    const posts: string[] = []
+    let sources = [
+      source('s1'),
+      source('s2', { permissionOnFile: false }),
+      source('s3', { kind: 'file', fileUploadedAt: null }),
+    ]
+    let failWith: number | null = null
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = String(url)
+      if (init?.method === 'POST') {
+        posts.push(path)
+        if (failWith) return json({ status: failWith, errorCode: 'no_file' }, failWith)
+        sources = sources.map((s) => (path.includes(s.id) ? { ...s, syncing: true } : s))
+        return new Response(null, { status: 202 })
+      }
+      return path === '/api/sources'
+        ? json(sources)
+        : json({ items: [], total: 0, page: 1, pageSize: 50 })
+    })
+    const { wrapper } = await mountAt('/listings', ListingsView)
+
+    const button = wrapper.find('[data-test=sync-start]')
+    expect(button.text()).toBe('Sync')
+    await button.trigger('click')
+    await flushPromises()
+    // Only the source with permission on file, and it shows as working.
+    expect(posts).toEqual(['/api/sources/s1/sync'])
+    expect(wrapper.find('[data-test=sync-start]').text()).toBe('Syncing…')
+    expect(wrapper.find('[data-test=sync-start]').attributes('disabled')).toBeDefined()
+
+    // A failure is shown.
+    sources = [source('s1')]
+    failWith = 409
+    const again = await mountAt('/listings', ListingsView)
+    await again.wrapper.find('[data-test=sync-start]').trigger('click')
+    await flushPromises()
+    expect(again.wrapper.find('[data-test=sync-error]').exists()).toBe(true)
+  })
+
+  it('shows no sync button without an agreed source', async () => {
+    useAuthStore().signIn({
+      accessToken: 't',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      me: {
+        id: 'u1',
+        email: 'person@agency.com',
+        name: 'Rana Khoury',
+        language: 'en',
+        isPlatformAdmin: false,
+        agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
+      },
+    })
+    fetchMock.mockImplementation(async (url) =>
+      String(url) === '/api/sources'
+        ? json([{ id: 's2', name: 'x', kind: 'website', enabled: true, permissionOnFile: false }])
+        : json({ items: [], total: 0, page: 1, pageSize: 50 }),
+    )
+    const { wrapper } = await mountAt('/listings', ListingsView)
+    expect(wrapper.find('[data-test=sync]').exists()).toBe(false)
+  })
+
   it('filters by chip and searches by REF from the first page', async () => {
     fetchMock.mockImplementation(async () => json({ items: [], total: 0, page: 1, pageSize: 50 }))
     const { wrapper } = await mountAt('/listings?page=3', ListingsView)
