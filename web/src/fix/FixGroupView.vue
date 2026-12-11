@@ -278,7 +278,7 @@ const n = (value: number) => formatNumber(value, locale.value)
               <a
                 v-if="siteUrl"
                 :href="siteUrl"
-                class="btn btn-small btn-ghost"
+                class="btn-link small"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-test="view-on-site"
@@ -326,11 +326,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             >
               <AppIcon name="arrow" small flip />
             </button>
-            <RouterLink
-              :to="{ name: 'fix-queue' }"
-              class="btn btn-small btn-ghost"
-              data-test="pause"
-            >
+            <RouterLink :to="{ name: 'fix-queue' }" class="btn-link small" data-test="pause">
               {{ t('fix.group.pause') }}
             </RouterLink>
           </div>
@@ -357,7 +353,7 @@ const n = (value: number) => formatNumber(value, locale.value)
               >
                 {{ t('fix.group.confirmYes', { n: n(bulk?.count ?? 0) }) }}
               </button>
-              <button type="button" class="btn btn-small btn-ghost" @click="bulkOpen = false">
+              <button type="button" class="btn-link small" @click="bulkOpen = false">
                 {{ t('admin.cancel') }}
               </button>
             </div>

@@ -1013,6 +1013,8 @@
       "edited": "{n} edited",
       "rejected": "{n} kept as they are",
       "exported": "{n} exported",
+      "changesToReview": "No changes to review | 1 change to review | {n} changes to review",
+      "doneOf": "{handled} of {total} done",
       "changesLeft": "No changes left | 1 change left | {n} changes left",
       "groups": "1 issue group | {n} issue groups",
       "inListings": "in 1 listing | in {n} listings",

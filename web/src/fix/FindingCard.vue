@@ -273,7 +273,7 @@ const decidedLine = computed(() => {
       <template v-if="proposal">
         <button
           type="button"
-          class="btn btn-small btn-ghost"
+          class="btn-link small"
           :disabled="busy"
           data-test="undo"
           @click="undo"
@@ -291,7 +291,7 @@ const decidedLine = computed(() => {
         >
           <AppIcon name="check" small />{{ t('fix.review.saveApprove') }}
         </button>
-        <button type="button" class="btn btn-small btn-ghost" @click="mode = 'idle'">
+        <button type="button" class="btn-link small" @click="mode = 'idle'">
           {{ t('admin.cancel') }}
         </button>
       </template>
@@ -305,14 +305,14 @@ const decidedLine = computed(() => {
         >
           {{ isVerify ? t('fix.review.dismiss') : t('fix.review.reject') }}
         </button>
-        <button type="button" class="btn btn-small btn-ghost" @click="mode = 'idle'">
+        <button type="button" class="btn-link small" @click="mode = 'idle'">
           {{ t('admin.cancel') }}
         </button>
       </template>
       <template v-else-if="isVerify">
         <button
           type="button"
-          class="btn btn-small"
+          class="btn btn-small btn-ok"
           :disabled="busy"
           data-test="still-ok"
           @click="send('reject', { reason: t('fix.review.stillOkReason') })"
@@ -322,7 +322,7 @@ const decidedLine = computed(() => {
         <button
           v-if="canEdit"
           type="button"
-          class="btn btn-small"
+          class="btn-link small"
           :disabled="busy"
           data-test="edit"
           @click="startEdit"
@@ -343,7 +343,7 @@ const decidedLine = computed(() => {
         <button
           v-if="canEdit"
           type="button"
-          class="btn btn-small"
+          class="btn-link small"
           :disabled="busy"
           data-test="edit"
           @click="startEdit"
@@ -352,7 +352,7 @@ const decidedLine = computed(() => {
         </button>
         <button
           type="button"
-          class="btn btn-small"
+          class="btn-link small"
           :disabled="busy"
           data-test="reject"
           @click="startReject"
@@ -369,14 +369,12 @@ const decidedLine = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
+  padding-block: 12px;
+  border-block-end: 1px solid var(--line2);
 }
 
 .finding.done {
-  background: var(--bg);
+  opacity: 0.75;
 }
 
 .head {
@@ -472,6 +470,7 @@ const decidedLine = computed(() => {
 }
 
 .actions {
-  gap: 6px;
+  gap: 6px 14px;
+  align-items: center;
 }
 </style>

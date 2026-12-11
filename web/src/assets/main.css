@@ -287,9 +287,14 @@ textarea.input.code {
 }
 
 .btn-ok {
-  border-color: var(--ok);
-  background: var(--ok);
-  color: var(--on-ok);
+  border-color: var(--sea-strong);
+  background: var(--sea-strong);
+  color: var(--on-sea);
+}
+
+.btn-ok:hover:not(:disabled) {
+  border-color: var(--sea-hover);
+  background: var(--sea-hover);
 }
 
 .btn-danger {

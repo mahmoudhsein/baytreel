@@ -1066,11 +1066,10 @@ describe('Fix review', () => {
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
-    const totals = wrapper.find('[data-test=totals]').text()
-    expect(totals).toContain('1,240')
-    expect(totals).toContain('860')
-    expect(wrapper.find('[data-test=progress]').text()).toContain('128 of 500 handled')
-    expect(wrapper.find('[data-test=progress]').text()).toContain('25%')
+    // One short line instead of four big totals and a legend.
+    expect(wrapper.find('[data-test=progress]').text()).toBe(
+      '372 changes to review · 128 of 500 done',
+    )
     expect(wrapper.find('[data-test=history-empty]').exists()).toBe(true)
     expect(wrapper.find('[data-test=tabs]').exists()).toBe(true)
   })
