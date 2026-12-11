@@ -25,6 +25,7 @@ const paths = {
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   check: 'M5 12l5 5L20 7',
   close: 'M6 6l12 12M18 6L6 18',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
   alert: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   plus: 'M12 5v14M5 12h14',
   mail: 'M3 6h18v12H3zM3 7l9 7 9-7',

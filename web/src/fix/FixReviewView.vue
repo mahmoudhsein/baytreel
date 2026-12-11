@@ -6,20 +6,19 @@ import { getProposals, getQueue, type Proposal } from '@/api/fix'
 import { getListing, getListingFindings, type Finding, type ListingDetail } from '@/api/listings'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 import BackLink from '@/core/components/BackLink.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { severityOrder } from '@/core/listings/findings'
-import { factRows } from '@/core/listings/listingFacts'
 import { formatPrice } from '@/core/listings/price'
 import FindingCard from './FindingCard.vue'
-import ListingComments from './ListingComments.vue'
 import ReviewPresence from './ReviewPresence.vue'
 
 /**
  * The listing review (architecture §5, step 4): the listing as published beside each finding and
  * its proposed change. Agents and up decide; viewers and support views see the same page read-only.
  */
-const { t, te, locale } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -109,10 +108,6 @@ const price = computed(() =>
     : '',
 )
 
-const facts = computed(() =>
-  listing.value ? factRows(listing.value.attributes, listing.value.category, t, te) : [],
-)
-
 const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url ?? null)
 </script>
 
@@ -144,12 +139,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
         <p v-if="listing.location" class="muted small location">
           <bdi>{{ listing.location }}</bdi>
         </p>
-        <dl class="facts">
-          <div v-for="fact in facts" :key="fact.name" :class="{ 'is-empty': !fact.value }">
-            <dt>{{ fact.label }}</dt>
-            <dd>{{ fact.value || t('listings.emptyValue') }}</dd>
-          </div>
-        </dl>
         <p v-if="listing.description" class="description small" dir="auto">
           {{ listing.description }}
         </p>
@@ -163,12 +152,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
             data-test="view-on-site"
             ><AppIcon name="link" small />{{ t('listings.viewOnWebsite') }}</a
           >
-          <RouterLink
-            :to="{ name: 'listing', params: { id: listing.id } }"
-            class="btn btn-small btn-ghost"
-          >
-            {{ t('fix.review.fullListing') }}
-          </RouterLink>
         </div>
       </div>
 
@@ -181,7 +164,9 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           }}
         </p>
         <div class="row">
-          <h2 class="spacer">{{ t('fix.review.findings') }}</h2>
+          <h2>{{ t('fix.review.findings') }}</h2>
+          <InfoTip :text="t('fix.review.hint')" />
+          <span class="spacer"></span>
           <span class="muted small" data-test="open-count">{{
             t('fix.review.openCount', { n: openCount }, openCount)
           }}</span>
@@ -215,8 +200,6 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
             {{ t('fix.review.nextListing') }}
           </button>
         </div>
-        <p class="hint">{{ t('fix.review.hint') }}</p>
-        <ListingComments :listing-id="listing.id" />
       </div>
     </div>
   </div>

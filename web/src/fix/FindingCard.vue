@@ -5,6 +5,7 @@ import { decide, undoDecision, type DecisionAction, type Proposal } from '@/api/
 import type { Finding } from '@/api/listings'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 import { formatDateTime } from '@/core/format'
 import {
   fieldLabel,
@@ -151,10 +152,10 @@ const decidedLine = computed(() => {
         t('fix.review.resolved')
       }}</span>
     </div>
-    <strong class="message">{{ findingMessage(finding, t, te) }}</strong>
-    <p v-if="isVerify && !isDuplicate" class="muted small why" data-test="check-hint">
-      {{ t('fix.review.checkWhy') }}
-    </p>
+    <div class="row message-row">
+      <strong class="message">{{ findingMessage(finding, t, te) }}</strong>
+      <InfoTip v-if="isVerify && !isDuplicate" :text="t('fix.review.checkWhy')" />
+    </div>
 
     <div v-if="showDiff" class="diff">
       <div class="old">
@@ -314,19 +315,6 @@ const decidedLine = computed(() => {
           {{ t('fix.review.stillOk') }}
         </button>
         <button
-          type="button"
-          class="btn btn-small"
-          :disabled="busy"
-          data-test="follow-up"
-          @click="send('approve')"
-        >
-          {{
-            finding.checkCode === 'duplicate_ref'
-              ? t('fix.review.newRef')
-              : t('fix.review.needsFollowUp')
-          }}
-        </button>
-        <button
           v-if="canEdit"
           type="button"
           class="btn btn-small"
@@ -392,6 +380,11 @@ const decidedLine = computed(() => {
 
 .message {
   font-weight: 600;
+}
+
+.message-row {
+  gap: 6px;
+  align-items: center;
 }
 
 .why,
