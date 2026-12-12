@@ -69,6 +69,7 @@ public sealed class FindMatchesHandler(
             lead.WantsJson = JsonSerializer.Serialize(wants, JsonDefaults.Options);
             lead.SearchState = LeadSearchState.Done;
             lead.SearchError = null;
+            await DraftReplyAsync(lead, message.Text, wants, found, context, cancellationToken);
         }
         catch (AiBudgetExceededException)
         {
@@ -92,6 +93,62 @@ public sealed class FindMatchesHandler(
 
         lead.UpdatedAt = time.GetUtcNow();
         await assistant.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Drafts the reply to the lead. It never fails the search: the matches stay, and staff write the reply by hand when
+    /// there is no draft. A draft that mentions anything the search didn't find is thrown away.
+    /// </summary>
+    private async Task DraftReplyAsync(
+        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, JobContext context, CancellationToken cancellationToken)
+    {
+        lead.DraftText = null;
+        lead.DraftError = null;
+        try
+        {
+            var result = await ai.RunAsync(
+                ReplyTask.Create(),
+                new AiRequest
+                {
+                    Task = "Write the reply to the lead, using only the listings given.",
+                    Data =
+                    [
+                        new AiData("lead_request", request),
+                        new AiData("understood", JsonSerializer.Serialize(wants, JsonDefaults.Options)),
+                        new AiData("listings", ReplyTask.ListingsBlock(found)),
+                    ],
+                    Related = new AiRelated("lead", lead.Id.ToString()),
+                },
+                cancellationToken);
+            var text = result.Output.Text.Trim();
+            if (text.Length == 0)
+            {
+                lead.DraftError = "empty";
+            }
+            else if (text.Length > LeadConfiguration.DraftMaxLength || !ReplyChecker.IsAllowed(text, found, wants.MaxPrice))
+            {
+                lead.DraftError = "check_failed";
+                logger.LogWarning("The reply drafted for lead {LeadId} was rejected: it mentioned something the search didn't find", lead.Id);
+            }
+            else
+            {
+                lead.DraftText = text;
+            }
+        }
+        catch (AiBudgetExceededException)
+        {
+            lead.DraftError = "budget_exceeded";
+        }
+        catch (AiUnavailableException e)
+        {
+            lead.DraftError = e.Code;
+            logger.LogWarning(e, "No reply was drafted for lead {LeadId}: the model call failed with {Code}", lead.Id, e.Code);
+        }
+        catch (Exception e) when (e is not OperationCanceledException && context.Attempt >= context.MaxAttempts)
+        {
+            lead.DraftError = "unexpected";
+            logger.LogError(e, "No reply was drafted for lead {LeadId}: unexpected failure on the last attempt", lead.Id);
+        }
     }
 
     /// <summary>Keeps only values the search can use; anything else is dropped, never guessed.</summary>

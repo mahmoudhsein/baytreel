@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { LeadSearch, PropertyMatch } from '@/api/assistant'
+import { markDraftCopied, type LeadSearch, type PropertyMatch } from '@/api/assistant'
 import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { formatNumber, formatUsd } from '@/core/format'
 
@@ -9,9 +9,36 @@ import { formatNumber, formatUsd } from '@/core/format'
  * What the lead asked for, as BaytReel understood it, and the agency's own listings that fit
  * (docs/assistant-plan.md, step 2). The listings come from a plain search; nothing is sent to the lead.
  */
-const props = defineProps<{ search: LeadSearch; busy: boolean }>()
+const props = defineProps<{ leadId: string; search: LeadSearch; busy: boolean }>()
 defineEmits<{ retry: [] }>()
 const { t, locale } = useI18n()
+
+/** The drafted reply, which staff edit here before copying it; a new draft replaces their edits. */
+const reply = ref(props.search.draft.text ?? '')
+const copied = ref(false)
+watch(
+  () => props.search.draft.text,
+  (text) => {
+    reply.value = text ?? ''
+    copied.value = false
+  },
+)
+
+async function copyReply() {
+  try {
+    await navigator.clipboard.writeText(reply.value)
+  } catch {
+    // Clipboard can be blocked; the text stays in the box to copy by hand.
+    return
+  }
+  copied.value = true
+  setTimeout(() => (copied.value = false), 2000)
+  void markDraftCopied(props.leadId).catch(() => {})
+}
+
+const draftErrorKey = computed(() =>
+  props.search.draft.error === 'budget_exceeded' ? 'assistant.search.budget' : 'assistant.search.draftFailed',
+)
 
 const understood = computed(() => {
   const w = props.search.wants
@@ -71,6 +98,28 @@ function price(m: PropertyMatch): string {
         </li>
       </ul>
       <p v-else class="muted" data-test="search-none">{{ t('assistant.search.none') }}</p>
+
+      <div class="reply" data-test="search-reply">
+        <label for="reply-text">{{ t('assistant.search.reply') }}</label>
+        <template v-if="search.draft.text !== null">
+          <textarea id="reply-text" v-model="reply" class="input" rows="6" dir="auto" data-test="reply-text" />
+          <p class="muted small">{{ t('assistant.search.replyHint') }}</p>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" :disabled="!reply.trim()" data-test="reply-copy" @click="copyReply">
+              {{ copied ? t('assistant.search.copied') : t('assistant.search.copy') }}
+            </button>
+            <button type="button" class="btn" :disabled="busy" data-test="reply-again" @click="$emit('retry')">
+              {{ t('assistant.search.again') }}
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <p class="muted" data-test="reply-failed">{{ t(draftErrorKey) }}</p>
+          <button type="button" class="btn" :disabled="busy" data-test="reply-again" @click="$emit('retry')">
+            {{ t('assistant.search.again') }}
+          </button>
+        </template>
+      </div>
     </template>
   </section>
 </template>
@@ -105,6 +154,18 @@ function price(m: PropertyMatch): string {
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
+}
+
+.reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .small {
