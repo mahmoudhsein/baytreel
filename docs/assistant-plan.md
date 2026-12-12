@@ -53,11 +53,11 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 - **Cost:** about 650 tokens in and 40 out per request. With the default model that is roughly $0.003 (a third of a cent) per request; with the small model about $0.0001. The model per task is configuration (`Ai:Tasks`), and the agency's monthly AI budget caps it.
 - **Done when:** a call-center person can answer "what do you have in Achrafieh under 400k?" in seconds, from real data.
 
-### Step 3. Draft the reply (understanding the message is already done in Step 2)
+### Step 3. Draft the reply (built; understanding the message was done in Step 2)
 - **For:** call center, office assistant.
-- **Screens:** **Suggest reply** on the Lead page. BaytReel fills **What the lead wants** from the pasted message (Arabic, Lebanese dialect, Arabizi, English), shows the matches, and writes a short draft reply in the lead's language with the property links. Staff edit and **Copy**.
-- **Needs from the agency:** nothing new. Optional: a greeting and sign-off line, and the agency name to use.
-- **Safety:** the draft can mention only properties, prices and links that were found; if unsure it says someone will check. Price negotiation and paperwork are never answered; the draft says a person will follow up.
+- **What staff see:** under the matching properties on the Lead page, a **Draft reply** in the lead's language (Arabic when they wrote Arabic, dialect or Arabizi; English when they wrote English), around the listings found: REF, a few words, the price and the link. They edit it in the box, press **Copy reply** and send it themselves. **Search again** writes a fresh one. Nothing is sent by BaytReel.
+- **Safety:** the draft is built from the listings found only; code then checks every REF, price and link in it, and throws the draft away (showing "couldn't write a reply this time") if one is not in the results. With no match it says the team will check and asks for what is missing. It never negotiates price or promises a visit time. The lead's name and number never go to the AI. Copying a reply goes to the audit log.
+- **Cost:** a second small AI call per request, about 1,000 tokens in and 150 out: roughly $0.006 with the default model, or $0.0002 with the small one; so about $0.01 per lead in total with the default model.
 - **Done when:** staff accept most drafts with small edits, measured on the pilot agency's real messages.
 
 ### Step 4. Follow-up and who owns the lead

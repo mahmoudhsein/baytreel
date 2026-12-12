@@ -91,6 +91,12 @@ public class Lead : ITenantOwned
 
     /// <summary>What was understood from the lead's latest request (<see cref="LeadWants"/> as JSON); null until a search is done.</summary>
     public string? WantsJson { get; set; }
+
+    /// <summary>The reply BaytReel drafted for the lead's latest request, in the lead's language. Staff edit and send it themselves.</summary>
+    public string? DraftText { get; set; }
+
+    /// <summary>Why there is no draft ("budget_exceeded", "check_failed"...); the matches are still shown.</summary>
+    public string? DraftError { get; set; }
 }
 
 /// <summary>What a lead is looking for, as read from their words. Anything they didn't say is null.</summary>
@@ -138,6 +144,8 @@ public class LeadConfiguration : IEntityTypeConfiguration<Lead>
 
     public const int NoteMaxLength = 2000;
 
+    public const int DraftMaxLength = 2000;
+
     public void Configure(EntityTypeBuilder<Lead> builder)
     {
         builder.ToTable("leads");
@@ -153,6 +161,8 @@ public class LeadConfiguration : IEntityTypeConfiguration<Lead>
         builder.Property(l => l.SearchState).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.SearchError).HasMaxLength(60);
         builder.Property(l => l.WantsJson).HasColumnType("jsonb");
+        builder.Property(l => l.DraftText).HasMaxLength(2000);
+        builder.Property(l => l.DraftError).HasMaxLength(60);
     }
 }
 

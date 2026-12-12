@@ -38,7 +38,10 @@ public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text,
 
 /// <param name="Wants">What was understood from the lead's latest request; null until a search is done.</param>
 /// <param name="Matches">The agency's listings that fit, up to 3.</param>
-public sealed record LeadSearch(LeadSearchState State, string? Error, LeadWants? Wants, IReadOnlyList<PropertyMatch> Matches);
+public sealed record LeadSearch(LeadSearchState State, string? Error, LeadWants? Wants, IReadOnlyList<PropertyMatch> Matches, LeadDraft Draft);
+
+/// <param name="Text">The drafted reply; null when there is none (see <paramref name="Error"/>).</param>
+public sealed record LeadDraft(string? Text, string? Error);
 
 public sealed record LeadResponse(
     Guid Id,
@@ -80,6 +83,7 @@ public static class LeadEndpoints
         group.MapGet("/{id:guid}", Get).WithName("AssistantLead");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("AssistantUpdateLead");
         group.MapPost("/{id:guid}/messages", AddMessage).RequireAgency(MemberRole.Staff).WithName("AssistantAddLeadMessage");
+        group.MapPost("/{id:guid}/draft-copied", DraftCopied).RequireAgency(MemberRole.Staff).WithName("AssistantLeadDraftCopied");
         group.MapPost("/{id:guid}/search", Search).RequireAgency(MemberRole.Staff).WithName("AssistantSearchLead");
         group.MapPost("/{id:guid}/status", SetStatus).RequireAgency(MemberRole.Staff).WithName("AssistantSetLeadStatus");
         return app;
@@ -292,6 +296,21 @@ public static class LeadEndpoints
         return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
 
+    /// <summary>Records that staff copied a reply to send it (the text itself is not stored here).</summary>
+    private static async Task<Results<NoContent, ProblemHttpResult>> DraftCopied(
+        Guid id, AssistantDbContext assistant, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var lead = await assistant.Leads.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
+        if (lead is null)
+        {
+            return Problems.NotFound();
+        }
+
+        audit.Record(core, "assistant.reply_copied", "lead", lead.Id.ToString());
+        await core.SaveChangesAsync(cancellationToken);
+        return TypedResults.NoContent();
+    }
+
     /// <summary>Tries the search again from the lead's latest message (after it failed, or to refresh the listings).</summary>
     private static async Task<Results<Ok<LeadResponse>, ProblemHttpResult>> Search(
         Guid id, AssistantDbContext assistant, IPropertySearchService search, IJobQueue jobs, TimeProvider time, CancellationToken cancellationToken)
@@ -390,7 +409,7 @@ public static class LeadEndpoints
         return new LeadResponse(
             lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note,
             messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt)).ToList(),
-            new LeadSearch(lead.SearchState, lead.SearchError, wants, matches),
+            new LeadSearch(lead.SearchState, lead.SearchError, wants, matches, new LeadDraft(lead.DraftText, lead.DraftError)),
             lead.CreatedAt, lead.LastActivityAt);
     }
 

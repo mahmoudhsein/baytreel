@@ -154,7 +154,7 @@ onMounted(async () => {
         </button>
       </form>
 
-      <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
+      <LeadMatches :lead-id="lead.id" :search="lead.search" :busy="busy" @retry="retry" />
 
       <form class="card form" data-test="lead-details" @submit.prevent="saveDetails">
         <h3>{{ t('assistant.lead.details') }}</h3>

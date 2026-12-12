@@ -7,6 +7,7 @@ using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
+using BaytReel.Core.Search;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,6 +70,13 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         return (await response.Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options))!;
     }
 
+    /// <summary>The model's two answers for one search: the criteria, then the drafted reply.</summary>
+    private void AnswerSearch(string criteria, string reply = "We will check and come back to you.")
+    {
+        _factory.Ai.Answer(criteria);
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { text = reply }));
+    }
+
     private static string Answer(string? deal, string? category, string? area, long? price, int? bedrooms) =>
         JsonSerializer.Serialize(new { dealType = deal, category, area, maxPrice = price, bedrooms });
 
@@ -84,7 +92,7 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         await SeedAsync(agency.Id, "A6", "sale", "Villa", "Achrafieh, Beirut", 390_000, 3);
         await SeedAsync(agency.Id, "A7", "sale", "Apartment", "Jounieh", 200_000, 3);
         await SeedAsync(agency.Id, "A8", "sale", "Apartment", "Achrafieh, Beirut", 310_000, 3, ListingStatus.Removed);
-        _factory.Ai.Answer(Answer("sale", "Apartment", "Achrafieh", 400_000, 3));
+        AnswerSearch(Answer("sale", "Apartment", "Achrafieh", 400_000, 3), "عندنا شقتين بالأشرفية: A2 بـ 350,000$ وA1 بـ 380,000$ https://agency.example/property/A1 . بتحب نرتب زيارة؟");
 
         var created = await ReadAsync(await agency.Owner.PostAsJsonAsync(
             "/api/assistant/leads", new { name = "Nadine", phone = "03 123 456", message = "badde chi 3 ghoraf bel Achrafieh, budget 400k max" }));
@@ -97,10 +105,12 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         Assert.Equal(["A2", "A1"], lead.Search.Matches.Select(m => m.Ref));
         Assert.Equal(("https://cdn.example.com/A1.jpg", "https://agency.example/property/A1"), (lead.Search.Matches[1].PhotoUrl, lead.Search.Matches[1].ListingUrl));
 
-        // Only the words go to the model: never the lead's name or phone number.
-        var request = _factory.Ai.Requests.Last();
-        var sent = JsonSerializer.Serialize(request);
+        Assert.Equal((true, null), (lead.Search.Draft.Text!.Contains("A1"), lead.Search.Draft.Error));
+
+        // Only the words and the listings' facts go to the model: never the lead's name or phone number.
+        var sent = JsonSerializer.Serialize(_factory.Ai.Requests.ToArray());
         Assert.Contains("badde chi 3 ghoraf", sent);
+        Assert.Contains("Achrafieh, Beirut", sent);
         Assert.DoesNotContain("Nadine", sent);
         Assert.DoesNotContain("123456", sent);
     }
@@ -111,7 +121,7 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         await SeedAsync(agency.Id, "B1", "rent", "Apartment", "Hamra, Beirut", 1_100, 2);
         await SeedAsync(agency.Id, "B2", "sale", "Apartment", "Jounieh", 150_000, 2);
-        _factory.Ai.Answer(Answer("rent", null, "Hamra", null, null));
+        AnswerSearch(Answer("rent", null, "Hamra", null, null));
         var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "rent in Hamra" }));
         await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
 
@@ -125,7 +135,7 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         // The first message's job, running late, does nothing; the new message's job replaces the matches.
         await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
         Assert.Equal(LeadSearchState.Searching, (await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"))).Search.State);
-        _factory.Ai.Answer(Answer("sale", null, "Jounieh", null, null));
+        AnswerSearch(Answer("sale", null, "Jounieh", null, null));
         await RunAsync(agency.Id, created.Id, asked.Messages.Last().Id);
 
         var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
@@ -147,12 +157,78 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
         var again = await ReadAsync(await agency.Owner.PostAsync($"/api/assistant/leads/{created.Id}/search", null));
         Assert.Equal(LeadSearchState.Searching, again.Search.State);
-        _factory.Ai.Answer(Answer(null, null, "Badaro", null, null));
+        AnswerSearch(Answer(null, null, "Badaro", null, null));
         await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
         Assert.Equal(["C1"], (await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"))).Search.Matches.Select(m => m.Ref));
 
         var empty = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "No words" }));
         await (await agency.Owner.PostAsync($"/api/assistant/leads/{empty.Id}/search", null)).AssertProblemAsync(HttpStatusCode.Conflict, LeadErrorCodes.NoRequest);
+    }
+
+    [Fact]
+    public async Task ADraftThatMentionsSomethingNotFound_IsThrownAway_ButTheMatchesStay()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "E1", "sale", "Apartment", "Badaro", 250_000, 2);
+        AnswerSearch(Answer("sale", null, "Badaro", null, null), "We have E1 for $199,000, call 03 123 456.");
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "Badaro" }));
+        await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
+
+        var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal((LeadSearchState.Done, null, "check_failed"), (lead.Search.State, lead.Search.Draft.Text, lead.Search.Draft.Error));
+        Assert.Equal(["E1"], lead.Search.Matches.Select(m => m.Ref));
+    }
+
+    [Fact]
+    public async Task WhenTheReplyCantBeDrafted_TheMatchesStayAndTheLeadSaysWhy()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "F1", "sale", "Apartment", "Badaro", 250_000, 2);
+        _factory.Ai.Answer(Answer("sale", null, "Badaro", null, null));
+        _factory.Ai.Fail("provider_error");
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "Badaro" }));
+        await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
+
+        var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal((LeadSearchState.Done, null, "provider_error"), (lead.Search.State, lead.Search.Draft.Text, lead.Search.Draft.Error));
+        Assert.Single(lead.Search.Matches);
+    }
+
+    [Fact]
+    public async Task CopyingTheReply_IsAudited_AndAnotherAgencyGetsNotFound()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var other = await _factory.CreateAgencyAsync(Product.Assistant);
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "Georges" }));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.PostAsync($"/api/assistant/leads/{created.Id}/draft-copied", null)).StatusCode);
+        await (await other.Owner.PostAsync($"/api/assistant/leads/{created.Id}/draft-copied", null)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        Assert.Contains("assistant.reply_copied", await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            db.AuditLog.Where(a => a.AgencyId == agency.Id && a.EntityType == "lead").Select(a => a.Action)));
+    }
+
+    private static PropertyMatch Match(string reference, long price, string? url = null) =>
+        new(Guid.NewGuid(), reference, "Apartment", "sale", "Apartment", "Achrafieh", price, "USD", null, 3, null, url);
+
+    [Theory]
+    [InlineData("A1 for $380,000: https://agency.example/property/A1.", true)]
+    [InlineData("A-1 at 380.000 USD", true)]
+    [InlineData("A1 بـ ٣٨٠٬٠٠٠", true)]
+    [InlineData("Up to 400k is fine, we have A1 at 380,000", true)]
+    [InlineData("We have 3 bedrooms in A1", true)]
+    [InlineData("We have CD143282 for you", false)]
+    [InlineData("A1 is $350,000", false)]
+    [InlineData("See https://other.example/x", false)]
+    [InlineData("Call us on 03123456", false)]
+    [InlineData("Around 300k maybe", false)]
+    public void TheReplyCheck_AllowsOnlyWhatTheSearchFound(string text, bool allowed)
+    {
+        var matches = new[] { Match("A1", 380_000, "https://agency.example/property/A1") };
+
+        Assert.Equal(allowed, ReplyChecker.IsAllowed(text, matches, 400_000));
     }
 
     [Fact]
@@ -169,7 +245,7 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var other = await _factory.CreateAgencyAsync(Product.Assistant);
         await SeedAsync(agency.Id, "D1", "sale", "Apartment", "Badaro", 250_000, 2);
-        _factory.Ai.Answer(Answer("sale", null, "Badaro", null, null));
+        AnswerSearch(Answer("sale", null, "Badaro", null, null));
         var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "Badaro" }));
         await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
 

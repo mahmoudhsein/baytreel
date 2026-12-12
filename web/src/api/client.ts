@@ -110,6 +110,11 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   return (await (await request(path, jsonBody('POST', body))).json()) as T
 }
 
+/** POST that expects no response body (204). */
+export async function postEmpty(path: string, body: unknown = {}): Promise<void> {
+  await request(path, jsonBody('POST', body))
+}
+
 /** PUT; pass expectBody false for endpoints that answer 204. */
 export async function putJson<T>(path: string, body: unknown, expectBody = true): Promise<T> {
   const response = await request(path, jsonBody('PUT', body))

@@ -1,4 +1,4 @@
-import { getJson, postJson, putJson } from './client'
+import { getJson, postEmpty, postJson, putJson } from './client'
 
 export type LeadStatus = 'new' | 'waiting' | 'closed'
 export type LeadChannel = 'whatsapp' | 'call' | 'other'
@@ -38,12 +38,19 @@ export interface LeadWants {
   bedrooms: number | null
 }
 
+/** The reply BaytReel drafted for the lead; text is null when there is none (error says why). */
+export interface LeadDraft {
+  text: string | null
+  error: string | null
+}
+
 export interface LeadSearch {
   state: SearchState
   /** Why the search failed, e.g. budget_exceeded. */
   error: string | null
   wants: LeadWants | null
   matches: PropertyMatch[]
+  draft: LeadDraft
 }
 
 export interface Lead {
@@ -95,3 +102,6 @@ export interface PropertyMatch {
 }
 
 export const searchLead = (id: string) => postJson<Lead>(`/api/assistant/leads/${id}/search`, {})
+
+/** Records that staff copied the drafted reply to send it. */
+export const markDraftCopied = (id: string) => postEmpty(`/api/assistant/leads/${id}/draft-copied`)
