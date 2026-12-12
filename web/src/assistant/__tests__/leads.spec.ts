@@ -62,3 +62,29 @@ describe('Assistant leads', () => {
     expect(wrapper.find('[data-test="leads-empty"]').exists()).toBe(true)
   })
 })
+
+describe('Assistant Today box', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows the counts and narrows the list to the leads due today', async () => {
+    respond({
+      counts: { new: 2, waiting: 0, closed: 0 },
+      today: { due: 1, stale: 0, mine: 1 },
+      items: [
+        { ...lead('a', 'new', 'Nadine'), due: true, mine: true, ownerName: 'Rita', followUpOn: '2026-12-12' },
+        { ...lead('b', 'new', 'Karim'), due: false, mine: false },
+      ],
+    })
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="leads-today-due"]').text()).toContain('1')
+    expect(wrapper.find('[data-test="lead-a"]').text()).toContain('Rita')
+    await wrapper.find('[data-test="leads-today-due"]').trigger('click')
+    expect(wrapper.find('[data-test="lead-a"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="lead-b"]').exists()).toBe(false)
+  })
+})

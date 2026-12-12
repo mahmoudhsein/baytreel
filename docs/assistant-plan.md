@@ -60,18 +60,23 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 - **Cost:** a second small AI call per request, about 1,000 tokens in and 150 out: roughly $0.006 with the default model, or $0.0002 with the small one; so about $0.01 per lead in total with the default model.
 - **Done when:** staff accept most drafts with small edits, measured on the pilot agency's real messages.
 
-### Step 4. Follow-up and who owns the lead
+### Step 4. Follow-up and who owns the lead (built)
 - **For:** admin, HR (to see the team's load), call center.
 - **Screens:** an **Owner** (a team member, picked from a list, not an agent assignment) and a **Follow up on** date on each lead; list filters *Mine*, *Waiting*, *Closed*; a short *Today* box on the Assistant page ("3 leads waiting more than a day").
 - **Needs from the agency:** the team already has accounts. Optionally, agent names to write in "an agent will call you".
 - **Done when:** no lead is forgotten and the admin can see what is open.
 
-### Step 5. Assistant settings (full version)
+### Step 5. Assistant settings (built)
 - **For:** admin.
 - **Screens:** *Assistant setup*: greeting and sign-off, reply language default, office hours and out-of-hours line, which areas or types to cover, and who gets which leads (by area, by listing owner from the REF, or take turns).
 - **Needs from the agency:** these choices, one short conversation.
 
-### Step 3b. WhatsApp (parallel track, needs no website change)
+### Step 3b. WhatsApp (built; needs the agency's Meta setup before it works)
+**As built:** the owner is the person who logged the lead (WhatsApp leads get one by the routing rules), picked from the team list on the Lead page together with the follow-up date. The leads page has a *Today* row (Mine, Due today, Waiting over a day) that filters the list. *Assistant settings* (one page) holds the WhatsApp connection (phone number ID, business account ID, access token and app secret, stored encrypted; the page shows the callback address and verify token to paste into Meta, and a four-line checklist), the automatic-list switch, reply language, greeting and sign-off, office hours with the out-of-hours and hand-off wording, and routing (agent code from the REF, area, take turns).
+**How a WhatsApp lead flows:** Meta calls the agency's own webhook address (a random key in the URL finds the agency; the app secret signature is checked). The payload is stored, a job is queued and the call returns at once. The job makes or continues the lead and, when the automatic list is on, the usual AI search runs and the list is sent back. If the lead wants a visit, asks about a person, price negotiation or anything unclear, or sends a picture or voice note, BaytReel sends one short notice (the out-of-hours one when the office is closed), flags the lead *Waiting* with an owner, and then stays silent. Staff can answer from the Lead page (*Reply on WhatsApp*); that also takes the chat over. STOP / إيقاف stops every automatic message until START. BaytReel never starts a conversation, and free-form messages go out only within 24 hours of the lead's last message.
+**Not built yet:** approved message templates for outside the 24-hour window, one-click Meta connection (Embedded Signup), delivery and read receipts, notifying the owner by email or WhatsApp (the Today row is the only reminder), Arabizi hand-off notices (they use English unless the language is forced).
+
+**Original plan:**
 - **For:** admin to connect once; call center to use.
 - **What changes:** the agency's own WhatsApp Business number is connected to BaytReel. Incoming messages appear in the lead list by themselves, and BaytReel answers the lead on its own from the same number (understanding the request and sending the matching list), inside WhatsApp's 24-hour rule (approved message templates outside it). Opt-out words stop all automatic messages.
 - **Needs from the agency:** a **new number** not already used in the WhatsApp app, a Meta business account (we help), business verification and message templates approved by Meta. Setup checklist screen shows each item. Manual connection first; one-click connection once BaytReel is a Meta partner.

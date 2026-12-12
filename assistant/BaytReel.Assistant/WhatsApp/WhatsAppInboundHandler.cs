@@ -1,0 +1,224 @@
+using System.Text.Json;
+using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Leads;
+using BaytReel.Assistant.Settings;
+using BaytReel.Core.Common;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace BaytReel.Assistant.WhatsApp;
+
+/// <summary>A payload Meta sent to the agency's webhook, filed in storage.</summary>
+public sealed record WhatsAppInbound(string StorageKey);
+
+/// <summary>
+/// Turns what Meta delivered into leads and messages (job <c>assistant.whatsapp_inbound</c>): a new number becomes a lead,
+/// a known one continues its conversation, and a message starts the automatic search unless a person has taken over or the
+/// lead opted out. It only reacts to messages the lead sent; it never starts a conversation. Safe to run twice: a message
+/// id is stored once.
+/// </summary>
+public sealed class WhatsAppInboundHandler(
+    AssistantDbContext assistant,
+    IObjectStorage storage,
+    IJobQueue jobs,
+    AutoReplies autoReplies,
+    TimeProvider time,
+    ILogger<WhatsAppInboundHandler> logger) : IJobHandler<WhatsAppInbound>
+{
+    public const string JobType = "assistant.whatsapp_inbound";
+
+    private static readonly string[] OptOutWords = ["stop", "unsubscribe", "cancel", "ايقاف", "إيقاف", "الغاء", "إلغاء", "توقف"];
+
+    private static readonly string[] OptInWords = ["start", "ابدأ", "بدء", "ابدا"];
+
+    public async Task HandleAsync(WhatsAppInbound payload, JobContext context, CancellationToken cancellationToken)
+    {
+        var account = await assistant.WhatsAppAccounts.SingleOrDefaultAsync(cancellationToken);
+        if (account is null)
+        {
+            return;
+        }
+
+        await using var stream = await storage.OpenReadAsync(payload.StorageKey, cancellationToken);
+        if (stream is null)
+        {
+            return;
+        }
+
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        var index = 0;
+        foreach (var value in Values(doc.RootElement))
+        {
+            if (value.TryGetProperty("metadata", out var meta)
+                && meta.TryGetProperty("phone_number_id", out var pid)
+                && pid.GetString() != account.PhoneNumberId)
+            {
+                continue;
+            }
+
+            if (!value.TryGetProperty("messages", out var messages) || messages.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var message in messages.EnumerateArray())
+            {
+                await HandleMessageAsync(account, message, index++, cancellationToken);
+            }
+        }
+    }
+
+    private static IEnumerable<JsonElement> Values(JsonElement root)
+    {
+        if (!root.TryGetProperty("entry", out var entries) || entries.ValueKind != JsonValueKind.Array)
+        {
+            yield break;
+        }
+
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (!entry.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var change in changes.EnumerateArray())
+            {
+                if (change.TryGetProperty("value", out var value))
+                {
+                    yield return value;
+                }
+            }
+        }
+    }
+
+    private async Task HandleMessageAsync(WhatsAppAccount account, JsonElement message, int index, CancellationToken cancellationToken)
+    {
+        var id = message.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
+        var from = message.TryGetProperty("from", out var fromElement) ? fromElement.GetString() : null;
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(from))
+        {
+            return;
+        }
+
+        if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
+        {
+            return;
+        }
+
+        var digits = new string(from.Where(char.IsDigit).ToArray());
+        if (!PhoneNumberNormalizer.TryNormalize("+" + digits, "LB", out var phone))
+        {
+            logger.LogWarning("Ignored a WhatsApp message from a number that is not valid");
+            return;
+        }
+
+        var type = message.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+        string? text = null;
+        if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
+        {
+            text = body.GetString()?.Trim();
+        }
+
+        var now = time.GetUtcNow().AddTicks(index);
+        var lead = await assistant.Leads.Where(l => l.Phone == phone && l.Channel == LeadChannel.Whatsapp)
+            .OrderByDescending(l => l.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
+        if (lead is null)
+        {
+            lead = new Lead
+            {
+                Id = Guid.CreateVersion7(now),
+                Phone = phone,
+                Channel = LeadChannel.Whatsapp,
+                Status = LeadStatus.New,
+                Number = await assistant.Leads.MaxAsync(l => (int?)l.Number, cancellationToken) is { } last ? last + 1 : 1,
+                CreatedAt = now,
+                UpdatedAt = now,
+                LastActivityAt = now,
+            };
+            assistant.Leads.Add(lead);
+        }
+        else if (lead.Status == LeadStatus.Closed)
+        {
+            lead.Status = LeadStatus.New;
+            lead.ClosedAt = null;
+            lead.HandedOff = false;
+        }
+
+        var stored = new LeadMessage
+        {
+            Id = Guid.CreateVersion7(now),
+            LeadId = lead.Id,
+            Side = MessageSide.Lead,
+            Text = string.IsNullOrEmpty(text) ? "[unsupported message]" : Truncate(text),
+            ExternalId = id,
+            CreatedAt = now,
+        };
+        assistant.LeadMessages.Add(stored);
+        lead.LastActivityAt = now;
+        lead.UpdatedAt = now;
+        account.LastInboundAt = now;
+
+        LeadMessage? reply = null;
+        var search = false;
+        var lowered = text?.Trim().ToLowerInvariant();
+        if (lowered is not null && OptOutWords.Contains(lowered))
+        {
+            lead.OptedOut = true;
+            lead.AutoReplyPending = false;
+        }
+        else if (lowered is not null && OptInWords.Contains(lowered) && lead.OptedOut)
+        {
+            lead.OptedOut = false;
+        }
+        else if (lead.HandedOff)
+        {
+            lead.Status = LeadStatus.Waiting;
+        }
+        else if (string.IsNullOrEmpty(text))
+        {
+            reply = await autoReplies.HandOffAsync(lead, null, null, null, cancellationToken);
+        }
+        else if (!lead.OptedOut)
+        {
+            lead.SearchState = LeadSearchState.Searching;
+            lead.SearchError = null;
+            lead.AutoReplyPending = settings.AutoReply;
+            search = true;
+            if (!settings.AutoReply)
+            {
+                lead.Status = LeadStatus.Waiting;
+            }
+        }
+
+        try
+        {
+            await assistant.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // The same message arrived twice at once: the other run stored it.
+            assistant.ChangeTracker.Clear();
+            return;
+        }
+
+        if (search)
+        {
+            await jobs.EnqueueAsync(
+                new FindMatches(lead.Id, stored.Id),
+                new EnqueueOptions { IdempotencyKey = $"assistant-find:{stored.Id:N}:wa", Priority = JobPriority.Interactive },
+                cancellationToken);
+        }
+
+        if (reply is not null)
+        {
+            await autoReplies.EnqueueSendAsync(reply, cancellationToken);
+        }
+    }
+
+    private static string Truncate(string text) =>
+        text.Length <= LeadMessageConfiguration.TextMaxLength ? text : text[..LeadMessageConfiguration.TextMaxLength];
+}

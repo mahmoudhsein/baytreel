@@ -204,6 +204,47 @@ namespace BaytReel.Core.Data.Migrations
                     b.ToTable("audit_log", "core");
                 });
 
+            modelBuilder.Entity("BaytReel.Core.Channels.ChannelRoute", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_channel_routes");
+
+                    b.HasIndex("AgencyId", "Channel")
+                        .IsUnique()
+                        .HasDatabaseName("ix_channel_routes_agency_id_channel");
+
+                    b.HasIndex("Channel", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_channel_routes_channel_key");
+
+                    b.ToTable("channel_routes", "core");
+                });
+
             modelBuilder.Entity("BaytReel.Core.Checks.Finding", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1337,6 +1378,16 @@ namespace BaytReel.Core.Data.Migrations
                         .HasDatabaseName("ix_sync_runs_agency_id_source_id_started_at");
 
                     b.ToTable("sync_runs", "core");
+                });
+
+            modelBuilder.Entity("BaytReel.Core.Channels.ChannelRoute", b =>
+                {
+                    b.HasOne("BaytReel.Core.Features.Agencies.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_channel_routes_agencies_agency_id");
                 });
 
             modelBuilder.Entity("BaytReel.Core.Checks.Finding", b =>

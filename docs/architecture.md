@@ -1043,6 +1043,11 @@ stop all automated messages.
   back or after a configurable quiet period.
 - Office hours and out-of-hours message per agency.
 
+### 7.4b WhatsApp as built (Dec 2026)
+
+Each agency connects its own WhatsApp Business number by hand (`assistant.whatsapp_accounts`; token and app secret encrypted with Data Protection, never returned or audited). The webhook is
+`/api/assistant/whatsapp/webhook/{key}`: `core.channel_routes` maps the random key to the agency (`ChannelRouter`, platform code that enters the tenant like `InboundMailRouter`), the agency's own app secret verifies `X-Hub-Signature-256`, the payload goes to `agencies/{id}/assistant/whatsapp/` in storage, a job `assistant.whatsapp_inbound` is queued and the call returns. The job creates or continues the lead; `assistant.find_matches` then reads the request (`assistant.understand` also returns an `intent`) and either sends the list or hands the lead to a person (`AutoReplies`). `assistant.send_whatsapp` sends through `IMessagingChannel` (`WhatsAppCloudChannel`) and enforces the 24-hour window and opt-out. Owner routing is `LeadRouter`; wording and office hours are `assistant.assistant_settings`.
+
 ### 7.5 Web chat widget
 
 > **Update, Dec 2026:** the widget is on hold because agencies' websites are out of reach. Phase 3 starts

@@ -1,0 +1,23 @@
+namespace BaytReel.Assistant.WhatsApp;
+
+/// <summary>A message could not be sent. <see cref="Transient"/> means trying again later may work.</summary>
+public sealed class ChannelSendException(string code, bool transient, string message) : Exception(message)
+{
+    /// <summary>Why: "not_connected", "rejected", "unavailable"...</summary>
+    public string Code { get; } = code;
+
+    public bool Transient { get; } = transient;
+}
+
+/// <summary>
+/// A way to reach leads (architecture §7.1). Everything above a channel (understanding, search, replies, hand-off)
+/// speaks only to this; WhatsApp is the first implementation and nothing above it may assume WhatsApp.
+/// </summary>
+public interface IMessagingChannel
+{
+    /// <summary>Sends plain text to a lead for the current agency.</summary>
+    /// <param name="to">The lead's phone number in E.164.</param>
+    /// <returns>The channel's own id for the sent message.</returns>
+    /// <exception cref="ChannelSendException">The message was not sent.</exception>
+    Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken);
+}

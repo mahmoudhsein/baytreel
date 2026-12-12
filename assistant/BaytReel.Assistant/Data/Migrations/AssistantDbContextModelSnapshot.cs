@@ -34,6 +34,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
+                    b.Property<bool>("AutoReplyPending")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_reply_pending");
+
                     b.Property<string>("Channel")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -48,7 +52,7 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<Guid>("CreatedByUserId")
+                    b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
@@ -61,6 +65,14 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("draft_text");
+
+                    b.Property<DateOnly?>("FollowUpOn")
+                        .HasColumnType("date")
+                        .HasColumnName("follow_up_on");
+
+                    b.Property<bool>("HandedOff")
+                        .HasColumnType("boolean")
+                        .HasColumnName("handed_off");
 
                     b.Property<DateTimeOffset>("LastActivityAt")
                         .HasColumnType("timestamp with time zone")
@@ -79,6 +91,14 @@ namespace BaytReel.Assistant.Data.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("integer")
                         .HasColumnName("number");
+
+                    b.Property<bool>("OptedOut")
+                        .HasColumnType("boolean")
+                        .HasColumnName("opted_out");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
 
                     b.Property<string>("Phone")
                         .HasMaxLength(20)
@@ -169,17 +189,31 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
+                    b.Property<bool>("Automated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("automated");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<Guid>("CreatedByUserId")
+                    b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("external_id");
 
                     b.Property<Guid>("LeadId")
                         .HasColumnType("uuid")
                         .HasColumnName("lead_id");
+
+                    b.Property<string>("SendError")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("send_error");
 
                     b.Property<string>("Side")
                         .IsRequired()
@@ -196,10 +230,161 @@ namespace BaytReel.Assistant.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_lead_messages");
 
+                    b.HasIndex("AgencyId", "ExternalId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lead_messages_agency_id_external_id")
+                        .HasFilter("external_id IS NOT NULL");
+
                     b.HasIndex("AgencyId", "LeadId", "CreatedAt")
                         .HasDatabaseName("ix_lead_messages_agency_id_lead_id_created_at");
 
                     b.ToTable("lead_messages", "assistant");
+                });
+
+            modelBuilder.Entity("BaytReel.Assistant.Settings.AssistantSettings", b =>
+                {
+                    b.Property<Guid>("AgencyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<string>("AgentCodesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("agent_codes_json");
+
+                    b.Property<string>("AreaRulesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("area_rules_json");
+
+                    b.Property<bool>("AutoReply")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_reply");
+
+                    b.Property<string>("Greeting")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("greeting");
+
+                    b.Property<string>("HandoffAr")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("handoff_ar");
+
+                    b.Property<string>("HandoffEn")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("handoff_en");
+
+                    b.Property<string>("OfficeHoursJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("office_hours_json");
+
+                    b.Property<string>("OutOfHoursAr")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("out_of_hours_ar");
+
+                    b.Property<string>("OutOfHoursEn")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("out_of_hours_en");
+
+                    b.Property<string>("ReplyLanguage")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("reply_language");
+
+                    b.Property<bool>("RoundRobin")
+                        .HasColumnType("boolean")
+                        .HasColumnName("round_robin");
+
+                    b.Property<string>("Signoff")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("signoff");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("AgencyId")
+                        .HasName("pk_assistant_settings");
+
+                    b.ToTable("assistant_settings", "assistant");
+                });
+
+            modelBuilder.Entity("BaytReel.Assistant.WhatsApp.WhatsAppAccount", b =>
+                {
+                    b.Property<Guid>("AgencyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<string>("AccessTokenProtected")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("access_token_protected");
+
+                    b.Property<string>("AppSecretProtected")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("app_secret_protected");
+
+                    b.Property<string>("BusinessAccountId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("business_account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("LastInboundAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_inbound_at");
+
+                    b.Property<string>("PhoneNumberId")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("phone_number_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("VerifyToken")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("verify_token");
+
+                    b.Property<string>("WebhookKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("webhook_key");
+
+                    b.Property<DateTimeOffset?>("WebhookVerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("webhook_verified_at");
+
+                    b.HasKey("AgencyId")
+                        .HasName("pk_whatsapp_accounts");
+
+                    b.ToTable("whatsapp_accounts", "assistant");
                 });
 
             modelBuilder.Entity("BaytReel.Assistant.Leads.LeadMatch", b =>

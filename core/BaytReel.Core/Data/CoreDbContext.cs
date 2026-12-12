@@ -52,6 +52,7 @@ public sealed class CoreDbContext : TenantDbContext
     public DbSet<ListingVersion> ListingVersions => Set<ListingVersion>();
     public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
     public DbSet<Finding> Findings => Set<Finding>();
+    public DbSet<Channels.ChannelRoute> ChannelRoutes => Set<Channels.ChannelRoute>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

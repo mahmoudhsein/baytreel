@@ -1,4 +1,4 @@
-import { getJson, postEmpty, postJson, putJson } from './client'
+import { deleteJson, getJson, postEmpty, postJson, putJson } from './client'
 
 export type LeadStatus = 'new' | 'waiting' | 'closed'
 export type LeadChannel = 'whatsapp' | 'call' | 'other'
@@ -12,11 +12,25 @@ export interface LeadSummary {
   status: LeadStatus
   lastMessage: string | null
   lastActivityAt: string
+  ownerName?: string | null
+  followUpOn?: string | null
+  /** The signed-in person follows this lead up. */
+  mine?: boolean
+  /** Open, and its follow-up day is today or has passed. */
+  due?: boolean
+  /** Waiting for follow-up for more than a day. */
+  stale?: boolean
 }
 
 export interface LeadsOverview {
   counts: { new: number; waiting: number; closed: number }
+  today?: { due: number; stale: number; mine: number }
   items: LeadSummary[]
+}
+
+export interface TeamMember {
+  userId: string
+  name: string
 }
 
 export interface LeadMessage {
@@ -25,6 +39,10 @@ export interface LeadMessage {
   /** What was said; untrusted, shown as plain text only. */
   text: string
   createdAt: string
+  /** BaytReel sent it on its own. */
+  automated?: boolean
+  /** Why a WhatsApp message could not be sent (window_closed, opted_out, ...). */
+  sendError?: string | null
 }
 
 export type SearchState = 'none' | 'searching' | 'done' | 'failed'
@@ -61,13 +79,23 @@ export interface Lead {
   channel: LeadChannel
   status: LeadStatus
   note: string | null
+  ownerUserId?: string | null
+  followUpOn?: string | null
   messages: LeadMessage[]
   search: LeadSearch
   createdAt: string
   lastActivityAt: string
+  /** A person has taken over: BaytReel stays silent on this chat. */
+  handedOff?: boolean
+  optedOut?: boolean
+  /** When WhatsApp stops allowing a free-form reply (24 hours after the lead last wrote); null when not a WhatsApp lead. */
+  windowClosesAt?: string | null
 }
 
-export const getLeads = () => getJson<LeadsOverview>('/api/assistant/leads')
+/** `today` is the reader's own calendar day (yyyy-mm-dd), so "due today" follows their clock. */
+export const getLeads = (today?: string) =>
+  getJson<LeadsOverview>(`/api/assistant/leads${today ? `?today=${today}` : ''}`)
+export const getTeam = () => getJson<TeamMember[]>('/api/assistant/team')
 export const getLead = (id: string) => getJson<Lead>(`/api/assistant/leads/${id}`)
 export const createLead = (body: {
   name?: string
@@ -77,7 +105,14 @@ export const createLead = (body: {
 }) => postJson<Lead>('/api/assistant/leads', body)
 export const updateLead = (
   id: string,
-  body: { name: string; phone: string; channel: LeadChannel; note: string },
+  body: {
+    name: string
+    phone: string
+    channel: LeadChannel
+    note: string
+    ownerUserId?: string | null
+    followUpOn?: string | null
+  },
 ) => putJson<Lead>(`/api/assistant/leads/${id}`, body)
 export const addLeadMessage = (id: string, side: MessageSide, text: string) =>
   postJson<Lead>(`/api/assistant/leads/${id}/messages`, { side, text })
@@ -105,3 +140,58 @@ export const searchLead = (id: string) => postJson<Lead>(`/api/assistant/leads/$
 
 /** Records that staff copied the drafted reply to send it. */
 export const markDraftCopied = (id: string) => postEmpty(`/api/assistant/leads/${id}/draft-copied`)
+
+/** Staff answer a WhatsApp lead; the worker sends it and BaytReel stays silent on this chat from then on. */
+export const sendWhatsApp = (id: string, text: string) =>
+  postJson<Lead>(`/api/assistant/leads/${id}/send`, { text })
+
+export interface OfficeDay {
+  day: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
+  open: string | null
+  close: string | null
+}
+
+export interface AreaRule {
+  area: string
+  userId: string
+}
+
+export interface AssistantSettings {
+  greeting: string | null
+  signoff: string | null
+  replyLanguage: 'auto' | 'ar' | 'en'
+  officeHours: OfficeDay[]
+  outOfHoursEn: string | null
+  outOfHoursAr: string | null
+  handoffEn: string | null
+  handoffAr: string | null
+  autoReply: boolean
+  agentCodes: Record<string, string>
+  areaRules: AreaRule[]
+  roundRobin: boolean
+}
+
+export const getSettings = () => getJson<AssistantSettings>('/api/assistant/settings')
+export const updateSettings = (body: AssistantSettings) =>
+  putJson<AssistantSettings>('/api/assistant/settings', body)
+
+export interface WhatsAppStatus {
+  connected: boolean
+  phoneNumberId: string | null
+  businessAccountId: string | null
+  webhookUrl: string | null
+  verifyToken: string | null
+  webhookVerifiedAt: string | null
+  lastInboundAt: string | null
+  autoReply: boolean
+}
+
+export const getWhatsApp = () => getJson<WhatsAppStatus>('/api/assistant/whatsapp')
+/** A token or secret left empty keeps the saved one. */
+export const connectWhatsApp = (body: {
+  phoneNumberId: string
+  businessAccountId: string
+  accessToken: string
+  appSecret: string
+}) => putJson<WhatsAppStatus>('/api/assistant/whatsapp', body)
+export const disconnectWhatsApp = () => deleteJson('/api/assistant/whatsapp')

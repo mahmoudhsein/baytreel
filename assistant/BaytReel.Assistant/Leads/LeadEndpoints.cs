@@ -21,20 +21,43 @@ namespace BaytReel.Assistant.Leads;
 public sealed record CreateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Message);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole lead.</summary>
-public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note);
+public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note, Guid? OwnerUserId = null, DateOnly? FollowUpOn = null);
 
 public sealed record AddLeadMessageRequest(MessageSide? Side, string? Text);
 
 public sealed record SetLeadStatusRequest(LeadStatus? Status);
 
 /// <param name="LastMessage">The start of the latest message, for the list.</param>
-public sealed record LeadSummary(Guid Id, int Number, string? Name, LeadChannel Channel, LeadStatus Status, string? LastMessage, DateTimeOffset LastActivityAt);
+/// <param name="OwnerName">Who follows the lead up.</param>
+/// <param name="Mine">The signed-in person follows this lead up.</param>
+/// <param name="Due">Open, and its follow-up day is today or has passed.</param>
+/// <param name="Stale">Waiting for follow-up for more than a day.</param>
+public sealed record LeadSummary(
+    Guid Id,
+    int Number,
+    string? Name,
+    LeadChannel Channel,
+    LeadStatus Status,
+    string? LastMessage,
+    DateTimeOffset LastActivityAt,
+    string? OwnerName,
+    DateOnly? FollowUpOn,
+    bool Mine,
+    bool Due,
+    bool Stale);
+
+/// <summary>One person on the agency's team, for choosing who follows a lead up.</summary>
+public sealed record TeamMember(Guid UserId, string Name);
+
+public sealed record TodayCounts(int Due, int Stale, int Mine);
 
 public sealed record LeadCounts(int New, int Waiting, int Closed);
 
-public sealed record LeadsOverview(LeadCounts Counts, IReadOnlyList<LeadSummary> Items);
+public sealed record LeadsOverview(LeadCounts Counts, TodayCounts Today, IReadOnlyList<LeadSummary> Items);
 
-public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt);
+/// <param name="Automated">BaytReel sent it on its own.</param>
+/// <param name="SendError">Why a WhatsApp message could not be sent; null otherwise.</param>
+public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt, bool Automated = false, string? SendError = null);
 
 /// <param name="Wants">What was understood from the lead's latest request; null until a search is done.</param>
 /// <param name="Matches">The agency's listings that fit, up to 3.</param>
@@ -51,10 +74,17 @@ public sealed record LeadResponse(
     LeadChannel Channel,
     LeadStatus Status,
     string? Note,
+    Guid? OwnerUserId,
+    DateOnly? FollowUpOn,
     IReadOnlyList<LeadMessageResponse> Messages,
     LeadSearch Search,
     DateTimeOffset CreatedAt,
-    DateTimeOffset LastActivityAt);
+    DateTimeOffset LastActivityAt,
+    bool HandedOff = false,
+    bool OptedOut = false,
+    DateTimeOffset? WindowClosesAt = null);
+
+public sealed record SendWhatsAppRequest(string? Text);
 
 public static class LeadErrorCodes
 {
@@ -63,6 +93,15 @@ public static class LeadErrorCodes
 
     /// <summary>There is nothing from the lead to search with yet.</summary>
     public const string NoRequest = "no_request";
+
+    /// <summary>The lead asked to stop; nothing is sent to them.</summary>
+    public const string OptedOut = "opted_out";
+
+    /// <summary>More than 24 hours since the lead last wrote: WhatsApp allows no free-form reply.</summary>
+    public const string WindowClosed = "window_closed";
+
+    /// <summary>Only a lead who wrote on WhatsApp can be answered there.</summary>
+    public const string NotWhatsApp = "not_whatsapp";
 }
 
 /// <summary>
@@ -79,18 +118,38 @@ public static class LeadEndpoints
     {
         var group = app.MapGroup("/api/assistant/leads").WithTags("Assistant").RequireAgency().RequireProduct(Product.Assistant);
         group.MapGet("", List).WithName("AssistantLeads");
+        app.MapGet("/api/assistant/team", Team).WithTags("Assistant").RequireAgency().RequireProduct(Product.Assistant).WithName("AssistantTeam");
         group.MapPost("", Create).RequireAgency(MemberRole.Staff).WithName("AssistantCreateLead");
         group.MapGet("/{id:guid}", Get).WithName("AssistantLead");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("AssistantUpdateLead");
         group.MapPost("/{id:guid}/messages", AddMessage).RequireAgency(MemberRole.Staff).WithName("AssistantAddLeadMessage");
+        group.MapPost("/{id:guid}/send", SendWhatsApp).RequireAgency(MemberRole.Staff).WithName("AssistantSendWhatsApp");
         group.MapPost("/{id:guid}/draft-copied", DraftCopied).RequireAgency(MemberRole.Staff).WithName("AssistantLeadDraftCopied");
         group.MapPost("/{id:guid}/search", Search).RequireAgency(MemberRole.Staff).WithName("AssistantSearchLead");
         group.MapPost("/{id:guid}/status", SetStatus).RequireAgency(MemberRole.Staff).WithName("AssistantSetLeadStatus");
         return app;
     }
 
-    private static async Task<Ok<LeadsOverview>> List(AssistantDbContext assistant, CancellationToken cancellationToken)
+    /// <summary>The agency's people, by the name colleagues see.</summary>
+    private static async Task<Ok<IReadOnlyList<TeamMember>>> Team(CoreDbContext core, CancellationToken cancellationToken) =>
+        TypedResults.Ok<IReadOnlyList<TeamMember>>(await TeamAsync(core, cancellationToken));
+
+    private static async Task<List<TeamMember>> TeamAsync(CoreDbContext core, CancellationToken cancellationToken) =>
+        (await core.Memberships.AsNoTracking().Include(m => m.User).ToListAsync(cancellationToken))
+            .Select(m => new TeamMember(m.UserId, m.DisplayName ?? m.User?.Name ?? m.User?.Email?.Split('@')[0] ?? string.Empty))
+            .OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <param name="today">The reader's own calendar day (yyyy-mm-dd), so "due today" follows their clock; UTC when left out.</param>
+    private static async Task<Results<Ok<LeadsOverview>, ValidationProblem>> List(
+        AssistantDbContext assistant, CoreDbContext core, ITenantContext tenant, TimeProvider time, string? today, CancellationToken cancellationToken)
     {
+        var now = time.GetUtcNow();
+        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        if (today is not null && !DateOnly.TryParseExact(today, "yyyy-MM-dd", out day))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["today"] = [ValidationCodes.Unsupported] });
+        }
+
         var leads = await assistant.Leads.AsNoTracking()
             .OrderByDescending(l => l.LastActivityAt).ThenByDescending(l => l.Id)
             .Take(ListLimit).ToListAsync(cancellationToken);
@@ -103,9 +162,22 @@ public static class LeadEndpoints
                 .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).ToListAsync(cancellationToken))
             .GroupBy(m => m.LeadId).ToDictionary(g => g.Key, g => g.First().Text);
 
+        var team = (await TeamAsync(core, cancellationToken)).ToDictionary(m => m.UserId, m => m.Name);
+        var me = tenant.UserId;
         var items = leads.Select(l => new LeadSummary(
-            l.Id, l.Number, l.Name, l.Channel, l.Status, latest.TryGetValue(l.Id, out var text) ? Preview(text) : null, l.LastActivityAt)).ToList();
-        return TypedResults.Ok(new LeadsOverview(new LeadCounts(Count(LeadStatus.New), Count(LeadStatus.Waiting), Count(LeadStatus.Closed)), items));
+            l.Id, l.Number, l.Name, l.Channel, l.Status, latest.TryGetValue(l.Id, out var text) ? Preview(text) : null, l.LastActivityAt,
+            l.OwnerUserId is { } owner && team.TryGetValue(owner, out var ownerName) ? ownerName : null,
+            l.FollowUpOn,
+            l.OwnerUserId is not null && l.OwnerUserId == me,
+            l.Status != LeadStatus.Closed && l.FollowUpOn <= day,
+            l.Status == LeadStatus.Waiting && l.LastActivityAt < now.AddDays(-1))).ToList();
+        // Counted over every lead, not just the newest page.
+        var open = assistant.Leads.AsNoTracking().Where(l => l.Status != LeadStatus.Closed);
+        var todayCounts = new TodayCounts(
+            await open.CountAsync(l => l.FollowUpOn <= day, cancellationToken),
+            await assistant.Leads.AsNoTracking().CountAsync(l => l.Status == LeadStatus.Waiting && l.LastActivityAt < now.AddDays(-1), cancellationToken),
+            await open.CountAsync(l => l.OwnerUserId == me, cancellationToken));
+        return TypedResults.Ok(new LeadsOverview(new LeadCounts(Count(LeadStatus.New), Count(LeadStatus.Waiting), Count(LeadStatus.Closed)), todayCounts, items));
     }
 
     private static async Task<Results<Ok<LeadResponse>, ValidationProblem>> Create(
@@ -150,6 +222,7 @@ public static class LeadEndpoints
             SearchState = message is null ? LeadSearchState.None : LeadSearchState.Searching,
             Number = await assistant.Leads.MaxAsync(l => (int?)l.Number, cancellationToken) is { } last ? last + 1 : 1,
             CreatedByUserId = tenant.UserId!.Value,
+            OwnerUserId = tenant.UserId,
             CreatedAt = now,
             UpdatedAt = now,
             LastActivityAt = now,
@@ -204,6 +277,11 @@ public static class LeadEndpoints
         }
 
         var errors = new Dictionary<string, string[]>();
+        if (request.OwnerUserId is { } ownerId && !await core.Memberships.AnyAsync(m => m.UserId == ownerId, cancellationToken))
+        {
+            errors["ownerUserId"] = [ValidationCodes.NotAllowed];
+        }
+
         var name = Clean(request.Name);
         if (name is { Length: > LeadConfiguration.NameMaxLength })
         {
@@ -225,6 +303,8 @@ public static class LeadEndpoints
         lead.Name = name;
         lead.Phone = phone;
         lead.Note = note;
+        lead.OwnerUserId = request.OwnerUserId;
+        lead.FollowUpOn = request.FollowUpOn;
         lead.Channel = request.Channel ?? lead.Channel;
         lead.UpdatedAt = time.GetUtcNow();
         await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))
@@ -235,6 +315,72 @@ public static class LeadEndpoints
             await transaction.CommitAsync(cancellationToken);
         }
 
+        return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
+    }
+
+    /// <summary>Staff answer a WhatsApp lead from here: the message is sent by the worker and the lead is marked as taken over, so BaytReel stays silent.</summary>
+    private static async Task<Results<Ok<LeadResponse>, ValidationProblem, ProblemHttpResult>> SendWhatsApp(
+        Guid id,
+        SendWhatsAppRequest request,
+        AssistantDbContext assistant,
+        IPropertySearchService search,
+        AutoReplies autoReplies,
+        CoreDbContext core,
+        AuditLog audit,
+        ITenantContext tenant,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var lead = await assistant.Leads.SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
+        if (lead is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var text = Clean(request.Text);
+        if (text is null)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["text"] = [ValidationCodes.Required] });
+        }
+
+        if (text.Length > LeadMessageConfiguration.TextMaxLength)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["text"] = [ValidationCodes.TooLong] });
+        }
+
+        if (lead.Channel != LeadChannel.Whatsapp || lead.Phone is null)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.NotWhatsApp, "This lead did not write on WhatsApp.");
+        }
+
+        if (lead.OptedOut)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.OptedOut, "This lead asked to stop receiving messages.");
+        }
+
+        var now = time.GetUtcNow();
+        var lastFromLead = await assistant.LeadMessages.Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Lead)
+            .OrderByDescending(m => m.CreatedAt).Select(m => (DateTimeOffset?)m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        if (lastFromLead is not { } last || now - last > SendWhatsAppHandler.Window)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.WindowClosed, "More than 24 hours have passed since the lead last wrote.");
+        }
+
+        var added = NewMessage(lead, MessageSide.Team, text, tenant, now);
+        assistant.LeadMessages.Add(added);
+        lead.HandedOff = true;
+        lead.OwnerUserId ??= tenant.UserId;
+        lead.LastActivityAt = now;
+        lead.UpdatedAt = now;
+        await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))
+        {
+            audit.Record(core, "assistant.whatsapp_sent", "lead", lead.Id.ToString());
+            await assistant.SaveChangesAsync(cancellationToken);
+            await core.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        await autoReplies.EnqueueSendAsync(added, cancellationToken);
         return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
 
@@ -407,10 +553,13 @@ public static class LeadEndpoints
         var messages = await assistant.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id)
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).ToListAsync(cancellationToken);
         return new LeadResponse(
-            lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note,
-            messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt)).ToList(),
+            lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note, lead.OwnerUserId, lead.FollowUpOn,
+            messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt, m.Automated, m.SendError)).ToList(),
             new LeadSearch(lead.SearchState, lead.SearchError, wants, matches, new LeadDraft(lead.DraftText, lead.DraftError)),
-            lead.CreatedAt, lead.LastActivityAt);
+            lead.CreatedAt, lead.LastActivityAt, lead.HandedOff, lead.OptedOut,
+            lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && messages.LastOrDefault(m => m.Side == MessageSide.Lead) is { } lastFromLead
+                ? lastFromLead.CreatedAt + SendWhatsAppHandler.Window
+                : null);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

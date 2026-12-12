@@ -216,7 +216,7 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   only read and return `FindingDraft`s. `CheckRunner` (job `core.check_listings`) stores and reconciles
   findings by fingerprint; bump a rule's `Version` when its logic changes. Rejected findings are
   never raised again, and no rule changes a listing.
-- Assistant channels go through `IMessagingChannel`. Web chat comes first; WhatsApp is a later
+- Assistant channels go through `IMessagingChannel`. A third-party webhook finds its agency by a random key in the URL (`core.channel_routes`, `ChannelRouter`), never by a header or body field. Web chat comes first; WhatsApp is a later
   adapter, so nothing above the channel may assume WhatsApp.
 - WhatsApp only through the official Meta Cloud API. No unofficial libraries or automation
   (whatsapp-web.js, Baileys, etc.). Free-form replies only inside the 24-hour window; templates outside
