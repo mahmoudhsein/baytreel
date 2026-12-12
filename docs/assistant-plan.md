@@ -13,13 +13,31 @@ Supersedes the website chat widget in architecture §7.5 (on hold). Technical de
 
 ## The idea in one line
 
-A lead writes to the agency. A staff member pastes it into BaytReel. BaytReel finds the matching
-properties from the agency's own listings and drafts a reply in the lead's language. Staff send it themselves.
-Later, the same thing happens inside the agency's WhatsApp number.
+Two tracks run in parallel and meet in the same lead book. **Track A (staff):** a lead calls or
+writes somewhere else, a staff member logs it, and BaytReel finds matching properties and drafts the
+reply. **Track B (WhatsApp):** the lead chats directly with the agency's WhatsApp number and gets a list of
+matching properties by itself. When the lead wants to visit, the conversation is forwarded to the person tied to that
+property's REF, and staff continue from there.
+
+## The WhatsApp flow, step by step
+
+1. A person looking for a property messages the agency's WhatsApp number.
+2. BaytReel replies in their language (Arabic, Arabizi or English), asks for what is missing (buy or rent, area, budget, bedrooms).
+3. BaytReel sends a short list of matching properties from the agency's own listings (photo, price, area, REF).
+4. The lead can narrow the list ("cheaper", "with parking") or ask about a specific REF.
+5. When the lead says they want to visit, BaytReel stops answering, tells the lead that someone will call to arrange it, and marks the lead **Waiting for follow-up**.
+6. The lead is forwarded to the person tied to that property's REF (from the agency's REF rule). If none matches, it goes to the shared queue for the call center.
+7. Staff see the lead in the Assistant list with the whole chat and the properties shown, and continue the conversation in the same WhatsApp chat or by phone.
+8. Callers on another number (the office line, another WhatsApp) are logged by staff as a new lead; from there the same helper finds matches and drafts the reply (Track A).
+
+Replies about price negotiation, paperwork or anything unclear are never answered by BaytReel: it says a person will follow up and flags the lead.
 
 ## Steps, in order
 
-Each step is its own PR and is useful on its own.
+Each step is its own PR and is useful on its own. **What changes with WhatsApp in parallel:** the lead
+book, property search and drafting (Steps 1 to 3) are still first, because WhatsApp needs all of them.
+The WhatsApp connection (now **Step 3b**) starts as soon as Step 2 works and runs next to Steps 3 and 4,
+not after Step 5. Its long-lead items (number, Meta approval) should start **now**, since they take days to weeks.
 
 ### Step 1. The lead book (no AI)
 - **For:** office assistant, call center.
@@ -46,34 +64,52 @@ Each step is its own PR and is useful on its own.
 - **Needs from the agency:** the team already has accounts. Optionally, agent names to write in "an agent will call you".
 - **Done when:** no lead is forgotten and the admin can see what is open.
 
-### Step 5. Assistant settings (only when asked for)
+### Step 5. Assistant settings (full version)
 - **For:** admin.
 - **Screens:** *Assistant setup*: greeting and sign-off, reply language default, office hours and out-of-hours line, which areas or types to cover, and who gets which leads (by area, by listing owner from the REF, or take turns).
 - **Needs from the agency:** these choices, one short conversation.
 
-### Step 6. WhatsApp (needs no website change)
+### Step 3b. WhatsApp (parallel track, needs no website change)
 - **For:** admin to connect once; call center to use.
 - **What changes:** the agency's own WhatsApp Business number is connected to BaytReel. Incoming messages appear in the lead list by themselves; staff approve the drafted reply and BaytReel sends it from the same number, inside WhatsApp's 24-hour rule (approved message templates outside it). Opt-out words stop all automatic messages.
 - **Needs from the agency:** a **new number** not already used in the WhatsApp app, a Meta business account (we help), business verification and message templates approved by Meta. Setup checklist screen shows each item. Manual connection first; one-click connection once BaytReel is a Meta partner.
-- **Done when:** a real lead on the agency's number gets a reviewed reply without copying and pasting.
+- **Forwarding:** at "I want to visit", the lead goes to the person tied to the property's REF, else the shared queue (this is the routing rule from Step 5, so a simple version of it, REF first, is built here).
+- **Done when:** a real lead on the agency's number gets a matching list, and a visit request reaches the right person, without copy and paste.
 
 ### Optional later
 - Other channels through the same pipeline (Instagram or Messenger messages) if the agency wants them.
 - A shareable "contact us" link the agency can put in ads or social bios, only if they ask; it needs nothing on their site.
-- Letting a trusted team automatically send replies to simple questions. Off by default; a decision for each agency.
+- Letting a trusted team automatically send replies beyond the first list. Off by default; a decision for each agency.
 
 ## Rules we keep through every step
-- Nothing goes to a lead without a person pressing send (until Step 6, and then only after approval).
+- Nothing goes to a lead without a person pressing send, unless the agency's admin turns on the automatic first list (open question 0). Visit arrangements and anything unclear are always done by a person.
 - Property facts come from the agency's listings, never invented; prices and agreed deals are not discussed.
 - Lead messages are treated as untrusted text. Phone numbers are never sent to the AI.
 - Each agency sees only its own leads (another agency's lead answers "not found"). Copying a reply and closing a lead are recorded in the audit log.
 - No money amounts from BaytReel's own pricing appear on agency screens.
 
+## WhatsApp: what the agency must provide
+- A **new number** for the Assistant (not already in the WhatsApp app or another API setup). The office's current WhatsApp can't be used as it is.
+- A Meta business account and business verification (we guide them; can take days to weeks).
+- Display name approval and message templates approved by Meta (handoff notice, follow-up).
+- Someone who owns it: the admin connects the number once and keeps the checklist green.
+
+## Risks
+- **Meta approval and number delays.** Mitigation: start now; Track A works meanwhile.
+- **Wrong or invented answers going straight to a lead.** Mitigation: property facts only from the listings, a check on every reply, no price talk.
+- **Lead messages trying to trick the AI.** Mitigation: messages are treated as untrusted text; the AI can't change data or send anything by itself.
+- **WhatsApp rules:** free replies only within 24 hours of the lead's last message, templates after that; "stop" must stop all automatic messages.
+- **Out-of-date listings** (sold or removed) shown to leads. Mitigation: only listings currently active; Fix keeps the data clean.
+- **Wrong forwarding** when the REF doesn't identify an owner: falls back to the shared queue, never silently drops the lead.
+- **Cost:** each AI reply and WhatsApp conversation costs money; the agency's AI budget caps it.
+- **Privacy:** phone numbers stay with staff and WhatsApp, and are never sent to the AI.
+
 ## What we still need to decide (open)
+0. **Auto-replies for the first list.** Rule today: a person approves everything sent. For WhatsApp, should BaytReel send the first "list of matching properties" automatically (it is only listing facts, no promises), while everything after that, and any visit arrangement, waits for staff? Or should staff approve even the first list? (Proposed: allow automatic first list, off by default, switched on per agency by the admin.)
 1. Should phone-call notes and pasted chat messages live in the same box? (Proposed: yes.)
 2. For Step 4, is "Owner" a team member, or just free text (a name)? (Proposed: team member.)
 3. Which pilot agency's real lead messages (anonymised) can we use to test Step 3?
-4. Does any agency already have a WhatsApp number it can dedicate (Step 6)?
+4. Does any agency already have a spare WhatsApp number it can dedicate (Step 3b)?
 
 ## Technical notes (short)
 New `assistant` module and schema per the architecture; leads and messages tables with the agency's row security; search is a normal database search (words, filters and later meaning-based matching), not the AI; AI tasks `assistant.understand` and `assistant.reply` with a check on the result. Details in architecture §7.
