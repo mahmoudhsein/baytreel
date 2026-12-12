@@ -55,6 +55,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<VerticalDefinition, RealEstateVertical>();
         services.AddSingleton<VerticalRegistry>();
         services.AddScoped<ListingStore>();
+        services.AddScoped<Search.IPropertySearchService, Search.PropertySearchService>();
         services.AddCoreSync();
         services.AddCoreChecks();
         return services;

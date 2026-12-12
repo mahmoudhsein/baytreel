@@ -27,6 +27,25 @@ export interface LeadMessage {
   createdAt: string
 }
 
+export type SearchState = 'none' | 'searching' | 'done' | 'failed'
+
+/** What was understood from the lead's request; anything they didn't say is null. */
+export interface LeadWants {
+  dealType: 'sale' | 'rent' | null
+  category: string | null
+  area: string | null
+  maxPrice: number | null
+  bedrooms: number | null
+}
+
+export interface LeadSearch {
+  state: SearchState
+  /** Why the search failed, e.g. budget_exceeded. */
+  error: string | null
+  wants: LeadWants | null
+  matches: PropertyMatch[]
+}
+
 export interface Lead {
   id: string
   number: number
@@ -36,6 +55,7 @@ export interface Lead {
   status: LeadStatus
   note: string | null
   messages: LeadMessage[]
+  search: LeadSearch
   createdAt: string
   lastActivityAt: string
 }
@@ -56,3 +76,22 @@ export const addLeadMessage = (id: string, side: MessageSide, text: string) =>
   postJson<Lead>(`/api/assistant/leads/${id}/messages`, { side, text })
 export const setLeadStatus = (id: string, status: LeadStatus) =>
   postJson<Lead>(`/api/assistant/leads/${id}/status`, { status })
+
+/** A listing from the agency's own catalog that fits a request. */
+export interface PropertyMatch {
+  id: string
+  ref: string | null
+  title: string | null
+  dealType: string | null
+  category: string | null
+  location: string | null
+  priceAmount: number | null
+  priceCurrency: string | null
+  pricePeriod: 'total' | 'monthly' | 'yearly' | null
+  bedrooms: number | null
+  photoUrl: string | null
+  /** The listing's page on the agency's own website, when a source has it. */
+  listingUrl: string | null
+}
+
+export const searchLead = (id: string) => postJson<Lead>(`/api/assistant/leads/${id}/search`, {})

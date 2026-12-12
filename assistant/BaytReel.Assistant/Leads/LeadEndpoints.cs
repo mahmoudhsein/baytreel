@@ -1,8 +1,11 @@
+using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
+using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
+using BaytReel.Core.Search;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Web;
 using Microsoft.AspNetCore.Builder;
@@ -33,6 +36,10 @@ public sealed record LeadsOverview(LeadCounts Counts, IReadOnlyList<LeadSummary>
 
 public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt);
 
+/// <param name="Wants">What was understood from the lead's latest request; null until a search is done.</param>
+/// <param name="Matches">The agency's listings that fit, up to 3.</param>
+public sealed record LeadSearch(LeadSearchState State, string? Error, LeadWants? Wants, IReadOnlyList<PropertyMatch> Matches);
+
 public sealed record LeadResponse(
     Guid Id,
     int Number,
@@ -42,6 +49,7 @@ public sealed record LeadResponse(
     LeadStatus Status,
     string? Note,
     IReadOnlyList<LeadMessageResponse> Messages,
+    LeadSearch Search,
     DateTimeOffset CreatedAt,
     DateTimeOffset LastActivityAt);
 
@@ -49,6 +57,9 @@ public static class LeadErrorCodes
 {
     /// <summary>A closed lead takes no new messages; reopen it first.</summary>
     public const string LeadClosed = "lead_closed";
+
+    /// <summary>There is nothing from the lead to search with yet.</summary>
+    public const string NoRequest = "no_request";
 }
 
 /// <summary>
@@ -69,6 +80,7 @@ public static class LeadEndpoints
         group.MapGet("/{id:guid}", Get).WithName("AssistantLead");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("AssistantUpdateLead");
         group.MapPost("/{id:guid}/messages", AddMessage).RequireAgency(MemberRole.Staff).WithName("AssistantAddLeadMessage");
+        group.MapPost("/{id:guid}/search", Search).RequireAgency(MemberRole.Staff).WithName("AssistantSearchLead");
         group.MapPost("/{id:guid}/status", SetStatus).RequireAgency(MemberRole.Staff).WithName("AssistantSetLeadStatus");
         return app;
     }
@@ -96,6 +108,8 @@ public static class LeadEndpoints
         CreateLeadRequest request,
         AssistantDbContext assistant,
         CoreDbContext core,
+        IPropertySearchService search,
+        IJobQueue jobs,
         ITenantContext tenant,
         IOptions<PhoneOptions> phoneOptions,
         AuditLog audit,
@@ -129,18 +143,21 @@ public static class LeadEndpoints
             Phone = phone,
             Channel = request.Channel ?? LeadChannel.Other,
             Status = LeadStatus.New,
+            SearchState = message is null ? LeadSearchState.None : LeadSearchState.Searching,
             Number = await assistant.Leads.MaxAsync(l => (int?)l.Number, cancellationToken) is { } last ? last + 1 : 1,
             CreatedByUserId = tenant.UserId!.Value,
             CreatedAt = now,
             UpdatedAt = now,
             LastActivityAt = now,
         };
+        LeadMessage? firstMessage = null;
         await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))
         {
             assistant.Leads.Add(lead);
             if (message is not null)
             {
-                assistant.LeadMessages.Add(NewMessage(lead, MessageSide.Lead, message, tenant, now));
+                firstMessage = NewMessage(lead, MessageSide.Lead, message, tenant, now);
+                assistant.LeadMessages.Add(firstMessage);
             }
 
             await assistant.SaveChangesAsync(cancellationToken);
@@ -149,13 +166,20 @@ public static class LeadEndpoints
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return TypedResults.Ok(await ResponseAsync(lead, assistant, cancellationToken));
+        // After the commit, so the job always finds the lead.
+        if (firstMessage is not null)
+        {
+            await EnqueueSearchAsync(jobs, lead, firstMessage.Id, cancellationToken);
+        }
+
+        return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
 
-    private static async Task<Results<Ok<LeadResponse>, ProblemHttpResult>> Get(Guid id, AssistantDbContext assistant, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<LeadResponse>, ProblemHttpResult>> Get(
+        Guid id, AssistantDbContext assistant, IPropertySearchService search, CancellationToken cancellationToken)
     {
         var lead = await assistant.Leads.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
-        return lead is null ? Problems.NotFound() : TypedResults.Ok(await ResponseAsync(lead, assistant, cancellationToken));
+        return lead is null ? Problems.NotFound() : TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
 
     private static async Task<Results<Ok<LeadResponse>, ValidationProblem, ProblemHttpResult>> Update(
@@ -163,6 +187,7 @@ public static class LeadEndpoints
         UpdateLeadRequest request,
         AssistantDbContext assistant,
         CoreDbContext core,
+        IPropertySearchService search,
         IOptions<PhoneOptions> phoneOptions,
         AuditLog audit,
         TimeProvider time,
@@ -206,13 +231,15 @@ public static class LeadEndpoints
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return TypedResults.Ok(await ResponseAsync(lead, assistant, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
 
     private static async Task<Results<Ok<LeadResponse>, ValidationProblem, ProblemHttpResult>> AddMessage(
         Guid id,
         AddLeadMessageRequest request,
         AssistantDbContext assistant,
+        IPropertySearchService search,
+        IJobQueue jobs,
         ITenantContext tenant,
         TimeProvider time,
         CancellationToken cancellationToken)
@@ -245,17 +272,66 @@ public static class LeadEndpoints
         }
 
         var now = time.GetUtcNow();
-        assistant.LeadMessages.Add(NewMessage(lead, request.Side.Value, text, tenant, now));
+        var added = NewMessage(lead, request.Side.Value, text, tenant, now);
+        assistant.LeadMessages.Add(added);
         lead.LastActivityAt = now;
         lead.UpdatedAt = now;
+        var searchAgain = request.Side == MessageSide.Lead;
+        if (searchAgain)
+        {
+            lead.SearchState = LeadSearchState.Searching;
+            lead.SearchError = null;
+        }
+
         await assistant.SaveChangesAsync(cancellationToken);
-        return TypedResults.Ok(await ResponseAsync(lead, assistant, cancellationToken));
+        if (searchAgain)
+        {
+            await EnqueueSearchAsync(jobs, lead, added.Id, cancellationToken);
+        }
+
+        return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
+
+    /// <summary>Tries the search again from the lead's latest message (after it failed, or to refresh the listings).</summary>
+    private static async Task<Results<Ok<LeadResponse>, ProblemHttpResult>> Search(
+        Guid id, AssistantDbContext assistant, IPropertySearchService search, IJobQueue jobs, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var lead = await assistant.Leads.SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
+        if (lead is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var latest = await assistant.LeadMessages.Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Lead)
+            .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).FirstOrDefaultAsync(cancellationToken);
+        if (latest is null)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.NoRequest, "Add what the lead asked for first.");
+        }
+
+        if (lead.SearchState != LeadSearchState.Searching)
+        {
+            lead.SearchState = LeadSearchState.Searching;
+            lead.SearchError = null;
+            lead.UpdatedAt = time.GetUtcNow();
+            await assistant.SaveChangesAsync(cancellationToken);
+            await EnqueueSearchAsync(jobs, lead, latest.Id, cancellationToken);
+        }
+
+        return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
+    }
+
+    private static Task<Guid> EnqueueSearchAsync(IJobQueue jobs, Lead lead, Guid messageId, CancellationToken cancellationToken) =>
+        jobs.EnqueueAsync(
+            new FindMatches(lead.Id, messageId),
+            new EnqueueOptions { IdempotencyKey = $"assistant-find:{messageId:N}:{lead.UpdatedAt.UtcTicks}", Priority = JobPriority.Interactive },
+            cancellationToken);
 
     private static async Task<Results<Ok<LeadResponse>, ValidationProblem, ProblemHttpResult>> SetStatus(
         Guid id,
         SetLeadStatusRequest request,
         AssistantDbContext assistant,
+        IPropertySearchService search,
         CoreDbContext core,
         AuditLog audit,
         TimeProvider time,
@@ -290,7 +366,7 @@ public static class LeadEndpoints
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return TypedResults.Ok(await ResponseAsync(lead, assistant, cancellationToken));
+        return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
 
     private static LeadMessage NewMessage(Lead lead, MessageSide side, string text, ITenantContext tenant, DateTimeOffset now) => new()
@@ -303,13 +379,18 @@ public static class LeadEndpoints
         CreatedAt = now,
     };
 
-    private static async Task<LeadResponse> ResponseAsync(Lead lead, AssistantDbContext assistant, CancellationToken cancellationToken)
+    private static async Task<LeadResponse> ResponseAsync(Lead lead, AssistantDbContext assistant, IPropertySearchService search, CancellationToken cancellationToken)
     {
+        var listingIds = await assistant.LeadMatches.AsNoTracking().Where(m => m.LeadId == lead.Id)
+            .OrderBy(m => m.Position).Select(m => m.ListingId).ToListAsync(cancellationToken);
+        var matches = listingIds.Count == 0 ? [] : await search.GetAsync(listingIds, cancellationToken);
+        var wants = lead.WantsJson is null ? null : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
         var messages = await assistant.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id)
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).ToListAsync(cancellationToken);
         return new LeadResponse(
             lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note,
             messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt)).ToList(),
+            new LeadSearch(lead.SearchState, lead.SearchError, wants, matches),
             lead.CreatedAt, lead.LastActivityAt);
     }
 

@@ -1204,8 +1204,9 @@
       "title": "Leads",
       "new": "New lead",
       "empty": "No leads yet. Add one when someone gets in touch.",
-      "firstMessage": "What they said (optional)",
-      "save": "Add lead"
+      "firstMessage": "What the lead asked for",
+      "save": "Add lead",
+      "firstMessageHint": "Type or paste it, in Arabic, Arabizi or English. BaytReel finds matching properties for you."
     },
     "lead": {
       "title": "Lead",
@@ -1241,6 +1242,23 @@
     "side": {
       "lead": "Lead",
       "team": "Team"
+    },
+    "search": {
+      "title": "Matching properties",
+      "searching": "Reading the request and looking through your listings…",
+      "understood": "Understood: {wants}",
+      "nothingStated": "The request didn't say what kind of property they want.",
+      "none": "Nothing in your listings fits this.",
+      "failed": "BaytReel couldn't read this request. Try again.",
+      "budget": "This month's AI budget is used up, so the request wasn't read.",
+      "retry": "Try again",
+      "sale": "Buy",
+      "rent": "Rent",
+      "upTo": "up to {amount}",
+      "beds": "{n} bedrooms",
+      "noPrice": "Price on request",
+      "perMonth": "{amount} / month",
+      "open": "Open on the agency's website"
     }
   }
 }

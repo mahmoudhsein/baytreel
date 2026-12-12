@@ -75,6 +75,17 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("phone");
 
+                    b.Property<string>("SearchError")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("search_error");
+
+                    b.Property<string>("SearchState")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("search_state");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -84,6 +95,10 @@ namespace BaytReel.Assistant.Data.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<string>("WantsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("wants_json");
 
                     b.HasKey("Id")
                         .HasName("pk_leads");
@@ -99,6 +114,38 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasDatabaseName("ix_leads_agency_id_status_last_activity_at");
 
                     b.ToTable("leads", "assistant");
+                });
+
+            modelBuilder.Entity("BaytReel.Assistant.Leads.LeadMatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<Guid>("LeadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lead_id");
+
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("listing_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lead_matches");
+
+                    b.HasIndex("AgencyId", "LeadId", "Position")
+                        .HasDatabaseName("ix_lead_matches_agency_id_lead_id_position");
+
+                    b.ToTable("lead_matches", "assistant");
                 });
 
             modelBuilder.Entity("BaytReel.Assistant.Leads.LeadMessage", b =>
@@ -143,6 +190,17 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasDatabaseName("ix_lead_messages_agency_id_lead_id_created_at");
 
                     b.ToTable("lead_messages", "assistant");
+                });
+
+            modelBuilder.Entity("BaytReel.Assistant.Leads.LeadMatch", b =>
+                {
+                    b.HasOne("BaytReel.Assistant.Leads.Lead", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId", "LeadId")
+                        .HasPrincipalKey("AgencyId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lead_matches_leads_agency_id_lead_id");
                 });
 
             modelBuilder.Entity("BaytReel.Assistant.Leads.LeadMessage", b =>

@@ -15,6 +15,8 @@ public sealed class AssistantDbContext(DbContextOptions<AssistantDbContext> opti
 
     public DbSet<LeadMessage> LeadMessages => Set<LeadMessage>();
 
+    public DbSet<LeadMatch> LeadMatches => Set<LeadMatch>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
