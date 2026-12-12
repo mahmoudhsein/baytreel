@@ -39,7 +39,7 @@ book, property search and drafting (Steps 1 to 3) are still first, because Whats
 The WhatsApp connection (now **Step 3b**) starts as soon as Step 2 works and runs next to Steps 3 and 4,
 not after Step 5. Its long-lead items (number, Meta approval) should start **now**, since they take days to weeks.
 
-### Step 1. The lead book (no AI)
+### Step 1. The lead book (no AI) — built in this PR
 - **For:** office assistant, call center.
 - **Screens:** *Assistant* list of leads (name or "Lead 12", last thing they asked, time, status: New, Waiting for follow-up, Closed; a **New lead** button); *Lead page* with the conversation so far, a box to add what the lead said (pasted or typed from a phone call) and what we replied, a note, and Close.
 - **Needs from the agency:** nothing except turning Assistant on (done by BaytReel's admin).

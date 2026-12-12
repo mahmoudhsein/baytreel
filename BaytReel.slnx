@@ -14,4 +14,8 @@
     <Project Path="studio/BaytReel.Studio/BaytReel.Studio.csproj" />
     <Project Path="studio/BaytReel.Studio.Tests/BaytReel.Studio.Tests.csproj" />
   </Folder>
+  <Folder Name="/assistant/">
+    <Project Path="assistant/BaytReel.Assistant/BaytReel.Assistant.csproj" />
+    <Project Path="assistant/BaytReel.Assistant.Tests/BaytReel.Assistant.Tests.csproj" />
+  </Folder>
 </Solution>
