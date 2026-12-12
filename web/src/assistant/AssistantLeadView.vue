@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   addLeadMessage,
   getLead,
+  searchLead,
   setLeadStatus,
   updateLead,
   type Lead,
@@ -15,7 +16,7 @@ import {
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import BackLink from '@/core/components/BackLink.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
-import PropertyFinder from './PropertyFinder.vue'
+import LeadMatches from './LeadMatches.vue'
 
 /** One lead: the conversation so far, what staff add to it, and where the lead stands. Nothing is sent from here. */
 const { t, locale } = useI18n()
@@ -70,6 +71,26 @@ const send = () =>
   run(() => addLeadMessage(id, side.value, text.value), () => (text.value = ''))
 const saveDetails = () => run(() => updateLead(id, details.value), () => (saved.value = true))
 const setStatus = (status: LeadStatus) => run(() => setLeadStatus(id, status))
+const retry = () => run(() => searchLead(id))
+
+/** While BaytReel is reading the request, look again every couple of seconds. */
+let poll: ReturnType<typeof setTimeout> | undefined
+watch(
+  lead,
+  (current) => {
+    clearTimeout(poll)
+    if (current?.search.state !== 'searching') return
+    poll = setTimeout(async () => {
+      try {
+        show(await getLead(id))
+      } catch {
+        // The next change of state or a reload shows the real error.
+      }
+    }, 2000)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearTimeout(poll))
 
 onMounted(async () => {
   try {
@@ -133,7 +154,7 @@ onMounted(async () => {
         </button>
       </form>
 
-      <PropertyFinder />
+      <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
 
       <form class="card form" data-test="lead-details" @submit.prevent="saveDetails">
         <h3>{{ t('assistant.lead.details') }}</h3>

@@ -27,6 +27,25 @@ export interface LeadMessage {
   createdAt: string
 }
 
+export type SearchState = 'none' | 'searching' | 'done' | 'failed'
+
+/** What was understood from the lead's request; anything they didn't say is null. */
+export interface LeadWants {
+  dealType: 'sale' | 'rent' | null
+  category: string | null
+  area: string | null
+  maxPrice: number | null
+  bedrooms: number | null
+}
+
+export interface LeadSearch {
+  state: SearchState
+  /** Why the search failed, e.g. budget_exceeded. */
+  error: string | null
+  wants: LeadWants | null
+  matches: PropertyMatch[]
+}
+
 export interface Lead {
   id: string
   number: number
@@ -36,6 +55,7 @@ export interface Lead {
   status: LeadStatus
   note: string | null
   messages: LeadMessage[]
+  search: LeadSearch
   createdAt: string
   lastActivityAt: string
 }
@@ -57,14 +77,6 @@ export const addLeadMessage = (id: string, side: MessageSide, text: string) =>
 export const setLeadStatus = (id: string, status: LeadStatus) =>
   postJson<Lead>(`/api/assistant/leads/${id}/status`, { status })
 
-export interface PropertyQuery {
-  dealType?: 'sale' | 'rent'
-  category?: string
-  area?: string
-  maxPrice?: number
-  bedrooms?: number
-}
-
 /** A listing from the agency's own catalog that fits a request. */
 export interface PropertyMatch {
   id: string
@@ -82,5 +94,4 @@ export interface PropertyMatch {
   listingUrl: string | null
 }
 
-export const findProperties = (query: PropertyQuery) =>
-  postJson<{ matches: PropertyMatch[] }>('/api/assistant/search', query)
+export const searchLead = (id: string) => postJson<Lead>(`/api/assistant/leads/${id}/search`, {})

@@ -102,7 +102,8 @@ onMounted(async () => {
         </div>
         <div class="field">
           <label for="lead-message">{{ t('assistant.leads.firstMessage') }}</label>
-          <textarea id="lead-message" v-model="form.message" class="input" rows="4" dir="auto" />
+          <textarea id="lead-message" v-model="form.message" class="input" rows="4" dir="auto" data-test="lead-message" />
+          <p class="muted small">{{ t('assistant.leads.firstMessageHint') }}</p>
           <p v-if="fieldErrors.message" class="error">{{ t(fieldErrors.message) }}</p>
         </div>
         <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-save">

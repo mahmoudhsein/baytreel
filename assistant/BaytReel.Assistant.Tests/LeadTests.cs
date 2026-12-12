@@ -52,7 +52,7 @@ public sealed class LeadTests(ApiFixture fixture)
         var second = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { }));
         Assert.Equal((2, LeadChannel.Other), (second.Number, second.Channel));
 
-        _factory.Time.Advance(TimeSpan.FromMinutes(1));
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
         var answered = await ReadAsync(await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{created.Id}/messages", new { side = "team", text = "We have 2 in Achrafieh." }));
         Assert.Equal([MessageSide.Lead, MessageSide.Team], answered.Messages.Select(m => m.Side));
 

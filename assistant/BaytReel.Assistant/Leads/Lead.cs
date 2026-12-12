@@ -25,6 +25,21 @@ public enum LeadChannel
     Other,
 }
 
+/// <summary>Where the search for properties that fit what the lead asked for stands.</summary>
+public enum LeadSearchState
+{
+    /// <summary>Nothing to search yet (no message from the lead).</summary>
+    None,
+
+    /// <summary>The request is being read and the listings searched.</summary>
+    Searching,
+
+    Done,
+
+    /// <summary>The request couldn't be read; <see cref="Lead.SearchError"/> says why. Staff can try again.</summary>
+    Failed,
+}
+
 /// <summary>Who wrote a message in a lead's conversation.</summary>
 public enum MessageSide
 {
@@ -68,6 +83,35 @@ public class Lead : ITenantOwned
     public DateTimeOffset LastActivityAt { get; set; }
 
     public DateTimeOffset? ClosedAt { get; set; }
+
+    public LeadSearchState SearchState { get; set; }
+
+    /// <summary>Why the last search failed ("budget_exceeded", "provider_error"...).</summary>
+    public string? SearchError { get; set; }
+
+    /// <summary>What was understood from the lead's latest request (<see cref="LeadWants"/> as JSON); null until a search is done.</summary>
+    public string? WantsJson { get; set; }
+}
+
+/// <summary>What a lead is looking for, as read from their words. Anything they didn't say is null.</summary>
+/// <param name="DealType">"sale" or "rent".</param>
+/// <param name="Category">The kind of property in English ("Apartment").</param>
+/// <param name="Area">The area, in English letters.</param>
+/// <param name="MaxPrice">Whole US dollars.</param>
+public sealed record LeadWants(string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms);
+
+/// <summary>One property the search found for a lead, in the order it should be shown. The listing itself stays the agency's data.</summary>
+public class LeadMatch : ITenantOwned
+{
+    public Guid AgencyId { get; set; }
+
+    public Guid Id { get; set; }
+
+    public Guid LeadId { get; set; }
+
+    public Guid ListingId { get; set; }
+
+    public int Position { get; set; }
 }
 
 /// <summary>One thing the lead said, or one thing the team answered. Untrusted text: shown as text only.</summary>
@@ -106,6 +150,21 @@ public class LeadConfiguration : IEntityTypeConfiguration<Lead>
         builder.Property(l => l.Channel).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.Note).HasMaxLength(NoteMaxLength);
+        builder.Property(l => l.SearchState).HasConversion<string>().HasMaxLength(20);
+        builder.Property(l => l.SearchError).HasMaxLength(60);
+        builder.Property(l => l.WantsJson).HasColumnType("jsonb");
+    }
+}
+
+public class LeadMatchConfiguration : IEntityTypeConfiguration<LeadMatch>
+{
+    public void Configure(EntityTypeBuilder<LeadMatch> builder)
+    {
+        builder.ToTable("lead_matches");
+        builder.HasKey(m => m.Id);
+        builder.HasIndex(m => new { m.AgencyId, m.LeadId, m.Position });
+        builder.HasOne<Lead>().WithMany().HasForeignKey(m => new { m.AgencyId, m.LeadId })
+            .HasPrincipalKey(l => new { l.AgencyId, l.Id }).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

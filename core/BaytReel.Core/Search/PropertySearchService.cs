@@ -36,6 +36,9 @@ public sealed record PropertyMatch(
 public interface IPropertySearchService
 {
     Task<IReadOnlyList<PropertyMatch>> SearchAsync(PropertySearchQuery query, CancellationToken cancellationToken);
+
+    /// <summary>The given listings as matches, in the order given; listings that are gone or no longer active are left out.</summary>
+    Task<IReadOnlyList<PropertyMatch>> GetAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken);
 }
 
 public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchService
@@ -73,9 +76,24 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
             listings = listings.Where(l => l.PriceAmount != null && l.PriceAmount <= max);
         }
 
-        var found = await listings
-            .OrderBy(l => l.PriceAmount).ThenByDescending(l => l.UpdatedAt).ThenBy(l => l.Id)
-            .Take(Candidates)
+        var found = await ProjectAsync(listings.OrderBy(l => l.PriceAmount).ThenByDescending(l => l.UpdatedAt).ThenBy(l => l.Id).Take(Candidates), cancellationToken);
+
+        // The bedroom count lives in the listing's attribute bag, so it is checked here, not in SQL.
+        return found
+            .Where(m => query.Bedrooms is null || m.Bedrooms == query.Bedrooms)
+            .Take(take)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<PropertyMatch>> GetAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var found = await ProjectAsync(db.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active && ids.Contains(l.Id)), cancellationToken);
+        return ids.Select(id => found.FirstOrDefault(m => m.Id == id)).OfType<PropertyMatch>().ToList();
+    }
+
+    private async Task<List<PropertyMatch>> ProjectAsync(IQueryable<Listing> listings, CancellationToken cancellationToken)
+    {
+        var rows = await listings
             .Select(l => new
             {
                 Listing = l,
@@ -83,15 +101,9 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
                 Url = db.SourceListings.Where(s => s.ListingId == l.Id && s.SourceUrl != null).OrderBy(s => s.FirstSeenAt).Select(s => s.SourceUrl).FirstOrDefault(),
             })
             .ToListAsync(cancellationToken);
-
-        // The bedroom count lives in the listing's attribute bag, so it is checked here, not in SQL.
-        return found
-            .Select(f => (f.Listing, f.Photo, f.Url, Bedrooms: BedroomsOf(f.Listing)))
-            .Where(f => query.Bedrooms is null || f.Bedrooms == query.Bedrooms)
-            .Take(take)
-            .Select(f => new PropertyMatch(
-                f.Listing.Id, f.Listing.Ref, f.Listing.Title, f.Listing.DealType, f.Listing.Category, f.Listing.Location,
-                f.Listing.PriceAmount, f.Listing.PriceCurrency, f.Listing.PricePeriod, f.Bedrooms, f.Photo, f.Url))
+        return rows.Select(r => new PropertyMatch(
+                r.Listing.Id, r.Listing.Ref, r.Listing.Title, r.Listing.DealType, r.Listing.Category, r.Listing.Location,
+                r.Listing.PriceAmount, r.Listing.PriceCurrency, r.Listing.PricePeriod, BedroomsOf(r.Listing), r.Photo, r.Url))
             .ToList();
     }
 
