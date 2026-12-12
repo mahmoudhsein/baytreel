@@ -1,3 +1,4 @@
+using BaytReel.Assistant;
 using BaytReel.Core;
 using BaytReel.Core.Common;
 using BaytReel.Api;
@@ -22,6 +23,7 @@ builder.Services.AddBaytReelCore(builder.Configuration);
 builder.Services.AddBaytReelCoreApi(builder.Configuration, builder.Environment);
 builder.Services.AddFix();
 builder.Services.AddStudio();
+builder.Services.AddAssistant();
 
 builder.Services.AddHealthChecks()
     .AddNpgSql(GetConnectionString, name: "postgres", tags: ["ready"]);
@@ -73,6 +75,7 @@ app.MapGet("/api/info", (IHostEnvironment env) => new { name = "BaytReel API", e
 app.MapCoreEndpoints();
 app.MapFixEndpoints();
 app.MapStudioEndpoints();
+app.MapAssistantEndpoints();
 app.MapWebAppFallback();
 
 app.Run();

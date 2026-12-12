@@ -7,6 +7,7 @@ COPY nuget.config Directory.Build.props BaytReel.slnx ./
 COPY core/ core/
 COPY fix/ fix/
 COPY studio/ studio/
+COPY assistant/ assistant/
 RUN dotnet publish core/BaytReel.Worker -c Release -r linux-x64 --self-contained false -o /out
 
 # aspnet, not runtime: Core references the ASP.NET Core shared framework (endpoints, options,

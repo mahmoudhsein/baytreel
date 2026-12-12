@@ -23,7 +23,7 @@ and conventions; when in doubt, do it the way homereel does.
   secrets scripts; `main` deploys to staging through the CI `deploy` job)
 - `docs/` – architecture and design notes
 
-(`core/`, `fix/`, `studio/` and `web/` exist; `assistant/` arrives with its phase.)
+(`core/`, `fix/`, `studio/`, `assistant/` and `web/` exist; `assistant/` holds step 1 of `docs/assistant-plan.md`, the lead book.)
 
 ## Commands
 

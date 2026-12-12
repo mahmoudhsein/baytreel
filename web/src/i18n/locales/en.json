@@ -124,7 +124,9 @@
     "expand": "Expand menu",
     "social": "Social",
     "overview": "Overview",
-    "exports": "Exports"
+    "exports": "Exports",
+    "assistant": "BaytReel Assistant",
+    "leads": "Leads"
   },
   "notFound": {
     "title": "Page not found",
@@ -1196,5 +1198,49 @@
     "savePassword": "Save password",
     "passwordSaved": "Your password was changed.",
     "wrongPassword": "This is not your current password."
+  },
+  "assistant": {
+    "leads": {
+      "title": "Leads",
+      "new": "New lead",
+      "empty": "No leads yet. Add one when someone gets in touch.",
+      "firstMessage": "What they said (optional)",
+      "save": "Add lead"
+    },
+    "lead": {
+      "title": "Lead",
+      "numbered": "Lead {number}",
+      "name": "Name",
+      "phone": "Phone",
+      "channel": "Where they got in touch",
+      "note": "Note",
+      "details": "Details",
+      "saveDetails": "Save details",
+      "saved": "Saved.",
+      "noMessages": "Nothing logged yet.",
+      "messageLabel": "Message",
+      "markWaiting": "Needs follow-up",
+      "reopen": "Reopen",
+      "close": "Close lead",
+      "add": {
+        "lead": "They said",
+        "team": "We replied",
+        "save": "Add"
+      }
+    },
+    "status": {
+      "new": "New",
+      "waiting": "Waiting for follow-up",
+      "closed": "Closed"
+    },
+    "channel": {
+      "whatsapp": "WhatsApp",
+      "call": "Phone call",
+      "other": "Other"
+    },
+    "side": {
+      "lead": "Lead",
+      "team": "Team"
+    }
   }
 }

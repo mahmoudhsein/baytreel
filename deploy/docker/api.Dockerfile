@@ -13,6 +13,7 @@ COPY nuget.config Directory.Build.props BaytReel.slnx ./
 COPY core/ core/
 COPY fix/ fix/
 COPY studio/ studio/
+COPY assistant/ assistant/
 RUN dotnet publish core/BaytReel.Api -c Release -o /out
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

@@ -1,0 +1,260 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import {
+  addLeadMessage,
+  getLead,
+  setLeadStatus,
+  updateLead,
+  type Lead,
+  type LeadChannel,
+  type LeadStatus,
+  type MessageSide,
+} from '@/api/assistant'
+import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import BackLink from '@/core/components/BackLink.vue'
+import { formatDateTime, formatNumber } from '@/core/format'
+
+/** One lead: the conversation so far, what staff add to it, and where the lead stands. Nothing is sent from here. */
+const { t, locale } = useI18n()
+const route = useRoute()
+const id = String(route.params.id)
+
+const lead = ref<Lead | null>(null)
+const loading = ref(true)
+const busy = ref(false)
+const errorKey = ref<string | null>(null)
+const fieldErrors = ref<Record<string, string>>({})
+const saved = ref(false)
+
+const side = ref<MessageSide>('lead')
+const text = ref('')
+const details = ref({ name: '', phone: '', channel: 'other' as LeadChannel, note: '' })
+
+const title = computed(() =>
+  lead.value
+    ? (lead.value.name ?? t('assistant.lead.numbered', { number: formatNumber(lead.value.number, locale.value) }))
+    : '',
+)
+
+function show(next: Lead) {
+  lead.value = next
+  details.value = {
+    name: next.name ?? '',
+    phone: next.phone ?? '',
+    channel: next.channel,
+    note: next.note ?? '',
+  }
+}
+
+/** Runs one change; the lead on screen is replaced by what the API answers. */
+async function run(action: () => Promise<Lead>, after?: () => void) {
+  busy.value = true
+  errorKey.value = null
+  fieldErrors.value = {}
+  saved.value = false
+  try {
+    show(await action())
+    after?.()
+  } catch (e) {
+    fieldErrors.value = fieldErrorKeys(e)
+    if (!Object.keys(fieldErrors.value).length) errorKey.value = errorMessageKey(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+const send = () =>
+  run(() => addLeadMessage(id, side.value, text.value), () => (text.value = ''))
+const saveDetails = () => run(() => updateLead(id, details.value), () => (saved.value = true))
+const setStatus = (status: LeadStatus) => run(() => setLeadStatus(id, status))
+
+onMounted(async () => {
+  try {
+    show(await getLead(id))
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  } finally {
+    loading.value = false
+  }
+})
+</script>
+
+<template>
+  <section class="lead">
+    <BackLink :to="{ name: 'assistant-leads' }" :label="t('assistant.leads.title')" />
+    <p v-if="errorKey" class="error" role="alert" data-test="lead-error">{{ t(errorKey) }}</p>
+    <p v-if="loading" class="muted">…</p>
+    <template v-else-if="lead">
+      <div class="head">
+        <h2 data-test="lead-title">{{ title }}</h2>
+        <span class="badge" data-test="lead-status">{{ t(`assistant.status.${lead.status}`) }}</span>
+      </div>
+      <div class="actions">
+        <button v-if="lead.status !== 'waiting'" type="button" class="btn" :disabled="busy" data-test="lead-waiting" @click="setStatus('waiting')">
+          {{ t(lead.status === 'closed' ? 'assistant.lead.reopen' : 'assistant.lead.markWaiting') }}
+        </button>
+        <button v-if="lead.status !== 'closed'" type="button" class="btn" :disabled="busy" data-test="lead-close" @click="setStatus('closed')">
+          {{ t('assistant.lead.close') }}
+        </button>
+      </div>
+
+      <ul class="chat" data-test="lead-messages">
+        <li v-for="m in lead.messages" :key="m.id" class="bubble" :class="m.side">
+          <span class="who muted small">
+            {{ t(`assistant.side.${m.side}`) }} · {{ formatDateTime(m.createdAt, locale) }}
+          </span>
+          <span class="said" dir="auto">{{ m.text }}</span>
+        </li>
+        <li v-if="!lead.messages.length" class="muted" data-test="lead-no-messages">{{ t('assistant.lead.noMessages') }}</li>
+      </ul>
+
+      <form v-if="lead.status !== 'closed'" class="card form" data-test="lead-add" @submit.prevent="send">
+        <div class="chips" role="group">
+          <button
+            v-for="s in ['lead', 'team']"
+            :key="s"
+            type="button"
+            class="chip"
+            :class="{ on: side === s }"
+            :aria-pressed="side === s"
+            :data-test="`lead-side-${s}`"
+            @click="side = s as MessageSide"
+          >
+            {{ t(`assistant.lead.add.${s}`) }}
+          </button>
+        </div>
+        <textarea v-model="text" class="input" rows="4" dir="auto" :aria-label="t('assistant.lead.messageLabel')" data-test="lead-text" />
+        <p v-if="fieldErrors.text" class="error">{{ t(fieldErrors.text) }}</p>
+        <button type="submit" class="btn btn-primary" :disabled="busy || !text.trim()" data-test="lead-send">
+          {{ t('assistant.lead.add.save') }}
+        </button>
+      </form>
+
+      <form class="card form" data-test="lead-details" @submit.prevent="saveDetails">
+        <h3>{{ t('assistant.lead.details') }}</h3>
+        <div class="field">
+          <label for="d-name">{{ t('assistant.lead.name') }}</label>
+          <input id="d-name" v-model="details.name" class="input" autocomplete="off" />
+          <p v-if="fieldErrors.name" class="error">{{ t(fieldErrors.name) }}</p>
+        </div>
+        <div class="field">
+          <label for="d-phone">{{ t('assistant.lead.phone') }}</label>
+          <input id="d-phone" v-model="details.phone" class="input" dir="ltr" inputmode="tel" autocomplete="off" />
+          <p v-if="fieldErrors.phone" class="error">{{ t(fieldErrors.phone) }}</p>
+        </div>
+        <div class="field">
+          <label for="d-channel">{{ t('assistant.lead.channel') }}</label>
+          <select id="d-channel" v-model="details.channel" class="input">
+            <option v-for="c in ['whatsapp', 'call', 'other']" :key="c" :value="c">{{ t(`assistant.channel.${c}`) }}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="d-note">{{ t('assistant.lead.note') }}</label>
+          <textarea id="d-note" v-model="details.note" class="input" rows="3" dir="auto" />
+          <p v-if="fieldErrors.note" class="error">{{ t(fieldErrors.note) }}</p>
+        </div>
+        <button type="submit" class="btn" :disabled="busy" data-test="lead-details-save">{{ t('assistant.lead.saveDetails') }}</button>
+        <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
+      </form>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.lead {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.head h2 {
+  margin: 0;
+}
+
+.actions,
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-inline-size: 88%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+}
+
+.bubble.team {
+  align-self: flex-end;
+  background: var(--sea-tint);
+  border-color: transparent;
+}
+
+.said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form h3 {
+  margin: 0;
+}
+
+.chip {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.chip.on {
+  border-color: var(--sea);
+  background: var(--sea-tint);
+  color: var(--sea);
+  font-weight: 600;
+}
+
+.small {
+  font-size: 13px;
+}
+</style>

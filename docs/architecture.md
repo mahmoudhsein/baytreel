@@ -1045,6 +1045,9 @@ stop all automated messages.
 
 ### 7.5 Web chat widget
 
+> **Update, Dec 2026:** the widget is on hold because agencies' websites are out of reach. Phase 3 starts
+> with a staff-side Lead reply helper inside BaytReel; see [assistant-plan.md](assistant-plan.md).
+
 A small script the agency adds to its website (separate Vite entry, no framework weight on the host
 page), talking to `WebChatChannel` over HTTPS (polling or SSE first). Same conversation model,
 handoff and search. This is the first channel (Phase 3). The lead can leave a name and phone
