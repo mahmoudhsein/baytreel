@@ -8,7 +8,7 @@ Supersedes the website chat widget in architecture §7.5 (on hold). Technical de
 - **Users:** the agency's admin, HR, an office assistant, or call-center staff. **Not agents**, for now.
   Screens and wording speak about "the lead" and "the team", never "your listings" as an agent would.
 - **Nothing is installed on the agency's website.** We have no access to it and we don't need it.
-- **BaytReel never contacts a lead on its own.** It suggests; a person reads, edits and sends.
+- **BaytReel never starts a conversation.** It only answers a lead who wrote first. On WhatsApp it sends the matching list on its own; staff take over at the visit. For calls and other chats it only suggests, and a person sends.
 - Same look as the rest of the app (Slate & Mint), English and Arabic, right-to-left, phone friendly. Simple screens, few buttons.
 
 ## The idea in one line
@@ -71,7 +71,7 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 
 ### Step 3b. WhatsApp (parallel track, needs no website change)
 - **For:** admin to connect once; call center to use.
-- **What changes:** the agency's own WhatsApp Business number is connected to BaytReel. Incoming messages appear in the lead list by themselves; staff approve the drafted reply and BaytReel sends it from the same number, inside WhatsApp's 24-hour rule (approved message templates outside it). Opt-out words stop all automatic messages.
+- **What changes:** the agency's own WhatsApp Business number is connected to BaytReel. Incoming messages appear in the lead list by themselves, and BaytReel answers the lead on its own from the same number (understanding the request and sending the matching list), inside WhatsApp's 24-hour rule (approved message templates outside it). Opt-out words stop all automatic messages.
 - **Needs from the agency:** a **new number** not already used in the WhatsApp app, a Meta business account (we help), business verification and message templates approved by Meta. Setup checklist screen shows each item. Manual connection first; one-click connection once BaytReel is a Meta partner.
 - **Forwarding:** at "I want to visit", the lead goes to the person tied to the property's REF, else the shared queue (this is the routing rule from Step 5, so a simple version of it, REF first, is built here).
 - **Done when:** a real lead on the agency's number gets a matching list, and a visit request reaches the right person, without copy and paste.
@@ -79,10 +79,10 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 ### Optional later
 - Other channels through the same pipeline (Instagram or Messenger messages) if the agency wants them.
 - A shareable "contact us" link the agency can put in ads or social bios, only if they ask; it needs nothing on their site.
-- Letting a trusted team automatically send replies beyond the first list. Off by default; a decision for each agency.
+- Letting BaytReel also handle more of the chat on its own, such as answering questions about a specific property. For now, only the matching list is automatic.
 
 ## Rules we keep through every step
-- Nothing goes to a lead without a person pressing send, unless the agency's admin turns on the automatic first list (open question 0). Visit arrangements and anything unclear are always done by a person.
+- **On WhatsApp, BaytReel answers on its own up to the matching list** (it only states facts from the agency's listings). **Staff step in at the end:** when the lead wants a visit, or asks about price negotiation, paperwork or anything unclear, BaytReel stops, says a person will follow up, and flags the lead. In Track A (calls and other chats), a person still reads and sends every reply.
 - Property facts come from the agency's listings, never invented; prices and agreed deals are not discussed.
 - Lead messages are treated as untrusted text. Phone numbers are never sent to the AI.
 - Each agency sees only its own leads (another agency's lead answers "not found"). Copying a reply and closing a lead are recorded in the audit log.
@@ -105,7 +105,7 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 - **Privacy:** phone numbers stay with staff and WhatsApp, and are never sent to the AI.
 
 ## What we still need to decide (open)
-0. **Auto-replies for the first list.** Rule today: a person approves everything sent. For WhatsApp, should BaytReel send the first "list of matching properties" automatically (it is only listing facts, no promises), while everything after that, and any visit arrangement, waits for staff? Or should staff approve even the first list? (Proposed: allow automatic first list, off by default, switched on per agency by the admin.)
+0. **Decided, to confirm:** the WhatsApp assistant sends the matching list on its own, and staff contribute at the end, at the visit. We read "staff will contribute in the end" this way. Another reading: staff should also read the chat after the fact and can step in anytime (proposed: yes, they can always open any chat and take over). If you meant staff should approve before anything is sent, say so and we switch back to approval for every message.
 1. Should phone-call notes and pasted chat messages live in the same box? (Proposed: yes.)
 2. For Step 4, is "Owner" a team member, or just free text (a name)? (Proposed: team member.)
 3. Which pilot agency's real lead messages (anonymised) can we use to test Step 3?
