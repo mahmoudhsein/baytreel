@@ -1241,6 +1241,24 @@
     "side": {
       "lead": "Lead",
       "team": "Team"
+    },
+    "find": {
+      "title": "Find properties",
+      "deal": "Buy or rent",
+      "any": "Either",
+      "sale": "Buy",
+      "rent": "Rent",
+      "category": "Type",
+      "categoryHint": "Apartment",
+      "area": "Area",
+      "maxPrice": "Budget (USD, most)",
+      "bedrooms": "Bedrooms",
+      "submit": "Find properties",
+      "none": "Nothing in your listings fits this.",
+      "noPrice": "Price on request",
+      "perMonth": "{amount} / month",
+      "beds": "{n} bedrooms",
+      "open": "Open on the agency's website"
     }
   }
 }

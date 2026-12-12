@@ -56,3 +56,31 @@ export const addLeadMessage = (id: string, side: MessageSide, text: string) =>
   postJson<Lead>(`/api/assistant/leads/${id}/messages`, { side, text })
 export const setLeadStatus = (id: string, status: LeadStatus) =>
   postJson<Lead>(`/api/assistant/leads/${id}/status`, { status })
+
+export interface PropertyQuery {
+  dealType?: 'sale' | 'rent'
+  category?: string
+  area?: string
+  maxPrice?: number
+  bedrooms?: number
+}
+
+/** A listing from the agency's own catalog that fits a request. */
+export interface PropertyMatch {
+  id: string
+  ref: string | null
+  title: string | null
+  dealType: string | null
+  category: string | null
+  location: string | null
+  priceAmount: number | null
+  priceCurrency: string | null
+  pricePeriod: 'total' | 'monthly' | 'yearly' | null
+  bedrooms: number | null
+  photoUrl: string | null
+  /** The listing's page on the agency's own website, when a source has it. */
+  listingUrl: string | null
+}
+
+export const findProperties = (query: PropertyQuery) =>
+  postJson<{ matches: PropertyMatch[] }>('/api/assistant/search', query)

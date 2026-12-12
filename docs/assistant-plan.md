@@ -45,10 +45,11 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 - **Needs from the agency:** nothing except turning Assistant on (done by BaytReel's admin).
 - **Done when:** a team can log every lead in one place instead of chat apps and paper.
 
-### Step 2. Find matching properties (no AI writing yet)
+### Step 2. Find matching properties (no AI writing yet) — built
 - **For:** call center, office assistant.
 - **Screens:** on the Lead page, a small **What the lead wants** form (buy or rent, area, budget, bedrooms, type). **Find properties** shows up to 3 matches as cards (photo, price, area, link). Staff can search by hand too.
 - **Needs from the agency:** their listings synced in BaytReel (already the case for Fix agencies); area names are checked against our Lebanese areas list.
+- **As built:** a **Find properties** card on the Lead page (buy or rent, type, area words, budget, bedrooms) backed by `IPropertySearchService` in Core: active listings only, cheapest first, up to 3 (10 at most), with the first photo and the listing's page on the agency's website when a source has it. Area is matched as words in the location or title; spelling variants (Arabic, Arabizi) and meaning-based matching come with the Lebanese areas list.
 - **Done when:** a call-center person can answer "what do you have in Achrafieh under 400k?" in seconds, from real data.
 
 ### Step 3. Understand the message and draft the reply

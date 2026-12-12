@@ -18,6 +18,7 @@ public static class AssistantModule
     public static IEndpointRouteBuilder MapAssistantEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapLeadEndpoints();
+        app.MapPropertySearchEndpoints();
         return app;
     }
 }

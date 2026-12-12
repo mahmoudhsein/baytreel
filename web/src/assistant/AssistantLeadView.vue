@@ -15,6 +15,7 @@ import {
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import BackLink from '@/core/components/BackLink.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
+import PropertyFinder from './PropertyFinder.vue'
 
 /** One lead: the conversation so far, what staff add to it, and where the lead stands. Nothing is sent from here. */
 const { t, locale } = useI18n()
@@ -131,6 +132,8 @@ onMounted(async () => {
           {{ t('assistant.lead.add.save') }}
         </button>
       </form>
+
+      <PropertyFinder />
 
       <form class="card form" data-test="lead-details" @submit.prevent="saveDetails">
         <h3>{{ t('assistant.lead.details') }}</h3>
