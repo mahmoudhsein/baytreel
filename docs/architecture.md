@@ -623,10 +623,11 @@ Two kinds of checks, run in this order:
    - *Text rules from reading the listing* (Dec 7, `RealEstateTextRules.cs`). A prototype review
      found many issues by reading listings alone, so they are rules, not AI: *size format*
      ("200sqm", "160SQM" → "200 m²", `confirmed`); *known typos* (a word list: "paint houses" →
-     "penthouses", "appartment", "sea veiw", `confirmed`); *contact in text* (a phone number or
-     commission line in the title or description belongs in its own field; the suggestion removes
-     that text, phones are masked in the finding as "81••••60" and never sent to the AI,
-     `confirmed`); *title vs details* (title says "under construction" while condition is ready,
+     "penthouses", "appartment", "sea veiw", `confirmed`); *contact in text* (a phone number in
+     the description that is not the agency's own, i.e. not in its profile and not printed in 3 or more of its
+     listings; commission wording is fine and not flagged. The suggestion removes only the sentence or list
+     item holding the number, phones are masked as "81••••60" and never sent to the AI; `confirmed`, but
+     `verify` with no suggestion when the cut would be a big block or most of the text); *title vs details* (title says "under construction" while condition is ready,
      furnished vs unfurnished, bedrooms, `verify`); *vague location* ("Other in Batroun": `likely`
      with the agency's own area when the text names exactly one in that region, else `verify`);
      *starting price* ("starting from", "ابتداءً من": the price is not this unit's, `verify`);

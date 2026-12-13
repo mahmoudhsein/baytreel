@@ -223,16 +223,30 @@ public sealed partial class KnownTypoRule : IListingRule
 }
 
 /// <summary>
-/// Phone numbers and commission written into the description: they belong in the contact button and the price
-/// terms. The suggestion removes those lines (empty value); the phone is shown masked, never stored whole.
+/// Phone numbers written into the description belong in the contact button. The suggestion removes only the
+/// sentences or list items that hold them, never the whole text; the phone is shown masked, never stored whole.
+/// Commission wording is fine and never flagged. The agency's own numbers (its profile's phones, or a number it prints in
+/// several of its listings) are its contact line, not a problem. When removing would take a large part of the text
+/// (a description that is one long block), a person checks instead and no value is suggested.
 /// </summary>
 public sealed partial class ContactInTextRule : IListingRule
 {
     public string Code => "contact_in_text";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
+
+    /// <summary>A number printed in at least this many active listings is the agency's own line.</summary>
+    private const int OwnNumberListings = 3;
+
+    private const int MaxFragment = 250;
+
+    private const double MaxRemovedShare = 0.5;
+
+    private const int MinKeptLetters = 40;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CheckContext, HashSet<string>> Repeated = new();
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
@@ -241,35 +255,88 @@ public sealed partial class ContactInTextRule : IListingRule
             yield break;
         }
 
-        var lines = TextParts.Lines().Split(l.Description).Select(x => x.Trim())
-            .Where(x => x.Length > 0 && (Phone().IsMatch(x) || Commission().IsMatch(x)))
+        var own = OwnNumbers(context);
+        var fragments = Fragments(l.Description)
+            .Where(x => HasForeignPhone(x, own))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        if (lines.Count == 0)
+        if (fragments.Count == 0)
         {
             yield break;
         }
 
-        var kinds = new List<string>();
-        if (lines.Any(x => Phone().IsMatch(x)))
-        {
-            kinds.Add("phone");
-        }
+        var removed = fragments.Sum(x => x.Length);
+        var kept = l.Description.Length - removed;
+        var keptLetters = fragments.Aggregate(l.Description, (text, x) => text.Replace(x, "", StringComparison.Ordinal)).Count(char.IsLetter);
+        // A fragment that is itself a big block, or most of the text, can't be cut out safely: a person looks.
+        var safe = fragments.All(x => x.Length <= MaxFragment) && removed <= l.Description.Length * MaxRemovedShare && keptLetters >= MinKeptLetters && kept > 0;
 
-        if (lines.Any(x => Commission().IsMatch(x)))
-        {
-            kinds.Add("commission");
-        }
-
-        var shown = string.Join("\n", lines.Select(Mask));
-        yield return new FindingDraft(FindingKind.Confirmed, FindingSeverity.Polish)
+        var shown = string.Join("\n", fragments.Select(Mask));
+        yield return new FindingDraft(safe ? FindingKind.Confirmed : FindingKind.Verify, FindingSeverity.Polish)
         {
             Field = "description",
             CurrentValue = shown.Length <= 1000 ? shown : shown[..1000],
-            SuggestedValue = "",
-            Params = new() { ["part"] = "true", ["what"] = string.Join(",", kinds), ["lines"] = lines.Count.ToString(CultureInfo.InvariantCulture) },
+            SuggestedValue = safe ? "" : null,
+            Params = new() { ["part"] = "true", ["what"] = "phone", ["lines"] = fragments.Count.ToString(CultureInfo.InvariantCulture) },
         };
     }
+
+    /// <summary>
+    /// The text in small pieces a person would cut out: lines, then sentences, then (for long runs) list items
+    /// written with dashes or bullets. Each piece is an exact part of the text.
+    /// </summary>
+    internal static IEnumerable<string> Fragments(string text)
+    {
+        foreach (var line in TextParts.Lines().Split(text))
+        {
+            foreach (var sentence in Sentences().Split(line))
+            {
+                if (sentence.Trim() is not { Length: > 0 } trimmed)
+                {
+                    continue;
+                }
+
+                if (trimmed.Length <= 120)
+                {
+                    yield return trimmed;
+                    continue;
+                }
+
+                foreach (var item in ListItems().Split(trimmed))
+                {
+                    if (item.Trim() is { Length: > 0 } piece)
+                    {
+                        yield return piece;
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool HasForeignPhone(string fragment, HashSet<string> own) =>
+        Phone().Matches(fragment).Any(m => CheckRunner.PhoneKey(m.Value) is not { } key || !own.Contains(key));
+
+    private static HashSet<string> OwnNumbers(CheckContext context) => Repeated.GetValue(context, c =>
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var listing in c.Active)
+        {
+            foreach (var key in Phone().Matches(listing.Description ?? "").Select(m => CheckRunner.PhoneKey(m.Value)).OfType<string>().Distinct())
+            {
+                counts[key] = counts.GetValueOrDefault(key) + 1;
+            }
+        }
+
+        var own = counts.Where(kv => kv.Value >= OwnNumberListings).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
+        own.UnionWith(c.AgencyPhones);
+        return own;
+    });
+
+    [GeneratedRegex(@"(?<=[.!?؟])\s+")]
+    private static partial Regex Sentences();
+
+    [GeneratedRegex(@"\s[-–•*]\s+|\s•\s*")]
+    private static partial Regex ListItems();
 
     /// <summary>"call 81000760" → "call 81••••60": enough to find the line, not the number.</summary>
     internal static string Mask(string line) => Phone().Replace(line, m =>
@@ -282,8 +349,6 @@ public sealed partial class ContactInTextRule : IListingRule
     [GeneratedRegex(@"(?<![\d$])(?:(?:\+|00)961[\s-]?|0)?(?:7[01689]|8[01])[\s-]?\d{3}[\s-]?\d{3}(?![\d%])|(?<![\d$])(?:(?:\+|00)961[\s-]?|0)3[\s-]?\d{3}[\s-]?\d{3}(?![\d%])|(?<![\d$])(?:\+|00)961[\s-]?\d[\s-]?\d{3}[\s-]?\d{3}(?!\d)")]
     private static partial Regex Phone();
 
-    [GeneratedRegex(@"\bcom+is+ions?\b|عمولة|عموله", RegexOptions.IgnoreCase)]
-    private static partial Regex Commission();
 }
 
 /// <summary>

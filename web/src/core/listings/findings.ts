@@ -102,16 +102,8 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
           : 'findings.checks.price_outlier_low',
         p,
       )
-    case 'contact_in_text': {
-      const what = (p.what ?? '').split(',')
-      const variant =
-        what.includes('phone') && what.includes('commission')
-          ? 'both'
-          : what.includes('phone')
-            ? 'phone'
-            : 'commission'
-      return t(`findings.checks.contact_in_text_${variant}`)
-    }
+    case 'contact_in_text':
+      return t('findings.checks.contact_in_text_phone')
     case 'details_contradict': {
       const name = (finding.field ?? '').replace(/^attributes\./, '')
       const value = finding.currentValue ?? ''
