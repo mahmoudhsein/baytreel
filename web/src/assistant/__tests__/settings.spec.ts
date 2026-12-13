@@ -27,6 +27,8 @@ const disconnected = {
   webhookVerifiedAt: null,
   lastInboundAt: null,
   autoReply: false,
+  lastWebhookAt: null,
+  lastWebhookResult: null,
 }
 const connected = {
   ...disconnected,

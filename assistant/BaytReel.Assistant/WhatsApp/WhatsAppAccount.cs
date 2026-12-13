@@ -35,6 +35,12 @@ public class WhatsAppAccount : ITenantOwned
     /// <summary>When a message from a lead last arrived.</summary>
     public DateTimeOffset? LastInboundAt { get; set; }
 
+    /// <summary>When Meta's servers last called the webhook (any outcome).</summary>
+    public DateTimeOffset? LastWebhookAt { get; set; }
+
+    /// <summary>How the last call ended: <c>accepted</c> or <c>bad_signature</c>.</summary>
+    public string? LastWebhookResult { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -53,5 +59,6 @@ public class WhatsAppAccountConfiguration : IEntityTypeConfiguration<WhatsAppAcc
         builder.Property(a => a.AppSecretProtected).HasMaxLength(1000);
         builder.Property(a => a.VerifyToken).HasMaxLength(64);
         builder.Property(a => a.WebhookKey).HasMaxLength(64);
+        builder.Property(a => a.LastWebhookResult).HasMaxLength(40);
     }
 }

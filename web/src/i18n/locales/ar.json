@@ -1314,7 +1314,16 @@
         "stepSaved": "تم حفظ بيانات الرقم",
         "stepVerified": "أكّدت Meta رابط الاستدعاء",
         "stepMessage": "وصلت أول رسالة",
-        "stepAuto": "تفعيل القائمة التلقائية (أدناه)"
+        "stepAuto": "تفعيل القائمة التلقائية (أدناه)",
+        "lastCall": "آخر استدعاء من Meta",
+        "noCall": "لم يصل أي استدعاء من Meta إلى BaytReel بعد",
+        "check": "فحص الاتصال مع Meta",
+        "checkSubscribed": "حساب الأعمال مشترك في التطبيق",
+        "checkNumber": "تعرف Meta رقم الهاتف",
+        "result": {
+          "accepted": "تم القبول",
+          "bad_signature": "تم الرفض: سرّ التطبيق غير مطابق"
+        }
       },
       "replies": {
         "title": "الردود",
