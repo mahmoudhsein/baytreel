@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using BaytReel.Core.Common;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Core.Security;
 
 namespace BaytReel.Core.Sources;
@@ -370,6 +371,9 @@ public sealed class ApiSource(ISafeFetcher fetcher, SecretProtector protector, T
             dealType = config.DealTypeMap.FirstOrDefault(kv => kv.Key.Equals(dealType, StringComparison.OrdinalIgnoreCase)).Value ?? dealType;
         }
 
+        // The agency's own field wins; without one, the title's words (never a default).
+        dealType ??= RealEstateDealType.FromWords(One("title"));
+
         var attributes = new Dictionary<string, JsonElement>();
         foreach (var (name, field) in config.Attributes)
         {
@@ -390,7 +394,7 @@ public sealed class ApiSource(ISafeFetcher fetcher, SecretProtector protector, T
             Description = One("description"),
             PriceAmount = amount,
             PriceCurrency = amount is null ? null : currency,
-            PricePeriod = amount is null ? null : dealType == "rent" ? PricePeriod.Monthly : PricePeriod.Total,
+            PricePeriod = WebsiteSource.PeriodFor(amount, dealType),
             Location = One("location"),
             Attributes = attributes,
             PhotoUrls = photos,
