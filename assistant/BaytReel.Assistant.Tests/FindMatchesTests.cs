@@ -10,6 +10,7 @@ using BaytReel.Core.Products;
 using BaytReel.Core.Search;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BaytReel.Assistant.Tests;
@@ -178,7 +179,17 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "rent in Dbaye, 2 bedrooms" }));
         await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
 
-        _factory.Time.Advance(FindMatchesHandler.ConversationWindow + TimeSpan.FromHours(1));
+        // Make the first message old (moving the shared test clock would end every other test's sessions).
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var assistant = scope.ServiceProvider.GetRequiredService<BaytReel.Assistant.Data.AssistantDbContext>();
+            var first = await assistant.LeadMessages.SingleAsync(m => m.LeadId == created.Id);
+            first.CreatedAt -= FindMatchesHandler.ConversationWindow + TimeSpan.FromHours(1);
+            await assistant.SaveChangesAsync();
+        }
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
         AnswerSearch(Answer(null, null, null, null, 4));
         var asked = await ReadAsync(await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{created.Id}/messages", new { side = "lead", text = "4 bedroom?" }));
         await RunAsync(agency.Id, created.Id, asked.Messages.Last().Id);
