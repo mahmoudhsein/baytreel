@@ -66,11 +66,20 @@ public sealed class FindMatchesHandler(
                     Related = new AiRelated("lead", lead.Id.ToString()),
                 },
                 cancellationToken);
-            var wants = Validate(result.Output);
+            // A conversation is one search: what the lead said earlier stays, and only what they change now replaces it.
+            var earlier = lead.WantsJson is null ? null : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
+            var wants = Merge(earlier, Validate(result.Output));
             understood = wants;
             intent = result.Output.Intent is "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
             found = await search.SearchAsync(
                 new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesPerLead), cancellationToken);
+            string? note = null;
+            if (found.Count == 0)
+            {
+                // Nothing fits exactly: show the closest in the same area and deal type, worded as alternatives. The kind of
+                // deal and the area are never relaxed, and the listings still come from the agency's own data.
+                (found, note) = await ClosestAsync(wants, cancellationToken);
+            }
 
             var old = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
             assistant.LeadMatches.RemoveRange(old);
@@ -83,7 +92,7 @@ public sealed class FindMatchesHandler(
             lead.WantsJson = JsonSerializer.Serialize(wants, JsonDefaults.Options);
             lead.SearchState = LeadSearchState.Done;
             lead.SearchError = null;
-            await DraftReplyAsync(lead, message.Text, wants, found, settings, context, cancellationToken);
+            await DraftReplyAsync(lead, message.Text, wants, found, note, settings, context, cancellationToken);
             lead.OwnerUserId ??= await router.OwnerForAsync(wants, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
             succeeded = true;
         }
@@ -134,7 +143,7 @@ public sealed class FindMatchesHandler(
     /// there is no draft. A draft that mentions anything the search didn't find is thrown away.
     /// </summary>
     private async Task DraftReplyAsync(
-        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
+        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, string? note, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
     {
         lead.DraftText = null;
         lead.DraftError = null;
@@ -146,6 +155,11 @@ public sealed class FindMatchesHandler(
                 new("understood", JsonSerializer.Serialize(wants, JsonDefaults.Options)),
                 new("listings", ReplyTask.ListingsBlock(found)),
             };
+            if (note is not null)
+            {
+                data.Add(new AiData("search_note", note));
+            }
+
             if (settings.ReplyLanguage is "ar" or "en")
             {
                 data.Add(new AiData("preferred_language", settings.ReplyLanguage == "ar" ? "Arabic" : "English"));
@@ -191,6 +205,40 @@ public sealed class FindMatchesHandler(
             lead.DraftError = "unexpected";
             logger.LogError(e, "No reply was drafted for lead {LeadId}: unexpected failure on the last attempt", lead.Id);
         }
+    }
+
+    /// <summary>Values from the new message win; anything it doesn't mention is kept from before.</summary>
+    public static LeadWants Merge(LeadWants? earlier, LeadWants now) => earlier is null
+        ? now
+        : new LeadWants(
+            now.DealType ?? earlier.DealType,
+            now.Category ?? earlier.Category,
+            now.Area ?? earlier.Area,
+            now.MaxPrice ?? earlier.MaxPrice,
+            now.Bedrooms ?? earlier.Bedrooms);
+
+    /// <summary>The closest listings when nothing fits: first without the bedroom count, then also without the budget.</summary>
+    private async Task<(IReadOnlyList<PropertyMatch> Found, string? Note)> ClosestAsync(LeadWants wants, CancellationToken cancellationToken)
+    {
+        if (wants.Bedrooms is not null)
+        {
+            var found = await search.SearchAsync(new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, null, MatchesPerLead), cancellationToken);
+            if (found.Count > 0)
+            {
+                return (found, "No listing has exactly the requested number of bedrooms. These are the closest in the same area and deal type; say plainly that they are alternatives with a different number of bedrooms.");
+            }
+        }
+
+        if (wants.MaxPrice is not null)
+        {
+            var found = await search.SearchAsync(new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, null, null, MatchesPerLead), cancellationToken);
+            if (found.Count > 0)
+            {
+                return (found, "No listing fits the budget. These are the closest in the same area and deal type; say plainly that they are alternatives above the budget.");
+            }
+        }
+
+        return ([], null);
     }
 
     /// <summary>Keeps only values the search can use; anything else is dropped, never guessed.</summary>

@@ -65,9 +65,11 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
 
         if (query.Area?.Trim() is { Length: > 0 } area)
         {
-            var like = "%" + Escape(area) + "%";
+            // One case-insensitive regular expression with every spelling (translated to Postgres's ~*).
+            var spellings = "(" + string.Join("|", AreaSpellings(area).Select(System.Text.RegularExpressions.Regex.Escape)) + ")";
             listings = listings.Where(l =>
-                (l.Location != null && EF.Functions.ILike(l.Location, like)) || (l.Title != null && EF.Functions.ILike(l.Title, like)));
+                (l.Location != null && System.Text.RegularExpressions.Regex.IsMatch(l.Location, spellings, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                || (l.Title != null && System.Text.RegularExpressions.Regex.IsMatch(l.Title, spellings, System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
         }
 
         if (query.MaxPrice is { } max)
@@ -109,6 +111,27 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
 
     private static int? BedroomsOf(Listing listing) =>
         listing.Attributes.TryGetValue("bedrooms", out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) ? n : null;
+
+    /// <summary>
+    /// Spellings of one place name that also match its common spellings: "Dbaye", "Dbayeh" and "Dbaie" find each other
+    /// (the ending is dropped), and sh/ch and k/c are interchangeable ("Ashrafieh", "Achrafieh").
+    /// </summary>
+    public static IReadOnlyList<string> AreaSpellings(string area)
+    {
+        var stem = area.Trim().ToLowerInvariant();
+        while (stem.Length > 4 && "heyia".Contains(stem[^1]))
+        {
+            stem = stem[..^1];
+        }
+
+        var variants = new HashSet<string> { stem };
+        foreach (var (a, b) in new[] { ("ch", "sh"), ("sh", "ch"), ("k", "c"), ("c", "k"), ("y", "i"), ("i", "y") })
+        {
+            variants.UnionWith(variants.Where(v => v.Contains(a)).Select(v => v.Replace(a, b)).ToList());
+        }
+
+        return variants.Take(16).ToList();
+    }
 
     /// <summary>Makes the text match literally inside an ILIKE pattern.</summary>
     private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");

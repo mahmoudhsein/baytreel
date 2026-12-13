@@ -143,6 +143,44 @@ public sealed class FindMatchesTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task ASecondMessage_KeepsWhatTheLeadAlreadySaid_AndOnlyChangesWhatIsNew()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "D1", "rent", "Apartment", "Dbayeh, Metn", 2_000, 3);
+        await SeedAsync(agency.Id, "D2", "sale", "Apartment", "Dbayeh, Metn", 450_000, 4);
+        await SeedAsync(agency.Id, "D3", "rent", "Apartment", "Kaslik, Keserwan", 2_500, 4);
+        AnswerSearch(Answer("rent", "Apartment", "Dbaye", null, 2));
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "I want a 2-bedroom to rent in Dbaye" }));
+        await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
+
+        // "Dbaye" finds "Dbayeh"; no 2-bedroom exists, so the closest in the same area and deal type are shown as alternatives.
+        var first = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal(["D1"], first.Search.Matches.Select(m => m.Ref));
+        Assert.Contains("alternatives", JsonSerializer.Serialize(_factory.Ai.Requests.ToArray()));
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+        AnswerSearch(Answer(null, null, null, null, 4));
+        var asked = await ReadAsync(await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{created.Id}/messages", new { side = "lead", text = "4 bedroom?" }));
+        await RunAsync(agency.Id, created.Id, asked.Messages.Last().Id);
+
+        // Still renting in Dbayeh: only the bedrooms changed. The Kaslik rental and the Dbayeh sale are not shown.
+        var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal(new LeadWants("rent", "Apartment", "Dbaye", null, 4), lead.Search.Wants);
+        Assert.Equal(["D1"], lead.Search.Matches.Select(m => m.Ref));
+    }
+
+    [Fact]
+    public void PlaceNames_FindTheirOtherSpellings()
+    {
+        Assert.Contains("dbay", PropertySearchService.AreaSpellings("Dbayeh"));
+        Assert.Contains("dbay", PropertySearchService.AreaSpellings("Dbaye"));
+        Assert.Contains("dbai", PropertySearchService.AreaSpellings("Dbaye"));
+        Assert.Contains("ashraf", PropertySearchService.AreaSpellings("Achrafieh"));
+        Assert.Equal(new LeadWants("rent", "Apartment", "Dbaye", null, 4),
+            FindMatchesHandler.Merge(new LeadWants("rent", "Apartment", "Dbaye", null, 2), new LeadWants(null, null, null, null, 4)));
+    }
+
+    [Fact]
     public async Task WhenTheRequestCantBeRead_TheLeadSaysSo_AndStaffCanTryAgain()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
