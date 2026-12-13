@@ -39,6 +39,10 @@ namespace BaytReel.Fix.Data.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("batch_id");
 
+                    b.Property<int>("Candidates")
+                        .HasColumnType("integer")
+                        .HasColumnName("candidates");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
@@ -64,6 +68,23 @@ namespace BaytReel.Fix.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("raised");
 
+                    b.Property<string>("RecheckBatchId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("recheck_batch_id");
+
+                    b.Property<int>("RecheckChanged")
+                        .HasColumnType("integer")
+                        .HasColumnName("recheck_changed");
+
+                    b.Property<int>("RecheckDropped")
+                        .HasColumnType("integer")
+                        .HasColumnName("recheck_dropped");
+
+                    b.Property<int>("RecheckKept")
+                        .HasColumnType("integer")
+                        .HasColumnName("recheck_kept");
+
                     b.Property<DateTimeOffset>("RequestedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("requested_at");
@@ -71,6 +92,33 @@ namespace BaytReel.Fix.Data.Migrations
                     b.Property<Guid>("RequestedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("requested_by_user_id");
+
+                    b.Property<int>("Round")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("round");
+
+                    b.Property<int>("SecondAgreed")
+                        .HasColumnType("integer")
+                        .HasColumnName("second_agreed");
+
+                    b.Property<string>("SecondBatchId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("second_batch_id");
+
+                    b.Property<int>("SecondRemoved")
+                        .HasColumnType("integer")
+                        .HasColumnName("second_removed");
+
+                    b.Property<int>("SecondUnjudged")
+                        .HasColumnType("integer")
+                        .HasColumnName("second_unjudged");
+
+                    b.Property<int>("SecondUnsure")
+                        .HasColumnType("integer")
+                        .HasColumnName("second_unsure");
 
                     b.Property<string>("Status")
                         .IsRequired()

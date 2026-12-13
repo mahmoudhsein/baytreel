@@ -71,7 +71,7 @@ internal sealed class AiService(
         var agencyId = tenant.AgencyId
             ?? throw new InvalidOperationException("AI calls are made for an agency; the tenant isn't set.");
         var settings = options.Value;
-        var taskSettings = settings.Tasks.GetValueOrDefault(task.Name);
+        var taskSettings = settings.Tasks.GetValueOrDefault(task.SettingsName ?? task.Name);
         var model = taskSettings?.Model ?? settings.DefaultModel;
         var user = BuildUserMessage(request);
         var system = task.Instructions + DataRules;
@@ -168,7 +168,7 @@ internal sealed class AiService(
         var agencyId = tenant.AgencyId
             ?? throw new InvalidOperationException("AI calls are made for an agency; the tenant isn't set.");
         var settings = options.Value;
-        var taskSettings = settings.Tasks.GetValueOrDefault(task.Name);
+        var taskSettings = settings.Tasks.GetValueOrDefault(task.SettingsName ?? task.Name);
         var model = taskSettings?.Model ?? settings.DefaultModel;
         var system = task.Instructions + DataRules;
         var items = requests
@@ -212,7 +212,7 @@ internal sealed class AiService(
         var agencyId = tenant.AgencyId
             ?? throw new InvalidOperationException("AI calls are made for an agency; the tenant isn't set.");
         var settings = options.Value;
-        var requested = settings.Tasks.GetValueOrDefault(task.Name)?.Model ?? settings.DefaultModel;
+        var requested = settings.Tasks.GetValueOrDefault(task.SettingsName ?? task.Name)?.Model ?? settings.DefaultModel;
         await using var db = new CoreDbContext(dbOptions, tenant);
         await foreach (var result in provider.BatchResultsAsync(batchId, cancellationToken))
         {

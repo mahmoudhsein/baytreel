@@ -34,6 +34,37 @@ public class AiReviewRun : ITenantOwned
     /// <summary>The provider's batch id.</summary>
     public string? BatchId { get; set; }
 
+    /// <summary>Which round the run is waiting for while it is submitted: 1 the first reader, 2 the second reader, 3 the recheck.</summary>
+    public int Round { get; set; } = 1;
+
+    /// <summary>The second reader's batch ("vertical=id,...").</summary>
+    public string? SecondBatchId { get; set; }
+
+    /// <summary>The first-round model's recheck batch.</summary>
+    public string? RecheckBatchId { get; set; }
+
+    /// <summary>Findings the first round proposed after its code checks (what the second round judged).</summary>
+    public int Candidates { get; set; }
+
+    /// <summary>Findings the second reader agreed with.</summary>
+    public int SecondAgreed { get; set; }
+
+    /// <summary>Findings the second reader removed (disagree).</summary>
+    public int SecondRemoved { get; set; }
+
+    /// <summary>Findings the second reader was unsure about; they went back for a recheck.</summary>
+    public int SecondUnsure { get; set; }
+
+    /// <summary>Findings the second reader gave no verdict on; they stay as the first round left them.</summary>
+    public int SecondUnjudged { get; set; }
+
+    public int RecheckKept { get; set; }
+
+    public int RecheckChanged { get; set; }
+
+    /// <summary>Removed by the recheck (including a recheck without a usable answer).</summary>
+    public int RecheckDropped { get; set; }
+
     /// <summary>Why the run failed ("ai_budget_exceeded", "ai_unavailable", "batch_expired").</summary>
     public string? Error { get; set; }
 
@@ -84,6 +115,9 @@ public class AiReviewRunConfiguration : IEntityTypeConfiguration<AiReviewRun>
         builder.HasIndex(r => new { r.AgencyId, r.RequestedAt });
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(r => r.BatchId).HasMaxLength(120);
+        builder.Property(r => r.SecondBatchId).HasMaxLength(120);
+        builder.Property(r => r.RecheckBatchId).HasMaxLength(120);
+        builder.Property(r => r.Round).HasDefaultValue(1);
         builder.Property(r => r.Error).HasMaxLength(60);
     }
 }

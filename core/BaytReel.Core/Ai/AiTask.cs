@@ -14,6 +14,12 @@ public sealed record AiTask<TOutput>
     /// <summary>Dotted, unique: "fix.check_listing".</summary>
     public required string Name { get; init; }
 
+    /// <summary>
+    /// The name whose <c>Ai:Tasks:{name}</c> settings (model, effort) apply; defaults to <see cref="Name"/>. A task that
+    /// must run on the same model as another (a recheck by the first reader) names that task here.
+    /// </summary>
+    public string? SettingsName { get; init; }
+
     /// <summary>Bumped with every prompt or schema change; stored on each ledger row.</summary>
     public required string PromptVersion { get; init; }
 

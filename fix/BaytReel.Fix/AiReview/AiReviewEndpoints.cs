@@ -31,7 +31,11 @@ public sealed record AiReviewRunResponse(
     string? RequestedByName,
     DateTimeOffset RequestedAt,
     DateTimeOffset? SubmittedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    SecondRoundResponse SecondRound);
+
+/// <summary>How many findings each round kept and removed (the audit's numbers). Counts only; no engine names on staff screens.</summary>
+public sealed record SecondRoundResponse(int Proposed, int Agreed, int Removed, int Unsure, int Unjudged, int RecheckKept, int RecheckChanged, int RecheckDropped);
 
 /// <summary>The latest AI review of the agency, if any.</summary>
 public sealed record AiReviewOverview(AiReviewRunResponse? Latest);
@@ -91,5 +95,6 @@ public static class AiReviewEndpoints
 
     private static AiReviewRunResponse Response(AiReviewRun run, IReadOnlyDictionary<Guid, string?> names) => new(
         run.Id, run.Status, run.Limit, run.Listings, run.Unchanged, run.Raised, run.Failed, run.Error,
-        names.GetValueOrDefault(run.RequestedByUserId), run.RequestedAt, run.SubmittedAt, run.CompletedAt);
+        names.GetValueOrDefault(run.RequestedByUserId), run.RequestedAt, run.SubmittedAt, run.CompletedAt,
+        new SecondRoundResponse(run.Candidates, run.SecondAgreed, run.SecondRemoved, run.SecondUnsure, run.SecondUnjudged, run.RecheckKept, run.RecheckChanged, run.RecheckDropped));
 }
