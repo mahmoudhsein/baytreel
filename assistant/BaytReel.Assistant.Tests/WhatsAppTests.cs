@@ -9,6 +9,7 @@ using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
@@ -41,6 +42,14 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
             Sent.Add((to, text));
             return Task.FromResult($"wamid.out{Sent.Count}");
+        }
+
+        public List<(string To, string Url, string? Caption)> Images { get; } = [];
+
+        public Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken)
+        {
+            Images.Add((to, imageUrl, caption));
+            return Task.FromResult($"wamid.img{Images.Count}");
         }
     }
 
@@ -284,6 +293,65 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var sent = all.Single(m => m.Side == MessageSide.Team);
         Assert.Equal((true, false), (sent.Automated, after.HandedOff));
         Assert.Contains("Achrafieh", sent.Text);
+    }
+
+    [Fact]
+    public async Task AskingForMoreAboutAListedProperty_SendsItsOwnDetailsLinkAndPhotos_FromTheRecordOnly()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<CoreDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var source = new ListingSource { Id = Guid.NewGuid(), Kind = ListingSourceKind.Website, Name = $"Website {Guid.NewGuid():N}", CreatedAt = now };
+            var listing = new Listing
+            {
+                Id = Guid.NewGuid(), Vertical = "real_estate", Ref = "CS1083", Status = ListingStatus.Active, DealType = "sale", Category = "Apartment",
+                Title = "Apartment in Achrafieh", Description = "Bright flat with a sea view.", PriceAmount = 380_000, PriceCurrency = "USD", Location = "Achrafieh, Beirut",
+                ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
+                Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(3), ["bathrooms"] = JsonSerializer.SerializeToElement(2), ["size_sqm"] = JsonSerializer.SerializeToElement(180) },
+            };
+            for (var i = 0; i < 4; i++)
+            {
+                listing.Photos.Add(new ListingPhoto { Id = Guid.NewGuid(), AgencyId = agency.Id, ListingId = listing.Id, Position = i, SourceUrl = $"https://cdn.example.com/CS1083-{i}.jpg" });
+            }
+
+            db.ListingSources.Add(source);
+            db.Listings.Add(listing);
+            await db.SaveChangesAsync();
+            db.SourceListings.Add(new SourceListing { Id = Guid.NewGuid(), SourceId = source.Id, ExternalId = "CS1083", ListingId = listing.Id, SourceUrl = "https://agency.example/property/CS1083", FirstSeenAt = now, LastSeenAt = now });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.f1", "96103555666", "apartment for sale in Achrafieh"));
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555666");
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "search", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null }));
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { text = "Here is CS1083 for $380,000." }));
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
+            .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.f2", "96103555666", "fek t3tene details aktr 3n awal we7de"));
+        var (_, afterAsk) = await ReadLeadAsync(agency, "+9613555666");
+        var ask = afterAsk.Last(m => m.Side == MessageSide.Lead);
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "details", position = 1, language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }));
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
+            .HandleAsync(new FindMatches(lead.Id, ask.Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+
+        var (after, all) = await ReadLeadAsync(agency, "+9613555666");
+        var sent = all.Where(m => m.Side == MessageSide.Team).Skip(1).ToList();
+        Assert.False(after.HandedOff);
+        Assert.Equal(1 + FindMatchesHandler.MaxPhotos, sent.Count);
+        Assert.Contains("CS1083", sent[0].Text);
+        Assert.Contains("Bathrooms: 2", sent[0].Text);
+        Assert.Contains("Size: 180", sent[0].Text);
+        Assert.Contains("Bright flat with a sea view.", sent[0].Text);
+        Assert.Contains("https://agency.example/property/CS1083", sent[0].Text);
+        Assert.Equal(
+            ["https://cdn.example.com/CS1083-0.jpg", "https://cdn.example.com/CS1083-1.jpg", "https://cdn.example.com/CS1083-2.jpg"],
+            sent.Skip(1).Select(m => m.MediaUrl).ToArray());
     }
 
     [Fact]

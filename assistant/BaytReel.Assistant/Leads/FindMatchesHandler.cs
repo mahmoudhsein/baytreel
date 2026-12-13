@@ -31,6 +31,9 @@ public sealed class FindMatchesHandler(
 
     public const int MatchesPerLead = 3;
 
+    /// <summary>Photos sent with a listing's details.</summary>
+    public const int MaxPhotos = 3;
+
     public async Task HandleAsync(FindMatches payload, JobContext context, CancellationToken cancellationToken)
     {
         var lead = await assistant.Leads.SingleOrDefaultAsync(l => l.Id == payload.LeadId, cancellationToken);
@@ -54,6 +57,7 @@ public sealed class FindMatchesHandler(
         IReadOnlyList<PropertyMatch> found = [];
         var intent = "search";
         var succeeded = false;
+        List<LeadMessage> detailMessages = [];
         try
         {
             // The lead is referred to the model by nothing at all: only the words, never the name or number.
@@ -70,7 +74,41 @@ public sealed class FindMatchesHandler(
             var earlier = lead.WantsJson is null ? null : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
             var wants = Merge(earlier, Validate(result.Output));
             understood = wants;
-            intent = result.Output.Intent is "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            intent = result.Output.Intent is "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (intent == "details")
+            {
+                // The lead asks about a listing already sent: answer from its own record, and keep the search as it was.
+                var target = await ShownListingAsync(lead, result.Output, cancellationToken);
+                if (target is null)
+                {
+                    intent = "other";
+                }
+                else if (await search.GetDetailsAsync(target.Value, MaxPhotos, cancellationToken) is { } details)
+                {
+                    lead.SearchState = LeadSearchState.Done;
+                    lead.SearchError = null;
+                    if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                    {
+                        var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                        detailMessages = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, arabic), details.PhotoUrls, details.Match.Ref);
+                    }
+
+                    lead.AutoReplyPending = false;
+                    lead.UpdatedAt = time.GetUtcNow();
+                    await assistant.SaveChangesAsync(cancellationToken);
+                    foreach (var sent in detailMessages)
+                    {
+                        await autoReplies.EnqueueSendAsync(sent, cancellationToken);
+                    }
+
+                    return;
+                }
+                else
+                {
+                    intent = "other";
+                }
+            }
+
             found = await search.SearchAsync(
                 new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesPerLead), cancellationToken);
             string? note = null;
@@ -205,6 +243,30 @@ public sealed class FindMatchesHandler(
             lead.DraftError = "unexpected";
             logger.LogError(e, "No reply was drafted for lead {LeadId}: unexpected failure on the last attempt", lead.Id);
         }
+    }
+
+    /// <summary>The listing the lead means, only among those already shown to them: by REF, by place in the list, or the only one shown.</summary>
+    private async Task<Guid?> ShownListingAsync(Lead lead, UnderstoodRequest asked, CancellationToken cancellationToken)
+    {
+        var shown = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position).ToListAsync(cancellationToken);
+        if (shown.Count == 0)
+        {
+            return null;
+        }
+
+        var listings = await search.GetAsync(shown.Select(m => m.ListingId).ToList(), cancellationToken);
+        if (!string.IsNullOrWhiteSpace(asked.Reference))
+        {
+            var wanted = asked.Reference.Replace("-", string.Empty).Trim();
+            return listings.FirstOrDefault(l => string.Equals((l.Ref ?? string.Empty).Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))?.Id;
+        }
+
+        if (asked.Position is { } position)
+        {
+            return position >= 1 && position <= listings.Count ? listings[position - 1].Id : null;
+        }
+
+        return listings.Count == 1 ? listings[0].Id : null;
     }
 
     /// <summary>Values from the new message win; anything it doesn't mention is kept from before.</summary>

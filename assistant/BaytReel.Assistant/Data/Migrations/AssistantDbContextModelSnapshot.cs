@@ -210,6 +210,11 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("lead_id");
 
+                    b.Property<string>("MediaUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("media_url");
+
                     b.Property<string>("SendError")
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")

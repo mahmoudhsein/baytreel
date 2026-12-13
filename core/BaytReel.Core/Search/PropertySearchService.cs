@@ -29,6 +29,9 @@ public sealed record PropertyMatch(
     string? PhotoUrl,
     string? ListingUrl);
 
+/// <summary>One listing's own record as a lead may be told it: nothing is added to what the agency's data holds.</summary>
+public sealed record PropertyDetails(PropertyMatch Match, string? Description, int? Bathrooms, int? SizeSqm, IReadOnlyList<string> PhotoUrls);
+
 /// <summary>
 /// Finds an agency's active listings that fit a request (architecture §7.3). Plain filters, no AI: what is available
 /// and what it costs always comes from the agency's own data. Spelling variants and meaning-based matching come later.
@@ -39,6 +42,9 @@ public interface IPropertySearchService
 
     /// <summary>The given listings as matches, in the order given; listings that are gone or no longer active are left out.</summary>
     Task<IReadOnlyList<PropertyMatch>> GetAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>The full record of one active listing, with up to <paramref name="maxPhotos"/> photo links; null when it is gone.</summary>
+    Task<PropertyDetails?> GetDetailsAsync(Guid id, int maxPhotos, CancellationToken cancellationToken);
 }
 
 public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchService
@@ -92,6 +98,23 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
         var found = await ProjectAsync(db.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active && ids.Contains(l.Id)), cancellationToken);
         return ids.Select(id => found.FirstOrDefault(m => m.Id == id)).OfType<PropertyMatch>().ToList();
     }
+
+    public async Task<PropertyDetails?> GetDetailsAsync(Guid id, int maxPhotos, CancellationToken cancellationToken)
+    {
+        var match = (await GetAsync([id], cancellationToken)).FirstOrDefault();
+        if (match is null)
+        {
+            return null;
+        }
+
+        var listing = await db.Listings.AsNoTracking().Where(l => l.Id == id).Select(l => new { l.Description, l.Attributes }).SingleAsync(cancellationToken);
+        var photos = await db.Set<ListingPhoto>().AsNoTracking().Where(p => p.ListingId == id).OrderBy(p => p.Position)
+            .Select(p => p.SourceUrl).Take(Math.Clamp(maxPhotos, 0, 10)).ToListAsync(cancellationToken);
+        return new PropertyDetails(match, listing.Description, IntAttribute(listing.Attributes, "bathrooms"), IntAttribute(listing.Attributes, "size_sqm"), photos);
+    }
+
+    private static int? IntAttribute(Dictionary<string, JsonElement> attributes, string name) =>
+        attributes.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) ? n : null;
 
     private async Task<List<PropertyMatch>> ProjectAsync(IQueryable<Listing> listings, CancellationToken cancellationToken)
     {
