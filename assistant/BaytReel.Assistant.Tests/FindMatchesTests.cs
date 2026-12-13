@@ -170,6 +170,24 @@ public sealed class FindMatchesTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task AMessageAfterALongSilence_StartsANewSearch_WithoutTheOldCriteria()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "S1", "sale", "Apartment", "Hamra, Beirut", 300_000, 4);
+        AnswerSearch(Answer("rent", "Apartment", "Dbaye", null, 2));
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "rent in Dbaye, 2 bedrooms" }));
+        await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
+
+        _factory.Time.Advance(FindMatchesHandler.ConversationWindow + TimeSpan.FromHours(1));
+        AnswerSearch(Answer(null, null, null, null, 4));
+        var asked = await ReadAsync(await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{created.Id}/messages", new { side = "lead", text = "4 bedroom?" }));
+        await RunAsync(agency.Id, created.Id, asked.Messages.Last().Id);
+
+        var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal(new LeadWants(null, null, null, null, 4), lead.Search.Wants);
+    }
+
+    [Fact]
     public void PlaceNames_FindTheirOtherSpellings()
     {
         Assert.Contains("dbay", PropertySearchService.AreaSpellings("Dbayeh"));

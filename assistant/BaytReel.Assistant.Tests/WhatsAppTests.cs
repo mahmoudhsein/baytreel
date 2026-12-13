@@ -355,6 +355,25 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task AGreetingWithNoRequest_IsAskedWhatTheyLookFor_NotHandedToAPerson()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.g1", "96103555777", "hi"));
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555777");
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "greeting", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }));
+
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
+            .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+
+        var (after, all) = await ReadLeadAsync(agency, "+9613555777");
+        Assert.False(after.HandedOff);
+        Assert.Contains("buying or renting", all.Single(m => m.Side == MessageSide.Team).Text);
+    }
+
+    [Fact]
     public async Task AVisitRequest_IsHandedToAPerson_WithAShortNotice()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);

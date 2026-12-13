@@ -31,6 +31,9 @@ public sealed class FindMatchesHandler(
 
     public const int MatchesPerLead = 3;
 
+    /// <summary>What a lead said earlier still counts for a new message sent within this long.</summary>
+    public static readonly TimeSpan ConversationWindow = TimeSpan.FromHours(24);
+
     /// <summary>Photos sent with a listing's details.</summary>
     public const int MaxPhotos = 3;
 
@@ -71,10 +74,42 @@ public sealed class FindMatchesHandler(
                 },
                 cancellationToken);
             // A conversation is one search: what the lead said earlier stays, and only what they change now replaces it.
-            var earlier = lead.WantsJson is null ? null : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
+            // Only while the conversation is recent: a message after a long silence starts a new search.
+            var previous = await assistant.LeadMessages
+                .Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Lead && m.CreatedAt < message.CreatedAt)
+                .OrderByDescending(m => m.CreatedAt).Select(m => (DateTimeOffset?)m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+            var earlier = lead.WantsJson is null || previous is not { } last || message.CreatedAt - last > ConversationWindow
+                ? null
+                : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
             var wants = Merge(earlier, Validate(result.Output));
             understood = wants;
-            intent = result.Output.Intent is "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            intent = result.Output.Intent is "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (intent == "greeting")
+            {
+                // A hello with no request: ask what they are looking for, in the agency's own words around it. Nobody is called yet.
+                lead.SearchState = LeadSearchState.None;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var ask = arabic
+                        ? "أهلًا وسهلًا! شو نوع العقار يلي بتدور عليه؟ بدّك تشتري أو تستأجر، بأي منطقة، وكم غرفة نوم وميزانيتك؟"
+                        : "Welcome! What kind of property are you looking for? Are you buying or renting, in which area, how many bedrooms and what budget?";
+                    var text = string.Join("\n", new[] { settings.Greeting, ask, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+                    detailMessages = [autoReplies.AddList(lead, text)];
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
+                {
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
+                }
+
+                return;
+            }
+
             if (intent == "details")
             {
                 // The lead asks about a listing already sent: answer from its own record, and keep the search as it was.
