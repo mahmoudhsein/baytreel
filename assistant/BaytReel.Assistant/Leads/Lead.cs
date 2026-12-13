@@ -73,7 +73,8 @@ public class Lead : ITenantOwned
     /// <summary>Per-agency running number, for "Lead 12".</summary>
     public int Number { get; set; }
 
-    public Guid CreatedByUserId { get; set; }
+    /// <summary>The team member who logged it; null for a lead who wrote in on WhatsApp.</summary>
+    public Guid? CreatedByUserId { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -83,6 +84,21 @@ public class Lead : ITenantOwned
     public DateTimeOffset LastActivityAt { get; set; }
 
     public DateTimeOffset? ClosedAt { get; set; }
+
+    /// <summary>The team member who follows this lead up (a member of the agency; the one who logged it to begin with).</summary>
+    public Guid? OwnerUserId { get; set; }
+
+    /// <summary>The day the lead is to be followed up, as staff set it.</summary>
+    public DateOnly? FollowUpOn { get; set; }
+
+    /// <summary>A person has taken over: BaytReel stays silent on this lead's WhatsApp chat.</summary>
+    public bool HandedOff { get; set; }
+
+    /// <summary>The lead asked to stop: nothing automated is sent to them any more.</summary>
+    public bool OptedOut { get; set; }
+
+    /// <summary>The search that is running should end in an automatic WhatsApp reply (set by an inbound message).</summary>
+    public bool AutoReplyPending { get; set; }
 
     public LeadSearchState SearchState { get; set; }
 
@@ -133,7 +149,17 @@ public class LeadMessage : ITenantOwned
 
     public required string Text { get; set; }
 
-    public Guid CreatedByUserId { get; set; }
+    /// <summary>The team member who logged it; null when it came in on WhatsApp or BaytReel sent it itself.</summary>
+    public Guid? CreatedByUserId { get; set; }
+
+    /// <summary>The channel's own id for the message (WhatsApp's), so one message is never stored twice.</summary>
+    public string? ExternalId { get; set; }
+
+    /// <summary>BaytReel wrote and sent it without a person (the automatic list or hand-off notice).</summary>
+    public bool Automated { get; set; }
+
+    /// <summary>For a message BaytReel was to send: why sending failed; null while it is waiting or after it went out.</summary>
+    public string? SendError { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 }
@@ -191,5 +217,8 @@ public class LeadMessageConfiguration : IEntityTypeConfiguration<LeadMessage>
             .HasPrincipalKey(l => new { l.AgencyId, l.Id }).OnDelete(DeleteBehavior.Cascade);
         builder.Property(m => m.Side).HasConversion<string>().HasMaxLength(20);
         builder.Property(m => m.Text).HasMaxLength(TextMaxLength);
+        builder.Property(m => m.ExternalId).HasMaxLength(200);
+        builder.Property(m => m.SendError).HasMaxLength(60);
+        builder.HasIndex(m => new { m.AgencyId, m.ExternalId }).IsUnique().HasFilter("external_id IS NOT NULL");
     }
 }

@@ -126,7 +126,8 @@
     "overview": "Overview",
     "exports": "Exports",
     "assistant": "BaytReel Assistant",
-    "leads": "Leads"
+    "leads": "Leads",
+    "assistantSettings": "Assistant settings"
   },
   "notFound": {
     "title": "Page not found",
@@ -1227,6 +1228,26 @@
         "lead": "They said",
         "team": "We replied",
         "save": "Add"
+      },
+      "owner": "Follows this lead up",
+      "noOwner": "Nobody yet",
+      "followUp": "Follow up on",
+      "followUpShort": "Follow up {date}",
+      "handedOff": "Handled by the team",
+      "optedOut": "Asked to stop messages",
+      "sendError": {
+        "window_closed": "Not sent: more than 24 hours since the lead last wrote.",
+        "opted_out": "Not sent: the lead asked to stop.",
+        "not_whatsapp": "Not sent: not a WhatsApp lead.",
+        "other": "Not sent. WhatsApp refused the message; check the connection in Assistant settings."
+      },
+      "whatsapp": {
+        "title": "Reply on WhatsApp",
+        "hint": "Once you send a reply, BaytReel stops answering this lead on its own.",
+        "send": "Send on WhatsApp",
+        "useDraft": "Use the draft",
+        "closed": "More than 24 hours have passed since the lead last wrote, so WhatsApp does not allow a reply from here. Call them or wait for their next message.",
+        "optedOut": "This lead asked to stop receiving messages."
       }
     },
     "status": {
@@ -1241,7 +1262,8 @@
     },
     "side": {
       "lead": "Lead",
-      "team": "Team"
+      "team": "Team",
+      "automated": "BaytReel"
     },
     "search": {
       "title": "Matching properties",
@@ -1265,6 +1287,80 @@
       "copied": "Copied",
       "again": "Search again",
       "draftFailed": "BaytReel couldn't write a reply this time. You can write one yourself, or search again."
+    },
+    "today": {
+      "title": "Today",
+      "mine": "Mine",
+      "due": "Due today",
+      "stale": "Waiting over a day"
+    },
+    "settings": {
+      "title": "Assistant settings",
+      "save": "Save settings",
+      "saved": "Saved.",
+      "whatsapp": {
+        "title": "WhatsApp number",
+        "hint": "Connect your agency's own WhatsApp Business number (Meta Cloud API). BaytReel only answers people who write to you first.",
+        "phoneNumberId": "Phone number ID",
+        "businessAccountId": "WhatsApp Business account ID",
+        "accessToken": "Access token",
+        "appSecret": "App secret",
+        "keepSaved": "Saved. Leave empty to keep it.",
+        "save": "Save connection",
+        "disconnect": "Disconnect",
+        "pasteIntoMeta": "In Meta's WhatsApp configuration, paste these two values and subscribe to the messages field:",
+        "callbackUrl": "Callback URL",
+        "verifyToken": "Verify token",
+        "stepSaved": "Number details saved",
+        "stepVerified": "Meta confirmed the callback URL",
+        "stepMessage": "First message received",
+        "stepAuto": "Automatic list switched on (below)"
+      },
+      "replies": {
+        "title": "Replies",
+        "auto": "Send the matching list automatically on WhatsApp",
+        "autoHint": "Visit requests, questions about a person, and anything unclear go to your team with a short notice.",
+        "language": "Language of replies",
+        "langAuto": "Same language as the lead",
+        "langAr": "Always Arabic",
+        "langEn": "Always English",
+        "greeting": "Greeting (optional)",
+        "signoff": "Sign-off (optional)"
+      },
+      "hours": {
+        "title": "Office hours",
+        "hint": "Outside these hours the lead is told the office is closed. Leave every day off to always count as open.",
+        "open": "Opens",
+        "close": "Closes",
+        "days": {
+          "mon": "Monday",
+          "tue": "Tuesday",
+          "wed": "Wednesday",
+          "thu": "Thursday",
+          "fri": "Friday",
+          "sat": "Saturday",
+          "sun": "Sunday"
+        }
+      },
+      "messages": {
+        "title": "Notices to leads",
+        "hint": "Leave empty to use BaytReel's standard wording.",
+        "handoffEn": "Hand-off notice (English)",
+        "handoffAr": "Hand-off notice (Arabic)",
+        "closedEn": "Office closed (English)",
+        "closedAr": "Office closed (Arabic)"
+      },
+      "routing": {
+        "title": "Who follows up",
+        "hint": "A lead goes to the agent whose code is in the REF, then to the person covering the area, then (if switched on) to whoever has the fewest open leads.",
+        "code": "Agent code",
+        "area": "Area",
+        "person": "Person",
+        "remove": "Remove",
+        "addCode": "Add an agent code",
+        "addArea": "Add an area",
+        "roundRobin": "Share the rest evenly"
+      }
     }
   }
 }

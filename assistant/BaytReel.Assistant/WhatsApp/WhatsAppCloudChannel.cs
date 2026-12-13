@@ -1,0 +1,82 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using BaytReel.Assistant.Data;
+using BaytReel.Core.Security;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Assistant.WhatsApp;
+
+public sealed class WhatsAppOptions
+{
+    public const string SectionName = "Assistant:WhatsApp";
+
+    /// <summary>Meta's Graph API, with its version.</summary>
+    public string GraphBaseUrl { get; set; } = "https://graph.facebook.com/v21.0";
+
+    /// <summary>The public address of the API, for the webhook address agencies give Meta; the request's own address when empty.</summary>
+    public string? PublicBaseUrl { get; set; }
+
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(20);
+}
+
+/// <summary>
+/// Sends through Meta's official WhatsApp Cloud API, from the agency's own connected number. The token is decrypted
+/// only here and never logged. Free-form text only: callers send it inside the 24-hour window after the lead wrote.
+/// </summary>
+public sealed class WhatsAppCloudChannel(
+    AssistantDbContext assistant, SecretProtector secrets, IHttpClientFactory httpClients, IOptions<WhatsAppOptions> options) : IMessagingChannel
+{
+    public const string HttpClientName = "whatsapp-cloud";
+
+    public async Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken)
+    {
+        var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
+            ?? throw new ChannelSendException("not_connected", false, "WhatsApp isn't connected.");
+        var settings = options.Value;
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{settings.GraphBaseUrl.TrimEnd('/')}/{Uri.EscapeDataString(account.PhoneNumberId)}/messages")
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(new
+                {
+                    messaging_product = "whatsapp",
+                    to = to.TrimStart('+'),
+                    type = "text",
+                    text = new { body = text, preview_url = true },
+                }),
+                Encoding.UTF8,
+                "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secrets.Unprotect(account.AccessTokenProtected));
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(settings.Timeout);
+        HttpResponseMessage response;
+        try
+        {
+            response = await httpClients.CreateClient(HttpClientName).SendAsync(request, timeout.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            throw new ChannelSendException("unavailable", true, "WhatsApp couldn't be reached.");
+        }
+
+        using (response)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                // 429 and 5xx are worth another try; 4xx (bad token, number not allowed, window closed) are not.
+                var transient = (int)response.StatusCode is 429 or >= 500;
+                throw new ChannelSendException(transient ? "unavailable" : "rejected", transient, $"WhatsApp answered {(int)response.StatusCode}.");
+            }
+
+            using var json = JsonDocument.Parse(body);
+            return json.RootElement.TryGetProperty("messages", out var messages) && messages.ValueKind == JsonValueKind.Array && messages.GetArrayLength() > 0
+                && messages[0].TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } wamid
+                ? wamid
+                : throw new ChannelSendException("rejected", false, "WhatsApp gave no message id.");
+        }
+    }
+}

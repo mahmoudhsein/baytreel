@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { i18n } from '@/i18n'
+import AssistantLeadView from '../AssistantLeadView.vue'
+
+const page = { template: '<div />' }
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [
+    { path: '/assistant', name: 'assistant-leads', component: page },
+    { path: '/assistant/leads/:id', name: 'assistant-lead', component: AssistantLeadView },
+  ],
+})
+
+const lead = (extra: object) => ({
+  id: 'l1',
+  number: 3,
+  name: null,
+  phone: '+9613555111',
+  channel: 'whatsapp',
+  status: 'waiting',
+  note: null,
+  messages: [
+    { id: 'm1', side: 'lead', text: 'hello', createdAt: '2026-12-12T10:00:00Z' },
+    { id: 'm2', side: 'team', text: 'Our list', createdAt: '2026-12-12T10:01:00Z', automated: true },
+  ],
+  search: { state: 'done', error: null, wants: null, matches: [], draft: { text: null, error: null } },
+  createdAt: '2026-12-12T10:00:00Z',
+  lastActivityAt: '2026-12-12T10:01:00Z',
+  ...extra,
+})
+
+function serve(body: object) {
+  const calls: { url: string; method: string; body: string | null }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) => {
+      const url = String(input)
+      calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? init.body : null })
+      const data = url.includes('/team') ? [{ userId: 'u1', name: 'Rita' }] : body
+      return Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }),
+  )
+  return calls
+}
+
+async function open() {
+  await router.push('/assistant/leads/l1')
+  const wrapper = mount(AssistantLeadView, { global: { plugins: [i18n, router] } })
+  await flushPromises()
+  return wrapper
+}
+
+describe('WhatsApp on a lead', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('lets staff reply while the 24-hour window is open', async () => {
+    const calls = serve(lead({ windowClosesAt: new Date(Date.now() + 3_600_000).toISOString(), handedOff: false }))
+    const wrapper = await open()
+    await wrapper.find('[data-test="lead-wa-text"]').setValue('Hello there')
+    await wrapper.find('[data-test="lead-whatsapp"]').trigger('submit')
+    await flushPromises()
+    const post = calls.find((c) => c.url.endsWith('/send'))
+    expect(JSON.parse(post!.body!)).toEqual({ text: 'Hello there' })
+  })
+
+  it('says so, and offers no box, once the window has closed', async () => {
+    serve(lead({ windowClosesAt: new Date(Date.now() - 3_600_000).toISOString() }))
+    const wrapper = await open()
+    expect(wrapper.find('[data-test="lead-wa-closed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="lead-wa-send"]').exists()).toBe(false)
+  })
+
+  it('shows no box for a lead who opted out, and marks the automatic message', async () => {
+    serve(lead({ windowClosesAt: new Date(Date.now() + 3_600_000).toISOString(), optedOut: true }))
+    const wrapper = await open()
+    expect(wrapper.find('[data-test="lead-wa-opted-out"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="lead-opted-out"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="lead-messages"]').text()).toContain('BaytReel')
+  })
+
+  it('has no WhatsApp box for a lead who phoned', async () => {
+    serve(lead({ channel: 'call' }))
+    const wrapper = await open()
+    expect(wrapper.find('[data-test="lead-whatsapp"]').exists()).toBe(false)
+  })
+})

@@ -1,4 +1,6 @@
 using BaytReel.Assistant.Leads;
+using BaytReel.Assistant.Settings;
+using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Data;
 using BaytReel.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +18,10 @@ public sealed class AssistantDbContext(DbContextOptions<AssistantDbContext> opti
     public DbSet<LeadMessage> LeadMessages => Set<LeadMessage>();
 
     public DbSet<LeadMatch> LeadMatches => Set<LeadMatch>();
+
+    public DbSet<AssistantSettings> Settings => Set<AssistantSettings>();
+
+    public DbSet<WhatsAppAccount> WhatsAppAccounts => Set<WhatsAppAccount>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

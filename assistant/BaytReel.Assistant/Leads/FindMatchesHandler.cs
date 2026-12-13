@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Settings;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Common;
 using BaytReel.Core.Jobs;
@@ -17,7 +18,13 @@ public sealed record FindMatches(Guid LeadId, Guid MessageId);
 /// marked failed so staff can try again; nothing is ever sent to the lead.
 /// </summary>
 public sealed class FindMatchesHandler(
-    AssistantDbContext assistant, IAiService ai, IPropertySearchService search, TimeProvider time, ILogger<FindMatchesHandler> logger)
+    AssistantDbContext assistant,
+    IAiService ai,
+    IPropertySearchService search,
+    AutoReplies autoReplies,
+    LeadRouter router,
+    TimeProvider time,
+    ILogger<FindMatchesHandler> logger)
     : IJobHandler<FindMatches>
 {
     public const string JobType = "assistant.find_matches";
@@ -42,6 +49,11 @@ public sealed class FindMatchesHandler(
             return;
         }
 
+        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
+        LeadWants? understood = null;
+        IReadOnlyList<PropertyMatch> found = [];
+        var intent = "search";
+        var succeeded = false;
         try
         {
             // The lead is referred to the model by nothing at all: only the words, never the name or number.
@@ -55,7 +67,9 @@ public sealed class FindMatchesHandler(
                 },
                 cancellationToken);
             var wants = Validate(result.Output);
-            var found = await search.SearchAsync(
+            understood = wants;
+            intent = result.Output.Intent is "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            found = await search.SearchAsync(
                 new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesPerLead), cancellationToken);
 
             var old = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
@@ -69,7 +83,9 @@ public sealed class FindMatchesHandler(
             lead.WantsJson = JsonSerializer.Serialize(wants, JsonDefaults.Options);
             lead.SearchState = LeadSearchState.Done;
             lead.SearchError = null;
-            await DraftReplyAsync(lead, message.Text, wants, found, context, cancellationToken);
+            await DraftReplyAsync(lead, message.Text, wants, found, settings, context, cancellationToken);
+            lead.OwnerUserId ??= await router.OwnerForAsync(wants, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
+            succeeded = true;
         }
         catch (AiBudgetExceededException)
         {
@@ -91,8 +107,26 @@ public sealed class FindMatchesHandler(
             logger.LogError(e, "Lead {LeadId} was not searched: unexpected failure on the last attempt", lead.Id);
         }
 
+        // An inbound WhatsApp request answers itself with the list when everything went well and the lead only asked what
+        // is available; anything else (a visit, a person, a price talk, something unclear, or a failed read) goes to staff.
+        LeadMessage? outbound = null;
+        if (lead.AutoReplyPending)
+        {
+            lead.AutoReplyPending = false;
+            if (AutoReplies.MayAnswer(lead))
+            {
+                outbound = succeeded && intent == "search" && lead.DraftText is { } text
+                    ? autoReplies.AddList(lead, text)
+                    : await autoReplies.HandOffAsync(lead, understood, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
+            }
+        }
+
         lead.UpdatedAt = time.GetUtcNow();
         await assistant.SaveChangesAsync(cancellationToken);
+        if (outbound is not null)
+        {
+            await autoReplies.EnqueueSendAsync(outbound, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -100,23 +134,29 @@ public sealed class FindMatchesHandler(
     /// there is no draft. A draft that mentions anything the search didn't find is thrown away.
     /// </summary>
     private async Task DraftReplyAsync(
-        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, JobContext context, CancellationToken cancellationToken)
+        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
     {
         lead.DraftText = null;
         lead.DraftError = null;
         try
         {
+            var data = new List<AiData>
+            {
+                new("lead_request", request),
+                new("understood", JsonSerializer.Serialize(wants, JsonDefaults.Options)),
+                new("listings", ReplyTask.ListingsBlock(found)),
+            };
+            if (settings.ReplyLanguage is "ar" or "en")
+            {
+                data.Add(new AiData("preferred_language", settings.ReplyLanguage == "ar" ? "Arabic" : "English"));
+            }
+
             var result = await ai.RunAsync(
                 ReplyTask.Create(),
                 new AiRequest
                 {
                     Task = "Write the reply to the lead, using only the listings given.",
-                    Data =
-                    [
-                        new AiData("lead_request", request),
-                        new AiData("understood", JsonSerializer.Serialize(wants, JsonDefaults.Options)),
-                        new AiData("listings", ReplyTask.ListingsBlock(found)),
-                    ],
+                    Data = data,
                     Related = new AiRelated("lead", lead.Id.ToString()),
                 },
                 cancellationToken);
@@ -132,7 +172,9 @@ public sealed class FindMatchesHandler(
             }
             else
             {
-                lead.DraftText = text;
+                // The agency's own greeting and sign-off go around the checked text; the model never writes them.
+                var wrapped = string.Join("\n", new[] { settings.Greeting, text, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+                lead.DraftText = wrapped.Length <= LeadConfiguration.DraftMaxLength ? wrapped : text;
             }
         }
         catch (AiBudgetExceededException)

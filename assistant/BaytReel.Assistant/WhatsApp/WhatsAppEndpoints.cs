@@ -1,0 +1,320 @@
+using System.Security.Cryptography;
+using System.Text;
+using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Settings;
+using BaytReel.Core.Audit;
+using BaytReel.Core.Channels;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Products;
+using BaytReel.Core.Security;
+using BaytReel.Core.Storage;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Web;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Assistant.WhatsApp;
+
+/// <param name="Connected">The agency has saved its number's details.</param>
+/// <param name="WebhookUrl">What the agency types into Meta as the callback address.</param>
+/// <param name="VerifyToken">What the agency types into Meta as the verify token.</param>
+/// <param name="WebhookVerifiedAt">When Meta confirmed the address.</param>
+/// <param name="LastInboundAt">When a lead's message last arrived.</param>
+public sealed record WhatsAppStatus(
+    bool Connected,
+    string? PhoneNumberId,
+    string? BusinessAccountId,
+    string? WebhookUrl,
+    string? VerifyToken,
+    DateTimeOffset? WebhookVerifiedAt,
+    DateTimeOffset? LastInboundAt,
+    bool AutoReply);
+
+/// <summary>The details from Meta. A token or secret left out keeps the saved one (needed the first time).</summary>
+public sealed record ConnectWhatsAppRequest(string? PhoneNumberId, string? BusinessAccountId, string? AccessToken, string? AppSecret);
+
+public static class WhatsAppErrorCodes
+{
+    /// <summary>The first save needs the access token and the app secret.</summary>
+    public const string CredentialsRequired = "whatsapp_credentials_required";
+}
+
+/// <summary>
+/// An agency's own WhatsApp number, connected by hand (docs/assistant-plan.md, step 6), and the webhook Meta calls for
+/// every message to it. The webhook checks Meta's signature, files the payload in the agency's storage, queues a job and
+/// answers at once: nothing slow happens while Meta waits.
+/// </summary>
+public static class WhatsAppEndpoints
+{
+    public const string Channel = "whatsapp";
+
+    private const int MaxBodyBytes = 1024 * 1024;
+
+    public static IEndpointRouteBuilder MapWhatsAppEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/assistant/whatsapp").WithTags("Assistant");
+        var staff = group.MapGroup("").RequireAgency().RequireProduct(Product.Assistant);
+        staff.MapGet("", Status).WithName("AssistantWhatsApp");
+        staff.MapPut("", Connect).RequireAgency(MemberRole.Staff).WithName("AssistantConnectWhatsApp");
+        staff.MapDelete("", Disconnect).RequireAgency(MemberRole.Staff).WithName("AssistantDisconnectWhatsApp");
+        group.MapGet("/webhook/{key}", Verify).AllowAnonymous().WithName("AssistantWhatsAppVerify");
+        group.MapPost("/webhook/{key}", Receive).AllowAnonymous().WithName("AssistantWhatsAppReceive");
+        return app;
+    }
+
+    private static string WebhookUrl(HttpContext http, WhatsAppOptions options, string key)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(options.PublicBaseUrl) ? $"{http.Request.Scheme}://{http.Request.Host}" : options.PublicBaseUrl.TrimEnd('/');
+        return $"{baseUrl}/api/assistant/whatsapp/webhook/{key}";
+    }
+
+    private static async Task<WhatsAppStatus> StatusAsync(HttpContext http, AssistantDbContext assistant, WhatsAppOptions options, CancellationToken cancellationToken)
+    {
+        var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var autoReply = (await SettingsStore.GetAsync(assistant, cancellationToken)).AutoReply;
+        return account is null
+            ? new WhatsAppStatus(false, null, null, null, null, null, null, autoReply)
+            : new WhatsAppStatus(
+                true, account.PhoneNumberId, account.BusinessAccountId, WebhookUrl(http, options, account.WebhookKey), account.VerifyToken,
+                account.WebhookVerifiedAt, account.LastInboundAt, autoReply);
+    }
+
+    private static async Task<Ok<WhatsAppStatus>> Status(
+        HttpContext http, AssistantDbContext assistant, IOptions<WhatsAppOptions> options, CancellationToken cancellationToken) =>
+        TypedResults.Ok(await StatusAsync(http, assistant, options.Value, cancellationToken));
+
+    private static async Task<Results<Ok<WhatsAppStatus>, ValidationProblem>> Connect(
+        ConnectWhatsAppRequest request,
+        HttpContext http,
+        AssistantDbContext assistant,
+        CoreDbContext core,
+        SecretProtector secrets,
+        IOptions<WhatsAppOptions> options,
+        AuditLog audit,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var phoneNumberId = request.PhoneNumberId?.Trim() ?? string.Empty;
+        if (phoneNumberId.Length is 0 or > 40 || !phoneNumberId.All(char.IsDigit))
+        {
+            errors["phoneNumberId"] = [phoneNumberId.Length == 0 ? ValidationCodes.Required : ValidationCodes.Unsupported];
+        }
+
+        var businessAccountId = string.IsNullOrWhiteSpace(request.BusinessAccountId) ? null : request.BusinessAccountId.Trim();
+        if (businessAccountId is not null && (businessAccountId.Length > 40 || !businessAccountId.All(char.IsDigit)))
+        {
+            errors["businessAccountId"] = [ValidationCodes.Unsupported];
+        }
+
+        var token = string.IsNullOrWhiteSpace(request.AccessToken) ? null : request.AccessToken.Trim();
+        var secret = string.IsNullOrWhiteSpace(request.AppSecret) ? null : request.AppSecret.Trim();
+        if (token?.Length > 1500)
+        {
+            errors["accessToken"] = [ValidationCodes.TooLong];
+        }
+
+        if (secret?.Length > 200)
+        {
+            errors["appSecret"] = [ValidationCodes.TooLong];
+        }
+
+        var account = await assistant.WhatsAppAccounts.SingleOrDefaultAsync(cancellationToken);
+        if (account is null)
+        {
+            if (token is null)
+            {
+                errors["accessToken"] = [ValidationCodes.Required];
+            }
+
+            if (secret is null)
+            {
+                errors["appSecret"] = [ValidationCodes.Required];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var now = time.GetUtcNow();
+        var created = account is null;
+        if (account is null)
+        {
+            account = new WhatsAppAccount
+            {
+                PhoneNumberId = phoneNumberId,
+                AccessTokenProtected = secrets.Protect(token!),
+                AppSecretProtected = secrets.Protect(secret!),
+                VerifyToken = RandomToken(24),
+                WebhookKey = RandomToken(24),
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            assistant.WhatsAppAccounts.Add(account);
+            core.ChannelRoutes.Add(new ChannelRoute { Id = Guid.CreateVersion7(now), Channel = Channel, Key = account.WebhookKey, CreatedAt = now });
+        }
+
+        if (!created && account.PhoneNumberId != phoneNumberId)
+        {
+            // A different number is a new connection: Meta has to confirm the address again.
+            account.WebhookVerifiedAt = null;
+            account.LastInboundAt = null;
+        }
+
+        account.PhoneNumberId = phoneNumberId;
+        account.BusinessAccountId = businessAccountId;
+        if (token is not null)
+        {
+            account.AccessTokenProtected = secrets.Protect(token);
+        }
+
+        if (secret is not null)
+        {
+            account.AppSecretProtected = secrets.Protect(secret);
+        }
+
+        account.UpdatedAt = now;
+        await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))
+        {
+            await assistant.SaveChangesAsync(cancellationToken);
+            // Never the token or the secret in the audit log.
+            audit.Record(core, created ? "assistant.whatsapp_connected" : "assistant.whatsapp_updated", "whatsapp_account", account.AgencyId.ToString(),
+                after: new { account.PhoneNumberId, TokenChanged = token is not null, SecretChanged = secret is not null });
+            await core.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return TypedResults.Ok(await StatusAsync(http, assistant, options.Value, cancellationToken));
+    }
+
+    private static async Task<NoContent> Disconnect(
+        AssistantDbContext assistant, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var account = await assistant.WhatsAppAccounts.SingleOrDefaultAsync(cancellationToken);
+        if (account is null)
+        {
+            return TypedResults.NoContent();
+        }
+
+        assistant.WhatsAppAccounts.Remove(account);
+        var routes = await core.ChannelRoutes.Where(r => r.Channel == Channel).ToListAsync(cancellationToken);
+        core.ChannelRoutes.RemoveRange(routes);
+        await using var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken);
+        await assistant.SaveChangesAsync(cancellationToken);
+        audit.Record(core, "assistant.whatsapp_disconnected", "whatsapp_account", account.AgencyId.ToString());
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Meta's check when the agency adds the webhook: answer with its challenge when the verify token is right.</summary>
+    private static async Task<IResult> Verify(
+        string key,
+        [FromQuery(Name = "hub.mode")] string? mode,
+        [FromQuery(Name = "hub.verify_token")] string? token,
+        [FromQuery(Name = "hub.challenge")] string? challenge,
+        ChannelRouter router,
+        AssistantDbContext assistant,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (!await router.EnterAsync(Channel, key, Product.Assistant, cancellationToken))
+        {
+            return Results.NotFound();
+        }
+
+        var account = await assistant.WhatsAppAccounts.SingleOrDefaultAsync(cancellationToken);
+        if (account is null || mode != "subscribe" || string.IsNullOrEmpty(challenge) || !SameText(token, account.VerifyToken))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        account.WebhookVerifiedAt = time.GetUtcNow();
+        await assistant.SaveChangesAsync(cancellationToken);
+        return Results.Text(challenge, "text/plain");
+    }
+
+    private static async Task<IResult> Receive(
+        string key,
+        HttpContext http,
+        ChannelRouter router,
+        AssistantDbContext assistant,
+        SecretProtector secrets,
+        IObjectStorage storage,
+        IJobQueue jobs,
+        CancellationToken cancellationToken)
+    {
+        if (!await router.EnterAsync(Channel, key, Product.Assistant, cancellationToken))
+        {
+            return Results.NotFound();
+        }
+
+        using var body = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int read;
+        while ((read = await http.Request.Body.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (body.Length + read > MaxBodyBytes)
+            {
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            }
+
+            body.Write(buffer, 0, read);
+        }
+
+        var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (account is null)
+        {
+            return Results.NotFound();
+        }
+
+        // Meta signs the exact bytes with the app secret; anything else is refused before it is read or stored.
+        if (!ValidSignature(http.Request.Headers["X-Hub-Signature-256"].ToString(), body.ToArray(), secrets.Unprotect(account.AppSecretProtected)))
+        {
+            return Results.StatusCode(StatusCodes.Status401Unauthorized);
+        }
+
+        var hash = Convert.ToHexString(SHA256.HashData(body.ToArray())).ToLowerInvariant()[..32];
+        var storageKey = StorageKeys.For(account.AgencyId, "assistant", "whatsapp", $"{hash}.json");
+        body.Position = 0;
+        await storage.PutAsync(storageKey, body, "application/json", cancellationToken);
+        await jobs.EnqueueAsync(
+            new WhatsAppInbound(storageKey),
+            new EnqueueOptions { IdempotencyKey = $"assistant-wa:{hash}", Priority = JobPriority.Interactive },
+            cancellationToken);
+        return Results.Ok();
+    }
+
+    /// <summary><c>sha256=</c> and the hex HMAC-SHA256 of the body, compared in constant time.</summary>
+    public static bool ValidSignature(string header, byte[] body, string appSecret)
+    {
+        if (!header.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var expected = HMACSHA256.HashData(Encoding.UTF8.GetBytes(appSecret), body);
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(header[7..]), expected);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static bool SameText(string? given, string expected) =>
+        given is not null && CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(given)), SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
+
+    private static string RandomToken(int bytes) => Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant();
+}

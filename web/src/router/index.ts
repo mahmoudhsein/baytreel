@@ -124,6 +124,12 @@ const router = createRouter({
       },
     },
     {
+      path: '/assistant/settings',
+      name: 'assistant-settings',
+      component: () => import('@/assistant/AssistantSettingsView.vue'),
+      meta: { requiresAuth: true, requiresAgency: true, titleKey: 'assistant.settings.title' },
+    },
+    {
       path: '/studio',
       name: 'studio-drafts',
       component: () => import('@/studio/StudioDraftsView.vue'),

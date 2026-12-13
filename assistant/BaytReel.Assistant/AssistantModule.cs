@@ -1,6 +1,8 @@
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
+using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Data;
+using BaytReel.Assistant.Settings;
 using BaytReel.Core.Jobs;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +15,13 @@ public static class AssistantModule
     public static IServiceCollection AddAssistant(this IServiceCollection services)
     {
         services.AddModuleDbContext<AssistantDbContext>(AssistantDbContext.Schema, (options, tenant, platform) => new AssistantDbContext(options, tenant, platform));
+        services.AddScoped<LeadRouter>();
+        services.AddScoped<AutoReplies>();
+        services.AddScoped<IMessagingChannel, WhatsAppCloudChannel>();
+        services.AddHttpClient(WhatsAppCloudChannel.HttpClientName);
+        services.AddOptions<WhatsAppOptions>().BindConfiguration(WhatsAppOptions.SectionName);
+        services.AddJobHandler<SendWhatsAppMessage, SendWhatsAppHandler>(SendWhatsAppHandler.JobType, JobPriority.Interactive);
+        services.AddJobHandler<WhatsAppInbound, WhatsAppInboundHandler>(WhatsAppInboundHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<FindMatches, FindMatchesHandler>(FindMatchesHandler.JobType, JobPriority.Interactive);
         return services;
     }
@@ -20,6 +29,8 @@ public static class AssistantModule
     public static IEndpointRouteBuilder MapAssistantEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapLeadEndpoints();
+        app.MapSettingsEndpoints();
+        app.MapWhatsAppEndpoints();
         return app;
     }
 }

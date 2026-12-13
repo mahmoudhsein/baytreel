@@ -5,20 +5,23 @@ import { useI18n } from 'vue-i18n'
 import {
   addLeadMessage,
   getLead,
+  getTeam,
   searchLead,
+  sendWhatsApp,
   setLeadStatus,
   updateLead,
   type Lead,
   type LeadChannel,
   type LeadStatus,
   type MessageSide,
+  type TeamMember,
 } from '@/api/assistant'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import BackLink from '@/core/components/BackLink.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
 import LeadMatches from './LeadMatches.vue'
 
-/** One lead: the conversation so far, what staff add to it, and where the lead stands. Nothing is sent from here. */
+/** One lead: the conversation so far, what staff add to it, who follows it up, and (for WhatsApp) the reply box. */
 const { t, locale } = useI18n()
 const route = useRoute()
 const id = String(route.params.id)
@@ -32,7 +35,25 @@ const saved = ref(false)
 
 const side = ref<MessageSide>('lead')
 const text = ref('')
-const details = ref({ name: '', phone: '', channel: 'other' as LeadChannel, note: '' })
+const details = ref({
+  name: '',
+  phone: '',
+  channel: 'other' as LeadChannel,
+  note: '',
+  ownerUserId: '',
+  followUpOn: '',
+})
+const team = ref<TeamMember[]>([])
+const waText = ref('')
+
+/** Staff may answer on WhatsApp only while the 24-hour window is open and the lead has not opted out. */
+const canWhatsApp = computed(() => {
+  const l = lead.value
+  return !!l && l.channel === 'whatsapp' && !!l.phone && l.status !== 'closed' && !!l.windowClosesAt
+})
+const windowOpen = computed(
+  () => !!lead.value?.windowClosesAt && new Date(lead.value.windowClosesAt).getTime() > Date.now(),
+)
 
 const title = computed(() =>
   lead.value
@@ -47,6 +68,8 @@ function show(next: Lead) {
     phone: next.phone ?? '',
     channel: next.channel,
     note: next.note ?? '',
+    ownerUserId: next.ownerUserId ?? '',
+    followUpOn: next.followUpOn ?? '',
   }
 }
 
@@ -69,7 +92,17 @@ async function run(action: () => Promise<Lead>, after?: () => void) {
 
 const send = () =>
   run(() => addLeadMessage(id, side.value, text.value), () => (text.value = ''))
-const saveDetails = () => run(() => updateLead(id, details.value), () => (saved.value = true))
+const saveDetails = () =>
+  run(
+    () =>
+      updateLead(id, {
+        ...details.value,
+        ownerUserId: details.value.ownerUserId || null,
+        followUpOn: details.value.followUpOn || null,
+      }),
+    () => (saved.value = true),
+  )
+const sendOnWhatsApp = () => run(() => sendWhatsApp(id, waText.value), () => (waText.value = ''))
 const setStatus = (status: LeadStatus) => run(() => setLeadStatus(id, status))
 const retry = () => run(() => searchLead(id))
 
@@ -94,6 +127,7 @@ onBeforeUnmount(() => clearTimeout(poll))
 
 onMounted(async () => {
   try {
+    team.value = await getTeam().catch(() => [])
     show(await getLead(id))
   } catch (e) {
     errorKey.value = errorMessageKey(e)
@@ -112,6 +146,8 @@ onMounted(async () => {
       <div class="head">
         <h2 data-test="lead-title">{{ title }}</h2>
         <span class="badge" data-test="lead-status">{{ t(`assistant.status.${lead.status}`) }}</span>
+        <span v-if="lead.handedOff" class="badge" data-test="lead-handed-off">{{ t('assistant.lead.handedOff') }}</span>
+        <span v-if="lead.optedOut" class="badge warn" data-test="lead-opted-out">{{ t('assistant.lead.optedOut') }}</span>
       </div>
       <div class="actions">
         <button v-if="lead.status !== 'waiting'" type="button" class="btn" :disabled="busy" data-test="lead-waiting" @click="setStatus('waiting')">
@@ -125,7 +161,10 @@ onMounted(async () => {
       <ul class="chat" data-test="lead-messages">
         <li v-for="m in lead.messages" :key="m.id" class="bubble" :class="m.side">
           <span class="who muted small">
-            {{ t(`assistant.side.${m.side}`) }} · {{ formatDateTime(m.createdAt, locale) }}
+            {{ t(m.automated ? 'assistant.side.automated' : `assistant.side.${m.side}`) }} · {{ formatDateTime(m.createdAt, locale) }}
+          </span>
+          <span v-if="m.sendError" class="error small" data-test="message-send-error">
+            {{ t(`assistant.lead.sendError.${m.sendError}`, t('assistant.lead.sendError.other')) }}
           </span>
           <span class="said" dir="auto">{{ m.text }}</span>
         </li>
@@ -154,6 +193,25 @@ onMounted(async () => {
         </button>
       </form>
 
+      <form v-if="canWhatsApp" class="card form" data-test="lead-whatsapp" @submit.prevent="sendOnWhatsApp">
+        <h3>{{ t('assistant.lead.whatsapp.title') }}</h3>
+        <p class="muted small">{{ t('assistant.lead.whatsapp.hint') }}</p>
+        <p v-if="lead.optedOut" class="error" data-test="lead-wa-opted-out">{{ t('assistant.lead.whatsapp.optedOut') }}</p>
+        <p v-else-if="!windowOpen" class="error" data-test="lead-wa-closed">{{ t('assistant.lead.whatsapp.closed') }}</p>
+        <template v-else>
+          <textarea v-model="waText" class="input" rows="4" dir="auto" :aria-label="t('assistant.lead.messageLabel')" data-test="lead-wa-text" />
+          <p v-if="fieldErrors.text" class="error">{{ t(fieldErrors.text) }}</p>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" :disabled="busy || !waText.trim()" data-test="lead-wa-send">
+              {{ t('assistant.lead.whatsapp.send') }}
+            </button>
+            <button v-if="lead.search.draft.text" type="button" class="btn" data-test="lead-wa-use-draft" @click="waText = lead.search.draft.text ?? ''">
+              {{ t('assistant.lead.whatsapp.useDraft') }}
+            </button>
+          </div>
+        </template>
+      </form>
+
       <LeadMatches :lead-id="lead.id" :search="lead.search" :busy="busy" @retry="retry" />
 
       <form class="card form" data-test="lead-details" @submit.prevent="saveDetails">
@@ -173,6 +231,18 @@ onMounted(async () => {
           <select id="d-channel" v-model="details.channel" class="input">
             <option v-for="c in ['whatsapp', 'call', 'other']" :key="c" :value="c">{{ t(`assistant.channel.${c}`) }}</option>
           </select>
+        </div>
+        <div class="field">
+          <label for="d-owner">{{ t('assistant.lead.owner') }}</label>
+          <select id="d-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
+            <option value="">{{ t('assistant.lead.noOwner') }}</option>
+            <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
+          </select>
+          <p v-if="fieldErrors.ownerUserId" class="error">{{ t(fieldErrors.ownerUserId) }}</p>
+        </div>
+        <div class="field">
+          <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
+          <input id="d-follow" v-model="details.followUpOn" type="date" class="input" dir="ltr" data-test="lead-follow-up" />
         </div>
         <div class="field">
           <label for="d-note">{{ t('assistant.lead.note') }}</label>
@@ -208,6 +278,11 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.badge.warn {
+  background: var(--amber-tint, #fdf0d5);
+  color: var(--amber, #8a5a00);
 }
 
 .badge {

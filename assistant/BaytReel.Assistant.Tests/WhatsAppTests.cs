@@ -1,0 +1,429 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Leads;
+using BaytReel.Assistant.WhatsApp;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Products;
+using BaytReel.Core.Storage;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BaytReel.Assistant.Tests;
+
+[Collection(AssistantCollection.Name)]
+public sealed class WhatsAppTests(ApiFixture fixture)
+{
+    private const string Secret = "app-secret-123";
+    private const string Token = "EAAB-very-secret-token";
+
+    private readonly BaytReelApiFactory _factory = fixture.Factory;
+
+    private sealed class FakeChannel : IMessagingChannel
+    {
+        public List<(string To, string Text)> Sent { get; } = [];
+
+        public ChannelSendException? Fail { get; set; }
+
+        public Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken)
+        {
+            if (Fail is not null)
+            {
+                throw Fail;
+            }
+
+            Sent.Add((to, text));
+            return Task.FromResult($"wamid.out{Sent.Count}");
+        }
+    }
+
+    private static string PhoneId() => Random.Shared.NextInt64(100_000_000_000, 999_999_999_999).ToString();
+
+    private static async Task<WhatsAppStatus> ConnectAsync(TestAgency agency, string phoneId)
+    {
+        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/whatsapp", new { phoneNumberId = phoneId, businessAccountId = "1234567890", accessToken = Token, appSecret = Secret });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<WhatsAppStatus>(JsonDefaults.Options))!;
+    }
+
+    private static string Payload(string phoneId, string wamid, string from, string? text, string type = "text") => JsonSerializer.Serialize(new
+    {
+        entry = new[]
+        {
+            new
+            {
+                changes = new[]
+                {
+                    new
+                    {
+                        value = new
+                        {
+                            metadata = new { phone_number_id = phoneId },
+                            messages = new[] { new { id = wamid, from, type, text = text is null ? null : new { body = text } } },
+                        },
+                    },
+                },
+            },
+        },
+    });
+
+    private static string Sign(string body) => "sha256=" + Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(Secret), Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+
+    private static async Task<HttpResponseMessage> PostWebhookAsync(HttpClient client, WhatsAppStatus status, string body, string? signature)
+    {
+        var path = new Uri(status.WebhookUrl!).AbsolutePath;
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        if (signature is not null)
+        {
+            request.Headers.Add("X-Hub-Signature-256", signature);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    private async Task<T> InScopeAsync<T>(Guid agencyId, Func<IServiceProvider, Task<T>> action)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
+        return await action(scope.ServiceProvider);
+    }
+
+    /// <summary>Stores the payload like the webhook does and runs the inbound handler.</summary>
+    private async Task ReceiveAsync(TestAgency agency, string body)
+    {
+        var key = StorageKeys.For(agency.Id, "assistant", "whatsapp", $"{Guid.NewGuid():N}.json");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            await sp.GetRequiredService<IObjectStorage>().PutAsync(key, new MemoryStream(Encoding.UTF8.GetBytes(body)), "application/json", default);
+            await sp.GetRequiredService<WhatsAppInboundHandler>().HandleAsync(new WhatsAppInbound(key), new JobContext(Guid.NewGuid(), WhatsAppInboundHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+    }
+
+    private async Task<(Lead Lead, List<LeadMessage> Messages)> ReadLeadAsync(TestAgency agency, string phone) =>
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            var lead = await db.Leads.AsNoTracking().SingleAsync(l => l.Phone == phone);
+            var messages = await db.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id).OrderBy(m => m.CreatedAt).ToListAsync();
+            return (lead, messages);
+        });
+
+    private async Task SetAutoReplyAsync(TestAgency agency, bool on)
+    {
+        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "auto", autoReply = on, officeHours = Array.Empty<object>() });
+        response.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Connecting_StoresSecretsEncrypted_NeverReturnsThem_AndAuditsWithoutThem()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var status = await ConnectAsync(agency, PhoneId());
+
+        Assert.True(status.Connected);
+        Assert.Contains("/api/assistant/whatsapp/webhook/", status.WebhookUrl);
+        Assert.False(string.IsNullOrEmpty(status.VerifyToken));
+        var raw = await agency.Owner.GetStringAsync("/api/assistant/whatsapp");
+        Assert.DoesNotContain(Token, raw);
+        Assert.DoesNotContain(Secret, raw);
+
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var account = await sp.GetRequiredService<AssistantDbContext>().WhatsAppAccounts.AsNoTracking().SingleAsync();
+            Assert.DoesNotContain(Token, account.AccessTokenProtected);
+            Assert.DoesNotContain(Secret, account.AppSecretProtected);
+            return 0;
+        });
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        var entries = await db.AuditLog.AsNoTracking().Where(a => a.AgencyId == agency.Id && a.Action.StartsWith("assistant.whatsapp")).ToListAsync();
+        Assert.NotEmpty(entries);
+        Assert.DoesNotContain(entries, e => JsonSerializer.Serialize(e).Contains(Token) || JsonSerializer.Serialize(e).Contains(Secret));
+    }
+
+    [Fact]
+    public async Task TheFirstConnection_NeedsTheTokenAndTheSecret()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+
+        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/whatsapp", new { phoneNumberId = PhoneId() });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task MetaVerifiesTheWebhook_WithTheVerifyToken_Only()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var status = await ConnectAsync(agency, PhoneId());
+        var path = new Uri(status.WebhookUrl!).AbsolutePath;
+        var anonymous = _factory.CreateClient();
+
+        var bad = await anonymous.GetAsync($"{path}?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=abc");
+        var good = await anonymous.GetAsync($"{path}?hub.mode=subscribe&hub.verify_token={status.VerifyToken}&hub.challenge=abc");
+
+        Assert.Equal(HttpStatusCode.Forbidden, bad.StatusCode);
+        Assert.Equal("abc", await good.Content.ReadAsStringAsync());
+        var after = await agency.Owner.GetFromJsonAsync<WhatsAppStatus>("/api/assistant/whatsapp", JsonDefaults.Options);
+        Assert.NotNull(after!.WebhookVerifiedAt);
+    }
+
+    [Fact]
+    public async Task TheWebhook_RefusesABadSignature_AndAnUnknownKey_AndStoresAGoodOne()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        var status = await ConnectAsync(agency, phoneId);
+        var anonymous = _factory.CreateClient();
+        var body = Payload(phoneId, "wamid.1", "96103123456", "hello");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostWebhookAsync(anonymous, status, body, "sha256=00")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostWebhookAsync(anonymous, status, body, null)).StatusCode);
+        var unknown = new HttpRequestMessage(HttpMethod.Post, "/api/assistant/whatsapp/webhook/nope") { Content = new StringContent(body) };
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.SendAsync(unknown)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(anonymous, status, body, Sign(body))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(anonymous, status, body, Sign(body))).StatusCode);
+    }
+
+    [Fact]
+    public async Task ADisconnectedAgency_StopsAnsweringTheWebhook()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var status = await ConnectAsync(agency, PhoneId());
+        (await agency.Owner.DeleteAsync("/api/assistant/whatsapp")).EnsureSuccessStatusCode();
+        var body = Payload("1", "wamid.x", "96103123456", "hello");
+
+        var response = await PostWebhookAsync(_factory.CreateClient(), status, body, Sign(body));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnotherAgency_CannotSeeTheWhatsAppConnection()
+    {
+        var one = await _factory.CreateAgencyAsync(Product.Assistant);
+        var two = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(one, PhoneId());
+
+        var seenByTwo = await two.Owner.GetFromJsonAsync<WhatsAppStatus>("/api/assistant/whatsapp", JsonDefaults.Options);
+
+        Assert.False(seenByTwo!.Connected);
+    }
+
+    [Fact]
+    public async Task AMessage_FromANewNumber_BecomesALead_AndIsStoredOnce()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var body = Payload(phoneId, "wamid.a", "96103555111", "3ayez shi2a bel Achrafieh");
+
+        await ReceiveAsync(agency, body);
+        await ReceiveAsync(agency, body);
+
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555111");
+        Assert.Equal((LeadChannel.Whatsapp, LeadSearchState.Searching, true), (lead.Channel, lead.SearchState, lead.AutoReplyPending));
+        Assert.Equal(["3ayez shi2a bel Achrafieh"], messages.Select(m => m.Text));
+        Assert.Equal(MessageSide.Lead, messages.Single().Side);
+    }
+
+    [Fact]
+    public async Task AMessage_ForAnotherNumber_IsIgnored()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, PhoneId());
+
+        await ReceiveAsync(agency, Payload("999", "wamid.z", "96103777000", "hello"));
+
+        var overview = await agency.Owner.GetFromJsonAsync<LeadsOverview>("/api/assistant/leads", JsonDefaults.Options);
+        Assert.Empty(overview!.Items);
+    }
+
+    [Fact]
+    public async Task AutoReplyOff_MeansTheLeadWaitsForStaff_WithNothingSent()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.b", "96103555222", "hello"));
+
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555222");
+        Assert.Equal((LeadStatus.Waiting, false), (lead.Status, lead.AutoReplyPending));
+        Assert.Single(messages);
+    }
+
+    [Fact]
+    public async Task TheAutomaticList_IsSent_WhenTheRequestIsASearch()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.c", "96103555333", "apartment for sale in Achrafieh"));
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555333");
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "search", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null }));
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { text = "Thank you, we are checking what we have in Achrafieh." }));
+
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
+            .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+
+        var (after, all) = await ReadLeadAsync(agency, "+9613555333");
+        var sent = all.Single(m => m.Side == MessageSide.Team);
+        Assert.Equal((true, false), (sent.Automated, after.HandedOff));
+        Assert.Contains("Achrafieh", sent.Text);
+    }
+
+    [Fact]
+    public async Task AVisitRequest_IsHandedToAPerson_WithAShortNotice()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.d", "96103555444", "can I visit it tomorrow?"));
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555444");
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "visit", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }));
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { text = "ok" }));
+
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
+            .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+
+        var (after, all) = await ReadLeadAsync(agency, "+9613555444");
+        Assert.Equal((true, LeadStatus.Waiting), (after.HandedOff, after.Status));
+        Assert.Equal(AutoReplies.DefaultHandoffEn, all.Single(m => m.Side == MessageSide.Team).Text);
+    }
+
+    [Fact]
+    public async Task OptingOut_StopsAutomaticMessages_AndStartBringsThemBack()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.e1", "96103555555", "STOP"));
+        Assert.True((await ReadLeadAsync(agency, "+9613555555")).Lead.OptedOut);
+        Assert.Equal(LeadSearchState.None, (await ReadLeadAsync(agency, "+9613555555")).Lead.SearchState);
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.e2", "96103555555", "start"));
+
+        Assert.False((await ReadLeadAsync(agency, "+9613555555")).Lead.OptedOut);
+    }
+
+    [Fact]
+    public async Task APictureOrVoiceNote_IsHandedToAPerson()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.f", "96103555666", null, "audio"));
+
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555666");
+        Assert.True(lead.HandedOff);
+        Assert.Equal(2, messages.Count);
+    }
+
+    [Fact]
+    public async Task OnceAPersonHasTakenOver_BaytReelStaysSilent()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.g1", "96103555777", null, "image"));
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.g2", "96103555777", "hello again"));
+
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555777");
+        Assert.Equal((LeadStatus.Waiting, LeadSearchState.None), (lead.Status, lead.SearchState));
+        Assert.Equal(1, messages.Count(m => m.Side == MessageSide.Team));
+    }
+
+    [Fact]
+    public async Task Sending_FailsInsideNoWindow_AndSucceedsInside()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.h", "96103555888", "hello"));
+        var (lead, _) = await ReadLeadAsync(agency, "+9613555888");
+        var channel = new FakeChannel();
+
+        var response = await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Hello, how can I help?" });
+        response.EnsureSuccessStatusCode();
+        var sentId = (await response.Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options))!.Messages.Single(m => m.Side == MessageSide.Team).Id;
+        await RunSendAsync(agency, sentId, channel);
+
+        Assert.Equal([("+9613555888", "Hello, how can I help?")], channel.Sent);
+        var (after, messages) = await ReadLeadAsync(agency, "+9613555888");
+        Assert.Equal(("wamid.out1", true), (messages.Single(m => m.Side == MessageSide.Team).ExternalId, after.HandedOff));
+
+        // A day and an hour later the window is shut.
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            await db.LeadMessages.Where(m => m.LeadId == lead.Id).ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, m => m.CreatedAt - TimeSpan.FromHours(25)));
+            return 0;
+        });
+        await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Late" }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, LeadErrorCodes.WindowClosed);
+    }
+
+    [Fact]
+    public async Task ASendThatFailsForGood_IsMarked_AndATransientOneIsRetried()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.i", "96103555999", "hello"));
+        var (lead, _) = await ReadLeadAsync(agency, "+9613555999");
+        var response = await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Hi" });
+        var id = (await response.Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options))!.Messages.Single(m => m.Side == MessageSide.Team).Id;
+
+        var transient = new FakeChannel { Fail = new ChannelSendException("provider_error", true, "later") };
+        await Assert.ThrowsAsync<ChannelSendException>(() => RunSendAsync(agency, id, transient, attempt: 1));
+        var permanent = new FakeChannel { Fail = new ChannelSendException("invalid_token", false, "no") };
+        await RunSendAsync(agency, id, permanent, attempt: 2);
+
+        var (_, messages) = await ReadLeadAsync(agency, "+9613555999");
+        Assert.Equal("invalid_token", messages.Single(m => m.Side == MessageSide.Team).SendError);
+    }
+
+    [Fact]
+    public async Task StaffCannotSend_ToAnOptedOutLead_OrToAnotherAgencysLead()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var other = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.j", "96103556000", "stop"));
+        var (lead, _) = await ReadLeadAsync(agency, "+9613556000");
+
+        await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Hi" }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, LeadErrorCodes.OptedOut);
+        await (await other.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Hi" }))
+            .AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+    }
+
+    private Task RunSendAsync(TestAgency agency, Guid messageId, IMessagingChannel channel, int attempt = 1) =>
+        InScopeAsync(agency.Id, async sp =>
+        {
+            var handler = new SendWhatsAppHandler(sp.GetRequiredService<AssistantDbContext>(), channel, _factory.Time);
+            await handler.HandleAsync(new SendWhatsAppMessage(messageId), new JobContext(Guid.NewGuid(), SendWhatsAppHandler.JobType, agency.Id, attempt, 2), default);
+            return 0;
+        });
+}
