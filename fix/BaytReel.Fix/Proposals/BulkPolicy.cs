@@ -15,9 +15,20 @@ public static class BulkPolicy
     /// <summary>... of which at least this share approved as suggested (edits and rejections count against).</summary>
     public const double SampleApprovedShare = 0.9;
 
+    /// <summary>
+    /// Checks whose finding changes a price, a deal type, an area, a location or a room count: a wrong one misleads a
+    /// buyer, so each is looked at one by one, whatever its kind. Never "approve all".
+    /// </summary>
+    public static readonly IReadOnlySet<string> OneByOneChecks = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "deal_type_price", "price_per_sqm", "price_outlier", "instalment_price", "price_vs_text", "starting_price",
+        "area_vs_text", "counts_vs_text", "location_vs_title", "vague_location", "type_vs_title", "ai_rent_period",
+    };
+
     public static BulkMode ModeFor(string checkCode, FindingKind kind) => (checkCode, kind) switch
     {
         (NearDuplicateRule.RuleCode, _) => BulkMode.Never,
+        _ when OneByOneChecks.Contains(checkCode) => BulkMode.Never,
         (_, FindingKind.Confirmed) => BulkMode.Allowed,
         (_, FindingKind.Likely) => BulkMode.AfterSample,
         _ => BulkMode.Never,

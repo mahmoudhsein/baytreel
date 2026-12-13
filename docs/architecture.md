@@ -623,16 +623,13 @@ Two kinds of checks, run in this order:
    - *Text rules from reading the listing* (Dec 7, `RealEstateTextRules.cs`). A prototype review
      found many issues by reading listings alone, so they are rules, not AI: *size format*
      ("200sqm", "160SQM" → "200 m²", `confirmed`); *known typos* (a word list: "paint houses" →
-     "penthouses", "appartment", "sea veiw", `confirmed`); *contact in text* (a phone number or
-     commission line in the title or description belongs in its own field; the suggestion removes
-     that text, phones are masked in the finding as "81••••60" and never sent to the AI,
-     `confirmed`); *title vs details* (title says "under construction" while condition is ready,
+     "penthouses", "appartment", "sea veiw", `confirmed`); (no contact-in-text check: phone numbers and commission wording in a description are the agency's choice); *title vs details* (title says "under construction" while condition is ready,
      furnished vs unfurnished, bedrooms, `verify`); *vague location* ("Other in Batroun": `likely`
      with the agency's own area when the text names exactly one in that region, else `verify`);
      *starting price* ("starting from", "ابتداءً من": the price is not this unit's, `verify`);
      *English/Arabic mismatch* (bedrooms, size or price differ between the two texts, `verify`);
-     *photo labels* (every photo captioned the same, a filler word such as "GREAT" or a file name;
-     suggests "{title} – photo N", `confirmed`). Part-of-field findings (`params.part`) replace or
+     (no photo-label check: a site's photo `alt` is hidden text visitors never see, so staff are not shown it as
+     a finding). Part-of-field findings (`params.part`) replace or
      remove only the quoted text, and the export says so. Website syncs keep each photo's `alt`
      as its caption (`listing_photos.caption`). *Shared cover photo* v2 also flags a cover whose
      file name is a banner or logo ("OLX SALE", watermark) and suggests the first photo that is

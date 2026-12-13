@@ -50,6 +50,15 @@ public abstract class VerticalDefinition
     /// <summary>Deal types this vertical uses ("sale", "rent").</summary>
     public abstract IReadOnlyList<string> DealTypes { get; }
 
+    /// <summary>
+    /// The shared evidence step: every check's proposal passes through it before it is stored. A vertical reads
+    /// everything known about the listing (title, description, fields) and returns the draft unchanged when nothing
+    /// there explains the current value or contradicts the proposal, <c>null</c> when something does explain it (no
+    /// finding), or a <see cref="Checks.FindingKind.Verify"/> draft without a suggestion and with
+    /// <c>Params["reason"]</c> when the evidence is mixed or missing. By default every draft stands.
+    /// </summary>
+    public virtual Checks.FindingDraft? Review(Listings.Listing listing, string ruleCode, Checks.FindingDraft draft) => draft;
+
     /// <summary>The integer attribute prices are compared per unit of ("size_sqm"), if the vertical has one.</summary>
     public virtual string? SizeAttribute => null;
 

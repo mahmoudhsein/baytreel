@@ -66,7 +66,6 @@ describe('checkIcon', () => {
     expect(checkIcon('deal_type_price')).toBe('swap')
     expect(checkIcon('price_outlier')).toBe('tag')
     expect(checkIcon('near_duplicate')).toBe('copy')
-    expect(checkIcon('contact_in_text')).toBe('phone')
     expect(checkIcon('something_new')).toBe('list')
   })
 })

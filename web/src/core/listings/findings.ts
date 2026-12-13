@@ -48,6 +48,11 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
   const field = fieldLabel(finding.field, t, te)
   switch (finding.checkCode) {
     case 'deal_type_price':
+      if (p.reason === 'text_supports_current' || p.reason === 'no_text_evidence') {
+        return t(`findings.checks.reason_${p.reason}`, {
+          deal: te(`listings.values.deal_type.${p.deal}`) ? t(`listings.values.deal_type.${p.deal}`) : (p.deal ?? ''),
+        })
+      }
       return t(
         finding.currentValue === 'rent'
           ? 'findings.checks.deal_type_price_rent'
@@ -95,6 +100,8 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
         type: kindName(p.type ?? ''),
       })
     }
+    case 'price_per_sqm':
+      return t(p.basis === 'text' ? 'findings.checks.price_per_sqm' : 'findings.checks.price_per_sqm_numbers', p)
     case 'price_outlier':
       return t(
         p.direction === 'high'
@@ -102,16 +109,6 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
           : 'findings.checks.price_outlier_low',
         p,
       )
-    case 'contact_in_text': {
-      const what = (p.what ?? '').split(',')
-      const variant =
-        what.includes('phone') && what.includes('commission')
-          ? 'both'
-          : what.includes('phone')
-            ? 'phone'
-            : 'commission'
-      return t(`findings.checks.contact_in_text_${variant}`)
-    }
     case 'details_contradict': {
       const name = (finding.field ?? '').replace(/^attributes\./, '')
       const value = finding.currentValue ?? ''
@@ -166,10 +163,8 @@ const checkIcons: Record<string, IconName> = {
   duplicate_ref: 'copy',
   near_duplicate: 'copy',
   shared_cover_photo: 'image',
-  photo_label: 'image',
   possibly_outdated: 'clock',
   ai_rent_period: 'clock',
-  contact_in_text: 'phone',
   size_format: 'ruler',
   area_vs_text: 'ruler',
   vague_location: 'pin',

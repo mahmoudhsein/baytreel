@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using BaytReel.Core.Common;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Core.Storage;
 using Microsoft.Extensions.Options;
 
@@ -210,6 +211,9 @@ public sealed class FileSource(IObjectStorage storage, IOptions<FileSourceOption
             dealType = config.DealTypeMap.FirstOrDefault(kv => kv.Key.Equals(dealType, StringComparison.OrdinalIgnoreCase)).Value ?? dealType;
         }
 
+        // The file's own column wins; without one, the title's words (never a default).
+        dealType ??= RealEstateDealType.FromWords(Clean(row.Title));
+
         var content = new ListingContent
         {
             Ref = Clean(row.Ref),
@@ -219,7 +223,7 @@ public sealed class FileSource(IObjectStorage storage, IOptions<FileSourceOption
             Description = row.Description?.Trim() is { Length: > 0 } d ? d : null,
             PriceAmount = amount,
             PriceCurrency = amount is null ? null : currency,
-            PricePeriod = amount is null ? null : dealType == "rent" ? PricePeriod.Monthly : PricePeriod.Total,
+            PricePeriod = WebsiteSource.PeriodFor(amount, dealType),
             Location = Clean(row.Location),
             Attributes = row.Attributes?
                 .Where(kv => kv.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))

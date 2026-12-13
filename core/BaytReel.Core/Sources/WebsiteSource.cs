@@ -8,6 +8,7 @@ using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using BaytReel.Core.Common;
 using BaytReel.Core.Listings;
+using BaytReel.Core.Verticals.RealEstate;
 using Microsoft.Extensions.Options;
 
 namespace BaytReel.Core.Sources;
@@ -565,8 +566,13 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
             (config.Fields.TryGetValue(field, out var selector) ? Read(document, selector).FirstOrDefault() : null)
             ?? card?.GetValueOrDefault(field);
 
-        var (amount, currency) = ParsePrice(One("price"), config.DefaultCurrency);
-        var dealType = MapDealType(One("dealType"), config.DealTypeMap);
+        var priceText = One("price");
+        var (amount, currency) = ParsePrice(priceText, config.DefaultCurrency);
+        var title = One("title");
+        var description = One("description");
+        // The listing's own words win over the site's tag, which can be wrong; with no evidence the deal type stays unknown.
+        var tag = MapDealType(One("dealType"), config.DealTypeMap);
+        var dealType = RealEstateDealType.Resolve(tag, title, description, priceText, pageUrl) ?? tag;
 
         var attributes = new Dictionary<string, JsonElement>();
         foreach (var (name, selector) in config.Attributes)
@@ -589,17 +595,21 @@ public sealed partial class WebsiteSource(ISafeFetcher fetcher, IPageRenderer re
             Ref = One("ref"),
             DealType = dealType,
             Category = One("category"),
-            Title = One("title"),
-            Description = One("description"),
+            Title = title,
+            Description = description,
             PriceAmount = amount,
             PriceCurrency = amount is null ? null : currency,
-            PricePeriod = amount is null ? null : dealType == "rent" ? PricePeriod.Monthly : PricePeriod.Total,
+            PricePeriod = PeriodFor(amount, dealType),
             Location = One("location"),
             Attributes = attributes,
             PhotoUrls = photos.Select(p => p.Url!).ToList(),
             PhotoCaptions = photos.Any(p => p.Alt is not null) ? photos.Select(p => p.Alt).ToList() : null,
         };
     }
+
+    /// <summary>A rent is monthly, a sale is a total; with the deal type unknown the period is too (never assumed).</summary>
+    internal static PricePeriod? PeriodFor(long? amount, string? dealType) =>
+        amount is null ? null : dealType switch { "rent" => PricePeriod.Monthly, "sale" => PricePeriod.Total, _ => null };
 
     /// <summary>
     /// The site's wording to the vertical's deal type: an exact match first ("Rental"), then a site word inside the

@@ -50,6 +50,15 @@ internal static partial class Re
     [GeneratedRegex(@"\binstal(l)?ments?\b|\bdown\s*payment\b|\bmonthly\s+payments?\b|\bfacilit(ies|é|és)\b|\bversements?\b|\bacompte\b|تقسيط|أقساط|اقساط|دفعة\s*أولى|دفعة\s*اولى|\bta2sit\b|\btaksit\b", RegexOptions.IgnoreCase)]
     public static partial Regex MentionsInstalments();
 
+    /// <summary>
+    /// A project that sells several units ("Under-construction apartments for sale", "units starting from"): no single
+    /// bedroom count or size describes it, so nothing built from those fields may be stated about it.
+    /// </summary>
+    public static bool IsProject(Listing l) => ProjectWords().IsMatch($"{l.Title}\n{(l.Description is { Length: > 300 } d ? d[..300] : l.Description)}");
+
+    [GeneratedRegex(@"\b(?:apartments|duplexes|villas|offices|shops|townhouses|studios|units)\b|\bstarting\s+from\b|\bproject\b|\bresidences\b|مشروع|ابتداء|شقق|وحدات", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex ProjectWords();
+
     [GeneratedRegex(@"\bREF\s*[#:.]?\s*#?\s*([A-Z]{1,4}\d{3,})", RegexOptions.IgnoreCase)]
     public static partial Regex RefInText();
 }
@@ -70,11 +79,13 @@ public sealed class DealTypePriceRule : IListingRule
             yield break;
         }
 
+        var textDeal = PriceMeaning.Deal(l.Title, l.Description);
+
         var title = l.Title ?? "";
         if (l.DealType == "sale" && price < context.Options.SaleMinPrice)
         {
             // The title saying "for rent" proves it; otherwise it might be a per-m² or instalment price (other rules).
-            var proven = Re.SaysRent().IsMatch(title) && !Re.SaysSale().IsMatch(title);
+            var proven = textDeal == "rent";
             yield return new FindingDraft(proven ? FindingKind.Confirmed : FindingKind.Likely, FindingSeverity.Serious)
             {
                 Field = "deal_type",
@@ -86,7 +97,7 @@ public sealed class DealTypePriceRule : IListingRule
         }
         else if (l.DealType == "rent" && price > context.Options.RentMaxPrice)
         {
-            var proven = Re.SaysSale().IsMatch(title) && !Re.SaysRent().IsMatch(title);
+            var proven = textDeal == "sale";
             yield return new FindingDraft(proven ? FindingKind.Confirmed : FindingKind.Likely, FindingSeverity.Serious)
             {
                 Field = "deal_type",
@@ -99,14 +110,23 @@ public sealed class DealTypePriceRule : IListingRule
     }
 }
 
-/// <summary>A sale price that is probably the price per m² (price × size would be a normal price).</summary>
-public sealed class PricePerSqmRule : IListingRule
+/// <summary>
+/// A sale price that may be the price per m² (price × size would be a normal price). The title and description
+/// decide first: wording like "$7,500 per sqm" next to the price proves it (`confirmed`, with the total suggested),
+/// wording that calls the figure the total ("total price") means nothing is raised, and with no wording the number
+/// alone only asks a person to check (`verify`, no suggested value): a small price over a big size is common for
+/// land and a good deal alike.
+/// </summary>
+public sealed partial class PricePerSqmRule : IListingRule
 {
     public string Code => "price_per_sqm";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
+
+    /// <summary>How far from the price's digits the wording may be to count as describing it.</summary>
+    private const int Near = 30;
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
@@ -116,14 +136,78 @@ public sealed class PricePerSqmRule : IListingRule
             yield break;
         }
 
-        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Serious)
+        var text = $"{l.Title}\n{l.Description}";
+        var (before, after) = Around(text, price);
+        var perSqm = Wording(PerSqm(), before, after);
+        var total = Wording(Total(), before, after);
+        var perSqmWording = perSqm is not null && total is null;
+        // "Total price" anywhere, and nothing saying per metre anywhere: the figure is the total.
+        if (total is not null && perSqm is null || Total().IsMatch(text) && !PerSqm().IsMatch(text))
+        {
+            yield break;
+        }
+
+        var parameters = new Dictionary<string, string> { ["price"] = Re.Money(price), ["size"] = size.ToString(CultureInfo.InvariantCulture), ["total"] = Re.Money(price * size) };
+        if (perSqmWording)
+        {
+            parameters["basis"] = "text";
+            parameters["quote"] = perSqm!;
+            yield return new FindingDraft(FindingKind.Confirmed, FindingSeverity.Serious)
+            {
+                Field = "price_amount",
+                CurrentValue = price.ToString(CultureInfo.InvariantCulture),
+                SuggestedValue = (price * size).ToString(CultureInfo.InvariantCulture),
+                Params = parameters,
+                Evidence = Re.Evidence(("matched", perSqm!)),
+            };
+            yield break;
+        }
+
+        parameters["basis"] = "numbers";
+        yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
         {
             Field = "price_amount",
             CurrentValue = price.ToString(CultureInfo.InvariantCulture),
-            SuggestedValue = (price * size).ToString(CultureInfo.InvariantCulture),
-            Params = new() { ["price"] = Re.Money(price), ["size"] = size.ToString(CultureInfo.InvariantCulture), ["total"] = Re.Money(price * size) },
+            Params = parameters,
         };
     }
+
+    /// <summary>The text just before and just after the price's digits ("7,500", "7500", "7 500"); empty when it isn't in the text.</summary>
+    private static (string Before, string After) Around(string text, long price)
+    {
+        var digits = price.ToString(CultureInfo.InvariantCulture);
+        var at = Number().Matches(text).FirstOrDefault(m => new string(m.Value.Where(char.IsAsciiDigit).ToArray()) == digits);
+        if (at is null)
+        {
+            return ("", "");
+        }
+
+        return (text[Math.Max(0, at.Index - Near)..at.Index], text[(at.Index + at.Length)..Math.Min(text.Length, at.Index + at.Length + Near)]);
+    }
+
+    /// <summary>The wording right next to the price: no other figure between them ("$7,500 per sqm", "per meter: 7,500").</summary>
+    private static string? Wording(Regex pattern, string before, string after)
+    {
+        var next = pattern.Match(after);
+        if (next.Success && !after[..next.Index].Any(char.IsAsciiDigit))
+        {
+            return next.Value.Trim();
+        }
+
+        var previous = pattern.Matches(before).LastOrDefault();
+        return previous is not null && !before[(previous.Index + previous.Length)..].Any(char.IsAsciiDigit) ? previous.Value.Trim() : null;
+    }
+
+    [GeneratedRegex(@"\d[\d,. ]*\d|\d")]
+    private static partial Regex Number();
+
+    // Price said per square metre: "per sqm", "/m2", "a meter", "price per meter", "$X/sqm", "للمتر", "سعر المتر".
+    [GeneratedRegex(@"(?:\bper|/|\ba|\beach)\s*(?:sq\.?\s*m(?:et(?:er|re)s?)?|sqm|sq\.?\s*met(?:er|re)s?|m2|m²|square\s*met(?:er|re)s?|met(?:er|re)s?)\b|\bprice\s+(?:per|for\s+(?:each|one|1))\s+(?:sq|m|square|met)|للمتر|سعر\s+المتر|بالمتر|/\s*متر", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex PerSqm();
+
+    // The figure called the total: "total price", "السعر الإجمالي", "for the whole land".
+    [GeneratedRegex(@"\btotal\s+(?:price|amount|cost)|\bprice\s*(?:is\s*)?total\b|\bwhole\s+(?:land|plot|property)|\bfull\s+price|الإجمالي|الاجمالي|السعر\s+الكلي|للعقار\s+كاملا?", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex Total();
 }
 
 /// <summary>The price is an instalment or down payment: far below its group and the text says so.</summary>
@@ -424,9 +508,11 @@ public sealed partial class TitleFormatRule : IListingRule
             return null;
         }
 
-        var dealType = l.DealType ?? TitleDealType(l.Title);
-        var bedrooms = Re.Int(l, "bedrooms");
-        var size = Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
+        // The listing's own words first; a deal type nobody backs is not stated.
+        var dealType = PriceMeaning.Deal(l.Title, l.Description) ?? l.DealType ?? TitleDealType(l.Title);
+        var project = Re.IsProject(l);
+        var bedrooms = project ? null : Re.Int(l, "bedrooms");
+        var size = project ? null : Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
         var head = bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {kind}" : kind;
         var text = $"{char.ToUpperInvariant(head[0])}{head[1..]}";
         if (dealType is not null)
@@ -620,8 +706,8 @@ public static class RealEstateRules
         new DealTypePriceRule(), new PricePerSqmRule(), new InstalmentPriceRule(), new PriceOutlierRule(), new MissingFieldsRule(),
         new TitleFormatRule(), new RefMismatchRule(), new DuplicateRefRule(), new SharedCoverPhotoRule(), new PossiblyOutdatedRule(),
         new NearDuplicateRule(Re.Vertical),
-        new SizeFormatRule(), new KnownTypoRule(), new ContactInTextRule(), new DetailsContradictRule(), new VagueLocationRule(),
-        new StartingPriceRule(), new LanguageMismatchRule(), new PhotoLabelRule(),
+        new SizeFormatRule(), new KnownTypoRule(), new DetailsContradictRule(), new VagueLocationRule(),
+        new StartingPriceRule(), new LanguageMismatchRule(),
         new AreaVsTextRule(), new CountsVsTextRule(), new LocationVsTitleRule(), new TypeVsTitleRule(), new PriceVsTextRule(), new DetailsOnlyInTextRule(),
     ];
 }

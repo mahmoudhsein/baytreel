@@ -1,0 +1,82 @@
+using BaytReel.Core.Checks;
+using BaytReel.Core.Listings;
+
+namespace BaytReel.Core.Verticals.RealEstate;
+
+/// <summary>
+/// The shared evidence step for real estate (see <see cref="VerticalDefinition.Review"/>): before a check's proposal
+/// about a price or a deal type is shown, the listing's own words are read (title, and the heading and figures of the
+/// description, English and Arabic). Text that explains the current value ends the finding; text that backs the
+/// current value while a number looks odd, or no text at all, leaves only "needs checking" with the reason, never a
+/// suggested value. Checks that already read the text to make their finding (the text-vs-field cross checks,
+/// typos, formats, vague location, duplicates) stand as they are.
+/// </summary>
+internal static class RealEstateEvidence
+{
+    private static readonly HashSet<string> PriceChecks = ["deal_type_price", "price_per_sqm", "price_outlier", "instalment_price"];
+
+    /// <summary>Fields whose change misleads a buyer if wrong: a rule alone never makes them a sure fix.</summary>
+    private static readonly HashSet<string> Sensitive =
+    [
+        "price_amount", "deal_type", "location", "attributes.size_sqm", "attributes.land_sqm", "attributes.bedrooms", "attributes.bathrooms",
+    ];
+
+    /// <summary>Text-vs-field checks compare one number with one number; a project's text gives ranges ("1 to 4 bedrooms", "from 120 sqm").</summary>
+    private static readonly HashSet<string> OneUnitChecks = ["counts_vs_text", "area_vs_text", "price_vs_text", "detail_in_text"];
+
+    public static FindingDraft? Review(Listing l, string ruleCode, FindingDraft draft) =>
+        OneUnitChecks.Contains(ruleCode) && Rules.Re.IsProject(l) ? null : Read(l, ruleCode, draft) is { } reviewed
+            ? (reviewed.Kind == FindingKind.Confirmed && reviewed.Field is not null && Sensitive.Contains(reviewed.Field) ? reviewed with { Kind = FindingKind.Likely } : reviewed)
+            : null;
+
+    private static FindingDraft? Read(Listing l, string ruleCode, FindingDraft draft)
+    {
+        if (!PriceChecks.Contains(ruleCode))
+        {
+            return draft;
+        }
+
+        // "$90,000 / year" explains a stored $7,500: neither a price per m² nor a sale price nor an outlier.
+        if (PriceMeaning.StatesThePrice(l))
+        {
+            return null;
+        }
+
+        var textDeal = PriceMeaning.Deal(l.Title, l.Description);
+        if (draft.Kind == FindingKind.Verify && ruleCode != "price_per_sqm")
+        {
+            return draft;
+        }
+
+        switch (ruleCode)
+        {
+            case "price_per_sqm" when textDeal == "rent":
+                return null;
+
+            case "deal_type_price":
+                if (draft.Kind == FindingKind.Confirmed && textDeal is not null && textDeal == draft.SuggestedValue)
+                {
+                    return draft;
+                }
+
+                return NeedsChecking(draft, textDeal is not null && textDeal == l.DealType ? "text_supports_current" : "no_text_evidence", textDeal ?? l.DealType);
+
+            case "price_outlier":
+                return NeedsChecking(draft, "numbers_only", null);
+
+            default:
+                return draft;
+        }
+    }
+
+    private static FindingDraft NeedsChecking(FindingDraft draft, string reason, string? deal)
+    {
+        var parameters = new Dictionary<string, string>(draft.Params) { ["reason"] = reason };
+        if (deal is not null)
+        {
+            parameters["deal"] = deal;
+        }
+
+        return draft with { Kind = FindingKind.Verify, SuggestedValue = null, Params = parameters };
+    }
+}

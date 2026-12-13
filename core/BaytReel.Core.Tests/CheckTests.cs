@@ -100,10 +100,10 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
-    public void PricePerSqm_SuggestsTheTotal()
+    public void PricePerSqm_NumbersAlone_OnlyAskAPersonToCheck()
     {
         var finding = Assert.Single(Run(Apartment(price: 2_000, size: 150)), f => f.Code == "price_per_sqm").Draft;
-        Assert.Equal(("price_amount", "300000"), (finding.Field, finding.SuggestedValue));
+        Assert.Equal((FindingKind.Verify, "price_amount", null, "numbers"), (finding.Kind, finding.Field, finding.SuggestedValue, finding.Params["basis"]));
     }
 
     [Fact]
@@ -478,7 +478,8 @@ public sealed class CheckTests(ApiFixture fixture)
         // No listing of this agency has bedrooms, so its source doesn't carry them: not asked for.
         Assert.DoesNotContain(forListing, f => f.CheckCode == "missing_field" && f.Field == "attributes.bedrooms");
 
-        var confirmed = await viewer.GetFromJsonAsync<FindingPage>("/api/findings?kind=confirmed&severity=serious", JsonDefaults.Options);
+        // A deal type is never a sure fix, even when the title proves it: it is a likely fix.
+        var confirmed = await viewer.GetFromJsonAsync<FindingPage>("/api/findings?kind=likely&severity=serious", JsonDefaults.Options);
         var item = Assert.Single(confirmed!.Items);
         Assert.Equal(("CD600001", "rent"), (item.ListingRef, item.SuggestedValue));
         var summary = await viewer.GetFromJsonAsync<FindingSummary>("/api/findings/summary", JsonDefaults.Options);

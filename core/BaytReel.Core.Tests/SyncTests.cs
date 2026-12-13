@@ -70,7 +70,7 @@ public sealed class SyncTests : IAsyncLifetime
 
     private static string Detail(int id, bool withTitle = true, string price = "USD 250,000") => $"""
         <html><body>
-          {(withTitle ? $"<h1>Apartment {id} for sale</h1>" : "")}
+          {(withTitle ? $"<h1>Apartment {id} for {(id % 2 == 0 ? "rent" : "sale")}</h1>" : "")}
           <span class="ref"># CD{id:000000}</span><span class="deal">{(id % 2 == 0 ? "Rental" : "Sale")}</span>
           <span class="category">Apartment</span><span class="price">{price}</span>
           <span class="location">Achrafieh, Beirut</span><span class="beds">3</span><span class="size">1,250 m²</span>
@@ -346,7 +346,7 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Equal(["dealType", "photos", "price", "ref", "title"], config["fields"].EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(["bedrooms"], config["attributes"].EnumerateObject().Select(p => p.Name));
         var listing = await QueryAsync(agency.Id, db => db.Listings.SingleAsync(l => l.Ref == "CD000002"));
-        Assert.Equal(("rent", "Apartment 2 for sale"), (listing.DealType, listing.Title));
+        Assert.Equal(("rent", "Apartment 2 for rent"), (listing.DealType, listing.Title));
 
         // The pages went to the AI as delimited data, without the phone number in the description.
         var fieldsRequest = _factory.Ai.Requests.Last();
@@ -408,7 +408,7 @@ public sealed class SyncTests : IAsyncLifetime
         Assert.Equal(asked + 2, _factory.Ai.Requests.Count);
         Assert.Contains($"{Site}/property/2", _factory.Ai.Requests.ElementAt(asked).User);
         var listing = await QueryAsync(agency.Id, db => db.Listings.SingleAsync(l => l.Ref == "CD000004"));
-        Assert.Equal(("Apartment 4 for sale", 250_000L), (listing.Title, listing.PriceAmount));
+        Assert.Equal(("Apartment 4 for rent", 250_000L), (listing.Title, listing.PriceAmount));
         // Listing pages were opened in the browser; robots.txt was still read plainly.
         Assert.Contains($"render:{Site}/property/4", _web.Requested);
         Assert.DoesNotContain($"{Site}/property/4", _web.Requested);
