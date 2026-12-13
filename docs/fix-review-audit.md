@@ -1,6 +1,6 @@
 # How the Fix review decides (audit, December 2026)
 
-Every finding on the review page comes from one of the checks below. Two things apply to **all** of them:
+Every finding on the review page comes from one of the checks below. (AI review findings also pass a second round, described at the end.) Two things apply to **all** of them:
 
 1. **The evidence step.** Before a finding is stored, BaytReel reads what it knows about the listing: the title, the
    start of the description (a heading such as "For Rent:"), and any price the text states with its period
@@ -44,3 +44,42 @@ prices, land priced per m² and in total, projects with several units, Arabic an
 phone numbers and commission, and awkward wording. For all of them: no sure fix on price, deal type, area or rooms;
 no price change unless the text says the price is per m²; no deal-type change the text contradicts; no project
 described with one unit's rooms or size; nothing proposes emptying a field.
+
+## The second round (AI review)
+
+The AI review no longer shows what the first reader proposed straight away. Each finding it proposes (after the code
+checks in `ListingReviewRules`) goes through two more steps, run as provider batches by the same collect job:
+
+1. **A second reader judges.** An independent reader (task `fix.second_review`, configured on a different model from the
+   first reader: Sonnet, where the first reader uses the default model) sees the whole listing (title, description, every
+   field, the price period, the number of photos) and each proposed finding. It answers **agree**, **disagree** or
+   **unsure** with a one-line reason. It only judges: its answer has no field for a value, so it cannot propose or change
+   one. Photos themselves are not sent yet; the AI service takes text only.
+2. **What it decides.** Disagree removes the finding. Agree keeps it. Unsure goes back to the first reader's model
+   (task `fix.recheck_finding`, which takes the settings of `fix.check_listing`) together with the second reader's reason;
+   it answers **keep**, **change** or **drop**. A change must quote the listing's words and passes the same code checks as
+   the first round (value the vertical accepts, number written in the quote, nothing already covered by a rule, rent
+   periods, other areas), and only for the same field; otherwise the finding is dropped. A rent-period question can be
+   kept or dropped, never changed into a value.
+
+The safety rule is unchanged and nothing in this round can raise a finding's certainty: every AI finding is *Likely* or
+*Needs checking*, never a sure fix, so none can be approved in bulk, and price, deal type, area, location and room-count
+findings stay one-by-one.
+
+**When a round can't run.** In doubt, show fewer findings, but never lose the first round's work to a failure of the
+second reader: if the second reader's batch can't be sent or it gives no verdict on a finding, that finding stays as the
+first round left it (counted as "unjudged"). If the recheck can't be sent or gives no usable answer, the finding the
+second reader doubted is dropped.
+
+**Counts.** Each run stores what every step did (`ai_review_runs`: `candidates`, `second_agreed`, `second_removed`,
+`second_unsure`, `second_unjudged`, `recheck_kept`, `recheck_changed`, `recheck_dropped`), returned as `secondRound` on
+`GET /api/fix/ai-review`, and written to the log line of the run. Removed findings are not stored; a kept finding keeps
+the second reader's verdict, reason and the recheck's outcome in its evidence (`second_review`), never shown on a staff
+screen. Findings proposed = agreed + removed + unsure + unjudged; findings shown = proposed − removed − recheck dropped.
+
+**Coverage.** The second round judges the AI review's findings. Rule findings are proven by their rules (sure fixes) or
+by statistics and the evidence step, and are not sent to it.
+
+`SecondReviewTests` covers the earlier bad cases (a rental marked as sale, a land with a yearly rent price, a project with
+many units in English, Arabic and French), the recheck's keep, change and drop, and the rule that the second reader
+cannot propose a value; `AiReviewTests` runs the full pipeline and checks the counts.
