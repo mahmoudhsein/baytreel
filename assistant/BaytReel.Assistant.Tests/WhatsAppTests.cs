@@ -356,7 +356,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             .HandleAsync(new FindMatches(lead.Id, ask.Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
 
         var (after, all) = await ReadLeadAsync(agency, "+9613555666");
-        var sent = all.Where(m => m.Side == MessageSide.Team).Skip(1).ToList();
+        var sent = all.Where(m => m.Side == MessageSide.Team).Skip(2).ToList(); // after the lead-in and the listing card
         Assert.False(after.HandedOff);
         Assert.Equal(1 + FindMatchesHandler.MaxPhotos, sent.Count);
         Assert.Contains("CS1083", sent[0].Text);
