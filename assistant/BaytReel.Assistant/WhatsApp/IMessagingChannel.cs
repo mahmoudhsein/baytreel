@@ -23,5 +23,11 @@ public interface IMessagingChannel
 
     /// <summary>Sends a picture the channel fetches from a public link, with an optional caption.</summary>
     /// <exception cref="ChannelSendException">The message was not sent.</exception>
+    /// <summary>
+    /// Sends a card: an optional photo, a short body and one button that opens a link. A channel or app that can't show it
+    /// throws <see cref="ChannelSendException"/> and the caller sends the same facts as plain text.
+    /// </summary>
+    Task<string> SendCardAsync(string to, string? imageUrl, string body, string buttonLabel, string buttonUrl, CancellationToken cancellationToken);
+
     Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken);
 }

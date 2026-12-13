@@ -5,7 +5,7 @@ using BaytReel.Core.Products;
 namespace BaytReel.Assistant.Leads;
 
 /// <summary>What the model reads out of a lead's words. Every field is null when the lead didn't say it.</summary>
-/// <param name="Intent">What the lead wants from the agency: "search", "details", "visit", "person", "negotiation" or "other". Anything but "search", "greeting" and "details" goes to a person.</param>
+/// <param name="Intent">What the lead wants from the agency: "search", "details", "visit", "person", "negotiation" or "other". Anything but "search", "optout", "greeting" and "details" goes to a person.</param>
 /// <param name="Reference">For "details": the REF the lead named, as written; null when they didn't name one.</param>
 /// <param name="Position">For "details": which listing of the list just sent they mean (1 = the first); null when not said.</param>
 /// <param name="Adjustment">"cheaper" or "bigger" when the lead asks for a change with no number ("something cheaper", "a bigger one"); null otherwise.</param>
@@ -22,7 +22,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v5";
+    public const string PromptVersion = "v6";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -39,7 +39,10 @@ public static class UnderstandRequestTask
           For rent, the most per month as a number. Null when they give no budget. Never guess a budget.
         - bedrooms: the number of bedrooms they want. Null when not stated.
         - intent: what they want from the agency right now. "search" when they describe what they are looking for or ask what
-          is available; "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
+          is available; "optout" only when they clearly ask the agency to stop messaging them or to leave them alone ("please stop messaging me",
+          "don't contact me again", "وقف ترسل لي", "mat b3tou ktir", "bala ma tkellmouni"). NOT when they say stop about something
+          else or ask to keep receiving ("don't stop sending me listings in Dbayeh", "stop, that one is too expensive");
+          "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
           "details" when they ask for more details, photos, pictures or the link of one of the listings
           already sent to them ("tell me more about the first one", "send photos of CS1083", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing; "person" when they ask to
           talk to a person, an agent or to be called; "negotiation" when they talk about lowering the price, a discount,
@@ -75,7 +78,7 @@ public static class UnderstandRequestTask
                 ["area"] = new { type = new[] { "string", "null" } },
                 ["maxPrice"] = new { type = new[] { "integer", "null" } },
                 ["bedrooms"] = new { type = new[] { "integer", "null" } },
-                ["intent"] = new { type = "string", @enum = new[] { "search", "greeting", "details", "visit", "person", "negotiation", "other" } },
+                ["intent"] = new { type = "string", @enum = new[] { "search", "optout", "greeting", "details", "visit", "person", "negotiation", "other" } },
                 ["reference"] = new { type = new[] { "string", "null" } },
                 ["position"] = new { type = new[] { "integer", "null" } },
                 ["language"] = new { type = "string", @enum = new[] { "arabic", "english" } },

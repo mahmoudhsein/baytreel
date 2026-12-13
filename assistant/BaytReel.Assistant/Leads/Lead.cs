@@ -158,6 +158,15 @@ public class LeadMessage : ITenantOwned
     /// <summary>BaytReel wrote and sent it without a person (the automatic list or hand-off notice).</summary>
     public bool Automated { get; set; }
 
+    /// <summary>The one message confirming an opt-out: it may be sent although the lead has opted out.</summary>
+    public bool ConfirmsOptOut { get; set; }
+
+    /// <summary>For a listing card: where its button opens (the listing's page on the agency's website). <see cref="MediaUrl"/> is its photo and <see cref="Text"/> its body.</summary>
+    public string? ButtonUrl { get; set; }
+
+    /// <summary>The button's words ("View listing").</summary>
+    public string? ButtonLabel { get; set; }
+
     /// <summary>A photo to send instead of text (the listing's own photo link); <see cref="Text"/> is then its caption.</summary>
     public string? MediaUrl { get; set; }
 
@@ -223,6 +232,8 @@ public class LeadMessageConfiguration : IEntityTypeConfiguration<LeadMessage>
         builder.Property(m => m.ExternalId).HasMaxLength(200);
         builder.Property(m => m.SendError).HasMaxLength(60);
         builder.Property(m => m.MediaUrl).HasMaxLength(1000);
+        builder.Property(m => m.ButtonUrl).HasMaxLength(1000);
+        builder.Property(m => m.ButtonLabel).HasMaxLength(40);
         builder.HasIndex(m => new { m.AgencyId, m.ExternalId }).IsUnique().HasFilter("external_id IS NOT NULL");
     }
 }

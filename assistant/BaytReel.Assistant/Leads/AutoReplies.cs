@@ -70,6 +70,59 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         return letters.Count > 0 && letters.Count(c => c is >= '؀' and <= 'ۿ') * 2 >= letters.Count;
     }
 
+    public const string OptOutEn = "Okay, we won't message you again. If you change your mind, just send START.";
+
+    public const string OptOutAr = "تمام، ما رح نرسل لك رسائل بعد اليوم. إذا غيّرت رأيك ابعت لنا ابدأ.";
+
+    /// <summary>The lead asked to stop: one confirmation, then nothing automatic. The caller saves, then sends it.</summary>
+    public LeadMessage? OptOut(Lead lead, bool arabic)
+    {
+        var allowed = MayAnswer(lead);
+        lead.OptedOut = true;
+        lead.AutoReplyPending = false;
+        lead.SearchState = LeadSearchState.None;
+        if (!allowed)
+        {
+            return null;
+        }
+
+        var message = Add(lead, arabic ? OptOutAr : OptOutEn);
+        message.ConfirmsOptOut = true;
+        return message;
+    }
+
+    /// <summary>
+    /// Adds one card per match, in order (photo, title, price, REF, and a button to the listing on the agency's website).
+    /// Only a valid web link becomes a button; a match without one is sent as a photo with its facts, or as plain text.
+    /// The caller saves, then sends each.
+    /// </summary>
+    public List<LeadMessage> AddCards(Lead lead, IReadOnlyList<BaytReel.Core.Search.PropertyMatch> matches, bool arabic)
+    {
+        var cards = new List<LeadMessage>();
+        for (var i = 0; i < matches.Count; i++)
+        {
+            var m = matches[i];
+            var price = m.PriceAmount is { } amount
+                ? $"${amount:N0}" + (m.PricePeriod == BaytReel.Core.Listings.PricePeriod.Monthly ? (arabic ? " شهريًا" : " per month") : string.Empty)
+                : null;
+            var body = string.Join("\n", new[] { m.Title, string.Join(" · ", new[] { m.Ref, price }.Where(x => !string.IsNullOrWhiteSpace(x))), m.Location }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            var card = Add(lead, body, i + 1);
+            card.MediaUrl = IsWebLink(m.PhotoUrl) ? m.PhotoUrl : null;
+            if (IsWebLink(m.ListingUrl))
+            {
+                card.ButtonUrl = m.ListingUrl;
+                card.ButtonLabel = arabic ? "عرض العقار" : "View listing";
+            }
+
+            cards.Add(card);
+        }
+
+        return cards;
+    }
+
+    private static bool IsWebLink(string? url) =>
+        url is { Length: <= 1000 } && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
     /// <summary>Adds a listing's details and then its photos, in order; the caller saves, then sends each.</summary>
     public List<LeadMessage> AddDetails(Lead lead, string text, IReadOnlyList<string> photoUrls, string? photoCaption)
     {
@@ -118,7 +171,7 @@ public sealed class SendWhatsAppHandler(AssistantDbContext assistant, IMessaging
         {
             message.SendError = "not_whatsapp";
         }
-        else if (lead.OptedOut && message.Automated)
+        else if (lead.OptedOut && message.Automated && !message.ConfirmsOptOut)
         {
             message.SendError = "opted_out";
         }
@@ -130,9 +183,11 @@ public sealed class SendWhatsAppHandler(AssistantDbContext assistant, IMessaging
         {
             try
             {
-                message.ExternalId = message.MediaUrl is null
-                    ? await channel.SendTextAsync(lead.Phone, message.Text, cancellationToken)
-                    : await channel.SendImageAsync(lead.Phone, message.MediaUrl, string.IsNullOrWhiteSpace(message.Text) ? null : message.Text, cancellationToken);
+                message.ExternalId = message.ButtonUrl is not null
+                    ? await SendCardAsync(lead.Phone, message, cancellationToken)
+                    : message.MediaUrl is null
+                        ? await channel.SendTextAsync(lead.Phone, message.Text, cancellationToken)
+                        : await channel.SendImageAsync(lead.Phone, message.MediaUrl, string.IsNullOrWhiteSpace(message.Text) ? null : message.Text, cancellationToken);
             }
             catch (ChannelSendException e) when (!e.Transient || context.Attempt >= context.MaxAttempts)
             {
@@ -141,5 +196,18 @@ public sealed class SendWhatsAppHandler(AssistantDbContext assistant, IMessaging
         }
 
         await assistant.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>A card that can't be shown (the lead's app or country doesn't support it) goes out as the same facts in plain text.</summary>
+    private async Task<string> SendCardAsync(string to, LeadMessage message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await channel.SendCardAsync(to, message.MediaUrl, message.Text, message.ButtonLabel ?? "View", message.ButtonUrl!, cancellationToken);
+        }
+        catch (ChannelSendException e) when (!e.Transient)
+        {
+            return await channel.SendTextAsync(to, $"{message.Text}\n{message.ButtonUrl}", cancellationToken);
+        }
     }
 }

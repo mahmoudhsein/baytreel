@@ -33,6 +33,23 @@ public sealed class WhatsAppCloudChannel(
     public Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken) =>
         SendAsync(to, "text", new { body = text, preview_url = true }, cancellationToken);
 
+    /// <summary>An interactive "call to action" message: header photo, body and one URL button (Cloud API <c>cta_url</c>).</summary>
+    public Task<string> SendCardAsync(string to, string? imageUrl, string body, string buttonLabel, string buttonUrl, CancellationToken cancellationToken)
+    {
+        var interactive = new Dictionary<string, object>
+        {
+            ["type"] = "cta_url",
+            ["body"] = new { text = body.Length <= 1024 ? body : body[..1024] },
+            ["action"] = new { name = "cta_url", parameters = new { display_text = buttonLabel.Length <= 20 ? buttonLabel : buttonLabel[..20], url = buttonUrl } },
+        };
+        if (!string.IsNullOrEmpty(imageUrl))
+        {
+            interactive["header"] = new { type = "image", image = new { link = imageUrl } };
+        }
+
+        return SendAsync(to, "interactive", interactive, cancellationToken);
+    }
+
     public Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken) =>
         SendAsync(to, "image", string.IsNullOrWhiteSpace(caption) ? new { link = imageUrl } : new { link = imageUrl, caption }, cancellationToken);
 
