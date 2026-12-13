@@ -86,7 +86,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
     private LeadMessage Add(Lead lead, string text, int offset = 0)
     {
-        var now = time.GetUtcNow().AddTicks(offset);
+        var now = time.GetUtcNow().AddTicks(offset * 10_000); // whole milliseconds apart: the database keeps microseconds, and order matters
         var message = new LeadMessage { Id = Guid.CreateVersion7(now), LeadId = lead.Id, Side = MessageSide.Team, Text = text, Automated = true, CreatedAt = now };
         assistant.LeadMessages.Add(message);
         lead.LastActivityAt = now;
