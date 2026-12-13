@@ -31,6 +31,12 @@ public sealed class FindMatchesHandler(
 
     public const int MatchesPerLead = 3;
 
+    /// <summary>What a lead said earlier still counts for a new message sent within this long.</summary>
+    public static readonly TimeSpan ConversationWindow = TimeSpan.FromHours(24);
+
+    /// <summary>Photos sent with a listing's details.</summary>
+    public const int MaxPhotos = 3;
+
     public async Task HandleAsync(FindMatches payload, JobContext context, CancellationToken cancellationToken)
     {
         var lead = await assistant.Leads.SingleOrDefaultAsync(l => l.Id == payload.LeadId, cancellationToken);
@@ -54,6 +60,7 @@ public sealed class FindMatchesHandler(
         IReadOnlyList<PropertyMatch> found = [];
         var intent = "search";
         var succeeded = false;
+        List<LeadMessage> detailMessages = [];
         try
         {
             // The lead is referred to the model by nothing at all: only the words, never the name or number.
@@ -66,11 +73,86 @@ public sealed class FindMatchesHandler(
                     Related = new AiRelated("lead", lead.Id.ToString()),
                 },
                 cancellationToken);
-            var wants = Validate(result.Output);
+            // A conversation is one search: what the lead said earlier stays, and only what they change now replaces it.
+            // Only while the conversation is recent: a message after a long silence starts a new search.
+            var previous = await assistant.LeadMessages
+                .Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Lead && m.CreatedAt < message.CreatedAt)
+                .OrderByDescending(m => m.CreatedAt).Select(m => (DateTimeOffset?)m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+            var earlier = lead.WantsJson is null || previous is not { } last || message.CreatedAt - last > ConversationWindow
+                ? null
+                : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
+            var wants = Merge(earlier, Validate(result.Output));
             understood = wants;
-            intent = result.Output.Intent is "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            intent = result.Output.Intent is "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (intent == "greeting")
+            {
+                // A hello with no request: ask what they are looking for, in the agency's own words around it. Nobody is called yet.
+                lead.SearchState = LeadSearchState.None;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var ask = arabic
+                        ? "أهلًا وسهلًا! شو نوع العقار يلي بتدور عليه؟ بدّك تشتري أو تستأجر، بأي منطقة، وكم غرفة نوم وميزانيتك؟"
+                        : "Welcome! What kind of property are you looking for? Are you buying or renting, in which area, how many bedrooms and what budget?";
+                    var text = string.Join("\n", new[] { settings.Greeting, ask, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+                    detailMessages = [autoReplies.AddList(lead, text)];
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
+                {
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
+                }
+
+                return;
+            }
+
+            if (intent == "details")
+            {
+                // The lead asks about a listing already sent: answer from its own record, and keep the search as it was.
+                var target = await ShownListingAsync(lead, result.Output, cancellationToken);
+                if (target is null)
+                {
+                    intent = "other";
+                }
+                else if (await search.GetDetailsAsync(target.Value, MaxPhotos, cancellationToken) is { } details)
+                {
+                    lead.SearchState = LeadSearchState.Done;
+                    lead.SearchError = null;
+                    if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                    {
+                        var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                        detailMessages = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, arabic), details.PhotoUrls, details.Match.Ref);
+                    }
+
+                    lead.AutoReplyPending = false;
+                    lead.UpdatedAt = time.GetUtcNow();
+                    await assistant.SaveChangesAsync(cancellationToken);
+                    foreach (var sent in detailMessages)
+                    {
+                        await autoReplies.EnqueueSendAsync(sent, cancellationToken);
+                    }
+
+                    return;
+                }
+                else
+                {
+                    intent = "other";
+                }
+            }
+
             found = await search.SearchAsync(
                 new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesPerLead), cancellationToken);
+            string? note = null;
+            if (found.Count == 0)
+            {
+                // Nothing fits exactly: show the closest in the same area and deal type, worded as alternatives. The kind of
+                // deal and the area are never relaxed, and the listings still come from the agency's own data.
+                (found, note) = await ClosestAsync(wants, cancellationToken);
+            }
 
             var old = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
             assistant.LeadMatches.RemoveRange(old);
@@ -83,7 +165,7 @@ public sealed class FindMatchesHandler(
             lead.WantsJson = JsonSerializer.Serialize(wants, JsonDefaults.Options);
             lead.SearchState = LeadSearchState.Done;
             lead.SearchError = null;
-            await DraftReplyAsync(lead, message.Text, wants, found, settings, context, cancellationToken);
+            await DraftReplyAsync(lead, message.Text, wants, found, note, settings, context, cancellationToken);
             lead.OwnerUserId ??= await router.OwnerForAsync(wants, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
             succeeded = true;
         }
@@ -134,7 +216,7 @@ public sealed class FindMatchesHandler(
     /// there is no draft. A draft that mentions anything the search didn't find is thrown away.
     /// </summary>
     private async Task DraftReplyAsync(
-        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
+        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, string? note, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
     {
         lead.DraftText = null;
         lead.DraftError = null;
@@ -146,6 +228,11 @@ public sealed class FindMatchesHandler(
                 new("understood", JsonSerializer.Serialize(wants, JsonDefaults.Options)),
                 new("listings", ReplyTask.ListingsBlock(found)),
             };
+            if (note is not null)
+            {
+                data.Add(new AiData("search_note", note));
+            }
+
             if (settings.ReplyLanguage is "ar" or "en")
             {
                 data.Add(new AiData("preferred_language", settings.ReplyLanguage == "ar" ? "Arabic" : "English"));
@@ -191,6 +278,64 @@ public sealed class FindMatchesHandler(
             lead.DraftError = "unexpected";
             logger.LogError(e, "No reply was drafted for lead {LeadId}: unexpected failure on the last attempt", lead.Id);
         }
+    }
+
+    /// <summary>The listing the lead means, only among those already shown to them: by REF, by place in the list, or the only one shown.</summary>
+    private async Task<Guid?> ShownListingAsync(Lead lead, UnderstoodRequest asked, CancellationToken cancellationToken)
+    {
+        var shown = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position).ToListAsync(cancellationToken);
+        if (shown.Count == 0)
+        {
+            return null;
+        }
+
+        var listings = await search.GetAsync(shown.Select(m => m.ListingId).ToList(), cancellationToken);
+        if (!string.IsNullOrWhiteSpace(asked.Reference))
+        {
+            var wanted = asked.Reference.Replace("-", string.Empty).Trim();
+            return listings.FirstOrDefault(l => string.Equals((l.Ref ?? string.Empty).Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))?.Id;
+        }
+
+        if (asked.Position is { } position)
+        {
+            return position >= 1 && position <= listings.Count ? listings[position - 1].Id : null;
+        }
+
+        return listings.Count == 1 ? listings[0].Id : null;
+    }
+
+    /// <summary>Values from the new message win; anything it doesn't mention is kept from before.</summary>
+    public static LeadWants Merge(LeadWants? earlier, LeadWants now) => earlier is null
+        ? now
+        : new LeadWants(
+            now.DealType ?? earlier.DealType,
+            now.Category ?? earlier.Category,
+            now.Area ?? earlier.Area,
+            now.MaxPrice ?? earlier.MaxPrice,
+            now.Bedrooms ?? earlier.Bedrooms);
+
+    /// <summary>The closest listings when nothing fits: first without the bedroom count, then also without the budget.</summary>
+    private async Task<(IReadOnlyList<PropertyMatch> Found, string? Note)> ClosestAsync(LeadWants wants, CancellationToken cancellationToken)
+    {
+        if (wants.Bedrooms is not null)
+        {
+            var found = await search.SearchAsync(new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, null, MatchesPerLead), cancellationToken);
+            if (found.Count > 0)
+            {
+                return (found, "No listing has exactly the requested number of bedrooms. These are the closest in the same area and deal type; say plainly that they are alternatives with a different number of bedrooms.");
+            }
+        }
+
+        if (wants.MaxPrice is not null)
+        {
+            var found = await search.SearchAsync(new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, null, null, MatchesPerLead), cancellationToken);
+            if (found.Count > 0)
+            {
+                return (found, "No listing fits the budget. These are the closest in the same area and deal type; say plainly that they are alternatives above the budget.");
+            }
+        }
+
+        return ([], null);
     }
 
     /// <summary>Keeps only values the search can use; anything else is dropped, never guessed.</summary>

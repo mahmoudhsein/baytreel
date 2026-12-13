@@ -30,7 +30,13 @@ public sealed class WhatsAppCloudChannel(
 {
     public const string HttpClientName = "whatsapp-cloud";
 
-    public async Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken)
+    public Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken) =>
+        SendAsync(to, "text", new { body = text, preview_url = true }, cancellationToken);
+
+    public Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken) =>
+        SendAsync(to, "image", string.IsNullOrWhiteSpace(caption) ? new { link = imageUrl } : new { link = imageUrl, caption }, cancellationToken);
+
+    private async Task<string> SendAsync(string to, string type, object content, CancellationToken cancellationToken)
     {
         var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
             ?? throw new ChannelSendException("not_connected", false, "WhatsApp isn't connected.");
@@ -38,12 +44,12 @@ public sealed class WhatsAppCloudChannel(
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{settings.GraphBaseUrl.TrimEnd('/')}/{Uri.EscapeDataString(account.PhoneNumberId)}/messages")
         {
             Content = new StringContent(
-                JsonSerializer.Serialize(new
+                JsonSerializer.Serialize(new Dictionary<string, object>
                 {
-                    messaging_product = "whatsapp",
-                    to = to.TrimStart('+'),
-                    type = "text",
-                    text = new { body = text, preview_url = true },
+                    ["messaging_product"] = "whatsapp",
+                    ["to"] = to.TrimStart('+'),
+                    ["type"] = type,
+                    [type] = content,
                 }),
                 Encoding.UTF8,
                 "application/json"),

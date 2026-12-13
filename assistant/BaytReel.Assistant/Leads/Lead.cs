@@ -158,6 +158,9 @@ public class LeadMessage : ITenantOwned
     /// <summary>BaytReel wrote and sent it without a person (the automatic list or hand-off notice).</summary>
     public bool Automated { get; set; }
 
+    /// <summary>A photo to send instead of text (the listing's own photo link); <see cref="Text"/> is then its caption.</summary>
+    public string? MediaUrl { get; set; }
+
     /// <summary>For a message BaytReel was to send: why sending failed; null while it is waiting or after it went out.</summary>
     public string? SendError { get; set; }
 
@@ -219,6 +222,7 @@ public class LeadMessageConfiguration : IEntityTypeConfiguration<LeadMessage>
         builder.Property(m => m.Text).HasMaxLength(TextMaxLength);
         builder.Property(m => m.ExternalId).HasMaxLength(200);
         builder.Property(m => m.SendError).HasMaxLength(60);
+        builder.Property(m => m.MediaUrl).HasMaxLength(1000);
         builder.HasIndex(m => new { m.AgencyId, m.ExternalId }).IsUnique().HasFilter("external_id IS NOT NULL");
     }
 }

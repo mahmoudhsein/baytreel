@@ -70,9 +70,23 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         return letters.Count > 0 && letters.Count(c => c is >= '؀' and <= 'ۿ') * 2 >= letters.Count;
     }
 
-    private LeadMessage Add(Lead lead, string text)
+    /// <summary>Adds a listing's details and then its photos, in order; the caller saves, then sends each.</summary>
+    public List<LeadMessage> AddDetails(Lead lead, string text, IReadOnlyList<string> photoUrls, string? photoCaption)
     {
-        var now = time.GetUtcNow();
+        var messages = new List<LeadMessage> { Add(lead, text, 0) };
+        for (var i = 0; i < photoUrls.Count; i++)
+        {
+            var photo = Add(lead, i == 0 ? photoCaption ?? string.Empty : string.Empty, i + 1);
+            photo.MediaUrl = photoUrls[i];
+            messages.Add(photo);
+        }
+
+        return messages;
+    }
+
+    private LeadMessage Add(Lead lead, string text, int offset = 0)
+    {
+        var now = time.GetUtcNow().AddTicks(offset * 10_000); // whole milliseconds apart: the database keeps microseconds, and order matters
         var message = new LeadMessage { Id = Guid.CreateVersion7(now), LeadId = lead.Id, Side = MessageSide.Team, Text = text, Automated = true, CreatedAt = now };
         assistant.LeadMessages.Add(message);
         lead.LastActivityAt = now;
@@ -116,7 +130,9 @@ public sealed class SendWhatsAppHandler(AssistantDbContext assistant, IMessaging
         {
             try
             {
-                message.ExternalId = await channel.SendTextAsync(lead.Phone, message.Text, cancellationToken);
+                message.ExternalId = message.MediaUrl is null
+                    ? await channel.SendTextAsync(lead.Phone, message.Text, cancellationToken)
+                    : await channel.SendImageAsync(lead.Phone, message.MediaUrl, string.IsNullOrWhiteSpace(message.Text) ? null : message.Text, cancellationToken);
             }
             catch (ChannelSendException e) when (!e.Transient || context.Attempt >= context.MaxAttempts)
             {

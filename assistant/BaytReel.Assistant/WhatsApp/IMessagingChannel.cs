@@ -20,4 +20,8 @@ public interface IMessagingChannel
     /// <returns>The channel's own id for the sent message.</returns>
     /// <exception cref="ChannelSendException">The message was not sent.</exception>
     Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken);
+
+    /// <summary>Sends a picture the channel fetches from a public link, with an optional caption.</summary>
+    /// <exception cref="ChannelSendException">The message was not sent.</exception>
+    Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken);
 }
