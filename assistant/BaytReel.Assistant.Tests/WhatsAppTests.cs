@@ -350,8 +350,8 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Contains("Bright flat with a sea view.", sent[0].Text);
         Assert.Contains("https://agency.example/property/CS1083", sent[0].Text);
         Assert.Equal(
-            ["https://cdn.example.com/CS1083-0.jpg", "https://cdn.example.com/CS1083-1.jpg", "https://cdn.example.com/CS1083-2.jpg"],
-            sent.Skip(1).Select(m => m.MediaUrl).ToArray());
+            new List<string> { "https://cdn.example.com/CS1083-0.jpg", "https://cdn.example.com/CS1083-1.jpg", "https://cdn.example.com/CS1083-2.jpg" },
+            sent.Skip(1).Select(m => m.MediaUrl ?? string.Empty).ToList());
     }
 
     [Fact]
