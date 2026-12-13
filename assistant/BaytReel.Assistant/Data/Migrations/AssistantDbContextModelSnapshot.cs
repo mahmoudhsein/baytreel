@@ -355,6 +355,15 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_inbound_at");
 
+                    b.Property<DateTimeOffset?>("LastWebhookAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_webhook_at");
+
+                    b.Property<string>("LastWebhookResult")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("last_webhook_result");
+
                     b.Property<string>("PhoneNumberId")
                         .IsRequired()
                         .HasMaxLength(40)

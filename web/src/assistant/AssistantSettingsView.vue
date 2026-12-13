@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  checkWhatsApp,
   connectWhatsApp,
   disconnectWhatsApp,
   getSettings,
@@ -12,6 +13,7 @@ import {
   type AssistantSettings,
   type OfficeDay,
   type TeamMember,
+  type WhatsAppCheck,
   type WhatsAppStatus,
 } from '@/api/assistant'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
@@ -135,6 +137,21 @@ async function saveWhatsApp() {
   }
 }
 
+const waCheck = ref<WhatsAppCheck | null>(null)
+
+async function runWhatsAppCheck() {
+  waBusy.value = true
+  errorKey.value = null
+  try {
+    waCheck.value = await checkWhatsApp()
+    showWhatsApp(await getWhatsApp())
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  } finally {
+    waBusy.value = false
+  }
+}
+
 async function removeWhatsApp() {
   waBusy.value = true
   errorKey.value = null
@@ -239,6 +256,30 @@ onMounted(async () => {
             </li>
             <li data-test="wa-step-auto">{{ wa.autoReply ? '✓' : '○' }} {{ t('assistant.settings.whatsapp.stepAuto') }}</li>
           </ul>
+          <div data-test="wa-diagnostics">
+            <p class="small">
+              <strong>{{ t('assistant.settings.whatsapp.lastCall') }}:</strong>
+              <template v-if="wa.lastWebhookAt">
+                {{ formatDateTime(wa.lastWebhookAt, locale) }} ·
+                {{ t(`assistant.settings.whatsapp.result.${wa.lastWebhookResult}`) }}
+              </template>
+              <template v-else>{{ t('assistant.settings.whatsapp.noCall') }}</template>
+            </p>
+            <button type="button" class="btn" :disabled="waBusy" data-test="wa-check" @click="runWhatsAppCheck">
+              {{ t('assistant.settings.whatsapp.check') }}
+            </button>
+            <ul v-if="waCheck" class="checklist" data-test="wa-check-result">
+              <li data-test="wa-check-subscribed">
+                {{ waCheck.subscribed ? '✓' : '✗' }} {{ t('assistant.settings.whatsapp.checkSubscribed') }}
+                <bdi v-if="waCheck.subscribeError" class="muted small" dir="ltr">{{ waCheck.subscribeError }}</bdi>
+              </li>
+              <li data-test="wa-check-number">
+                {{ waCheck.numberOk ? '✓' : '✗' }} {{ t('assistant.settings.whatsapp.checkNumber') }}
+                <bdi v-if="waCheck.numberName" class="muted small" dir="ltr">{{ waCheck.numberName }}</bdi>
+                <bdi v-if="waCheck.numberError" class="muted small" dir="ltr">{{ waCheck.numberError }}</bdi>
+              </li>
+            </ul>
+          </div>
         </div>
       </form>
 

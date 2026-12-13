@@ -1314,7 +1314,16 @@
         "stepSaved": "Number details saved",
         "stepVerified": "Meta confirmed the callback URL",
         "stepMessage": "First message received",
-        "stepAuto": "Automatic list switched on (below)"
+        "stepAuto": "Automatic list switched on (below)",
+        "lastCall": "Last call from Meta",
+        "noCall": "No call from Meta has reached BaytReel yet",
+        "check": "Check connection with Meta",
+        "checkSubscribed": "The business account is subscribed to the app",
+        "checkNumber": "Meta knows the phone number",
+        "result": {
+          "accepted": "Accepted",
+          "bad_signature": "Refused: the app secret does not match"
+        }
       },
       "replies": {
         "title": "Replies",

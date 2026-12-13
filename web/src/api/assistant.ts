@@ -184,8 +184,21 @@ export interface WhatsAppStatus {
   webhookVerifiedAt: string | null
   lastInboundAt: string | null
   autoReply: boolean
+  /** When Meta last called the webhook, and how it ended (accepted, bad_signature). */
+  lastWebhookAt: string | null
+  lastWebhookResult: string | null
 }
 
+/** What Meta answered when asked about the connection. */
+export interface WhatsAppCheck {
+  subscribed: boolean | null
+  subscribeError: string | null
+  numberOk: boolean | null
+  numberName: string | null
+  numberError: string | null
+}
+
+export const checkWhatsApp = () => postJson<WhatsAppCheck>('/api/assistant/whatsapp/check', {})
 export const getWhatsApp = () => getJson<WhatsAppStatus>('/api/assistant/whatsapp')
 /** A token or secret left empty keeps the saved one. */
 export const connectWhatsApp = (body: {

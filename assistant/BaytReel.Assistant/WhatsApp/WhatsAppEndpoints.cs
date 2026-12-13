@@ -36,7 +36,9 @@ public sealed record WhatsAppStatus(
     string? VerifyToken,
     DateTimeOffset? WebhookVerifiedAt,
     DateTimeOffset? LastInboundAt,
-    bool AutoReply);
+    bool AutoReply,
+    DateTimeOffset? LastWebhookAt = null,
+    string? LastWebhookResult = null);
 
 /// <summary>The details from Meta. A token or secret left out keeps the saved one (needed the first time).</summary>
 public sealed record ConnectWhatsAppRequest(string? PhoneNumberId, string? BusinessAccountId, string? AccessToken, string? AppSecret);
@@ -67,6 +69,7 @@ public static class WhatsAppEndpoints
         var staff = group.MapGroup("").RequireAgency().RequireProduct(Product.Assistant);
         staff.MapGet("", Status).WithName("AssistantWhatsApp");
         staff.MapPut("", Connect).RequireAgency(MemberRole.Staff).WithName("AssistantConnectWhatsApp");
+        staff.MapPost("/check", Check).RequireAgency(MemberRole.Staff).WithName("AssistantCheckWhatsApp");
         staff.MapDelete("", Disconnect).RequireAgency(MemberRole.Staff).WithName("AssistantDisconnectWhatsApp");
         group.MapGet("/webhook/{key}", Verify).AllowAnonymous().WithName("AssistantWhatsAppVerify");
         group.MapPost("/webhook/{key}", Receive).AllowAnonymous().WithName("AssistantWhatsAppReceive");
@@ -87,7 +90,7 @@ public static class WhatsAppEndpoints
             ? new WhatsAppStatus(false, null, null, null, null, null, null, autoReply)
             : new WhatsAppStatus(
                 true, account.PhoneNumberId, account.BusinessAccountId, WebhookUrl(http, options, account.WebhookKey), account.VerifyToken,
-                account.WebhookVerifiedAt, account.LastInboundAt, autoReply);
+                account.WebhookVerifiedAt, account.LastInboundAt, autoReply, account.LastWebhookAt, account.LastWebhookResult);
     }
 
     private static async Task<Ok<WhatsAppStatus>> Status(
@@ -207,6 +210,20 @@ public static class WhatsAppEndpoints
         return TypedResults.Ok(await StatusAsync(http, assistant, options.Value, cancellationToken));
     }
 
+    /// <summary>Asks Meta (with the saved token) whether the number is known and the business account is subscribed to the app.</summary>
+    private static async Task<Results<Ok<WhatsAppCheck>, NotFound>> Check(
+        AssistantDbContext assistant, SecretProtector secrets, WhatsAppSubscription subscription, CancellationToken cancellationToken)
+    {
+        var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (account is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        return TypedResults.Ok(await subscription.CheckAsync(
+            account.BusinessAccountId, account.PhoneNumberId, secrets.Unprotect(account.AccessTokenProtected), cancellationToken));
+    }
+
     private static async Task<NoContent> Disconnect(
         AssistantDbContext assistant, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
     {
@@ -263,6 +280,7 @@ public static class WhatsAppEndpoints
         IObjectStorage storage,
         IJobQueue jobs,
         ILogger<WhatsAppLog> logger,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         if (!await router.EnterAsync(Channel, key, Product.Assistant, cancellationToken))
@@ -294,10 +312,12 @@ public static class WhatsAppEndpoints
         if (!ValidSignature(http.Request.Headers["X-Hub-Signature-256"].ToString(), body.ToArray(), secrets.Unprotect(account.AppSecretProtected)))
         {
             logger.LogWarning("WhatsApp webhook: signature did not match; the saved app secret is probably not this Meta app's secret");
+            await RecordAsync(assistant, "bad_signature", time.GetUtcNow(), cancellationToken);
             return Results.StatusCode(StatusCodes.Status401Unauthorized);
         }
 
         logger.LogInformation("WhatsApp webhook: payload received ({Bytes} bytes)", body.Length);
+        await RecordAsync(assistant, "accepted", time.GetUtcNow(), cancellationToken);
 
         var hash = Convert.ToHexString(SHA256.HashData(body.ToArray())).ToLowerInvariant()[..32];
         var storageKey = StorageKeys.For(account.AgencyId, "assistant", "whatsapp", $"{hash}.json");
@@ -309,6 +329,10 @@ public static class WhatsAppEndpoints
             cancellationToken);
         return Results.Ok();
     }
+
+    private static Task<int> RecordAsync(AssistantDbContext assistant, string result, DateTimeOffset now, CancellationToken cancellationToken) =>
+        assistant.WhatsAppAccounts.ExecuteUpdateAsync(
+            u => u.SetProperty(a => a.LastWebhookAt, now).SetProperty(a => a.LastWebhookResult, result), cancellationToken);
 
     /// <summary><c>sha256=</c> and the hex HMAC-SHA256 of the body, compared in constant time.</summary>
     public static bool ValidSignature(string header, byte[] body, string appSecret)
