@@ -208,6 +208,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("button_url");
 
+                    b.Property<bool>("Transcribed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transcribed");
+
                     b.Property<bool>("ConfirmsOptOut")
                         .HasColumnType("boolean")
                         .HasColumnName("confirms_opt_out");

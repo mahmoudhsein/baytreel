@@ -83,6 +83,10 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         return letters.Count > 0 && letters.Count(c => c is >= '؀' and <= 'ۿ') * 2 >= letters.Count;
     }
 
+    /// <summary>When a voice note can't be read: asked for as text, in both languages since there are no words to judge by.</summary>
+    public const string VoiceFailed =
+        "Sorry, I couldn't make out your voice note. Could you send it as a text message?\nعذرًا، ما قدرت أسمع رسالتك الصوتية منيح. فيك تبعتها مكتوبة؟";
+
     public const string OptOutEn = "Okay, we won't message you again. If you change your mind, just send START.";
 
     public const string OptOutAr = "تمام، ما رح نرسل لك رسائل بعد اليوم. إذا غيّرت رأيك ابعت لنا ابدأ.";

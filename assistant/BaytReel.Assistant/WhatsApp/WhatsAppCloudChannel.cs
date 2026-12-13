@@ -53,6 +53,51 @@ public sealed class WhatsAppCloudChannel(
     public Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken) =>
         SendAsync(to, "image", string.IsNullOrWhiteSpace(caption) ? new { link = imageUrl } : new { link = imageUrl, caption }, cancellationToken);
 
+    /// <summary>Two calls: the media id gives a short-lived address, and the file is fetched from it with the same token.</summary>
+    public async Task<InboundMedia?> DownloadMediaAsync(string mediaId, int maxBytes, CancellationToken cancellationToken)
+    {
+        var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
+            ?? throw new ChannelSendException("not_connected", false, "WhatsApp isn't connected.");
+        var token = secrets.Unprotect(account.AccessTokenProtected);
+        var settings = options.Value;
+        var client = httpClients.CreateClient(HttpClientName);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(settings.Timeout);
+        try
+        {
+            using var lookup = new HttpRequestMessage(HttpMethod.Get, $"{settings.GraphBaseUrl.TrimEnd('/')}/{Uri.EscapeDataString(mediaId)}");
+            lookup.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var lookupResponse = await client.SendAsync(lookup, timeout.Token);
+            if (!lookupResponse.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var info = JsonDocument.Parse(await lookupResponse.Content.ReadAsStringAsync(timeout.Token));
+            if (!info.RootElement.TryGetProperty("url", out var urlElement) || urlElement.GetString() is not { } url
+                || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
+                || (info.RootElement.TryGetProperty("file_size", out var size) && size.TryGetInt64(out var bytes) && bytes > maxBytes))
+            {
+                return null;
+            }
+
+            using var file = new HttpRequestMessage(HttpMethod.Get, uri);
+            file.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var fileResponse = await client.SendAsync(file, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (!fileResponse.IsSuccessStatusCode || fileResponse.Content.Headers.ContentLength > maxBytes)
+            {
+                return null;
+            }
+
+            var content = await fileResponse.Content.ReadAsByteArrayAsync(timeout.Token);
+            return content.Length > maxBytes ? null : new InboundMedia(content, fileResponse.Content.Headers.ContentType?.MediaType ?? "audio/ogg");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     private async Task<string> SendAsync(string to, string type, object content, CancellationToken cancellationToken)
     {
         var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)

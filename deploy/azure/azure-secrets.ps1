@@ -113,6 +113,10 @@ Write-Host ''
 Write-Host 'Anthropic (console.anthropic.com > API keys; set a monthly limit on the key for staging)'
 Read-Setting 'Anthropic__ApiKey' 'API key (paste with right-click)' -Secret 'anthropic-api-key' -MinLength 40
 
+Write-Host ''
+Write-Host 'Voice notes (platform.openai.com > API keys; used only to turn WhatsApp voice notes into text; Enter keeps voice notes off)'
+Read-Setting 'Assistant__Speech__ApiKey' 'API key (paste with right-click)' -Secret 'speech-api-key' -MinLength 40
+
 if ($vars.Count -eq 0) {
     Write-Host 'Nothing changed.'
     exit 0

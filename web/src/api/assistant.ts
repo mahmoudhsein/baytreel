@@ -43,6 +43,8 @@ export interface LeadMessage {
   automated?: boolean
   /** Why a WhatsApp message could not be sent (window_closed, opted_out, ...). */
   sendError?: string | null
+  /** The lead's voice note, shown as the words it was turned into. */
+  transcribed?: boolean
 }
 
 export type SearchState = 'none' | 'searching' | 'done' | 'failed'

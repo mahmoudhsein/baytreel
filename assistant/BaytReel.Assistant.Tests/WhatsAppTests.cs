@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
+using BaytReel.Assistant.Voice;
 using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
@@ -43,6 +44,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             Sent.Add((to, text));
             return Task.FromResult($"wamid.out{Sent.Count}");
         }
+
+        public InboundMedia? Media { get; set; }
+
+        public Task<InboundMedia?> DownloadMediaAsync(string mediaId, int maxBytes, CancellationToken cancellationToken) => Task.FromResult(Media);
 
         public List<(string To, string? Image, string Body, string Url)> Cards { get; } = [];
 
@@ -536,18 +541,82 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task APictureOrVoiceNote_IsHandedToAPerson()
+    public async Task APicture_IsHandedToAPerson()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
 
-        await ReceiveAsync(agency, Payload(phoneId, "wamid.f", "96103555666", null, "audio"));
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.f", "96103555666", null, "image"));
 
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555666");
         Assert.True(lead.HandedOff);
         Assert.Equal(2, messages.Count);
+    }
+
+    private sealed class FakeSpeech(string? words) : ISpeechToText
+    {
+        public Task<string> TranscribeAsync(byte[] audio, string contentType, CancellationToken cancellationToken) =>
+            words is null ? throw new SpeechUnavailableException("rejected", "no") : Task.FromResult(words);
+    }
+
+    private async Task ReceiveVoiceAsync(TestAgency agency, string phoneId, string wamid, string from, FakeChannel channel, ISpeechToText speech)
+    {
+        var body = JsonSerializer.Serialize(new
+        {
+            entry = new[] { new { changes = new[] { new { value = new
+            {
+                metadata = new { phone_number_id = phoneId },
+                messages = new[] { new { id = wamid, from, type = "audio", audio = new { id = "media-1", voice = true } } },
+            } } } } },
+        });
+        var key = StorageKeys.For(agency.Id, "assistant", "whatsapp", $"{Guid.NewGuid():N}.json");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            await sp.GetRequiredService<IObjectStorage>().PutAsync(key, new MemoryStream(Encoding.UTF8.GetBytes(body)), "application/json", default);
+            var handler = ActivatorUtilities.CreateInstance<WhatsAppInboundHandler>(sp, channel, speech);
+            await handler.HandleAsync(new WhatsAppInbound(key), new JobContext(Guid.NewGuid(), WhatsAppInboundHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+    }
+
+    [Fact]
+    public async Task AVoiceNote_IsReadAsText_AndTheNormalFlowFollows()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var channel = new FakeChannel { Media = new InboundMedia([1, 2, 3], "audio/ogg") };
+
+        await ReceiveVoiceAsync(agency, phoneId, "wamid.v1", "96103555887", channel, new FakeSpeech("bde she2a lal ajar b dbaye"));
+
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555887");
+        var said = messages.Single(m => m.Side == MessageSide.Lead);
+        Assert.Equal(("bde she2a lal ajar b dbaye", true), (said.Text, said.Transcribed));
+        Assert.Equal((LeadSearchState.Searching, false), (lead.SearchState, lead.HandedOff));
+    }
+
+    [Fact]
+    public async Task AVoiceNoteThatCantBeRead_AsksForText_WithoutAHandOver()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        await ReceiveVoiceAsync(agency, phoneId, "wamid.v2", "96103555888", new FakeChannel { Media = new InboundMedia([1], "audio/ogg") }, new FakeSpeech(null));
+        await ReceiveVoiceAsync(agency, phoneId, "wamid.v3", "96103555889", new FakeChannel(), new FakeSpeech("never used"));
+
+        foreach (var number in new[] { "+9613555888", "+9613555889" })
+        {
+            var (lead, messages) = await ReadLeadAsync(agency, number);
+            Assert.False(lead.HandedOff);
+            Assert.Equal(AutoReplies.VoiceFailed, messages.Single(m => m.Side == MessageSide.Team).Text);
+            Assert.Equal("[voice note could not be transcribed]", messages.Single(m => m.Side == MessageSide.Lead).Text);
+        }
     }
 
     [Fact]

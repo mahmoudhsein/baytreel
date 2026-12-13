@@ -58,7 +58,7 @@ public sealed record LeadsOverview(LeadCounts Counts, TodayCounts Today, IReadOn
 
 /// <param name="Automated">BaytReel sent it on its own.</param>
 /// <param name="SendError">Why a WhatsApp message could not be sent; null otherwise.</param>
-public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt, bool Automated = false, string? SendError = null);
+public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt, bool Automated = false, string? SendError = null, bool Transcribed = false);
 
 /// <param name="Wants">What was understood from the lead's latest request; null until a search is done.</param>
 /// <param name="Matches">The agency's listings that fit, up to 3.</param>
@@ -557,7 +557,7 @@ public static class LeadEndpoints
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).ToListAsync(cancellationToken);
         return new LeadResponse(
             lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note, lead.OwnerUserId, lead.FollowUpOn,
-            messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt, m.Automated, m.SendError)).ToList(),
+            messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt, m.Automated, m.SendError, m.Transcribed)).ToList(),
             new LeadSearch(lead.SearchState, lead.SearchError, wants, matches, new LeadDraft(lead.DraftText, lead.DraftError)),
             lead.CreatedAt, lead.LastActivityAt, lead.HandedOff, lead.OptedOut,
             lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && messages.LastOrDefault(m => m.Side == MessageSide.Lead) is { } lastFromLead

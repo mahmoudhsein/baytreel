@@ -161,6 +161,9 @@ public class LeadMessage : ITenantOwned
     /// <summary>BaytReel wrote and sent it without a person (the automatic list or hand-off notice).</summary>
     public bool Automated { get; set; }
 
+    /// <summary>The lead's voice note, turned into this text (the audio is never kept).</summary>
+    public bool Transcribed { get; set; }
+
     /// <summary>The one message confirming an opt-out: it may be sent although the lead has opted out.</summary>
     public bool ConfirmsOptOut { get; set; }
 

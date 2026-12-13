@@ -2,11 +2,13 @@ using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
 using BaytReel.Assistant.Settings;
+using BaytReel.Assistant.Voice;
 using BaytReel.Core.Common;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace BaytReel.Assistant.WhatsApp;
 
@@ -24,6 +26,9 @@ public sealed class WhatsAppInboundHandler(
     IObjectStorage storage,
     IJobQueue jobs,
     AutoReplies autoReplies,
+    IMessagingChannel channel,
+    ISpeechToText speech,
+    IOptions<SpeechOptions> speechOptions,
     TimeProvider time,
     ILogger<WhatsAppInboundHandler> logger) : IJobHandler<WhatsAppInbound>
 {
@@ -122,6 +127,17 @@ public sealed class WhatsAppInboundHandler(
             text = body.GetString()?.Trim();
         }
 
+        // A voice note is read like text: the audio is fetched, turned into words and dropped; only the words are kept.
+        var transcribed = false;
+        var voiceFailed = false;
+        if (type == "audio")
+        {
+            var mediaId = message.TryGetProperty("audio", out var audio) && audio.TryGetProperty("id", out var audioId) ? audioId.GetString() : null;
+            text = mediaId is null ? null : await TranscribeAsync(mediaId, cancellationToken);
+            transcribed = text is not null;
+            voiceFailed = text is null;
+        }
+
         var now = time.GetUtcNow().AddTicks(index);
         var lead = await assistant.Leads.Where(l => l.Phone == phone && l.Channel == LeadChannel.Whatsapp)
             .OrderByDescending(l => l.CreatedAt).FirstOrDefaultAsync(cancellationToken);
@@ -154,7 +170,8 @@ public sealed class WhatsAppInboundHandler(
             Id = Guid.CreateVersion7(now),
             LeadId = lead.Id,
             Side = MessageSide.Lead,
-            Text = string.IsNullOrEmpty(text) ? "[unsupported message]" : Truncate(text),
+            Text = string.IsNullOrEmpty(text) ? (voiceFailed ? "[voice note could not be transcribed]" : "[unsupported message]") : Truncate(text),
+            Transcribed = transcribed,
             ExternalId = id,
             CreatedAt = now,
         };
@@ -178,6 +195,15 @@ public sealed class WhatsAppInboundHandler(
         else if (AutoReplies.StaffTookOver(lead))
         {
             lead.Status = LeadStatus.Waiting;
+        }
+        else if (voiceFailed)
+        {
+            // Not a hand-over: ask for text, once per voice note, and leave the lead for staff to see.
+            lead.Status = LeadStatus.Waiting;
+            if (settings.AutoReply && AutoReplies.MayAnswer(lead))
+            {
+                reply = autoReplies.AddList(lead, AutoReplies.VoiceFailed);
+            }
         }
         else if (string.IsNullOrEmpty(text))
         {
@@ -217,6 +243,27 @@ public sealed class WhatsAppInboundHandler(
         if (reply is not null)
         {
             await autoReplies.EnqueueSendAsync(reply, cancellationToken);
+        }
+    }
+
+    /// <summary>The words of a voice note, or null when it could not be fetched or read (or says nothing).</summary>
+    private async Task<string?> TranscribeAsync(string mediaId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var media = await channel.DownloadMediaAsync(mediaId, speechOptions.Value.MaxBytes, cancellationToken);
+            if (media is null)
+            {
+                return null;
+            }
+
+            var words = (await speech.TranscribeAsync(media.Bytes, media.ContentType, cancellationToken)).Trim();
+            return words.Count(char.IsLetter) >= 2 ? words : null;
+        }
+        catch (Exception e) when (e is SpeechUnavailableException or ChannelSendException)
+        {
+            logger.LogWarning("A voice note could not be transcribed ({Reason})", e is SpeechUnavailableException s ? s.Code : "channel");
+            return null;
         }
     }
 

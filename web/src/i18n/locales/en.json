@@ -1233,6 +1233,7 @@
       "noOwner": "Nobody yet",
       "followUp": "Follow up on",
       "followUpShort": "Follow up {date}",
+      "voiceNote": "Voice note (transcribed)",
       "handedOff": "Handled by the team",
       "stopped": {
         "opted_out": "The Assistant stopped: the lead asked to stop messages.",

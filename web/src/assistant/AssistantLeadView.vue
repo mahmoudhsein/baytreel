@@ -171,6 +171,7 @@ onMounted(async () => {
         <li v-for="m in lead.messages" :key="m.id" class="bubble" :class="m.side">
           <span class="who muted small">
             {{ t(m.automated ? 'assistant.side.automated' : `assistant.side.${m.side}`) }} · {{ formatDateTime(m.createdAt, locale) }}
+            <template v-if="m.transcribed"> · {{ t('assistant.lead.voiceNote') }}</template>
           </span>
           <span v-if="m.sendError" class="error small" data-test="message-send-error">
             {{ t(`assistant.lead.sendError.${m.sendError}`, t('assistant.lead.sendError.other')) }}
