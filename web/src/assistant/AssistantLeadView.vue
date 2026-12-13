@@ -55,6 +55,14 @@ const windowOpen = computed(
   () => !!lead.value?.windowClosesAt && new Date(lead.value.windowClosesAt).getTime() > Date.now(),
 )
 
+/** Why the Assistant is not answering on its own; the 24-hour window is judged here, from the clock. */
+const stoppedCode = computed(() => {
+  const l = lead.value
+  if (!l || l.channel !== 'whatsapp') return null
+  if (l.stoppedReason) return l.stoppedReason
+  return l.windowClosesAt && !windowOpen.value ? 'window_closed' : null
+})
+
 const title = computed(() =>
   lead.value
     ? (lead.value.name ?? t('assistant.lead.numbered', { number: formatNumber(lead.value.number, locale.value) }))
@@ -149,6 +157,7 @@ onMounted(async () => {
         <span v-if="lead.handedOff" class="badge" data-test="lead-handed-off">{{ t('assistant.lead.handedOff') }}</span>
         <span v-if="lead.optedOut" class="badge warn" data-test="lead-opted-out">{{ t('assistant.lead.optedOut') }}</span>
       </div>
+      <p v-if="stoppedCode" class="muted" data-test="lead-stopped">{{ t(`assistant.lead.stopped.${stoppedCode}`) }}</p>
       <div class="actions">
         <button v-if="lead.status !== 'waiting'" type="button" class="btn" :disabled="busy" data-test="lead-waiting" @click="setStatus('waiting')">
           {{ t(lead.status === 'closed' ? 'assistant.lead.reopen' : 'assistant.lead.markWaiting') }}

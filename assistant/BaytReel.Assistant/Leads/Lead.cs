@@ -94,6 +94,9 @@ public class Lead : ITenantOwned
     /// <summary>A person has taken over: BaytReel stays silent on this lead's WhatsApp chat.</summary>
     public bool HandedOff { get; set; }
 
+    /// <summary>Why the Assistant handed over: visit, person, negotiation, other, unsupported_message, search_failed, no_reply or staff.</summary>
+    public string? HandOffReason { get; set; }
+
     /// <summary>The lead asked to stop: nothing automated is sent to them any more.</summary>
     public bool OptedOut { get; set; }
 
@@ -198,6 +201,7 @@ public class LeadConfiguration : IEntityTypeConfiguration<Lead>
         builder.Property(l => l.Note).HasMaxLength(NoteMaxLength);
         builder.Property(l => l.SearchState).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.SearchError).HasMaxLength(60);
+        builder.Property(l => l.HandOffReason).HasMaxLength(40);
         builder.Property(l => l.WantsJson).HasColumnType("jsonb");
         builder.Property(l => l.DraftText).HasMaxLength(2000);
         builder.Property(l => l.DraftError).HasMaxLength(60);

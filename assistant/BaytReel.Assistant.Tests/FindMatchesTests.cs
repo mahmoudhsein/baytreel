@@ -252,6 +252,24 @@ public sealed class FindMatchesTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task WithNothingToRent_TheClosestInTheSameAreaAreOffered_EvenForSale_AndSpellingsFindEachOther()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "K1", "sale", "Apartment", "Kfar Melki, Metn", 180_000, 2);
+        await SeedAsync(agency.Id, "K2", "sale", "Apartment", "Mokhtara, Chouf", 150_000, 3);
+        AnswerSearch(Answer("rent", "House", "Kfarmelki", 300, 2));
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "Kfarmelki, bet, girften nom, 300$ belchaher" }));
+        await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
+
+        var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal(["K1"], lead.Search.Matches.Select(m => m.Ref));
+        Assert.Contains("for sale", JsonSerializer.Serialize(_factory.Ai.Requests.ToArray()));
+
+        Assert.Contains("mokhtar", PropertySearchService.AreaSpellings("Mochtara"));
+        Assert.Contains("kfarmelk", PropertySearchService.AreaSpellings("Kfarmelki"));
+    }
+
+    [Fact]
     public void PlaceNames_FindTheirOtherSpellings()
     {
         Assert.Contains("dbay", PropertySearchService.AreaSpellings("Dbayeh"));

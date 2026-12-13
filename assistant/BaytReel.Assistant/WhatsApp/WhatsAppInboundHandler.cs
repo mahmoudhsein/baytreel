@@ -146,6 +146,7 @@ public sealed class WhatsAppInboundHandler(
             lead.Status = LeadStatus.New;
             lead.ClosedAt = null;
             lead.HandedOff = false;
+            lead.HandOffReason = null;
         }
 
         var stored = new LeadMessage
@@ -174,13 +175,13 @@ public sealed class WhatsAppInboundHandler(
         {
             lead.OptedOut = false;
         }
-        else if (lead.HandedOff)
+        else if (AutoReplies.StaffTookOver(lead))
         {
             lead.Status = LeadStatus.Waiting;
         }
         else if (string.IsNullOrEmpty(text))
         {
-            reply = await autoReplies.HandOffAsync(lead, null, null, null, cancellationToken);
+            reply = await autoReplies.HandOffAsync(lead, null, null, null, cancellationToken, "unsupported_message");
         }
         else if (!lead.OptedOut)
         {

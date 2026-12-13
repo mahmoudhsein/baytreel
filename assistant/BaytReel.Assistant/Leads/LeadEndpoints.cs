@@ -82,7 +82,8 @@ public sealed record LeadResponse(
     DateTimeOffset LastActivityAt,
     bool HandedOff = false,
     bool OptedOut = false,
-    DateTimeOffset? WindowClosesAt = null);
+    DateTimeOffset? WindowClosesAt = null,
+    string? StoppedReason = null);
 
 public sealed record SendWhatsAppRequest(string? Text);
 
@@ -369,6 +370,7 @@ public static class LeadEndpoints
         var added = NewMessage(lead, MessageSide.Team, text, tenant, now);
         assistant.LeadMessages.Add(added);
         lead.HandedOff = true;
+        lead.HandOffReason = "staff";
         lead.OwnerUserId ??= tenant.UserId;
         lead.LastActivityAt = now;
         lead.UpdatedAt = now;
@@ -559,7 +561,48 @@ public static class LeadEndpoints
             lead.CreatedAt, lead.LastActivityAt, lead.HandedOff, lead.OptedOut,
             lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && messages.LastOrDefault(m => m.Side == MessageSide.Lead) is { } lastFromLead
                 ? lastFromLead.CreatedAt + SendWhatsAppHandler.Window
-                : null);
+                : null,
+            await StoppedReasonAsync(lead, messages, assistant, cancellationToken));
+    }
+
+    /// <summary>
+    /// Why the Assistant is not answering this lead on its own, in one code staff can read: the lead opted out, a message
+    /// could not be sent, the Assistant handed over (and why), the search failed, or the automatic reply is switched off.
+    /// Null while it is still answering. (Whether the 24-hour window has passed is shown from <c>WindowClosesAt</c>.)
+    /// </summary>
+    private static async Task<string?> StoppedReasonAsync(Lead lead, List<LeadMessage> messages, AssistantDbContext assistant, CancellationToken cancellationToken)
+    {
+        if (lead.Channel != LeadChannel.Whatsapp)
+        {
+            return null;
+        }
+
+        if (lead.OptedOut)
+        {
+            return "opted_out";
+        }
+
+        if (messages.LastOrDefault(m => m.Side == MessageSide.Team && m.Automated) is { SendError: not null })
+        {
+            return "send_failed";
+        }
+
+        if (lead.HandedOff)
+        {
+            return $"handed_off_{lead.HandOffReason ?? "other"}";
+        }
+
+        if (lead.SearchState == LeadSearchState.Failed)
+        {
+            return lead.SearchError == "budget_exceeded" ? "search_budget" : "search_failed";
+        }
+
+        if (!messages.Any(m => m.Automated) && !(await SettingsStore.GetAsync(assistant, cancellationToken)).AutoReply)
+        {
+            return "auto_reply_off";
+        }
+
+        return null;
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
