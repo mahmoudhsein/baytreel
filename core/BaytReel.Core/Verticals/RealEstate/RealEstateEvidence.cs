@@ -15,7 +15,21 @@ internal static class RealEstateEvidence
 {
     private static readonly HashSet<string> PriceChecks = ["deal_type_price", "price_per_sqm", "price_outlier", "instalment_price"];
 
-    public static FindingDraft? Review(Listing l, string ruleCode, FindingDraft draft)
+    /// <summary>Fields whose change misleads a buyer if wrong: a rule alone never makes them a sure fix.</summary>
+    private static readonly HashSet<string> Sensitive =
+    [
+        "price_amount", "deal_type", "location", "attributes.size_sqm", "attributes.land_sqm", "attributes.bedrooms", "attributes.bathrooms",
+    ];
+
+    /// <summary>Text-vs-field checks compare one number with one number; a project's text gives ranges ("1 to 4 bedrooms", "from 120 sqm").</summary>
+    private static readonly HashSet<string> OneUnitChecks = ["counts_vs_text", "area_vs_text", "price_vs_text", "detail_in_text"];
+
+    public static FindingDraft? Review(Listing l, string ruleCode, FindingDraft draft) =>
+        OneUnitChecks.Contains(ruleCode) && Rules.Re.IsProject(l) ? null : Read(l, ruleCode, draft) is { } reviewed
+            ? (reviewed.Kind == FindingKind.Confirmed && reviewed.Field is not null && Sensitive.Contains(reviewed.Field) ? reviewed with { Kind = FindingKind.Likely } : reviewed)
+            : null;
+
+    private static FindingDraft? Read(Listing l, string ruleCode, FindingDraft draft)
     {
         if (!PriceChecks.Contains(ruleCode))
         {

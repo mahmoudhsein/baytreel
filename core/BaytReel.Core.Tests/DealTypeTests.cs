@@ -67,6 +67,7 @@ public sealed class DealTypeTests
     [InlineData("شقة للايجار في الحمرا", "rent")]
     [InlineData("شقة للإيجار في الحمرا", "rent")]
     [InlineData("Appartement à louer à Achrafieh", "rent")]
+    [InlineData("Appartement en location à Achrafieh", "rent")]
     [InlineData("Apartment for sale in Hamra", "sale")]
     [InlineData("شقة للبيع في الحمرا", "sale")]
     [InlineData("FOR SALE: villa in Broummana", "sale")]
@@ -75,6 +76,7 @@ public sealed class DealTypeTests
 
     [Theory]
     [InlineData("Prime location apartment, 3 bedrooms")]
+    [InlineData("Sea view/Prime location/Achrafieh")]
     [InlineData("Apartment for sale or for rent")]
     [InlineData("Rental income guaranteed, great investment")]
     public void NoClearWords_NoTag_IsUnknown_NeverSale(string title)

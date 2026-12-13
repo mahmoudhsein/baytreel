@@ -65,7 +65,7 @@ public static partial class RealEstateDealType
         };
     }
 
-    [GeneratedRegex(@"\bfor[\s-]+(?:rent|lease)\b|\bto[\s-]+rent\b|\bà\s+louer\b|للإيجار|للايجار|للأيجار|للإجار|للتأجير|للتاجير", RegexOptions.IgnoreCase, 1000)]
+    [GeneratedRegex(@"\bfor[\s-]+(?:rent|lease)\b|\bto[\s-]+rent\b|\bà\s+louer\b|\b(?:en|à\s+la)\s+location\b|للإيجار|للايجار|للأيجار|للإجار|للتأجير|للتاجير", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex SaysRent();
 
     [GeneratedRegex(@"\bfor[\s-]+sale\b|\bà\s+vendre\b|للبيع", RegexOptions.IgnoreCase, 1000)]

@@ -211,9 +211,9 @@ public sealed class TextRuleTests
             return l;
         }
 
-        // The text says rent: a sale at a rent price is proven, and the suggestion stays.
+        // The text says rent: a sale at a rent price is backed by it, and the suggestion stays (a deal type is never a sure fix).
         var proven = Assert.Single(Reviewed("deal_type_price", Flat("Apartment in Hamra", "For Rent: furnished, 2 bedrooms.")));
-        Assert.Equal((FindingKind.Confirmed, "rent"), (proven.Kind, proven.SuggestedValue));
+        Assert.Equal((FindingKind.Likely, "rent"), (proven.Kind, proven.SuggestedValue));
 
         // The text says sale, the number looks like a rent: a person checks, nothing is suggested, and the reason is shown.
         var mixed = Assert.Single(Reviewed("deal_type_price", Flat("Apartment for sale in Hamra", null)));

@@ -50,6 +50,15 @@ internal static partial class Re
     [GeneratedRegex(@"\binstal(l)?ments?\b|\bdown\s*payment\b|\bmonthly\s+payments?\b|\bfacilit(ies|é|és)\b|\bversements?\b|\bacompte\b|تقسيط|أقساط|اقساط|دفعة\s*أولى|دفعة\s*اولى|\bta2sit\b|\btaksit\b", RegexOptions.IgnoreCase)]
     public static partial Regex MentionsInstalments();
 
+    /// <summary>
+    /// A project that sells several units ("Under-construction apartments for sale", "units starting from"): no single
+    /// bedroom count or size describes it, so nothing built from those fields may be stated about it.
+    /// </summary>
+    public static bool IsProject(Listing l) => ProjectWords().IsMatch($"{l.Title}\n{(l.Description is { Length: > 300 } d ? d[..300] : l.Description)}");
+
+    [GeneratedRegex(@"\b(?:apartments|duplexes|villas|offices|shops|townhouses|studios|units)\b|\bstarting\s+from\b|\bproject\b|\bresidences\b|مشروع|ابتداء|شقق|وحدات", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex ProjectWords();
+
     [GeneratedRegex(@"\bREF\s*[#:.]?\s*#?\s*([A-Z]{1,4}\d{3,})", RegexOptions.IgnoreCase)]
     public static partial Regex RefInText();
 }
@@ -499,9 +508,11 @@ public sealed partial class TitleFormatRule : IListingRule
             return null;
         }
 
-        var dealType = l.DealType ?? TitleDealType(l.Title);
-        var bedrooms = Re.Int(l, "bedrooms");
-        var size = Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
+        // The listing's own words first; a deal type nobody backs is not stated.
+        var dealType = PriceMeaning.Deal(l.Title, l.Description) ?? l.DealType ?? TitleDealType(l.Title);
+        var project = Re.IsProject(l);
+        var bedrooms = project ? null : Re.Int(l, "bedrooms");
+        var size = project ? null : Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
         var head = bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {kind}" : kind;
         var text = $"{char.ToUpperInvariant(head[0])}{head[1..]}";
         if (dealType is not null)
