@@ -199,6 +199,59 @@ public sealed class FindMatchesTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task Cheaper_LowersTheEarlierBudgetByFifteenPercent_AndWithNoBudgetAsksForOne()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "C1", "sale", "Apartment", "Hamra, Beirut", 380_000, 2);
+        await SeedAsync(agency.Id, "C2", "sale", "Apartment", "Hamra, Beirut", 330_000, 2);
+        AnswerSearch(Answer("sale", "Apartment", "Hamra", 400_000, null));
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { message = "apartment in Hamra up to 400k" }));
+        await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
+        Assert.Equal(["C2", "C1"], (await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"))).Search.Matches.Select(m => m.Ref));
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+        AnswerSearch(JsonSerializer.Serialize(new { dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null, adjustment = "cheaper" }));
+        var asked = await ReadAsync(await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{created.Id}/messages", new { side = "lead", text = "something cheaper?" }));
+        await RunAsync(agency.Id, created.Id, asked.Messages.Last().Id);
+
+        // 400,000 less 15% is 340,000: only the 330,000 apartment fits.
+        var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal(340_000, lead.Search.Wants!.MaxPrice);
+        Assert.Equal(["C2"], lead.Search.Matches.Select(m => m.Ref));
+    }
+
+    [Fact]
+    public void RelativeChanges_NeedSomethingEarlierToAdjust()
+    {
+        var earlier = new LeadWants("rent", "Apartment", "Dbaye", 2_000, 2);
+
+        var wants = FindMatchesHandler.Merge(earlier, new LeadWants(null, null, null, null, null));
+        Assert.Null(FindMatchesHandler.Adjust(ref wants, earlier, "cheaper"));
+        Assert.Equal(1_700, wants.MaxPrice);
+        Assert.Null(FindMatchesHandler.Adjust(ref wants, earlier, "bigger"));
+        Assert.Equal(3, wants.Bedrooms);
+
+        // A number in the new message wins over the adjustment.
+        var given = FindMatchesHandler.Merge(earlier, new LeadWants(null, null, null, 1_500, null));
+        Assert.Null(FindMatchesHandler.Adjust(ref given, earlier, "cheaper"));
+        Assert.Equal(1_500, given.MaxPrice);
+
+        // Nothing earlier to adjust: ask.
+        var none = new LeadWants(null, null, null, null, null);
+        Assert.Equal("budget", FindMatchesHandler.Adjust(ref none, null, "cheaper"));
+        Assert.Equal("bedrooms", FindMatchesHandler.Adjust(ref none, null, "bigger"));
+        Assert.Equal(340_000, AdjustedBudget(400_000));
+    }
+
+    private static long? AdjustedBudget(long budget)
+    {
+        var earlier = new LeadWants(null, null, null, budget, null);
+        var wants = earlier;
+        FindMatchesHandler.Adjust(ref wants, earlier, "cheaper");
+        return wants.MaxPrice;
+    }
+
+    [Fact]
     public void PlaceNames_FindTheirOtherSpellings()
     {
         Assert.Contains("dbay", PropertySearchService.AreaSpellings("Dbayeh"));

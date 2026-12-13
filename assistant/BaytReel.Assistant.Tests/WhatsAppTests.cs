@@ -44,6 +44,21 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             return Task.FromResult($"wamid.out{Sent.Count}");
         }
 
+        public List<(string To, string? Image, string Body, string Url)> Cards { get; } = [];
+
+        public ChannelSendException? FailCards { get; set; }
+
+        public Task<string> SendCardAsync(string to, string? imageUrl, string body, string buttonLabel, string buttonUrl, CancellationToken cancellationToken)
+        {
+            if (FailCards is not null)
+            {
+                throw FailCards;
+            }
+
+            Cards.Add((to, imageUrl, body, buttonUrl));
+            return Task.FromResult($"wamid.card{Cards.Count}");
+        }
+
         public List<(string To, string Url, string? Caption)> Images { get; } = [];
 
         public Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken)
@@ -341,7 +356,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             .HandleAsync(new FindMatches(lead.Id, ask.Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
 
         var (after, all) = await ReadLeadAsync(agency, "+9613555666");
-        var sent = all.Where(m => m.Side == MessageSide.Team).Skip(1).ToList();
+        var sent = all.Where(m => m.Side == MessageSide.Team).Skip(2).ToList(); // after the lead-in and the listing card
         Assert.False(after.HandedOff);
         Assert.Equal(1 + FindMatchesHandler.MaxPhotos, sent.Count);
         Assert.Contains("CS1083", sent[0].Text);
@@ -371,6 +386,117 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (after, all) = await ReadLeadAsync(agency, "+9613555777");
         Assert.False(after.HandedOff);
         Assert.Contains("buying or renting", all.Single(m => m.Side == MessageSide.Team).Text);
+    }
+
+    private async Task<(Lead Lead, List<LeadMessage> Messages)> AskAsync(TestAgency agency, string phoneId, string wamid, string from, string text, object understood, string? draft = null)
+    {
+        await ReceiveAsync(agency, Payload(phoneId, wamid, from, text));
+        var (lead, messages) = await ReadLeadAsync(agency, Normalized(from));
+        _factory.Ai.Answer(JsonSerializer.Serialize(understood));
+        if (draft is not null)
+        {
+            _factory.Ai.Answer(JsonSerializer.Serialize(new { text = draft }));
+        }
+
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
+            .HandleAsync(new FindMatches(lead.Id, messages.Last(m => m.Side == MessageSide.Lead).Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+        return await ReadLeadAsync(agency, Normalized(from));
+    }
+
+    /// <summary>The number as stored: 96103555881 is +9613555881.</summary>
+    private static string Normalized(string from) => "+961" + from[4..];
+
+    private static object Understood(string intent, string language = "english", string? area = null) =>
+        new { intent, language, dealType = (string?)null, category = (string?)null, area, maxPrice = (long?)null, bedrooms = (int?)null };
+
+    [Fact]
+    public async Task AClearRequestToStop_IsConfirmedOnce_ThenNothingAutomaticIsSent()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.h1", "96103555881", "please stop messaging me", Understood("optout"));
+
+        Assert.True(lead.OptedOut);
+        var confirmation = messages.Single(m => m.Side == MessageSide.Team);
+        Assert.Equal((AutoReplies.OptOutEn, true), (confirmation.Text, confirmation.ConfirmsOptOut));
+
+        // The confirmation goes out although the lead has opted out; anything else automatic would not.
+        var channel = new FakeChannel();
+        await RunSendAsync(agency, confirmation.Id, channel);
+        Assert.Single(channel.Sent);
+
+        // Later messages get nothing, and the lead can bring the messages back with START.
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.h2", "96103555881", "hello"));
+        Assert.Single((await ReadLeadAsync(agency, Normalized("96103555881"))).Messages, m => m.Side == MessageSide.Team);
+    }
+
+    [Fact]
+    public async Task AMessageThatOnlyMentionsStopping_IsNotAnOptOut_AndGetsNoGreetingTwice()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.i1", "96103555882", "hi", Understood("greeting"));
+        Assert.Single(messages, m => m.Side == MessageSide.Team);
+
+        var (after, all) = await AskAsync(agency, phoneId, "wamid.i2", "96103555882", "don't stop sending me listings in Dbayeh", Understood("greeting", area: "Dbayeh"));
+
+        Assert.False(after.OptedOut);
+        // The agency's greeting wraps only the first reply.
+        Assert.Equal(2, all.Count(m => m.Side == MessageSide.Team));
+        Assert.DoesNotContain("Welcome!\nWelcome", string.Join("\n", all.Select(m => m.Text)));
+    }
+
+    [Fact]
+    public async Task TheAutomaticList_GoesAsCards_WithAButtonToTheListing_AndFallsBackToText()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<CoreDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var source = new ListingSource { Id = Guid.NewGuid(), Kind = ListingSourceKind.Website, Name = $"Website {Guid.NewGuid():N}", CreatedAt = now };
+            var listing = new Listing
+            {
+                Id = Guid.NewGuid(), Vertical = "real_estate", Ref = "CS2001", Status = ListingStatus.Active, DealType = "sale", Category = "Apartment",
+                Title = "Apartment in Zalka", PriceAmount = 250_000, PriceCurrency = "USD", Location = "Zalka, Metn",
+                ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
+            };
+            listing.Photos.Add(new ListingPhoto { Id = Guid.NewGuid(), AgencyId = agency.Id, ListingId = listing.Id, Position = 0, SourceUrl = "https://cdn.example.com/CS2001.jpg" });
+            db.ListingSources.Add(source);
+            db.Listings.Add(listing);
+            await db.SaveChangesAsync();
+            db.SourceListings.Add(new SourceListing { Id = Guid.NewGuid(), SourceId = source.Id, ExternalId = "CS2001", ListingId = listing.Id, SourceUrl = "https://agency.example/property/CS2001", FirstSeenAt = now, LastSeenAt = now });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var (lead, all) = await AskAsync(agency, phoneId, "wamid.j1", "96103555883", "apartment for sale in Zalka", Understood("search", area: "Zalka"), "Here is one in Zalka.");
+
+        var team = all.Where(m => m.Side == MessageSide.Team).ToList();
+        Assert.Equal(2, team.Count);
+        Assert.Equal((null, null), (team[0].ButtonUrl, team[0].MediaUrl));
+        Assert.Equal(("https://agency.example/property/CS2001", "View listing", "https://cdn.example.com/CS2001.jpg"), (team[1].ButtonUrl, team[1].ButtonLabel, team[1].MediaUrl));
+        Assert.Contains("CS2001 · $250,000", team[1].Text);
+
+        var channel = new FakeChannel();
+        await RunSendAsync(agency, team[1].Id, channel);
+        Assert.Equal("https://agency.example/property/CS2001", Assert.Single(channel.Cards).Url);
+
+        // An app that can't show the card gets the same facts as text, with the link.
+        var failing = new FakeChannel { FailCards = new ChannelSendException("rejected", false, "no cards") };
+        var other = await AskAsync(agency, phoneId, "wamid.j2", "96103555883", "and in Zalka?", Understood("search", area: "Zalka"), "Same one.");
+        var second = other.Messages.Where(m => m.Side == MessageSide.Team && m.ButtonUrl != null).Last();
+        await RunSendAsync(agency, second.Id, failing);
+        Assert.Contains("https://agency.example/property/CS2001", Assert.Single(failing.Sent).Text);
     }
 
     [Fact]

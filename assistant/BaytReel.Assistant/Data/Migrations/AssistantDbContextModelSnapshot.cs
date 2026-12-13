@@ -193,6 +193,20 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("automated");
 
+                    b.Property<string>("ButtonLabel")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("button_label");
+
+                    b.Property<string>("ButtonUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("button_url");
+
+                    b.Property<bool>("ConfirmsOptOut")
+                        .HasColumnType("boolean")
+                        .HasColumnName("confirms_opt_out");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");

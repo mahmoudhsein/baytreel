@@ -82,8 +82,60 @@ public sealed class FindMatchesHandler(
                 ? null
                 : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
             var wants = Merge(earlier, Validate(result.Output));
+            var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
-            intent = result.Output.Intent is "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            intent = result.Output.Intent is "optout" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (intent == "optout")
+            {
+                var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var confirmation = lead.AutoReplyPending ? autoReplies.OptOut(lead, arabic) : null;
+                if (confirmation is null)
+                {
+                    lead.OptedOut = true;
+                    lead.AutoReplyPending = false;
+                    lead.SearchState = LeadSearchState.None;
+                }
+
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                if (confirmation is not null)
+                {
+                    await autoReplies.EnqueueSendAsync(confirmation, cancellationToken);
+                }
+
+                return;
+            }
+
+            if (missing is not null && intent == "search")
+            {
+                // "Cheaper" with no earlier budget (or "bigger" with no earlier bedroom count) can't be turned into a number: ask.
+                lead.SearchState = LeadSearchState.None;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var ask = (missing, arabic) switch
+                    {
+                        ("budget", true) => "أكيد! شو ميزانيتك تقريبًا حتى نعرض عليك خيارات أنسب؟",
+                        ("budget", false) => "Sure! What budget do you have in mind, so we can show you better-fitting options?",
+                        (_, true) => "أكيد! كم غرفة نوم بدّك؟",
+                        _ => "Sure! How many bedrooms would you like?",
+                    };
+                    var text = await WrapAsync(lead, ask, settings, cancellationToken);
+                    detailMessages = [autoReplies.AddList(lead, text)];
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
+                {
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
+                }
+
+                return;
+            }
+
             if (intent == "greeting")
             {
                 // A hello with no request: ask what they are looking for, in the agency's own words around it. Nobody is called yet.
@@ -95,7 +147,7 @@ public sealed class FindMatchesHandler(
                     var ask = arabic
                         ? "أهلًا وسهلًا! شو نوع العقار يلي بتدور عليه؟ بدّك تشتري أو تستأجر، بأي منطقة، وكم غرفة نوم وميزانيتك؟"
                         : "Welcome! What kind of property are you looking for? Are you buying or renting, in which area, how many bedrooms and what budget?";
-                    var text = string.Join("\n", new[] { settings.Greeting, ask, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+                    var text = await WrapAsync(lead, ask, settings, cancellationToken);
                     detailMessages = [autoReplies.AddList(lead, text)];
                 }
 
@@ -165,7 +217,9 @@ public sealed class FindMatchesHandler(
             lead.WantsJson = JsonSerializer.Serialize(wants, JsonDefaults.Options);
             lead.SearchState = LeadSearchState.Done;
             lead.SearchError = null;
-            await DraftReplyAsync(lead, message.Text, wants, found, note, settings, context, cancellationToken);
+            // On WhatsApp the listings follow as cards, so the drafted text is only the lead-in.
+            var asCards = found.Count > 0 && lead.AutoReplyPending && AutoReplies.MayAnswer(lead);
+            await DraftReplyAsync(lead, message.Text, wants, found, note, asCards, settings, context, cancellationToken);
             lead.OwnerUserId ??= await router.OwnerForAsync(wants, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
             succeeded = true;
         }
@@ -192,14 +246,25 @@ public sealed class FindMatchesHandler(
         // An inbound WhatsApp request answers itself with the list when everything went well and the lead only asked what
         // is available; anything else (a visit, a person, a price talk, something unclear, or a failed read) goes to staff.
         LeadMessage? outbound = null;
+        List<LeadMessage> cards = [];
         if (lead.AutoReplyPending)
         {
             lead.AutoReplyPending = false;
             if (AutoReplies.MayAnswer(lead))
             {
-                outbound = succeeded && intent == "search" && lead.DraftText is { } text
-                    ? autoReplies.AddList(lead, text)
-                    : await autoReplies.HandOffAsync(lead, understood, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
+                var listed = succeeded && intent == "search" && lead.DraftText is not null;
+                if (listed && found.Count > 0)
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && AutoReplies.IsArabic(message.Text));
+                    outbound = autoReplies.AddList(lead, lead.DraftText!);
+                    cards = autoReplies.AddCards(lead, found, arabic);
+                }
+                else
+                {
+                    outbound = listed
+                        ? autoReplies.AddList(lead, lead.DraftText!)
+                        : await autoReplies.HandOffAsync(lead, understood, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
+                }
             }
         }
 
@@ -209,6 +274,11 @@ public sealed class FindMatchesHandler(
         {
             await autoReplies.EnqueueSendAsync(outbound, cancellationToken);
         }
+
+        foreach (var card in cards)
+        {
+            await autoReplies.EnqueueSendAsync(card, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -216,7 +286,7 @@ public sealed class FindMatchesHandler(
     /// there is no draft. A draft that mentions anything the search didn't find is thrown away.
     /// </summary>
     private async Task DraftReplyAsync(
-        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, string? note, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
+        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, string? note, bool asCards, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
     {
         lead.DraftText = null;
         lead.DraftError = null;
@@ -228,6 +298,11 @@ public sealed class FindMatchesHandler(
                 new("understood", JsonSerializer.Serialize(wants, JsonDefaults.Options)),
                 new("listings", ReplyTask.ListingsBlock(found)),
             };
+            if (asCards)
+            {
+                data.Add(new AiData("delivery", "Each listing is sent right after your message as its own card with photo, title, price, REF and a button to open it. Do not list the listings or repeat their details: write one or two short lines that lead into them, and one natural question if something is still missing."));
+            }
+
             if (note is not null)
             {
                 data.Add(new AiData("search_note", note));
@@ -260,7 +335,7 @@ public sealed class FindMatchesHandler(
             else
             {
                 // The agency's own greeting and sign-off go around the checked text; the model never writes them.
-                var wrapped = string.Join("\n", new[] { settings.Greeting, text, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+                var wrapped = await WrapAsync(lead, text, settings, cancellationToken);
                 lead.DraftText = wrapped.Length <= LeadConfiguration.DraftMaxLength ? wrapped : text;
             }
         }
@@ -278,6 +353,56 @@ public sealed class FindMatchesHandler(
             lead.DraftError = "unexpected";
             logger.LogError(e, "No reply was drafted for lead {LeadId}: unexpected failure on the last attempt", lead.Id);
         }
+    }
+
+    /// <summary>
+    /// The agency's greeting and sign-off go around the first reply only; later replies are just the answer, as in a chat
+    /// with a person.
+    /// </summary>
+    private async Task<string> WrapAsync(Lead lead, string text, AssistantSettings settings, CancellationToken cancellationToken)
+    {
+        var spoken = await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team, cancellationToken);
+        return spoken ? text : string.Join("\n", new[] { settings.Greeting, text, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+    }
+
+    /// <summary>The share of the earlier budget "cheaper" means: 15% lower.</summary>
+    public const int CheaperPercent = 85;
+
+    /// <summary>
+    /// Turns "cheaper" or "bigger" into numbers from what the lead said earlier: a budget 15% lower (rounded to the nearest
+    /// thousand dollars from 10,000 up), or one more bedroom. Returns what is missing ("budget" or "bedrooms") when the
+    /// earlier request has nothing to adjust; null otherwise.
+    /// </summary>
+    public static string? Adjust(ref LeadWants wants, LeadWants? earlier, string? adjustment)
+    {
+        if (adjustment == "cheaper")
+        {
+            if (wants.MaxPrice is not { } budget)
+            {
+                return "budget";
+            }
+
+            // A number given in this message wins; only an unchanged earlier budget is lowered.
+            if (earlier?.MaxPrice == budget)
+            {
+                var lower = budget * CheaperPercent / 100;
+                wants = wants with { MaxPrice = lower >= 10_000 ? (lower + 500) / 1000 * 1000 : lower };
+            }
+        }
+        else if (adjustment == "bigger")
+        {
+            if (wants.Bedrooms is not { } rooms)
+            {
+                return "bedrooms";
+            }
+
+            if (earlier?.Bedrooms == rooms)
+            {
+                wants = wants with { Bedrooms = rooms + 1 };
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The listing the lead means, only among those already shown to them: by REF, by place in the list, or the only one shown.</summary>
