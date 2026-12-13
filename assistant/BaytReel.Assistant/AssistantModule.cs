@@ -19,6 +19,7 @@ public static class AssistantModule
         services.AddScoped<AutoReplies>();
         services.AddScoped<IMessagingChannel, WhatsAppCloudChannel>();
         services.AddHttpClient(WhatsAppCloudChannel.HttpClientName);
+        services.AddScoped<WhatsAppSubscription>();
         services.AddOptions<WhatsAppOptions>().BindConfiguration(WhatsAppOptions.SectionName);
         services.AddJobHandler<SendWhatsAppMessage, SendWhatsAppHandler>(SendWhatsAppHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<WhatsAppInbound, WhatsAppInboundHandler>(WhatsAppInboundHandler.JobType, JobPriority.Interactive);

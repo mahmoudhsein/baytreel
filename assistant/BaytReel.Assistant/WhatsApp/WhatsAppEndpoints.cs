@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace BaytReel.Assistant.WhatsApp;
@@ -39,6 +40,9 @@ public sealed record WhatsAppStatus(
 
 /// <summary>The details from Meta. A token or secret left out keeps the saved one (needed the first time).</summary>
 public sealed record ConnectWhatsAppRequest(string? PhoneNumberId, string? BusinessAccountId, string? AccessToken, string? AppSecret);
+
+/// <summary>Logger category for the webhook.</summary>
+public sealed class WhatsAppLog;
 
 public static class WhatsAppErrorCodes
 {
@@ -96,6 +100,7 @@ public static class WhatsAppEndpoints
         AssistantDbContext assistant,
         CoreDbContext core,
         SecretProtector secrets,
+        WhatsAppSubscription subscription,
         IOptions<WhatsAppOptions> options,
         AuditLog audit,
         TimeProvider time,
@@ -193,6 +198,12 @@ public static class WhatsAppEndpoints
             await transaction.CommitAsync(cancellationToken);
         }
 
+        // Meta sends nothing until the business account is subscribed to the app.
+        if (account.BusinessAccountId is not null)
+        {
+            await subscription.SubscribeAsync(account.BusinessAccountId, secrets.Unprotect(account.AccessTokenProtected), cancellationToken);
+        }
+
         return TypedResults.Ok(await StatusAsync(http, assistant, options.Value, cancellationToken));
     }
 
@@ -251,10 +262,12 @@ public static class WhatsAppEndpoints
         SecretProtector secrets,
         IObjectStorage storage,
         IJobQueue jobs,
+        ILogger<WhatsAppLog> logger,
         CancellationToken cancellationToken)
     {
         if (!await router.EnterAsync(Channel, key, Product.Assistant, cancellationToken))
         {
+            logger.LogWarning("WhatsApp webhook: unknown key or Assistant is off for the agency");
             return Results.NotFound();
         }
 
@@ -280,8 +293,11 @@ public static class WhatsAppEndpoints
         // Meta signs the exact bytes with the app secret; anything else is refused before it is read or stored.
         if (!ValidSignature(http.Request.Headers["X-Hub-Signature-256"].ToString(), body.ToArray(), secrets.Unprotect(account.AppSecretProtected)))
         {
+            logger.LogWarning("WhatsApp webhook: signature did not match; the saved app secret is probably not this Meta app's secret");
             return Results.StatusCode(StatusCodes.Status401Unauthorized);
         }
+
+        logger.LogInformation("WhatsApp webhook: payload received ({Bytes} bytes)", body.Length);
 
         var hash = Convert.ToHexString(SHA256.HashData(body.ToArray())).ToLowerInvariant()[..32];
         var storageKey = StorageKeys.For(account.AgencyId, "assistant", "whatsapp", $"{hash}.json");
