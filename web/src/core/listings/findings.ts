@@ -48,6 +48,11 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
   const field = fieldLabel(finding.field, t, te)
   switch (finding.checkCode) {
     case 'deal_type_price':
+      if (p.reason === 'text_supports_current' || p.reason === 'no_text_evidence') {
+        return t(`findings.checks.reason_${p.reason}`, {
+          deal: te(`listings.values.deal_type.${p.deal}`) ? t(`listings.values.deal_type.${p.deal}`) : (p.deal ?? ''),
+        })
+      }
       return t(
         finding.currentValue === 'rent'
           ? 'findings.checks.deal_type_price_rent'
@@ -95,6 +100,8 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
         type: kindName(p.type ?? ''),
       })
     }
+    case 'price_per_sqm':
+      return t(p.basis === 'text' ? 'findings.checks.price_per_sqm' : 'findings.checks.price_per_sqm_numbers', p)
     case 'price_outlier':
       return t(
         p.direction === 'high'

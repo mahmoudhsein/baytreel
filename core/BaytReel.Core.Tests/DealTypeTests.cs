@@ -52,6 +52,16 @@ public sealed class DealTypeTests
         Assert.Equal(("sale", PricePeriod.Total), (listing.DealType, listing.PricePeriod));
     }
 
+    [Fact]
+    public void TheRealCase_ST142295_DescriptionHeadingSaysRent_SiteTagSaysSale_IsRentAtAMonthlyPrice()
+    {
+        var listing = Read(
+            "ULTRA-PRIME COMMERCIAL LAND/GHAZIR-KFARHBAB, KESEROUAN/REF#ST142295", "USD 7,500", "Sale",
+            "For Rent: $90,000 / year + 1 Month Commission 1,400 sqm with an impressive 50-meter facade directly on Ghazir - Kfarhbab main highway.");
+
+        Assert.Equal(("rent", 7_500L, PricePeriod.Monthly), (listing.DealType, listing.PriceAmount, listing.PricePeriod));
+    }
+
     [Theory]
     [InlineData("Apartment for rent in Hamra", "rent")]
     [InlineData("شقة للايجار في الحمرا", "rent")]

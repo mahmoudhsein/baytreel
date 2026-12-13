@@ -21,7 +21,7 @@ public static partial class RealEstateDealType
     /// <param name="field">The source's own deal-type value after the agency's word map ("sale", "rent"); anything else is ignored.</param>
     public static string? Resolve(string? field, string? title, string? description = null, string? priceText = null, Uri? pageUrl = null)
     {
-        return FromWords(title)
+        return PriceMeaning.Deal(title, description)
             ?? (field is Sale or Rent ? field : null)
             ?? FromPricePeriod(priceText)
             ?? FromUrl(pageUrl)

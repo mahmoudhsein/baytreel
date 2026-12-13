@@ -100,10 +100,10 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
-    public void PricePerSqm_SuggestsTheTotal()
+    public void PricePerSqm_NumbersAlone_OnlyAskAPersonToCheck()
     {
         var finding = Assert.Single(Run(Apartment(price: 2_000, size: 150)), f => f.Code == "price_per_sqm").Draft;
-        Assert.Equal(("price_amount", "300000"), (finding.Field, finding.SuggestedValue));
+        Assert.Equal((FindingKind.Verify, "price_amount", null, "numbers"), (finding.Kind, finding.Field, finding.SuggestedValue, finding.Params["basis"]));
     }
 
     [Fact]

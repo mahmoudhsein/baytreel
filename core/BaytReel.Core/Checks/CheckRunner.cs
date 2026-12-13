@@ -63,8 +63,15 @@ public sealed class CheckRunner(
         {
             foreach (var rule in byVertical[listing.Vertical])
             {
-                foreach (var draft in rule.Check(listing, context))
+                foreach (var proposed in rule.Check(listing, context))
                 {
+                    // The shared evidence step: the vertical reads everything known about the listing first.
+                    var reviewed = verticals.Exists(listing.Vertical) ? verticals.Get(listing.Vertical).Review(listing, rule.Code, proposed) : proposed;
+                    if (reviewed is not { } draft)
+                    {
+                        continue;
+                    }
+
                     var fingerprint = Fingerprint(rule, draft);
                     if (byKey.TryGetValue((listing.Id, fingerprint), out var matches))
                     {

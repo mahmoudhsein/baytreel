@@ -93,6 +93,10 @@ public sealed class TextRuleTests
         };
     }
 
+    /// <summary>What staff would see: the rule's drafts after the shared evidence step.</summary>
+    private static List<FindingDraft> Reviewed(string code, Listing target, params Listing[] others) =>
+        Run(code, target, others).Select(d => Verticals.Get(target.Vertical).Review(target, code, d)).OfType<FindingDraft>().ToList();
+
     private static List<FindingDraft> Run(string code, Listing target, params Listing[] others)
     {
         var all = others.Append(target).ToList();
@@ -135,6 +139,92 @@ public sealed class TextRuleTests
             findings.Select(f => (f.Field, f.CurrentValue, f.SuggestedValue)).ToList());
         Assert.All(findings, f => Assert.Equal(FindingKind.Confirmed, f.Kind));
         Assert.Empty(Run("known_typo", Listing(description: "Dining room, penthouse, appartement meublé.")));
+    }
+
+    private static Listing Land(string? description, string? title = "Ultra-prime commercial land in Ghazir")
+    {
+        var land = Listing(title: title, description: description);
+        land.PriceAmount = 7_500;
+        land.Attributes["size_sqm"] = JsonSerializer.SerializeToElement(1_400);
+        return land;
+    }
+
+    [Theory]
+    [InlineData("Ultra-prime commercial land in Ghazir. Price: $7,500 per sqm.")]
+    [InlineData("Land for sale, 7500$/sqm, negotiable")]
+    [InlineData("Price per meter: 7,500 USD")]
+    [InlineData("السعر 7500 دولار للمتر المربع")]
+    public void PricePerSqm_TheTextSaysPerMetre_IsConfirmedWithTheTotalSuggested(string description)
+    {
+        var finding = Assert.Single(Run("price_per_sqm", Land(description)));
+
+        Assert.Equal((FindingKind.Confirmed, "10500000", "text"), (finding.Kind, finding.SuggestedValue, finding.Params["basis"]));
+        Assert.NotEmpty(finding.Params["quote"]);
+    }
+
+    [Theory]
+    [InlineData("Ultra-prime land. Total price $7,500, a bargain for the area.")]
+    [InlineData("The whole land for $7,500 only.")]
+    [InlineData("السعر الإجمالي 7500 دولار")]
+    public void PricePerSqm_TheTextSaysTotal_RaisesNothing(string description) =>
+        Assert.Empty(Run("price_per_sqm", Land(description)));
+
+    [Fact]
+    public void PricePerSqm_NoWording_OnlyAsksAPersonToCheck_AndAnotherFigurePerMetreProvesNothing()
+    {
+        // The real case: ST142295, $7,500 for 1,400 m² of land.
+        var plain = Assert.Single(Run("price_per_sqm", Land("Ultra-prime commercial land in Ghazir-Kfarhbab, Keserouan.")));
+        Assert.Equal((FindingKind.Verify, null, "numbers"), (plain.Kind, plain.SuggestedValue, plain.Params["basis"]));
+
+        var other = Assert.Single(Run("price_per_sqm", Land("Price $7,500. Similar lands nearby sell at $900 per sqm. Flat access road and a clear sea view from the plot.")));
+        Assert.Equal(FindingKind.Verify, other.Kind);
+    }
+
+    // The real description of ST142295 on Confidence: a rent of $90,000 a year, so the stored $7,500 is the monthly rent.
+    private const string St142295 = "For Rent: $90,000 / year + 1 Month Commission\n\n1,400 sqm with an impressive 50-meter facade directly on Ghazir - Kfarhbab main highway. Connected to 2 roads, ultra-prime location with unbeatable visibility and high traffic.";
+
+    [Theory]
+    [InlineData("sale")]
+    [InlineData("rent")]
+    public void TheEvidenceStep_ST142295_RentPerYear_ExplainsThePrice_SoNoPriceChangeIsProposed(string storedDeal)
+    {
+        var land = Land(St142295, "ULTRA-PRIME COMMERCIAL LAND/GHAZIR-KFARHBAB, KESEROUAN/REF#ST142295");
+        land.DealType = storedDeal;
+
+        // The rules alone would raise it (a small price over a big size)...
+        Assert.Equal(storedDeal == "sale", Run("price_per_sqm", land).Count > 0);
+        // ...but nothing is shown once the listing's own words are read.
+        foreach (var code in new[] { "price_per_sqm", "price_outlier", "deal_type_price", "instalment_price" })
+        {
+            Assert.Empty(Reviewed(code, land));
+        }
+    }
+
+    [Fact]
+    public void TheEvidenceStep_DealTypePrice_OnlyKeepsWhatTheTextBacks()
+    {
+        Listing Flat(string? title, string? description, string deal = "sale", long price = 1_200)
+        {
+            var l = Listing(title: title, description: description);
+            l.DealType = deal;
+            l.PriceAmount = price;
+            return l;
+        }
+
+        // The text says rent: a sale at a rent price is proven, and the suggestion stays.
+        var proven = Assert.Single(Reviewed("deal_type_price", Flat("Apartment in Hamra", "For Rent: furnished, 2 bedrooms.")));
+        Assert.Equal((FindingKind.Confirmed, "rent"), (proven.Kind, proven.SuggestedValue));
+
+        // The text says sale, the number looks like a rent: a person checks, nothing is suggested, and the reason is shown.
+        var mixed = Assert.Single(Reviewed("deal_type_price", Flat("Apartment for sale in Hamra", null)));
+        Assert.Equal((FindingKind.Verify, null, "text_supports_current"), (mixed.Kind, mixed.SuggestedValue, mixed.Params["reason"]));
+
+        // The text says nothing: also only "needs checking".
+        var silent = Assert.Single(Reviewed("deal_type_price", Flat("Apartment in Hamra", null)));
+        Assert.Equal((FindingKind.Verify, null, "no_text_evidence"), (silent.Kind, silent.SuggestedValue, silent.Params["reason"]));
+
+        // A rent at a sale price, with a yearly figure in the text that matches it, is explained.
+        Assert.Empty(Reviewed("deal_type_price", Flat("Office in Badaro", "Rent: $180,000 per year.", "rent", 180_000)));
     }
 
     [Fact]

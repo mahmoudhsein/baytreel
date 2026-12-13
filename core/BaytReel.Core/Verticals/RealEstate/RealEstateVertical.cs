@@ -21,6 +21,9 @@ public sealed class RealEstateVertical : VerticalDefinition
 
     public override string? SizeAttribute => "size_sqm";
 
+    public override Checks.FindingDraft? Review(Listings.Listing listing, string ruleCode, Checks.FindingDraft draft) =>
+        RealEstateEvidence.Review(listing, ruleCode, draft);
+
     public override IReadOnlyList<string> DuplicateMatchAttributes { get; } = ["property_type", "bedrooms", "bathrooms", "floor"];
 
     public override string? KindAttribute => "property_type";
