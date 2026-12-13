@@ -631,8 +631,8 @@ Two kinds of checks, run in this order:
      with the agency's own area when the text names exactly one in that region, else `verify`);
      *starting price* ("starting from", "ابتداءً من": the price is not this unit's, `verify`);
      *English/Arabic mismatch* (bedrooms, size or price differ between the two texts, `verify`);
-     *photo labels* (every photo captioned the same, a filler word such as "GREAT" or a file name;
-     suggests "{title} – photo N", `confirmed`). Part-of-field findings (`params.part`) replace or
+     (no photo-label check: a site's photo `alt` is hidden text visitors never see, so staff are not shown it as
+     a finding). Part-of-field findings (`params.part`) replace or
      remove only the quoted text, and the export says so. Website syncs keep each photo's `alt`
      as its caption (`listing_photos.caption`). *Shared cover photo* v2 also flags a cover whose
      file name is a banner or logo ("OLX SALE", watermark) and suggests the first photo that is

@@ -196,23 +196,6 @@ public sealed class TextRuleTests
     }
 
     [Fact]
-    public void PhotoLabel_FlagsTheSameWordOnEveryPhotoAndSuggestsAFactsLabel()
-    {
-        var photos = Enumerable.Range(1, 4).Select(i => $"https://cdn.example/p/{i}.jpg").ToArray();
-        var finding = Assert.Single(Run("photo_label", Listing(photos: photos, captions: ["GREAT", "GREAT", "great", "GREAT"])));
-        Assert.Equal((FindingKind.Confirmed, "photo_captions", "GREAT"), (finding.Kind, finding.Field, finding.CurrentValue));
-        // No bedroom count or size: a label for photos states only what holds for the whole listing.
-        Assert.Equal("Apartment for sale in Batroun Town – photo 1 … photo 4", finding.SuggestedValue);
-
-        var project = Listing(title: "Under-construction apartments for sale in Batroun", bedrooms: 2, photos: photos, captions: ["GREAT", "GREAT", "GREAT", "GREAT"]);
-        Assert.DoesNotContain("bedroom", Assert.Single(Run("photo_label", project)).SuggestedValue);
-
-        Assert.Single(Run("photo_label", Listing(captions: ["IMG_2041.jpg"])));
-        Assert.Empty(Run("photo_label", Listing(photos: photos, captions: ["Living room", "Kitchen", "Sea view from the balcony", null])));
-        Assert.Empty(Run("photo_label", Listing(photos: photos)));
-    }
-
-    [Fact]
     public void SharedCover_SuggestsTheFirstRealPhotoAndCatchesBannerNames()
     {
         var olx = "https://confidence-cdn.example/OLX SALE-01_639311951539704120.jpg";
@@ -230,7 +213,7 @@ public sealed class TextRuleTests
 
             شقة مشمسة بمساحة 175 متراً مربعاً، 3 غرف نوم.
             """;
-        var codes = new[] { "size_format", "known_typo", "contact_in_text", "details_contradict", "vague_location", "starting_price", "language_mismatch", "photo_label" };
+        var codes = new[] { "size_format", "known_typo", "contact_in_text", "details_contradict", "vague_location", "starting_price", "language_mismatch" };
         Assert.All(codes, code => Assert.Empty(Run(code, Listing(description: clean, condition: "excellent", furnished: "unfurnished"))));
     }
 

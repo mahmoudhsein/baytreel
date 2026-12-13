@@ -166,7 +166,6 @@ const checkIcons: Record<string, IconName> = {
   duplicate_ref: 'copy',
   near_duplicate: 'copy',
   shared_cover_photo: 'image',
-  photo_label: 'image',
   possibly_outdated: 'clock',
   ai_rent_period: 'clock',
   contact_in_text: 'phone',
