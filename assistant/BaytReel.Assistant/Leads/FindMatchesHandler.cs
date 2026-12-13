@@ -82,8 +82,39 @@ public sealed class FindMatchesHandler(
                 ? null
                 : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
             var wants = Merge(earlier, Validate(result.Output));
+            var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
             intent = result.Output.Intent is "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (missing is not null && intent == "search")
+            {
+                // "Cheaper" with no earlier budget (or "bigger" with no earlier bedroom count) can't be turned into a number: ask.
+                lead.SearchState = LeadSearchState.None;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var ask = (missing, arabic) switch
+                    {
+                        ("budget", true) => "أكيد! شو ميزانيتك تقريبًا حتى نعرض عليك خيارات أنسب؟",
+                        ("budget", false) => "Sure! What budget do you have in mind, so we can show you better-fitting options?",
+                        (_, true) => "أكيد! كم غرفة نوم بدّك؟",
+                        _ => "Sure! How many bedrooms would you like?",
+                    };
+                    var text = string.Join("\n", new[] { settings.Greeting, ask, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+                    detailMessages = [autoReplies.AddList(lead, text)];
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
+                {
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
+                }
+
+                return;
+            }
+
             if (intent == "greeting")
             {
                 // A hello with no request: ask what they are looking for, in the agency's own words around it. Nobody is called yet.
@@ -278,6 +309,46 @@ public sealed class FindMatchesHandler(
             lead.DraftError = "unexpected";
             logger.LogError(e, "No reply was drafted for lead {LeadId}: unexpected failure on the last attempt", lead.Id);
         }
+    }
+
+    /// <summary>The share of the earlier budget "cheaper" means: 15% lower.</summary>
+    public const int CheaperPercent = 85;
+
+    /// <summary>
+    /// Turns "cheaper" or "bigger" into numbers from what the lead said earlier: a budget 15% lower (rounded to the nearest
+    /// thousand dollars from 10,000 up), or one more bedroom. Returns what is missing ("budget" or "bedrooms") when the
+    /// earlier request has nothing to adjust; null otherwise.
+    /// </summary>
+    public static string? Adjust(ref LeadWants wants, LeadWants? earlier, string? adjustment)
+    {
+        if (adjustment == "cheaper")
+        {
+            if (wants.MaxPrice is not { } budget)
+            {
+                return "budget";
+            }
+
+            // A number given in this message wins; only an unchanged earlier budget is lowered.
+            if (earlier?.MaxPrice == budget)
+            {
+                var lower = budget * CheaperPercent / 100;
+                wants = wants with { MaxPrice = lower >= 10_000 ? (lower + 500) / 1000 * 1000 : lower };
+            }
+        }
+        else if (adjustment == "bigger")
+        {
+            if (wants.Bedrooms is not { } rooms)
+            {
+                return "bedrooms";
+            }
+
+            if (earlier?.Bedrooms == rooms)
+            {
+                wants = wants with { Bedrooms = rooms + 1 };
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The listing the lead means, only among those already shown to them: by REF, by place in the list, or the only one shown.</summary>
