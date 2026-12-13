@@ -157,7 +157,7 @@ public sealed class OverviewTests(ApiFixture fixture)
         var csv = System.Text.Encoding.UTF8.GetString(ExportCsv.Write(
         [
             new ExportRow("CD1", null, "description", "175 sqm", "175 m²", "size_format", ProposalStatus.Approved, null, null, DateTimeOffset.UnixEpoch, Part: true),
-            new ExportRow("CD1", null, "description", "Price: $260,000 + 2.5% Commission", "", "contact_in_text", ProposalStatus.Approved, null, null, DateTimeOffset.UnixEpoch, Part: true),
+            new ExportRow("CD1", null, "description", "Call us on 81000760", "", "ai_typo", ProposalStatus.Approved, null, null, DateTimeOffset.UnixEpoch, Part: true),
         ], "en"));
         Assert.Contains("Approved: replace this text in the field", csv);
         Assert.Contains("Approved: remove this text from the field", csv);

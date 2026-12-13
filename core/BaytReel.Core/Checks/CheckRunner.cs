@@ -47,9 +47,7 @@ public sealed class CheckRunner(
             .ToListAsync(cancellationToken);
         var sources = await db.ListingSources.AsNoTracking().ToListAsync(cancellationToken);
         var outdatedAfter = await db.AgencyProfiles.AsNoTracking().Select(p => (int?)p.OutdatedAfterMonths).SingleOrDefaultAsync(cancellationToken);
-        var profilePhones = await db.AgencyProfiles.AsNoTracking().Select(p => new { p.OfficePhones, p.WhatsAppNumber }).SingleOrDefaultAsync(cancellationToken);
-        var context = BuildContext(listings, verticals, options.Value, now, sources, outdatedAfter ?? Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths,
-            PhoneKeys(profilePhones?.OfficePhones.Append(profilePhones.WhatsAppNumber)));
+        var context = BuildContext(listings, verticals, options.Value, now, sources, outdatedAfter ?? Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths);
         var byVertical = rules.ToLookup(r => r.Vertical);
 
         // Rule findings that block re-raising: open ones are kept or resolved, closed-by-a-person ones are skipped.
@@ -126,21 +124,10 @@ public sealed class CheckRunner(
         return new CheckRunResult(listings.Count, raised, kept, resolved);
     }
 
-    /// <summary>Phone numbers as their last 8 digits, so "+961 3 123 456" and "03 123 456" are the same number.</summary>
-    internal static HashSet<string> PhoneKeys(IEnumerable<string?>? phones) =>
-        (phones ?? []).Select(PhoneKey).OfType<string>().ToHashSet(StringComparer.Ordinal);
-
-    internal static string? PhoneKey(string? phone)
-    {
-        var digits = new string((phone ?? "").Where(char.IsAsciiDigit).ToArray());
-        return digits.Length >= 7 ? digits[^Math.Min(8, digits.Length)..] : null;
-    }
-
     /// <summary>Agency-wide statistics from the active listings.</summary>
     internal static CheckContext BuildContext(
         IReadOnlyList<Listing> listings, VerticalRegistry verticals, CheckOptions options, DateTimeOffset now,
-        IReadOnlyList<ListingSource>? sources = null, int outdatedAfterMonths = Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths,
-        IReadOnlySet<string>? agencyPhones = null)
+        IReadOnlyList<ListingSource>? sources = null, int outdatedAfterMonths = Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths)
     {
         var active = listings.Where(l => l.Status == ListingStatus.Active).ToList();
         var perSize = new Dictionary<string, List<double>>();
@@ -182,7 +169,6 @@ public sealed class CheckRunner(
             FieldsInUse = Checks.FieldsInUse.Of(listings, sources),
             Active = active,
             OutdatedAfterMonths = outdatedAfterMonths,
-            AgencyPhones = agencyPhones ?? new HashSet<string>(),
         };
 
         static void Add(Dictionary<string, List<double>> groups, string key, double value)

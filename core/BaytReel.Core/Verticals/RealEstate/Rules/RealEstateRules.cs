@@ -620,7 +620,7 @@ public static class RealEstateRules
         new DealTypePriceRule(), new PricePerSqmRule(), new InstalmentPriceRule(), new PriceOutlierRule(), new MissingFieldsRule(),
         new TitleFormatRule(), new RefMismatchRule(), new DuplicateRefRule(), new SharedCoverPhotoRule(), new PossiblyOutdatedRule(),
         new NearDuplicateRule(Re.Vertical),
-        new SizeFormatRule(), new KnownTypoRule(), new ContactInTextRule(), new DetailsContradictRule(), new VagueLocationRule(),
+        new SizeFormatRule(), new KnownTypoRule(), new DetailsContradictRule(), new VagueLocationRule(),
         new StartingPriceRule(), new LanguageMismatchRule(),
         new AreaVsTextRule(), new CountsVsTextRule(), new LocationVsTitleRule(), new TypeVsTitleRule(), new PriceVsTextRule(), new DetailsOnlyInTextRule(),
     ];

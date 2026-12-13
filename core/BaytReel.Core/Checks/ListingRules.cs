@@ -110,12 +110,6 @@ public sealed class CheckContext
     /// <summary>The agency's active listings, for rules that look at its habits as a whole.</summary>
     public IReadOnlyList<Listing> Active { get; init; } = [];
 
-    /// <summary>
-    /// The agency's own contact numbers (office phones and WhatsApp from its profile) as the last 8 digits: a number
-    /// the agency prints in its own listings is not a problem to flag.
-    /// </summary>
-    public IReadOnlySet<string> AgencyPhones { get; init; } = new HashSet<string>();
-
     /// <summary>Whether a check may ask for this field to be filled in.</summary>
     public bool Carries(string field) => Checks.FieldsInUse.Covers(FieldsInUse, field);
 

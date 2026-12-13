@@ -102,8 +102,6 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
           : 'findings.checks.price_outlier_low',
         p,
       )
-    case 'contact_in_text':
-      return t('findings.checks.contact_in_text_phone')
     case 'details_contradict': {
       const name = (finding.field ?? '').replace(/^attributes\./, '')
       const value = finding.currentValue ?? ''
@@ -160,7 +158,6 @@ const checkIcons: Record<string, IconName> = {
   shared_cover_photo: 'image',
   possibly_outdated: 'clock',
   ai_rent_period: 'clock',
-  contact_in_text: 'phone',
   size_format: 'ruler',
   area_vs_text: 'ruler',
   vague_location: 'pin',

@@ -93,12 +93,10 @@ public sealed class TextRuleTests
         };
     }
 
-    private static List<FindingDraft> Run(string code, Listing target, params Listing[] others) => Run(code, target, null, others);
-
-    private static List<FindingDraft> Run(string code, Listing target, string[]? agencyPhones, params Listing[] others)
+    private static List<FindingDraft> Run(string code, Listing target, params Listing[] others)
     {
         var all = others.Append(target).ToList();
-        var context = CheckRunner.BuildContext(all, Verticals, new CheckOptions(), Now, agencyPhones: CheckRunner.PhoneKeys(agencyPhones));
+        var context = CheckRunner.BuildContext(all, Verticals, new CheckOptions(), Now);
         return RealEstateRules.All.Single(r => r.Code == code).Check(target, context).ToList();
     }
 
@@ -137,66 +135,6 @@ public sealed class TextRuleTests
             findings.Select(f => (f.Field, f.CurrentValue, f.SuggestedValue)).ToList());
         Assert.All(findings, f => Assert.Equal(FindingKind.Confirmed, f.Kind));
         Assert.Empty(Run("known_typo", Listing(description: "Dining room, penthouse, appartement meublé.")));
-    }
-
-    // One block with dashes for list items, like a site that drops the line breaks (HW143725 on Confidence).
-    private const string OneBlock = "Don't miss this rare opportunity to own a spacious 460 sqm apartment in Fatqa at the unbeatable new price of $510,000! "
-        + "This high-end 460 sqm apartment is located in a super-prime location, and in a very luxurious building! It consists of: "
-        + "- 3 master bedrooms - 5 bathrooms - 1 huge kitchen - 2 salons - 1 living room - 1 dining room More features: - 120 sqm garden "
-        + "- 65 sqm terrace - 40 sqm closed terrace - view - Fully Decorated - High-end furnishing and finishing - 2 Underground parking "
-        + "+ visitors parking - A place for 2 pergolas - Pond - Commission 2% payable by the buyer. For more information call 71 234 567.";
-
-    [Fact]
-    public void ContactInText_FlagsOnlyOtherPhoneNumbers_NeverCommission()
-    {
-        var finding = Assert.Single(Run("contact_in_text", Listing(description: Batroun)));
-        Assert.Equal(FindingKind.Confirmed, finding.Kind);
-        Assert.Equal("", finding.SuggestedValue);
-        Assert.Equal("phone", finding.Params["what"]);
-        Assert.Equal("2", finding.Params["lines"]);
-        Assert.DoesNotContain("81000760", finding.CurrentValue);
-        Assert.Contains("81••••60", finding.CurrentValue);
-        Assert.DoesNotContain("Commission", finding.CurrentValue, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(Run("contact_in_text", Listing(description: "Price $350,000. 3 bedrooms, 81 m² terrace.")));
-        Assert.Empty(Run("contact_in_text", Listing(description: "Beautiful apartment with a large terrace and a sea view, close to the souks. Commission 2.5% paid by the buyer.")));
-    }
-
-    [Fact]
-    public void ContactInText_CutsOutOnlyTheSentenceWithTheNumber_NotTheWholeDescription()
-    {
-        var finding = Assert.Single(Run("contact_in_text", Listing(description: OneBlock)));
-
-        Assert.Equal((FindingKind.Confirmed, ""), (finding.Kind, finding.SuggestedValue));
-        Assert.Equal("For more information call 71••••67.", finding.CurrentValue);
-        Assert.DoesNotContain("master bedrooms", finding.CurrentValue);
-    }
-
-    [Fact]
-    public void ContactInText_LeavesTheAgencysOwnNumbersAlone()
-    {
-        var text = "Spacious flat in Fatqa with a garden and a large terrace, ready to move in. For more information call 71 234 567.";
-
-        // Its profile's phone, written in any form.
-        Assert.Empty(Run("contact_in_text", Listing(description: text), ["+961 71 234 567"], []));
-        Assert.Single(Run("contact_in_text", Listing(description: text), ["+961 3 999 888"], []));
-
-        // A number the agency prints in three of its listings is its own line, even before the profile has it.
-        var others = Enumerable.Range(1, 2).Select(i => Listing(description: $"Flat number {i} with a nice view of the sea and the mountain. Call 71234567.")).ToArray();
-        Assert.Empty(Run("contact_in_text", Listing(description: text), others));
-        Assert.Single(Run("contact_in_text", Listing(description: text), others[..1]));
-    }
-
-    [Fact]
-    public void ContactInText_NeverProposesAnEmptyDescription_OrABigBlock()
-    {
-        // Nothing but the number: removing it would leave no description.
-        var onlyPhone = Assert.Single(Run("contact_in_text", Listing(description: "Call 71 234 567")));
-        Assert.Equal((FindingKind.Verify, null), (onlyPhone.Kind, onlyPhone.SuggestedValue));
-
-        // One long run of text with the number inside: a person looks, nothing is suggested.
-        var block = string.Join(" ", Enumerable.Repeat("Bright spacious apartment with a view of the sea and the mountains", 6)) + " call 71 234 567 anytime";
-        var finding = Assert.Single(Run("contact_in_text", Listing(description: block)));
-        Assert.Equal((FindingKind.Verify, null), (finding.Kind, finding.SuggestedValue));
     }
 
     [Fact]
@@ -261,7 +199,7 @@ public sealed class TextRuleTests
 
             شقة مشمسة بمساحة 175 متراً مربعاً، 3 غرف نوم.
             """;
-        var codes = new[] { "size_format", "known_typo", "contact_in_text", "details_contradict", "vague_location", "starting_price", "language_mismatch" };
+        var codes = new[] { "size_format", "known_typo", "details_contradict", "vague_location", "starting_price", "language_mismatch" };
         Assert.All(codes, code => Assert.Empty(Run(code, Listing(description: clean, condition: "excellent", furnished: "unfurnished"))));
     }
 

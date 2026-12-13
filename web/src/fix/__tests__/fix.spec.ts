@@ -1229,14 +1229,14 @@ describe('Fix review', () => {
     const contact = {
       ...titleFinding,
       id: 'c1',
-      checkCode: 'contact_in_text',
+      checkCode: 'known_typo',
       field: 'description',
-      currentValue: 'Call 81••••60',
-      suggestedValue: '',
-      params: { part: 'true', what: 'phone', lines: '1' },
+      currentValue: 'paint house',
+      suggestedValue: 'penthouse',
+      params: { part: 'true', quote: 'paint house' },
     }
     answers[
-      'GET /api/findings?status=open&code=contact_in_text&kind=confirmed&page=1&pageSize=100'
+      'GET /api/findings?status=open&code=known_typo&kind=confirmed&page=1&pageSize=100'
     ] = () =>
       json(200, {
         items: [contact, { ...contact, id: 'c2', listingId: 'l2', listingRef: 'RH2' }],
@@ -1247,18 +1247,18 @@ describe('Fix review', () => {
     answers['GET /api/listings/l1'] = () => json(200, listing)
     answers['GET /api/listings/l2'] = () => json(200, { ...listing, id: 'l2', ref: 'RH2' })
     answers['POST /api/fix/findings/c1/decision'] = () =>
-      json(200, { ...proposal('c1', 'approved', ''), field: 'description' })
+      json(200, { ...proposal('c1', 'approved', 'penthouse'), field: 'description' })
 
     const { wrapper } = await mountView(
       FixGroupView,
-      '/fix/review/issues/confirmed/contact_in_text',
+      '/fix/review/issues/confirmed/known_typo',
     )
 
     expect(wrapper.find('[data-test=position]').text()).toBe('Review listing 1 of 2')
     const card = wrapper.find('[data-test=finding-c1]')
-    expect(card.text()).toContain('phone number')
+    expect(card.text()).toContain('Spelling mistake')
     expect(card.text()).toContain('In Description')
-    expect(card.text()).toContain('Remove this text')
+    expect(card.text()).toContain('penthouse')
     expect(wrapper.find('[data-test=listing]').text()).toContain('Mar Mikhael')
 
     await card.find('[data-test=approve]').trigger('click')
