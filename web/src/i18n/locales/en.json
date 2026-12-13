@@ -987,7 +987,7 @@
       "vague_location": "“Other in …” instead of the real area.",
       "starting_price": "The text gives a starting price, but the price reads as this unit's.",
       "language_mismatch": "The English and Arabic texts give different numbers.",
-      "photo_label": "Labels like “GREAT” on every photo. Search engines and screen readers read them.",
+      "photo_label": "The site gives every photo a hidden label (alt text) such as “GREAT”. Visitors don’t see it; search engines and screen readers read it.",
       "area_vs_text": "The size field and the area the text states are not the same.",
       "counts_vs_text": "Bedrooms or bathrooms in the text differ from the fields.",
       "location_vs_title": "The area named in the title is not the location field.",

@@ -201,7 +201,11 @@ public sealed class TextRuleTests
         var photos = Enumerable.Range(1, 4).Select(i => $"https://cdn.example/p/{i}.jpg").ToArray();
         var finding = Assert.Single(Run("photo_label", Listing(photos: photos, captions: ["GREAT", "GREAT", "great", "GREAT"])));
         Assert.Equal((FindingKind.Confirmed, "photo_captions", "GREAT"), (finding.Kind, finding.Field, finding.CurrentValue));
-        Assert.Equal("3-bedroom apartment for sale in Batroun Town – photo 1 … photo 4", finding.SuggestedValue);
+        // No bedroom count or size: a label for photos states only what holds for the whole listing.
+        Assert.Equal("Apartment for sale in Batroun Town – photo 1 … photo 4", finding.SuggestedValue);
+
+        var project = Listing(title: "Under-construction apartments for sale in Batroun", bedrooms: 2, photos: photos, captions: ["GREAT", "GREAT", "GREAT", "GREAT"]);
+        Assert.DoesNotContain("bedroom", Assert.Single(Run("photo_label", project)).SuggestedValue);
 
         Assert.Single(Run("photo_label", Listing(captions: ["IMG_2041.jpg"])));
         Assert.Empty(Run("photo_label", Listing(photos: photos, captions: ["Living room", "Kitchen", "Sea view from the balcony", null])));

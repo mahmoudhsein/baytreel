@@ -415,7 +415,7 @@ public sealed partial class TitleFormatRule : IListingRule
     /// title then uses the category as written, and "for sale"/"for rent" only when the listing's own
     /// title says one and not the other. Null when not even the kind of property is known.
     /// </summary>
-    internal static string? SuggestTitle(Listing l)
+    internal static string? SuggestTitle(Listing l, bool includeCounts = true)
     {
         var type = Re.PropertyType(l);
         var kind = type ?? (string.IsNullOrWhiteSpace(l.Category) ? null : l.Category.Trim().ToLowerInvariant());
@@ -427,7 +427,7 @@ public sealed partial class TitleFormatRule : IListingRule
         var dealType = l.DealType ?? TitleDealType(l.Title);
         var bedrooms = Re.Int(l, "bedrooms");
         var size = Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
-        var head = bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {kind}" : kind;
+        var head = includeCounts && bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {kind}" : kind;
         var text = $"{char.ToUpperInvariant(head[0])}{head[1..]}";
         if (dealType is not null)
         {
@@ -440,7 +440,7 @@ public sealed partial class TitleFormatRule : IListingRule
             text += $" in {area}";
         }
 
-        return size is { } s ? $"{text}, {s.ToString(CultureInfo.InvariantCulture)} m²" : text;
+        return includeCounts && size is { } s ? $"{text}, {s.ToString(CultureInfo.InvariantCulture)} m²" : text;
     }
 
     private static string? TitleDealType(string? title) => title is null

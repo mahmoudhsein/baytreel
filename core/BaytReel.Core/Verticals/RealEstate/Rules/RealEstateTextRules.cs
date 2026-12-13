@@ -517,7 +517,7 @@ public sealed partial class LanguageMismatchRule : IListingRule
 }
 
 /// <summary>
-/// Photo labels (alt text) that say nothing about the photo: one word on every photo ("GREAT"), a filler word, or a
+/// Photo labels (the images' alt text, which the page never shows) that say nothing about the photo: one word on every photo ("GREAT"), a filler word, or a
 /// file name. Search engines and screen readers read them. The suggestion is a label built from the listing's
 /// facts and the photo's number; describing each room needs the AI (later, with photo checks).
 /// </summary>
@@ -525,7 +525,7 @@ public sealed partial class PhotoLabelRule : IListingRule
 {
     public string Code => "photo_label";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
@@ -553,7 +553,9 @@ public sealed partial class PhotoLabelRule : IListingRule
         }
 
         var shown = repeated ? common.Key : poor[0];
-        var label = TitleFormatRule.SuggestTitle(l) is { } suggested ? suggested.Split(", ")[0] : l.Category ?? "Property";
+        // Kind, deal and area only: a bedroom count or size would be a claim about every photo, and a project that
+        // sells several units ("Under-construction apartments") has no single count.
+        var label = TitleFormatRule.SuggestTitle(l, includeCounts: false) ?? l.Category ?? "Property";
         var count = l.Photos.Count;
         yield return new FindingDraft(FindingKind.Confirmed, FindingSeverity.Polish)
         {
