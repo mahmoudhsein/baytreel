@@ -50,14 +50,10 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             return null;
         }
 
-        // Told once is enough: while the team is already on it, a later message gets the notice again only after 30 minutes.
+        // The notice is said once: a lead already handed over is not told again, and everything else keeps being answered.
         if (alreadyHandedOff)
         {
-            var since = time.GetUtcNow() - TimeSpan.FromMinutes(30);
-            if (await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Automated && m.CreatedAt > since, cancellationToken))
-            {
-                return null;
-            }
+            return null;
         }
 
         var settings = await SettingsStore.GetAsync(assistant, cancellationToken);

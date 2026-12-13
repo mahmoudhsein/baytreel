@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Settings;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;

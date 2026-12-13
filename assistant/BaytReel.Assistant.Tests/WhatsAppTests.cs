@@ -582,6 +582,24 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task AfterAVisitHandOver_NormalQuestionsStillGetAnswers_AndTheNoticeIsNotRepeated()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await AskAsync(agency, phoneId, "wamid.m1", "96103555886", "can I visit tomorrow?", Understood("visit"), "ok");
+
+        // A normal question afterwards is answered.
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.m2", "96103555886", "apartment in Hamra", Understood("search", area: "Hamra"), "Nothing in Hamra yet.");
+        Assert.Equal(("visit", 2), (lead.HandOffReason, messages.Count(m => m.Side == MessageSide.Team)));
+
+        // Asking for a visit again says nothing more: the team has it.
+        var (_, again) = await AskAsync(agency, phoneId, "wamid.m3", "96103555886", "so can we visit?", Understood("visit"), "ok");
+        Assert.Equal(2, again.Count(m => m.Side == MessageSide.Team));
+    }
+
+    [Fact]
     public async Task TheHandOffNotice_FollowsTheLeadsLanguage_EvenWhenWrittenInArabizi()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
