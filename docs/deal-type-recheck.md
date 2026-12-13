@@ -26,5 +26,4 @@ covers the ones whose price disagrees.
 
 Press **Sync now** again for the agency's website source. The sync re-reads every listing and `ListingStore`
 updates a changed deal type (and price period) as a new version in the listing's history, so every change is visible.
-A listing whose finding was already approved or rejected by staff keeps that decision. Nothing is edited in bulk
-outside the sync, and nothing is removed.
+Nothing is edited in bulk outside the sync, and nothing is removed.
