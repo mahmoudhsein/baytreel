@@ -430,7 +430,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         // Later messages get nothing, and the lead can bring the messages back with START.
         await ReceiveAsync(agency, Payload(phoneId, "wamid.h2", "96103555881", "hello"));
-        Assert.Single((await ReadLeadAsync(agency, Normalized("96103555881"))).Messages.Where(m => m.Side == MessageSide.Team));
+        Assert.Single((await ReadLeadAsync(agency, Normalized("96103555881"))).Messages, m => m.Side == MessageSide.Team);
     }
 
     [Fact]
