@@ -391,7 +391,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var (after, all) = await ReadLeadAsync(agency, "+9613555777");
         Assert.False(after.HandedOff);
-        Assert.Contains("buying or renting", all.Single(m => m.Side == MessageSide.Team).Text);
+        Assert.Contains("buy or rent", all.Single(m => m.Side == MessageSide.Team).Text);
     }
 
     private async Task<(Lead Lead, List<LeadMessage> Messages)> AskAsync(TestAgency agency, string phoneId, string wamid, string from, string text, object understood, string? draft = null)
@@ -805,7 +805,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ReceiveAsync(agency, Payload(phoneId, "wamid.g3", "96103555777", "anyone there?"));
         var (after, all) = await ReadLeadAsync(agency, "+9613555777");
         Assert.Equal((LeadStatus.Waiting, LeadSearchState.Done), (after.Status, after.SearchState));
-        Assert.Equal(1, all.Count(m => m.Side == MessageSide.Team));
+        Assert.Equal(0, all.Count(m => m.Side == MessageSide.Team));
     }
 
     [Fact]
