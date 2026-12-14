@@ -428,7 +428,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.d1", "96103555701", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
-            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 }, "Here is what we have.");
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
         Assert.NotNull(first.Lead.WantsJson);
         await CloseAsync(agency, first.Lead.Id);
 
@@ -479,7 +479,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.l1", "96103555703", "apartment to buy in Achrafieh",
-            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null }, "Here is what we have.");
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null });
         Assert.NotNull(first.Lead.WantsJson);
 
         await InScopeAsync(agency.Id, async sp =>
@@ -510,11 +510,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.s1", "96103555704", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
-            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 }, "Here is what we have.");
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
         Assert.NotNull(first.Lead.WantsJson);
 
         var second = await AskAsync(agency, phoneId, "wamid.s2", "96103555704", "actually I want to rent",
-            new { intent = "search", language = "english", dealType = "rent", category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }, "Here is what we have.");
+            new { intent = "search", language = "english", dealType = "rent", category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
 
         var wants = JsonSerializer.Deserialize<LeadWants>(second.Lead.WantsJson!, JsonDefaults.Options);
         Assert.Equal(new LeadWants("rent", null, null, null, null), wants);
@@ -816,7 +816,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await AskAsync(agency, phoneId, "wamid.m1", "96103555886", "can I visit tomorrow?", Understood("visit"), "ok");
 
         // A normal question afterwards is answered.
-        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.m2", "96103555886", "apartment in Hamra", Understood("search", area: "Hamra"), "Nothing in Hamra yet.");
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.m2", "96103555886", "apartment in Hamra", Understood("search", area: "Hamra"));
         Assert.Equal(("visit", 2), (lead.HandOffReason, messages.Count(m => m.Side == MessageSide.Team)));
 
         // Asking for a visit again says nothing more: the team has it.
@@ -845,9 +845,9 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
-        await AskAsync(agency, phoneId, "wamid.l1", "96103555885", "house for rent in Kfarmelki", Understood("search", area: "Kfarmelki"), "Nothing there yet.");
+        await AskAsync(agency, phoneId, "wamid.l1", "96103555885", "house for rent in Kfarmelki", Understood("search", area: "Kfarmelki"));
 
-        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.l2", "96103555885", "tayeb bisayda?", Understood("chat", "arabic"), "Still looking.");
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.l2", "96103555885", "tayeb bisayda?", Understood("chat", "arabic"));
 
         Assert.False(lead.HandedOff);
         Assert.Equal(2, messages.Count(m => m.Side == MessageSide.Team));
@@ -888,6 +888,53 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (_, again) = await AskAsync(agency, phoneId, "wamid.c3", "96103555706", "ok thanks again",
             new { intent = "chat", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
         Assert.Equal(1, again.Count(m => m.Text == AutoReplies.ClosingEn));
+    }
+
+    private static object Wants(string intent, string? deal = null, string? category = null, string? area = null, long? price = null, int? bedrooms = null, string language = "english") =>
+        new { intent, language, dealType = deal, category, area, maxPrice = price, bedrooms };
+
+    [Fact]
+    public async Task WithOnlyPartOfTheDetailsAndNothingFound_TheAssistantAsksForTheRest_WithoutEchoingOrPromisingACheck()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (_, messages) = await AskAsync(agency, phoneId, "wamid.n1", "96103555707", "I want a house in saida", Wants("search", category: "House", area: "Saida"));
+
+        var reply = messages.Last(m => m.Side == MessageSide.Team).Text;
+        Assert.Contains("buy or rent", reply);
+        Assert.Contains("bedrooms", reply);
+        Assert.Contains("budget", reply);
+        Assert.DoesNotContain("team will check", reply);
+        Assert.DoesNotContain("Saida", reply);
+        Assert.DoesNotContain("house", reply, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task WithEverythingKnownAndNothingFound_TheAssistantSaysTheTeamWillCheck_OnlyThen()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (_, messages) = await AskAsync(agency, phoneId, "wamid.n2", "96103555708", "house for rent in saida, 3 bedrooms, 1000",
+            Wants("search", "rent", "House", "Saida", 1000, 3));
+
+        Assert.Contains(messages, m => m.Side == MessageSide.Team && m.Text.EndsWith(NoResultReplies.TeamWillCheckEn));
+    }
+
+    [Fact]
+    public void TheQuestionsForMissingDetails_AreFixedText_InTheLeadsLanguage()
+    {
+        Assert.Equal(["deal", "bedrooms", "budget"], NoResultReplies.Missing(new LeadWants(null, "House", "Saida", null, null)));
+        Assert.Equal(["deal", "category", "area", "budget"], NoResultReplies.Missing(new LeadWants(null, null, null, null, 2)));
+        Assert.DoesNotContain("bedrooms", NoResultReplies.Missing(new LeadWants("sale", "Land", "Saida", null, null)));
+        Assert.Equal("How many bedrooms would you like?", NoResultReplies.Ask(["bedrooms"], false));
+        Assert.Equal("كم غرفة نوم بدك؟", NoResultReplies.Ask(["bedrooms"], true));
+        Assert.Equal("Could you tell me whether you want to buy or rent, the number of bedrooms and your budget?", NoResultReplies.Ask(["deal", "bedrooms", "budget"], false));
     }
 
     [Fact]

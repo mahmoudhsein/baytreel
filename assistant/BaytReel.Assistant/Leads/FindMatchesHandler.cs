@@ -298,7 +298,22 @@ public sealed class FindMatchesHandler(
             lead.SearchError = null;
             // On WhatsApp the listings follow as cards, so the drafted text is only the lead-in.
             var asCards = found.Count > 0 && lead.AutoReplyPending && AutoReplies.MayAnswer(lead);
-            await DraftReplyAsync(lead, message.Text, wants, found, note, asCards, settings, context, cancellationToken);
+            if (found.Count == 0 && intent == "search")
+            {
+                // Nothing fits, even loosened. Fixed wording, never the model: ask for what the lead hasn't said yet (without
+                // repeating what they did say); only when there is nothing left to ask, say the team will check.
+                var arabicReply = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var missingFields = NoResultReplies.Missing(wants);
+                var text = missingFields.Count > 0
+                    ? NoResultReplies.Ask(missingFields, arabicReply)
+                    : arabicReply ? NoResultReplies.TeamWillCheckAr : NoResultReplies.TeamWillCheckEn;
+                lead.DraftError = null;
+                lead.DraftText = await WrapAsync(lead, text, settings, cancellationToken);
+            }
+            else
+            {
+                await DraftReplyAsync(lead, message.Text, wants, found, note, asCards, settings, context, cancellationToken);
+            }
             lead.OwnerUserId ??= await router.OwnerForAsync(wants, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
             succeeded = true;
         }
