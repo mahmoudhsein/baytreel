@@ -45,6 +45,8 @@ export interface LeadMessage {
   sendError?: string | null
   /** The lead's voice note, shown as the words it was turned into. */
   transcribed?: boolean
+  /** The first message of a new session with the same lead: shown after a divider. */
+  newSession?: boolean
 }
 
 export type SearchState = 'none' | 'searching' | 'done' | 'failed'

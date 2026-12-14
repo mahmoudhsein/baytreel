@@ -216,6 +216,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("button_url");
 
+                    b.Property<bool>("NewSession")
+                        .HasColumnType("boolean")
+                        .HasColumnName("new_session");
+
                     b.Property<bool>("Transcribed")
                         .HasColumnType("boolean")
                         .HasColumnName("transcribed");

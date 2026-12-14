@@ -107,7 +107,7 @@ public sealed class FindMatchesHandler(
             understoodLanguage = result.Output.Language;
             var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
-            intent = result.Output.Intent is "chat" or "optout" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            intent = result.Output.Intent is "chat" or "optout" or "identity" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
             if (intent == "chat" && earlier is not null && lead.SearchState != LeadSearchState.Failed
                 && await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken))
             {
@@ -159,6 +159,16 @@ public sealed class FindMatchesHandler(
                 }
 
                 return;
+            }
+
+            if (message.NewSession && intent is ("search" or "identity") && lead.AutoReplyPending && AutoReplies.MayAnswer(lead)
+                && !await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team && m.CreatedAt > message.CreatedAt, cancellationToken))
+            {
+                // A new start with a lead we know: the first thing they get says so, before the usual questions or list.
+                var arabicStart = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var welcome = autoReplies.AddList(lead, arabicStart ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn);
+                await assistant.SaveChangesAsync(cancellationToken);
+                await autoReplies.EnqueueSendAsync(welcome, cancellationToken);
             }
 
             if (unsureArea is not null && intent == "search")
@@ -223,11 +233,46 @@ public sealed class FindMatchesHandler(
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
                     var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var fresh = message.NewSession;
                     var ask = arabic
                         ? "أهلًا وسهلًا! شو نوع العقار يلي بتدور عليه؟ بدّك تشتري أو تستأجر، بأي منطقة، وكم غرفة نوم وميزانيتك؟"
                         : "Welcome! What kind of property are you looking for? Are you buying or renting, in which area, how many bedrooms and what budget?";
+                    if (fresh)
+                    {
+                        // A new session with a lead we have talked to before: say so, instead of the plain welcome.
+                        ask = (arabic ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn) + " " + ask[(ask.IndexOf(arabic ? "! " : "! ", StringComparison.Ordinal) + 2)..];
+                    }
+
+                    // "Hi, kifak": answer in kind once (only before the Assistant has said anything), then the usual questions.
+                    if (SmallTalk.HowAreYou(message.Text) && !await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team, cancellationToken))
+                    {
+                        ask = SmallTalk.Reply(message.Text, arabic) + " " + ask;
+                    }
+
                     var text = await WrapAsync(lead, ask, settings, cancellationToken);
                     detailMessages = [autoReplies.AddList(lead, text)];
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
+                {
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
+                }
+
+                return;
+            }
+
+            if (intent == "identity")
+            {
+                // "Am I talking to a person or a bot?": an honest answer, and the conversation carries on.
+                lead.SearchState = LeadSearchState.None;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    detailMessages = [autoReplies.AddList(lead, arabic ? SmallTalk.IdentityAr : SmallTalk.IdentityEn)];
                 }
 
                 lead.AutoReplyPending = false;

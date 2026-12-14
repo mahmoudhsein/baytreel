@@ -137,6 +137,7 @@ public sealed class WhatsAppInboundHandler(
         }
 
         var now = time.GetUtcNow().AddTicks(index);
+        var newSession = false;
         var lead = await assistant.Leads.Where(l => l.Phone == phone && l.Channel == LeadChannel.Whatsapp)
             .OrderByDescending(l => l.CreatedAt).FirstOrDefaultAsync(cancellationToken);
         var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
@@ -146,6 +147,7 @@ public sealed class WhatsAppInboundHandler(
             // gets a new lead with a clean search. The old lead and its history stay as they were, for staff. Only the
             // lead's opt-out carries over: a person who asked us to stop is not messaged again because a lead was closed.
             var previous = lead;
+            newSession = previous is not null;
             lead = new Lead
             {
                 Id = Guid.CreateVersion7(now),
@@ -166,6 +168,7 @@ public sealed class WhatsAppInboundHandler(
         {
             // A long silence on a lead that is still open: it is the same lead for staff (owner, notes, any hand-over stay),
             // but what the lead asked for before no longer counts. The next message starts a fresh search.
+            newSession = true;
             lead.WantsJson = null;
             lead.DraftText = null;
             lead.DraftError = null;
@@ -182,6 +185,7 @@ public sealed class WhatsAppInboundHandler(
             Side = MessageSide.Lead,
             Text = string.IsNullOrEmpty(text) ? (voiceFailed ? "[voice note could not be transcribed]" : "[unsupported message]") : Truncate(text),
             Transcribed = transcribed,
+            NewSession = newSession,
             ExternalId = id,
             CreatedAt = now,
         };

@@ -170,6 +170,9 @@ public class LeadMessage : ITenantOwned
     /// <summary>BaytReel wrote and sent it without a person (the automatic list or hand-off notice).</summary>
     public bool Automated { get; set; }
 
+    /// <summary>The first message of a new session with the same lead (after a closed deal or a long silence): staff see a divider before it.</summary>
+    public bool NewSession { get; set; }
+
     /// <summary>The lead's voice note, turned into this text (the audio is never kept).</summary>
     public bool Transcribed { get; set; }
 

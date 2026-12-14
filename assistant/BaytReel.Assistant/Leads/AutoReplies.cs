@@ -23,6 +23,10 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
     public const string DefaultClosedAr = "شكرًا لك! مكتبنا مغلق حاليًا. سيتواصل معك أحد أفراد فريقنا عند فتح المكتب.";
 
+    public const string FreshStartEn = "Welcome back! Let's start a new search.";
+
+    public const string FreshStartAr = "أهلًا فيك من جديد! خلينا نبلش بحث جديد.";
+
     public const string ClosingEn = "The team can also keep looking and arrange a visit or a call whenever suits you.";
 
     public const string ClosingAr = "فريقنا بيقدر كمان يكمّل البحث ويرتّب زيارة أو مكالمة بأي وقت بيناسبك.";
