@@ -2,13 +2,12 @@ using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
 using BaytReel.Assistant.Settings;
-using BaytReel.Assistant.Voice;
 using BaytReel.Core.Common;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Speech;
 using BaytReel.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace BaytReel.Assistant.WhatsApp;
 
@@ -27,8 +26,7 @@ public sealed class WhatsAppInboundHandler(
     IJobQueue jobs,
     AutoReplies autoReplies,
     IMessagingChannel channel,
-    ISpeechToText speech,
-    IOptions<SpeechOptions> speechOptions,
+    ISpeechTranscriber speech,
     TimeProvider time,
     ILogger<WhatsAppInboundHandler> logger) : IJobHandler<WhatsAppInbound>
 {
@@ -246,18 +244,21 @@ public sealed class WhatsAppInboundHandler(
         }
     }
 
+    /// <summary>Largest voice note taken, in bytes (a few minutes of a WhatsApp voice note).</summary>
+    private const int VoiceNoteMaxBytes = 1_000_000;
+
     /// <summary>The words of a voice note, or null when it could not be fetched or read (or says nothing).</summary>
     private async Task<string?> TranscribeAsync(string mediaId, CancellationToken cancellationToken)
     {
         try
         {
-            var media = await channel.DownloadMediaAsync(mediaId, speechOptions.Value.MaxBytes, cancellationToken);
+            var media = await channel.DownloadMediaAsync(mediaId, VoiceNoteMaxBytes, cancellationToken);
             if (media is null)
             {
                 return null;
             }
 
-            var words = (await speech.TranscribeAsync(media.Bytes, media.ContentType, cancellationToken)).Trim();
+            var words = (await speech.TranscribeAsync(new MemoryStream(media.Bytes), media.ContentType, cancellationToken)).Trim();
             return words.Count(char.IsLetter) >= 2 ? words : null;
         }
         catch (Exception e) when (e is SpeechUnavailableException or ChannelSendException)

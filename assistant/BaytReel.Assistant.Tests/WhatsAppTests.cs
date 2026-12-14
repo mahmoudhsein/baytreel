@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
-using BaytReel.Assistant.Voice;
+using BaytReel.Core.Speech;
 using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
@@ -555,13 +555,13 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(2, messages.Count);
     }
 
-    private sealed class FakeSpeech(string? words) : ISpeechToText
+    private sealed class FakeSpeech(string? words) : ISpeechTranscriber
     {
-        public Task<string> TranscribeAsync(byte[] audio, string contentType, CancellationToken cancellationToken) =>
-            words is null ? throw new SpeechUnavailableException("rejected", "no") : Task.FromResult(words);
+        public Task<string> TranscribeAsync(Stream audio, string contentType, CancellationToken cancellationToken) =>
+            words is null ? throw new SpeechUnavailableException("rejected", false, "no") : Task.FromResult(words);
     }
 
-    private async Task ReceiveVoiceAsync(TestAgency agency, string phoneId, string wamid, string from, FakeChannel channel, ISpeechToText speech)
+    private async Task ReceiveVoiceAsync(TestAgency agency, string phoneId, string wamid, string from, FakeChannel channel, ISpeechTranscriber speech)
     {
         var body = JsonSerializer.Serialize(new
         {
