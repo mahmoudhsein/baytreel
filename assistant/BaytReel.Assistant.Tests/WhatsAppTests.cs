@@ -523,6 +523,37 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
+    public void DbayehAndDibbiyeh_AreDifferentPlaces_InEverySpelling()
+    {
+        Assert.Equal("Dbayeh", AreaNames.Resolve("Dibbiyeh", "بدي شقة بضبيه"));
+        Assert.Equal("Dibbiyeh", AreaNames.Resolve("Dbayeh", "بدي شقة بدبيه"));
+        Assert.Equal("Dbayeh", AreaNames.Resolve("Dbayeh", "apartment in Dbayeh"));
+        Assert.Equal("Dbayeh", AreaNames.Resolve("Dbayeh", "شقة في الضبية"));
+        Assert.Equal("Dibbiyeh", AreaNames.Resolve(null, "شقة في الدبية"));
+
+        // Neither one's search spellings reach the other.
+        var dbayeh = BaytReel.Core.Search.PropertySearchService.AreaSpellings("Dbayeh");
+        var dibbiyeh = BaytReel.Core.Search.PropertySearchService.AreaSpellings("Dibbiyeh");
+        Assert.DoesNotContain(dibbiyeh, s => s.Contains("dbay"));
+        Assert.DoesNotContain(dbayeh, s => s.Contains("dibb"));
+    }
+
+    [Fact]
+    public async Task AnAreaThatCouldBeTwoPlaces_MakesTheAssistantAsk_InsteadOfGuessing()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.a1", "96103555705", "apartment to rent in dbieh",
+            new { intent = "search", language = "english", dealType = "rent", category = "Apartment", area = "Dbayeh", areaAlternative = "Dibbiyeh", maxPrice = (long?)null, bedrooms = (int?)null });
+
+        Assert.Equal(LeadSearchState.None, lead.SearchState);
+        Assert.Contains(messages, m => m.Side == MessageSide.Team && m.Text.Contains("Dbayeh or Dibbiyeh"));
+    }
+
+    [Fact]
     public void AMessage_ThatMovesToAnotherAreaOrDeal_IsANewSearch_NotAMerge()
     {
         var earlier = new LeadWants("sale", "Apartment", "Achrafieh", 500_000, 3);

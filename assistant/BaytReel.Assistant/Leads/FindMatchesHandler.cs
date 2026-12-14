@@ -83,6 +83,15 @@ public sealed class FindMatchesHandler(
                 ? null
                 : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
             var asked = Validate(result.Output);
+            asked = asked with { Area = AreaNames.Resolve(asked.Area, message.Text) };
+            var unsureArea = string.IsNullOrWhiteSpace(result.Output.AreaAlternative) || asked.Area is null
+                || string.Equals(result.Output.AreaAlternative.Trim(), asked.Area, StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : result.Output.AreaAlternative.Trim();
+            if (unsureArea is not null && AreaNames.Resolve(null, message.Text) is not null)
+            {
+                unsureArea = null; // Arabic spelling settled it
+            }
             if (earlier is not null && IsNewSearch(earlier, asked))
             {
                 // Another area, or buy instead of rent (or the reverse): a different request. Nothing from the old one stays,
@@ -122,6 +131,30 @@ public sealed class FindMatchesHandler(
                 if (confirmation is not null)
                 {
                     await autoReplies.EnqueueSendAsync(confirmation, cancellationToken);
+                }
+
+                return;
+            }
+
+            if (unsureArea is not null && intent == "search")
+            {
+                // The word could be two different places: ask which one rather than search the wrong one.
+                var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var first = wants.Area;
+                lead.SearchState = LeadSearchState.None;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var ask = arabic ? $"أكيد! هل تقصد {first} أم {unsureArea}؟" : $"Sure! Do you mean {first} or {unsureArea}?";
+                    detailMessages = [autoReplies.AddList(lead, await WrapAsync(lead, ask, settings, cancellationToken))];
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
+                {
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
                 }
 
                 return;
