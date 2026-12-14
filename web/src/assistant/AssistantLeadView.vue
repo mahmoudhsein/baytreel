@@ -157,6 +157,9 @@ onMounted(async () => {
         <span v-if="lead.handedOff" class="badge" data-test="lead-handed-off">{{ t('assistant.lead.handedOff') }}</span>
         <span v-if="lead.optedOut" class="badge warn" data-test="lead-opted-out">{{ t('assistant.lead.optedOut') }}</span>
       </div>
+      <p v-if="lead.previousLeadId" class="muted" data-test="lead-previous">
+        <RouterLink :to="{ name: 'assistant-lead', params: { id: lead.previousLeadId } }">{{ t('assistant.lead.previousLead') }}</RouterLink>
+      </p>
       <p v-if="stoppedCode" class="muted" data-test="lead-stopped">{{ t(`assistant.lead.stopped.${stoppedCode}`) }}</p>
       <div class="actions">
         <button v-if="lead.status !== 'waiting'" type="button" class="btn" :disabled="busy" data-test="lead-waiting" @click="setStatus('waiting')">

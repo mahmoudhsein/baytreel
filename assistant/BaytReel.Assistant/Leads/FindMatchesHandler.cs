@@ -82,11 +82,57 @@ public sealed class FindMatchesHandler(
             var earlier = lead.WantsJson is null || previous is not { } last || message.CreatedAt - last > ConversationWindow
                 ? null
                 : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
-            var wants = Merge(earlier, Validate(result.Output));
+            var asked = Validate(result.Output);
+            asked = asked with { Area = AreaNames.Resolve(asked.Area, message.Text) };
+            var unsureArea = string.IsNullOrWhiteSpace(result.Output.AreaAlternative) || asked.Area is null
+                || string.Equals(result.Output.AreaAlternative.Trim(), asked.Area, StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : result.Output.AreaAlternative.Trim();
+            if (unsureArea is not null && AreaNames.Resolve(null, message.Text) is not null)
+            {
+                unsureArea = null; // Arabic spelling settled it
+            }
+            if (earlier is not null && IsNewSearch(earlier, asked))
+            {
+                // Another area, or buy instead of rent (or the reverse): a different request. Nothing from the old one stays,
+                // neither its criteria nor the listings shown for it.
+                earlier = null;
+                lead.WantsJson = null;
+                lead.DraftText = null;
+                lead.DraftError = null;
+                assistant.LeadMatches.RemoveRange(await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken));
+            }
+
+            var wants = Merge(earlier, asked);
             understoodLanguage = result.Output.Language;
             var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
             intent = result.Output.Intent is "chat" or "optout" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (intent == "chat" && earlier is not null && lead.SearchState != LeadSearchState.Failed
+                && await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken))
+            {
+                // The lead wraps up after being shown listings ("thanks", "ok"): this is the end of the conversation, so the
+                // one closing line goes out now (and never again). Nothing is searched or listed again.
+                lead.SearchState = LeadSearchState.Done;
+                lead.SearchError = null;
+                LeadMessage? closing = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    closing = autoReplies.AddClosing(lead, arabic);
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                if (closing is not null)
+                {
+                    await autoReplies.EnqueueSendAsync(closing, cancellationToken);
+                }
+
+                return;
+            }
+
             if (intent == "chat")
             {
                 // A short follow-up or acknowledgement inside a conversation continues it: search again on what is known.
@@ -110,6 +156,30 @@ public sealed class FindMatchesHandler(
                 if (confirmation is not null)
                 {
                     await autoReplies.EnqueueSendAsync(confirmation, cancellationToken);
+                }
+
+                return;
+            }
+
+            if (unsureArea is not null && intent == "search")
+            {
+                // The word could be two different places: ask which one rather than search the wrong one.
+                var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var first = wants.Area;
+                lead.SearchState = LeadSearchState.None;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var ask = arabic ? $"أكيد! هل تقصد {first} أم {unsureArea}؟" : $"Sure! Do you mean {first} or {unsureArea}?";
+                    detailMessages = [autoReplies.AddList(lead, await WrapAsync(lead, ask, settings, cancellationToken))];
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
+                {
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
                 }
 
                 return;
@@ -228,7 +298,22 @@ public sealed class FindMatchesHandler(
             lead.SearchError = null;
             // On WhatsApp the listings follow as cards, so the drafted text is only the lead-in.
             var asCards = found.Count > 0 && lead.AutoReplyPending && AutoReplies.MayAnswer(lead);
-            await DraftReplyAsync(lead, message.Text, wants, found, note, asCards, settings, context, cancellationToken);
+            if (found.Count == 0 && intent == "search")
+            {
+                // Nothing fits, even loosened. Fixed wording, never the model: ask for what the lead hasn't said yet (without
+                // repeating what they did say); only when there is nothing left to ask, say the team will check.
+                var arabicReply = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var missingFields = NoResultReplies.Missing(wants);
+                var text = missingFields.Count > 0
+                    ? NoResultReplies.Ask(missingFields, arabicReply)
+                    : arabicReply ? NoResultReplies.TeamWillCheckAr : NoResultReplies.TeamWillCheckEn;
+                lead.DraftError = null;
+                lead.DraftText = await WrapAsync(lead, text, settings, cancellationToken);
+            }
+            else
+            {
+                await DraftReplyAsync(lead, message.Text, wants, found, note, asCards, settings, context, cancellationToken);
+            }
             lead.OwnerUserId ??= await router.OwnerForAsync(wants, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
             succeeded = true;
         }
@@ -441,8 +526,11 @@ public sealed class FindMatchesHandler(
         return listings.Count == 1 ? listings[0].Id : null;
     }
 
-    /// <summary>Values from the new message win; anything it doesn't mention is kept from before.</summary>
-    public static LeadWants Merge(LeadWants? earlier, LeadWants now) => earlier is null
+    /// <summary>
+    /// Values from the new message win; anything it doesn't mention is kept from before. A message that moves to another
+    /// area or the other kind of deal (buy instead of rent) is a different search, not a refinement: nothing is kept then.
+    /// </summary>
+    public static LeadWants Merge(LeadWants? earlier, LeadWants now) => earlier is null || IsNewSearch(earlier, now)
         ? now
         : new LeadWants(
             now.DealType ?? earlier.DealType,
@@ -450,6 +538,11 @@ public sealed class FindMatchesHandler(
             now.Area ?? earlier.Area,
             now.MaxPrice ?? earlier.MaxPrice,
             now.Bedrooms ?? earlier.Bedrooms);
+
+    public static bool IsNewSearch(LeadWants earlier, LeadWants now) =>
+        (now.DealType is not null && earlier.DealType is not null && now.DealType != earlier.DealType)
+        || (!string.IsNullOrWhiteSpace(now.Area) && !string.IsNullOrWhiteSpace(earlier.Area)
+            && !string.Equals(now.Area.Trim(), earlier.Area.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The closest listings when nothing fits, widening one thing at a time and always staying in the lead's area: first

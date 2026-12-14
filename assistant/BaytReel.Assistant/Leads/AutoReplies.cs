@@ -23,6 +23,25 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
     public const string DefaultClosedAr = "شكرًا لك! مكتبنا مغلق حاليًا. سيتواصل معك أحد أفراد فريقنا عند فتح المكتب.";
 
+    public const string ClosingEn = "The team can also keep looking and arrange a visit or a call whenever suits you.";
+
+    public const string ClosingAr = "فريقنا بيقدر كمان يكمّل البحث ويرتّب زيارة أو مكالمة بأي وقت بيناسبك.";
+
+    /// <summary>
+    /// The one closing line of a lead's conversation: sent when the lead wraps up (thanks, an acknowledgement) after being shown
+    /// listings, and never again. Null when it was already sent. The caller saves, then sends it.
+    /// </summary>
+    public LeadMessage? AddClosing(Lead lead, bool arabic)
+    {
+        if (lead.ClosingSent)
+        {
+            return null;
+        }
+
+        lead.ClosingSent = true;
+        return Add(lead, arabic ? ClosingAr : ClosingEn);
+    }
+
     /// <summary>Whether BaytReel may write to this lead on its own at all.</summary>
     public static bool MayAnswer(Lead lead) =>
         lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && !lead.OptedOut && !StaffTookOver(lead);

@@ -53,7 +53,6 @@ public static class ListingDetailsText
             lines.Add($"{(arabic ? "الرابط" : "Link")}: {m.ListingUrl}");
         }
 
-        lines.Add(arabic ? "بتحب نرتب لك زيارة؟ فريقنا جاهز يتواصل معك." : "Would you like to arrange a visit? Our team is happy to follow up.");
         return string.Join("\n", lines);
     }
 }

@@ -38,6 +38,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("auto_reply_pending");
 
+                    b.Property<bool>("ClosingSent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("closing_sent");
+
                     b.Property<string>("Channel")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -109,6 +113,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("phone");
+
+                    b.Property<Guid?>("PreviousLeadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_lead_id");
 
                     b.Property<string>("SearchError")
                         .HasMaxLength(60)

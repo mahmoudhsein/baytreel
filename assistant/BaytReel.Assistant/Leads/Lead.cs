@@ -97,6 +97,15 @@ public class Lead : ITenantOwned
     /// <summary>Why the Assistant handed over: visit, person, negotiation, other, unsupported_message, search_failed, no_reply or staff.</summary>
     public string? HandOffReason { get; set; }
 
+    /// <summary>
+    /// For a lead that began when the same number wrote again after its earlier lead was closed: that earlier lead. Staff can
+    /// open it; its history is never shown to the lead or used for this lead's search.
+    /// </summary>
+    public Guid? PreviousLeadId { get; set; }
+
+    /// <summary>The closing line ("the team can keep looking and arrange a visit or call") was sent: it goes out once per lead, never again.</summary>
+    public bool ClosingSent { get; set; }
+
     /// <summary>The lead asked to stop: nothing automated is sent to them any more.</summary>
     public bool OptedOut { get; set; }
 

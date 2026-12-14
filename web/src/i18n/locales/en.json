@@ -1240,6 +1240,7 @@
       "followUpShort": "Follow up {date}",
       "voiceNote": "Voice note (transcribed)",
       "handedOff": "Handled by the team",
+      "previousLead": "Earlier lead from this number (closed)",
       "stopped": {
         "opted_out": "The Assistant stopped: the lead asked to stop messages.",
         "send_failed": "The Assistant stopped: its last message could not be sent. See the red note on that message.",

@@ -90,6 +90,8 @@ export interface Lead {
   /** A person has taken over: BaytReel stays silent on this chat. */
   handedOff?: boolean
   optedOut?: boolean
+  /** The earlier lead of the same number, closed before this one began; null for a first lead. */
+  previousLeadId?: string | null
   /** Why the Assistant is not answering on its own (opted_out, send_failed, handed_off_visit, search_failed, auto_reply_off...); null while it is. */
   stoppedReason?: string | null
   /** When WhatsApp stops allowing a free-form reply (24 hours after the lead last wrote); null when not a WhatsApp lead. */

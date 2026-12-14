@@ -367,7 +367,7 @@ async function signOut() {
           {{ t('errors.network_error') }}
         </p>
         <!-- A new key per agency reloads the page when the admin switches support views. -->
-        <RouterView :key="agency?.id ?? 'none'" />
+        <RouterView :key="`${agency?.id ?? 'none'}:${String(route.params.id ?? '')}`" />
       </main>
       <nav class="tabbar" :aria-label="t('nav.main')">
         <RouterLink
