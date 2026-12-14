@@ -171,7 +171,11 @@ onMounted(async () => {
       </div>
 
       <ul class="chat" data-test="lead-messages">
-        <li v-for="m in lead.messages" :key="m.id" class="bubble" :class="m.side">
+        <template v-for="m in lead.messages" :key="m.id">
+        <li v-if="m.newSession" class="session-divider muted small" data-test="new-session">
+          {{ t('assistant.lead.newSession', { date: formatDateTime(m.createdAt, locale) }) }}
+        </li>
+        <li class="bubble" :class="m.side">
           <span class="who muted small">
             {{ t(m.automated ? 'assistant.side.automated' : `assistant.side.${m.side}`) }} · {{ formatDateTime(m.createdAt, locale) }}
             <template v-if="m.transcribed"> · {{ t('assistant.lead.voiceNote') }}</template>
@@ -181,6 +185,7 @@ onMounted(async () => {
           </span>
           <span class="said" dir="auto">{{ m.text }}</span>
         </li>
+        </template>
         <li v-if="!lead.messages.length" class="muted" data-test="lead-no-messages">{{ t('assistant.lead.noMessages') }}</li>
       </ul>
 
@@ -313,6 +318,14 @@ onMounted(async () => {
   gap: 8px;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.session-divider {
+  text-align: center;
+  border-block: 1px dashed var(--line, #ccc);
+  padding-block: 0.4rem;
+  margin-block: 0.5rem;
   list-style: none;
 }
 

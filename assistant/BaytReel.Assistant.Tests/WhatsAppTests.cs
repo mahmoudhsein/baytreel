@@ -937,6 +937,103 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal("Could you tell me whether you want to buy or rent, the number of bedrooms and your budget?", NoResultReplies.Ask(["deal", "bedrooms", "budget"], false));
     }
 
+    [Theory]
+    [InlineData("hi kefak", "arabic", "Mneeh el hamdella")]
+    [InlineData("marhaba kifik", "arabic", "Mneeh el hamdella")]
+    [InlineData("مرحبا كيفك", "arabic", "منيح الحمدلله")]
+    [InlineData("hi, how are you?", "english", "Doing well, thank you! How are you?")]
+    public async Task AGreetingWithHowAreYou_IsAnsweredInKind_BeforeTheUsualQuestions(string hello, string language, string expected)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var from = $"961035{Random.Shared.Next(100000, 999999)}";
+
+        var (_, messages) = await AskAsync(agency, phoneId, $"wamid.g{from}", from, hello, Understood("greeting", language));
+
+        var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
+        Assert.StartsWith(expected, reply);
+        Assert.Contains(language == "english" ? "What kind of property" : "شو نوع العقار", reply);
+    }
+
+    [Fact]
+    public async Task APlainGreeting_GetsNoSmallTalk_AndSmallTalkIsNotRepeated()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (_, first) = await AskAsync(agency, phoneId, "wamid.g1", "96103555709", "hi", Understood("greeting"));
+        Assert.StartsWith("Welcome!", first.Single(m => m.Side == MessageSide.Team).Text);
+
+        var (_, second) = await AskAsync(agency, phoneId, "wamid.g2", "96103555709", "kifak?", Understood("greeting", "arabic"));
+        Assert.DoesNotContain(second.Where(m => m.Side == MessageSide.Team), m => m.Text.Contains("Mneeh"));
+    }
+
+    [Fact]
+    public async Task AskingIfItIsABot_GetsAnHonestAnswer_AndIsNotHandedOver()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.b1", "96103555710", "are you a real person or a bot?", Understood("identity"));
+
+        Assert.False(lead.HandedOff);
+        Assert.Equal(SmallTalk.IdentityEn, messages.Single(m => m.Side == MessageSide.Team).Text);
+        Assert.Contains("virtual assistant", SmallTalk.IdentityEn);
+    }
+
+    [Fact]
+    public async Task ANewSessionAfterAClosedDeal_SaysSo_ToTheLeadAndToStaff()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var (first, firstMessages) = await AskAsync(agency, phoneId, "wamid.ns0", "96103555711", "hi", Understood("greeting"));
+        Assert.False(firstMessages.Single(m => m.Side == MessageSide.Lead).NewSession);
+        await CloseAsync(agency, first.Id);
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.ns1", "96103555711", "hi"));
+        var fresh = (await LeadsOfAsync(agency, "+9613555711")).Last();
+        var storedMessages = await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMessages.AsNoTracking().Where(m => m.LeadId == fresh.Id).ToListAsync());
+        Assert.True(storedMessages.Single().NewSession);
+        _factory.Ai.Answer(JsonSerializer.Serialize(Understood("greeting")));
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
+            .HandleAsync(new FindMatches(fresh.Id, storedMessages.Single().Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+
+        var reply = (await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMessages.AsNoTracking().Where(m => m.LeadId == fresh.Id && m.Side == MessageSide.Team).ToListAsync())).Single();
+        Assert.StartsWith(AutoReplies.FreshStartEn, reply.Text);
+        Assert.Contains("What kind of property", reply.Text);
+        var shown = await agency.Owner.GetFromJsonAsync<LeadResponse>($"/api/assistant/leads/{fresh.Id}", JsonDefaults.Options);
+        Assert.True(shown!.Messages.First().NewSession);
+    }
+
+    [Fact]
+    public async Task ANewSessionAfterALongSilence_IsMarkedForStaff_ButABrandNewLeadIsNot()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.ns2", "96103555712", "hello"));
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            (await db.Leads.SingleAsync()).LastActivityAt -= FindMatchesHandler.ConversationWindow + TimeSpan.FromHours(1);
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.ns3", "96103555712", "hello again"));
+
+        var (_, messages) = await ReadLeadAsync(agency, "+9613555712");
+        Assert.Equal([false, true], messages.Where(m => m.Side == MessageSide.Lead).Select(m => m.NewSession));
+    }
+
     [Fact]
     public async Task Sending_FailsInsideNoWindow_AndSucceedsInside()
     {

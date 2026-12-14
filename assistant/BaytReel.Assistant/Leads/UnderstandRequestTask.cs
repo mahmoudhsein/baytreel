@@ -23,7 +23,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v8";
+    public const string PromptVersion = "v9";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -45,7 +45,7 @@ public static class UnderstandRequestTask
           else or ask to keep receiving ("don't stop sending me listings in Dbayeh", "stop, that one is too expensive");
           "chat" when they say something short inside an ongoing conversation that is not a new request, a visit or a
           price talk: an acknowledgement, thanks, or a follow-up ("ok", "tayeb", "tayeb bisayda?", "hmm", "and then?", "really?");
-          "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
+          "identity" when they ask whether they are talking to a person, a robot, a bot or an AI ("enta insen?", "are you a bot?", "هل أنا عم إحكي مع روبوت؟"); "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
           "details" when they ask for more details, photos, pictures or the link of one of the listings
           already sent to them ("tell me more about the first one", "send photos of CS1083", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing; "person" when they ask to
           talk to a person, an agent or to be called; "negotiation" when they talk about lowering the price, a discount,
@@ -86,7 +86,7 @@ public static class UnderstandRequestTask
                 ["area"] = new { type = new[] { "string", "null" } },
                 ["maxPrice"] = new { type = new[] { "integer", "null" } },
                 ["bedrooms"] = new { type = new[] { "integer", "null" } },
-                ["intent"] = new { type = "string", @enum = new[] { "search", "optout", "chat", "greeting", "details", "visit", "person", "negotiation", "other" } },
+                ["intent"] = new { type = "string", @enum = new[] { "search", "optout", "chat", "greeting", "identity", "details", "visit", "person", "negotiation", "other" } },
                 ["reference"] = new { type = new[] { "string", "null" } },
                 ["position"] = new { type = new[] { "integer", "null" } },
                 ["language"] = new { type = "string", @enum = new[] { "arabic", "english" } },
