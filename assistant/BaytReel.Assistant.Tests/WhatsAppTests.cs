@@ -932,7 +932,8 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     public void TheQuestionsForMissingDetails_AreFixedText_InTheLeadsLanguage()
     {
         Assert.Equal(["deal", "bedrooms", "budget"], NoResultReplies.Missing(new LeadWants(null, "House", "Saida", null, null)));
-        Assert.Equal(["deal", "category", "area", "budget"], NoResultReplies.Missing(new LeadWants(null, null, null, null, 2)));
+        Assert.Equal(["deal", "area", "budget"], NoResultReplies.Missing(new LeadWants(null, null, null, null, 2))); // bedrooms imply a home: the kind is not asked
+        Assert.Equal(["deal", "category", "area", "bedrooms", "budget"], NoResultReplies.Missing(new LeadWants(null, null, null, null, null)));
         Assert.DoesNotContain("bedrooms", NoResultReplies.Missing(new LeadWants("sale", "Land", "Saida", null, null)));
         Assert.Equal("How many bedrooms would you like?", NoResultReplies.Ask(["bedrooms"], false));
         Assert.Equal("كم غرفة نوم بدك؟", NoResultReplies.Ask(["bedrooms"], true));
@@ -1151,6 +1152,54 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal("Here are two options.", FindMatchesHandler.StripQuestions("Here are two options. Which do you prefer?"));
         Assert.Equal("هي خياراتك.", FindMatchesHandler.StripQuestions("هي خياراتك. قديش غرفة نوم حابب؟"));
         Assert.Equal(string.Empty, FindMatchesHandler.StripQuestions("How many bedrooms?"));
+    }
+
+    private const string Batroun = "bde shuf she lal ajar b batroun, 3 nom b7dud 800$";
+
+    [Fact]
+    public async Task ABedroomCount_MeansAHome_SoTheKindOfPropertyIsNotAsked_AndNothingFoundSaysTheTeamWillCheck()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.bt1", "96103555716", Batroun, Wants("search", "rent", null, "Batroun", 800, 3, "arabic"));
+
+        var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
+        Assert.Equal(NoResultReplies.TeamWillCheckAr, reply);
+        Assert.DoesNotContain("نوع العقار", reply);
+        Assert.Equal(new LeadWants("rent", null, "Batroun", 800, 3), JsonSerializer.Deserialize<LeadWants>(lead.WantsJson!, JsonDefaults.Options));
+    }
+
+    [Fact]
+    public async Task ABedroomCount_WithListingsAvailable_ShowsThem_WithoutAskingTheKind()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<CoreDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.Listings.Add(new Listing
+            {
+                Id = Guid.NewGuid(), Vertical = "real_estate", Ref = "BT1", Status = ListingStatus.Active, DealType = "rent", Category = "Apartment",
+                Title = "Apartment in Batroun", PriceAmount = 750, PriceCurrency = "USD", PricePeriod = PricePeriod.Monthly, Location = "Batroun",
+                ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
+                Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(3) },
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var (_, messages) = await AskAsync(agency, phoneId, "wamid.bt2", "96103555717", Batroun, Wants("search", "rent", null, "Batroun", 800, 3, "arabic"), "هي خيار مناسب.");
+
+        var team = messages.Where(m => m.Side == MessageSide.Team).ToList();
+        Assert.Equal(2, team.Count);
+        Assert.DoesNotContain("نوع العقار", team[0].Text);
+        Assert.Contains("BT1", team[1].Text);
     }
 
     [Fact]

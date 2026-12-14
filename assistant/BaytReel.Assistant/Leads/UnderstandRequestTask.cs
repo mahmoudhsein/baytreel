@@ -23,15 +23,15 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v9";
+    public const string PromptVersion = "v10";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
         The words may be Arabic, Lebanese dialect, Arabizi (Arabic written in Latin letters and digits), English, or a mix with
         French words. The request comes in the "lead_request" data block. Fill in only what the lead states:
         Arabizi you will meet: badde, bade, biddi = I want; she2a, sha2a = apartment; ajar, ejar = rent; bay3, shiri, sheri =
-        buy; bet, beit, bayt = a house (category "House"; a "villa" is Villa); ghorfe, ghoraf, ghorfet, girften, noum = bedroom(s) ("3 ghoraf" is 3 bedrooms); bel, fi, b = in; el, al = the; million,
-        melyon = million. Digits stand for Arabic letters: 2 = hamza, 3 = ain, 5 = kha, 7 = ha, 8 = ghain, 9 = qaf.
+        buy; bet, beit, bayt = a house (category "House"; a "villa" is Villa); ghorfe, ghoraf, ghorfet, girften, noum, nom = bedroom(s) ("3 ghoraf" is 3 bedrooms); bel, fi, b = in; el, al = the; million,
+        melyon = million; b7dud, bhdud, ta2reeban = around, about (a price after it is the budget: "800$" is 800); shi, she = something. Digits stand for Arabic letters: 2 = hamza, 3 = ain, 5 = kha, 7 = ha, 8 = ghain, 9 = qaf.
         - dealType: "sale" when they want to buy, "rent" when they want to rent. Null when they don't say.
         - category: the kind of property in English ("Apartment", "Villa", "Office", "Land"...). Null when not stated.
         - area: the area, town or street they name, written in English letters ("Achrafieh", "Hamra", "Jounieh"), even when

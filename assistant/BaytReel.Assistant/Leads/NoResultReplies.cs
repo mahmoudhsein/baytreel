@@ -22,7 +22,8 @@ public static class NoResultReplies
             missing.Add("deal");
         }
 
-        if (string.IsNullOrWhiteSpace(wants.Category))
+        // A number of bedrooms already says the lead wants a home (apartment, house...), so the kind is not asked.
+        if (string.IsNullOrWhiteSpace(wants.Category) && wants.Bedrooms is null)
         {
             missing.Add("category");
         }
