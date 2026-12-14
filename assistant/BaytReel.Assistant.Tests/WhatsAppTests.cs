@@ -368,6 +368,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Contains("Bathrooms: 2", sent[0].Text);
         Assert.Contains("Size: 180", sent[0].Text);
         Assert.Contains("Bright flat with a sea view.", sent[0].Text);
+        Assert.DoesNotContain("arrange a visit", sent[0].Text);
         Assert.Contains("https://agency.example/property/CS1083", sent[0].Text);
         Assert.Equal(
             new List<string> { "https://cdn.example.com/CS1083-0.jpg", "https://cdn.example.com/CS1083-1.jpg", "https://cdn.example.com/CS1083-2.jpg" },
@@ -850,6 +851,43 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         Assert.False(lead.HandedOff);
         Assert.Equal(2, messages.Count(m => m.Side == MessageSide.Team));
+    }
+
+    [Fact]
+    public async Task TheClosingLine_IsSentOnce_WhenTheLeadWrapsUp_AfterSeeingListings_AndNeverAgain()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<CoreDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.Listings.Add(new Listing
+            {
+                Id = Guid.NewGuid(), Vertical = "real_estate", Ref = "CL1", Status = ListingStatus.Active, DealType = "sale", Category = "Apartment",
+                Title = "Apartment in Zalka", PriceAmount = 200_000, PriceCurrency = "USD", Location = "Zalka, Metn",
+                ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
+                Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(2) },
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var (afterList, listed) = await AskAsync(agency, phoneId, "wamid.c1", "96103555706", "apartment for sale in Zalka",
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Zalka", maxPrice = (long?)null, bedrooms = (int?)null }, "Here is CL1.");
+        Assert.DoesNotContain(listed, m => m.Text == AutoReplies.ClosingEn);
+        Assert.False(afterList.ClosingSent);
+
+        var (afterThanks, thanked) = await AskAsync(agency, phoneId, "wamid.c2", "96103555706", "thanks, ok",
+            new { intent = "chat", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
+        Assert.True(afterThanks.ClosingSent);
+        Assert.Equal(1, thanked.Count(m => m.Text == AutoReplies.ClosingEn));
+
+        var (_, again) = await AskAsync(agency, phoneId, "wamid.c3", "96103555706", "ok thanks again",
+            new { intent = "chat", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
+        Assert.Equal(1, again.Count(m => m.Text == AutoReplies.ClosingEn));
     }
 
     [Fact]

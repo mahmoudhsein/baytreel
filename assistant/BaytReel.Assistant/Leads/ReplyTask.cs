@@ -16,7 +16,7 @@ public static class ReplyTask
 {
     public const string Name = "assistant.reply";
 
-    public const string PromptVersion = "v4";
+    public const string PromptVersion = "v5";
 
     private const string Instructions = """
         You write a short, friendly reply that a real-estate agency in Lebanon will send to someone looking for a property.
@@ -37,7 +37,7 @@ public static class ReplyTask
         - With no listings, say warmly that the team will check what is available and come back, and ask for what is missing
           (area, budget, number of bedrooms, buy or rent) when the request did not state it.
         - Do not negotiate the price, promise a discount, a visit time or availability, or give legal or financial advice.
-          Offer that a member of the team can arrange a visit or call.
+          Never offer a visit, a call or "the team can keep looking": the agency adds one closing line itself, once, at the end.
         - Sound like a real person chatting on WhatsApp, not a bot or a form letter. Answer what they asked first, in the first
           line. Then, only if something is still missing, ask at most one natural question. Never open with "Thank you for
           reaching out", "Dear", "We appreciate" or any stock phrase, and don't repeat their request back to them. Don't

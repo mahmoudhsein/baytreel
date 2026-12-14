@@ -38,6 +38,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("auto_reply_pending");
 
+                    b.Property<bool>("ClosingSent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("closing_sent");
+
                     b.Property<string>("Channel")
                         .IsRequired()
                         .HasMaxLength(20)

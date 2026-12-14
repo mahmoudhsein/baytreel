@@ -108,6 +108,31 @@ public sealed class FindMatchesHandler(
             var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
             intent = result.Output.Intent is "chat" or "optout" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (intent == "chat" && earlier is not null && lead.SearchState != LeadSearchState.Failed
+                && await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken))
+            {
+                // The lead wraps up after being shown listings ("thanks", "ok"): this is the end of the conversation, so the
+                // one closing line goes out now (and never again). Nothing is searched or listed again.
+                lead.SearchState = LeadSearchState.Done;
+                lead.SearchError = null;
+                LeadMessage? closing = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    closing = autoReplies.AddClosing(lead, arabic);
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                await assistant.SaveChangesAsync(cancellationToken);
+                if (closing is not null)
+                {
+                    await autoReplies.EnqueueSendAsync(closing, cancellationToken);
+                }
+
+                return;
+            }
+
             if (intent == "chat")
             {
                 // A short follow-up or acknowledgement inside a conversation continues it: search again on what is known.
