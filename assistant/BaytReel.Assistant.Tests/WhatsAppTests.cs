@@ -502,6 +502,27 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task SwitchingBetweenSaleAndRent_ClearsEverythingFromTheOldRequest()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var first = await AskAsync(agency, phoneId, "wamid.s1", "96103555704", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
+        Assert.NotNull(first.Lead.WantsJson);
+
+        var second = await AskAsync(agency, phoneId, "wamid.s2", "96103555704", "actually I want to rent",
+            new { intent = "search", language = "english", dealType = "rent", category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
+
+        var wants = JsonSerializer.Deserialize<LeadWants>(second.Lead.WantsJson!, JsonDefaults.Options);
+        Assert.Equal(new LeadWants("rent", null, null, null, null), wants);
+        Assert.Equal(first.Lead.Id, second.Lead.Id);
+        var shown = await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == first.Lead.Id));
+        Assert.Equal(0, shown);
+    }
+
+    [Fact]
     public void AMessage_ThatMovesToAnotherAreaOrDeal_IsANewSearch_NotAMerge()
     {
         var earlier = new LeadWants("sale", "Apartment", "Achrafieh", 500_000, 3);

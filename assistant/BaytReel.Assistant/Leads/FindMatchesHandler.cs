@@ -82,7 +82,19 @@ public sealed class FindMatchesHandler(
             var earlier = lead.WantsJson is null || previous is not { } last || message.CreatedAt - last > ConversationWindow
                 ? null
                 : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
-            var wants = Merge(earlier, Validate(result.Output));
+            var asked = Validate(result.Output);
+            if (earlier is not null && IsNewSearch(earlier, asked))
+            {
+                // Another area, or buy instead of rent (or the reverse): a different request. Nothing from the old one stays,
+                // neither its criteria nor the listings shown for it.
+                earlier = null;
+                lead.WantsJson = null;
+                lead.DraftText = null;
+                lead.DraftError = null;
+                assistant.LeadMatches.RemoveRange(await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken));
+            }
+
+            var wants = Merge(earlier, asked);
             understoodLanguage = result.Output.Language;
             var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
@@ -454,7 +466,7 @@ public sealed class FindMatchesHandler(
             now.MaxPrice ?? earlier.MaxPrice,
             now.Bedrooms ?? earlier.Bedrooms);
 
-    private static bool IsNewSearch(LeadWants earlier, LeadWants now) =>
+    public static bool IsNewSearch(LeadWants earlier, LeadWants now) =>
         (now.DealType is not null && earlier.DealType is not null && now.DealType != earlier.DealType)
         || (!string.IsNullOrWhiteSpace(now.Area) && !string.IsNullOrWhiteSpace(earlier.Area)
             && !string.Equals(now.Area.Trim(), earlier.Area.Trim(), StringComparison.OrdinalIgnoreCase));
