@@ -1387,7 +1387,7 @@
       },
       "routing": {
         "title": "Who follows up",
-        "hint": "A lead goes to the agent whose code is in the REF, then to the person covering the area, then (if switched on) to whoever has the fewest open leads.",
+        "hint": "A lead goes to the agent whose code is in the REF. With no agent code, it waits in the shared list.",
         "code": "Agent code",
         "area": "Area",
         "person": "Person",

@@ -13,6 +13,13 @@ namespace BaytReel.Assistant.Leads;
 /// </summary>
 public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
 {
+    /// <summary>
+    /// For now a lead goes only to the agent whose code is in the REF; no code means no owner (the shared list).
+    /// Set to true to bring back area rules and "share the rest evenly" (the saved settings are kept untouched, and the
+    /// Assistant settings page has a matching flag, <c>EXTRA_ROUTING</c>).
+    /// </summary>
+    public const bool ExtraRouting = false;
+
     public async Task<Guid?> OwnerForAsync(LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken)
     {
         var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
@@ -31,7 +38,7 @@ public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
             }
         }
 
-        if (wants?.Area is { Length: > 0 } area)
+        if (ExtraRouting && wants?.Area is { Length: > 0 } area)
         {
             var rule = SettingsStore.AreaRules(settings).FirstOrDefault(r =>
                 team.Contains(r.UserId) && (area.Contains(r.Area, StringComparison.OrdinalIgnoreCase) || r.Area.Contains(area, StringComparison.OrdinalIgnoreCase)));
@@ -41,7 +48,7 @@ public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
             }
         }
 
-        if (settings.RoundRobin && team.Count > 0)
+        if (ExtraRouting && settings.RoundRobin && team.Count > 0)
         {
             var open = await assistant.Leads.AsNoTracking().Where(l => l.Status != LeadStatus.Closed && l.OwnerUserId != null)
                 .GroupBy(l => l.OwnerUserId!.Value).Select(g => new { User = g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
