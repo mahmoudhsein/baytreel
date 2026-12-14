@@ -15,13 +15,16 @@ public sealed record SendWhatsAppMessage(Guid MessageId);
 /// </summary>
 public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router, IJobQueue jobs, TimeProvider time)
 {
-    public const string DefaultHandoffEn = "Thank you! A member of our team will contact you shortly to take it from here.";
+    // No notice goes to a lead just because staff are needed: the lead is flagged for the REF agent (or the shared list) and
+    // the chat carries on. Only when the lead asked for something directly (a visit, a person, a price talk) is there one
+    // short, natural line, once, so they are not left in silence.
+    public const string VisitEn = "Sure, we'll arrange the visit with you.";
 
-    public const string DefaultHandoffAr = "شكرًا لك! سيتواصل معك أحد أفراد فريقنا قريبًا لإكمال الأمر.";
+    public const string VisitAr = "تكرم، منرتّب معك الزيارة.";
 
-    public const string DefaultClosedEn = "Thank you! Our office is closed right now. A member of our team will contact you when we open.";
+    public const string PersonEn = "Sure, someone will reach out to you.";
 
-    public const string DefaultClosedAr = "شكرًا لك! مكتبنا مغلق حاليًا. سيتواصل معك أحد أفراد فريقنا عند فتح المكتب.";
+    public const string PersonAr = "تكرم، رح يحكيك حدا.";
 
     public const string FreshStartEn = "Welcome back! Let's start a new search.";
 
@@ -29,7 +32,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
     public const string ClosingEn = "The team can also keep looking and arrange a visit or a call whenever suits you.";
 
-    public const string ClosingAr = "فريقنا بيقدر كمان يكمّل البحث ويرتّب زيارة أو مكالمة بأي وقت بيناسبك.";
+    public const string ClosingAr = "وفينا كمان نكمّل البحث ونرتّب زيارة أو مكالمة بأي وقت بيناسبك.";
 
     /// <summary>
     /// The one closing line of a lead's conversation: sent when the lead wraps up (thanks, an acknowledgement) after being shown
@@ -57,8 +60,10 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     public LeadMessage AddList(Lead lead, string text) => Add(lead, text);
 
     /// <summary>
-    /// A person takes over: the lead is flagged for follow-up, given an owner by the agency's rules, and told so in one
-    /// short message (the office-closed wording outside office hours). The caller saves, then calls <see cref="EnqueueSendAsync"/>.
+    /// A person is needed: the lead is flagged for follow-up and given an owner by the agency's rules (the agent whose code is
+    /// in the REF, else the shared list). The lead is told nothing, except one short line, once, when they asked for a visit,
+    /// a person or a price talk directly (the agency's own wording from Settings when it has set one). Returns that line, or
+    /// null. The caller saves, then calls <see cref="EnqueueSendAsync"/>.
     /// </summary>
     public async Task<LeadMessage?> HandOffAsync(
         Lead lead, LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken, string reason = "other", bool? arabicReply = null)
@@ -86,10 +91,16 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             "en" => false,
             _ => arabicReply ?? IsArabic(requestText),
         };
+        if (reason is not ("visit" or "person" or "negotiation"))
+        {
+            return null;
+        }
+
         var open = SettingsStore.IsOpen(settings, time.GetUtcNow());
-        var text = open
-            ? (arabic ? settings.HandoffAr ?? DefaultHandoffAr : settings.HandoffEn ?? DefaultHandoffEn)
-            : (arabic ? settings.OutOfHoursAr ?? DefaultClosedAr : settings.OutOfHoursEn ?? DefaultClosedEn);
+        var custom = open
+            ? (arabic ? settings.HandoffAr : settings.HandoffEn)
+            : (arabic ? settings.OutOfHoursAr : settings.OutOfHoursEn);
+        var text = custom ?? (reason == "visit" ? (arabic ? VisitAr : VisitEn) : (arabic ? PersonAr : PersonEn));
         return Add(lead, text);
     }
 
@@ -108,11 +119,11 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
     /// <summary>When a voice note can't be read: asked for as text, in both languages since there are no words to judge by.</summary>
     public const string VoiceFailed =
-        "Sorry, I couldn't make out your voice note. Could you send it as a text message?\nعذرًا، ما قدرت أسمع رسالتك الصوتية منيح. فيك تبعتها مكتوبة؟";
+        "Sorry, I couldn't hear that voice note properly. Could you type it for me?\nسامحني، ما قدرت أسمع الرسالة الصوتية منيح. فيك تكتبها لي؟";
 
-    public const string OptOutEn = "Okay, we won't message you again. If you change your mind, just send START.";
+    public const string OptOutEn = "No problem, we won't message you again. If you change your mind, just send START.";
 
-    public const string OptOutAr = "تمام، ما رح نرسل لك رسائل بعد اليوم. إذا غيّرت رأيك ابعت لنا ابدأ.";
+    public const string OptOutAr = "تكرم، ما رح نبعتلك رسائل بعد اليوم. وإذا غيّرت رأيك ابعت لنا \"ابدأ\".";
 
     /// <summary>The lead asked to stop: one confirmation, then nothing automatic. The caller saves, then sends it.</summary>
     public LeadMessage? OptOut(Lead lead, bool arabic)

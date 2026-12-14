@@ -391,7 +391,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var (after, all) = await ReadLeadAsync(agency, "+9613555777");
         Assert.False(after.HandedOff);
-        Assert.Contains("buying or renting", all.Single(m => m.Side == MessageSide.Team).Text);
+        Assert.Contains("buy or rent", all.Single(m => m.Side == MessageSide.Team).Text);
     }
 
     private async Task<(Lead Lead, List<LeadMessage> Messages)> AskAsync(TestAgency agency, string phoneId, string wamid, string from, string text, object understood, string? draft = null)
@@ -679,7 +679,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var (after, all) = await ReadLeadAsync(agency, "+9613555444");
         Assert.Equal((true, LeadStatus.Waiting, "visit"), (after.HandedOff, after.Status, after.HandOffReason));
-        Assert.Equal(AutoReplies.DefaultHandoffEn, all.Single(m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(AutoReplies.VisitEn, all.Single(m => m.Side == MessageSide.Team).Text);
     }
 
     [Fact]
@@ -710,7 +710,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555666");
         Assert.True(lead.HandedOff);
-        Assert.Equal(2, messages.Count);
+        Assert.Single(messages); // flagged for staff, and nothing is sent to the lead
     }
 
     private sealed class FakeSpeech(string? words) : ISpeechTranscriber
@@ -790,7 +790,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ReceiveAsync(agency, Payload(phoneId, "wamid.g2", "96103555777", "hello again"));
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555777");
         Assert.Equal(("unsupported_message", LeadSearchState.Searching), (lead.HandOffReason, lead.SearchState));
-        Assert.Equal(1, messages.Count(m => m.Side == MessageSide.Team));
+        Assert.Equal(0, messages.Count(m => m.Side == MessageSide.Team)); // no notice to the lead
 
         // Once a person has replied on the chat, nothing new is searched or sent.
         await InScopeAsync(agency.Id, async sp =>
@@ -805,7 +805,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ReceiveAsync(agency, Payload(phoneId, "wamid.g3", "96103555777", "anyone there?"));
         var (after, all) = await ReadLeadAsync(agency, "+9613555777");
         Assert.Equal((LeadStatus.Waiting, LeadSearchState.Done), (after.Status, after.SearchState));
-        Assert.Equal(1, all.Count(m => m.Side == MessageSide.Team));
+        Assert.Equal(0, all.Count(m => m.Side == MessageSide.Team));
     }
 
     [Fact]
@@ -837,7 +837,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.k1", "96103555884", "badde zour el she2a bokra", Understood("visit", "arabic"), "ok");
 
         Assert.Equal("visit", lead.HandOffReason);
-        Assert.Equal(AutoReplies.DefaultHandoffAr, messages.Single(m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(AutoReplies.VisitAr, messages.Single(m => m.Side == MessageSide.Team).Text);
     }
 
     [Fact]
@@ -935,16 +935,17 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(["deal", "area", "budget"], NoResultReplies.Missing(new LeadWants(null, null, null, null, 2))); // bedrooms imply a home: the kind is not asked
         Assert.Equal(["deal", "category", "area", "bedrooms", "budget"], NoResultReplies.Missing(new LeadWants(null, null, null, null, null)));
         Assert.DoesNotContain("bedrooms", NoResultReplies.Missing(new LeadWants("sale", "Land", "Saida", null, null)));
-        Assert.Equal("How many bedrooms would you like?", NoResultReplies.Ask(["bedrooms"], false));
+        Assert.Equal("How many bedrooms?", NoResultReplies.Ask(["bedrooms"], false));
+        Assert.Equal("How many bedrooms do you need?", NoResultReplies.Ask(["bedrooms"], false, 1));
         Assert.Equal("كم غرفة نوم بدك؟", NoResultReplies.Ask(["bedrooms"], true));
-        Assert.Equal("Could you tell me whether you want to buy or rent, the number of bedrooms and your budget?", NoResultReplies.Ask(["deal", "bedrooms", "budget"], false));
+        Assert.Equal("A few quick things so I can help: buy or rent, how many bedrooms and your budget?", NoResultReplies.Ask(["deal", "bedrooms", "budget"], false));
     }
 
     [Theory]
     [InlineData("hi kefak", "arabic", "Mneeh el hamdella")]
     [InlineData("marhaba kifik", "arabic", "Mneeh el hamdella")]
     [InlineData("مرحبا كيفك", "arabic", "منيح الحمدلله")]
-    [InlineData("hi, how are you?", "english", "Doing well, thank you! How are you?")]
+    [InlineData("hi, how are you?", "english", "Doing great, thanks! And you?")]
     public async Task AGreetingWithHowAreYou_IsAnsweredInKind_BeforeTheUsualQuestions(string hello, string language, string expected)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
@@ -957,7 +958,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
         Assert.StartsWith(expected, reply);
-        Assert.Contains(language == "english" ? "What kind of property" : "شو نوع العقار", reply);
+        Assert.Contains(language == "english" ? "what you're looking for" : "شو بتدور عليه", reply);
     }
 
     [Fact]
@@ -1012,7 +1013,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var reply = (await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMessages.AsNoTracking().Where(m => m.LeadId == fresh.Id && m.Side == MessageSide.Team).ToListAsync())).Single();
         Assert.StartsWith(AutoReplies.FreshStartEn, reply.Text);
-        Assert.Contains("What kind of property", reply.Text);
+        Assert.Contains("what you're looking for", reply.Text);
         var shown = await agency.Owner.GetFromJsonAsync<LeadResponse>($"/api/assistant/leads/{fresh.Id}", JsonDefaults.Options);
         Assert.True(shown!.Messages.First().NewSession);
     }
@@ -1060,7 +1061,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
         Assert.StartsWith(start, reply);
-        Assert.Contains(language == "english" ? "What kind of property" : "شو نوع العقار", reply);
+        Assert.Contains(language == "english" ? "what you're looking for" : "شو بتدور عليه", reply);
         Assert.DoesNotContain("Bayt", reply, StringComparison.OrdinalIgnoreCase);
         Assert.False(lead.HandedOff);
     }
@@ -1122,7 +1123,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var team = messages.Where(m => m.Side == MessageSide.Team).ToList();
         var reply = Assert.Single(team);
-        Assert.Equal("How many bedrooms would you like?", reply.Text);
+        Assert.Contains("bedrooms", reply.Text);
         Assert.Null(reply.ButtonUrl);
         Assert.DoesNotContain("MX1", reply.Text);
         Assert.Equal(0, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == lead.Id)));
@@ -1200,6 +1201,39 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(2, team.Count);
         Assert.DoesNotContain("نوع العقار", team[0].Text);
         Assert.Contains("BT1", team[1].Text);
+    }
+
+    [Fact]
+    public async Task WhenStaffAreNeeded_TheLeadGetsNoNotice_UnlessTheyAskedForSomethingDirectly()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        // Something unclear: flagged for staff, and the lead is told nothing.
+        var (other, otherMessages) = await AskAsync(agency, phoneId, "wamid.hn1", "96103555718", "I have a complaint about my last rental", Understood("other"), "ok");
+        Assert.Equal((true, LeadStatus.Waiting, "other"), (other.HandedOff, other.Status, other.HandOffReason));
+        Assert.DoesNotContain(otherMessages, m => m.Side == MessageSide.Team);
+
+        // A direct request for a person: one short, natural line, once.
+        var (person, personMessages) = await AskAsync(agency, phoneId, "wamid.hn2", "96103555719", "can someone call me?", Understood("person"), "ok");
+        Assert.Equal("person", person.HandOffReason);
+        Assert.Equal(AutoReplies.PersonEn, personMessages.Single(m => m.Side == MessageSide.Team).Text);
+        Assert.DoesNotContain("contact you shortly", AutoReplies.PersonEn);
+    }
+
+    [Fact]
+    public async Task TheAgencysOwnHandoffWording_StillWinsForADirectRequest()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "auto", autoReply = true, officeHours = Array.Empty<object>(), handoffEn = "Noted, Rami will call you." })).EnsureSuccessStatusCode();
+
+        var (_, messages) = await AskAsync(agency, phoneId, "wamid.hn3", "96103555720", "can I visit it?", Understood("visit"), "ok");
+
+        Assert.Equal("Noted, Rami will call you.", messages.Single(m => m.Side == MessageSide.Team).Text);
     }
 
     [Fact]

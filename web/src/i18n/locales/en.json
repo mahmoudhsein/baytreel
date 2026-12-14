@@ -1380,8 +1380,8 @@
       "messages": {
         "title": "Notices to leads",
         "hint": "Leave empty to use BaytReel's standard wording.",
-        "handoffEn": "Hand-off notice (English)",
-        "handoffAr": "Hand-off notice (Arabic)",
+        "handoffEn": "Reply when a lead asks for a visit or a person (English, optional)",
+        "handoffAr": "Reply when a lead asks for a visit or a person (Arabic, optional)",
         "closedEn": "Office closed (English)",
         "closedAr": "Office closed (Arabic)"
       },

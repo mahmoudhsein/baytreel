@@ -21,7 +21,7 @@ public static class SmallTalk
 
     /// <summary>The reply to "how are you": Arabic letters get Arabic, Arabizi gets Arabizi, English gets English.</summary>
     public static string Reply(string? text, bool arabic) =>
-        !arabic ? "Doing well, thank you! How are you?"
+        !arabic ? "Doing great, thanks! And you?"
         : AutoReplies.IsArabic(text) ? "منيح الحمدلله، وإنت كيفك؟"
         : "Mneeh el hamdella, w inta/inti kifak?";
 
@@ -40,8 +40,8 @@ public static class SmallTalk
 
     /// <summary>The usual opening questions, in the lead's language (also the tail of the welcome).</summary>
     public static string Questions(bool arabic) => arabic
-        ? "شو نوع العقار يلي بتدور عليه؟ بدّك تشتري أو تستأجر، بأي منطقة، وكم غرفة نوم وميزانيتك؟"
-        : "What kind of property are you looking for? Are you buying or renting, in which area, how many bedrooms and what budget?";
+        ? "خبرني شو بتدور عليه: شراء أو إيجار، المنطقة، كم غرفة نوم والميزانية تقريبًا."
+        : "Tell me what you're looking for: buy or rent, the area, how many bedrooms and roughly your budget.";
 
     /// <summary>"I'm Nour, the agency's virtual assistant": the name, and the truth about what it is. Never a claim to be a person.</summary>
     public static string Introduction(string name, string agency, string? text, bool arabic) =>
@@ -51,7 +51,7 @@ public static class SmallTalk
 
     /// <summary>The honest answer to "are you a person or a bot?".</summary>
     public static string Identity(string name, string agency, string? text, bool arabic) =>
-        !arabic ? $"I'm {name}, {agency}'s virtual assistant, not a person. I can help you find a property, and a member of our team can take over whenever you like."
-        : AutoReplies.IsArabic(text) ? $"أنا {name}، المساعد الافتراضي لـ{agency}، مش شخص حقيقي. بقدر ساعدك تلاقي عقار، وأي حدا من فريقنا بيقدر يتواصل معك بأي وقت بتحب."
+        !arabic ? $"I'm {name}, {agency}'s virtual assistant, not a person. I can help you find a property, and someone from the team can step in whenever you like."
+        : AutoReplies.IsArabic(text) ? $"أنا {name}، المساعد الافتراضي لـ{agency}، مش شخص حقيقي. بقدر ساعدك تلاقي عقار، وأي حدا من الفريق بيقدر يتدخّل بأي وقت بتحب."
         : $"Ana {name}, el mosa3ed el iftiradi la {agency}, mesh shakhs 7a2i2i. Fini sa3dak tla2e 3a2ar, w ayya wa2et bte7ba wa7ad men el fari2 byetwasal ma3ak.";
 }
