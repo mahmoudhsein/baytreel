@@ -400,3 +400,122 @@ public sealed partial class DetailsOnlyInTextRule : IListingRule
     [GeneratedRegex(@"(?<!\b(?:un|non|semi|semi-|partially|partly)\s?-?)\b(?:fully\s+)?furnished\b|(?<!غير\s|نصف\s)مفروشة?(?!\s+جزئي)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Furnished();
 }
+
+/// <summary>
+/// Two explicit, incompatible claims about the same attribute of one listing: the deal (sale or rent), the kind of
+/// property, its condition, furnishing, bedrooms or area, made by its title, the start of its description and its fields.
+/// It shows both passages and asks; no source wins and nothing is suggested. Missing is never a conflict, a text that
+/// names several kinds or both deals makes no claim, other areas (a terrace next to the internal area) are no second
+/// figure, and a project (several units) is skipped. Facts the fields already compare with the title or the
+/// description (<c>type_vs_title</c>, <c>details_contradict</c>, <c>area_vs_text</c>, <c>counts_vs_text</c>) are not raised twice.
+/// </summary>
+public sealed partial class FactConflictRule : IListingRule
+{
+    public string Code => "fact_conflict";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        if (Re.IsProject(l) || string.IsNullOrWhiteSpace(l.Title) || string.IsNullOrWhiteSpace(l.Description))
+        {
+            yield break;
+        }
+
+        // The start of the description speaks for the unit; later lines mention neighbours, other units, the area.
+        var lead = TextParts.Lines().Split(l.Description.Trim())[0];
+        lead = lead[..Math.Min(lead.Length, 250)];
+        var title = l.Title;
+
+        // Purpose: a field set by the site against the words, and title against description.
+        if (Claims.Purpose(title) is { } tp && Claims.Purpose(lead) is { } dp && tp.Value != dp.Value)
+        {
+            yield return Conflict("purpose", "deal_type", l.DealType, "title", tp.Quote, "description", dp.Quote);
+        }
+        else if (l.DealType is { } deal && (Claims.Purpose(title) ?? Claims.Purpose(lead)) is { } said && said.Value != deal)
+        {
+            var source = Claims.Purpose(title) is not null ? "title" : "description";
+            yield return Conflict("purpose", "deal_type", deal, "field", deal, source, said.Quote);
+        }
+
+        // Type: the description against the title or the field (the title against the field is type_vs_title).
+        if (Claims.Type(lead) is { } dt)
+        {
+            var titleType = Claims.Type(title);
+            var fieldType = Re.Text(l, "property_type");
+            var vertical = new RealEstateVertical();
+            if (titleType is { } tt && tt.Value != dt.Value && !Compatible(vertical, tt.Value, dt.Value))
+            {
+                yield return Conflict("type", "attributes.property_type", fieldType, "title", tt.Quote, "description", dt.Quote);
+            }
+            else if (titleType is null && fieldType is { } ft && !Compatible(vertical, ft, dt.Value))
+            {
+                yield return Conflict("type", "attributes.property_type", ft, "field", ft, "description", dt.Quote);
+            }
+        }
+
+        // Condition and furnishing: title against description (a field against the words is details_contradict).
+        foreach (var (aspect, field, claim) in new (string, string, Func<string, Claim?>)[]
+        {
+            ("condition", "attributes.condition", Claims.Condition), ("furnished", "attributes.furnished", Claims.Furnished),
+        })
+        {
+            if (claim(title) is { } a && claim(l.Description) is { } b && a.Value != b.Value)
+            {
+                yield return Conflict(aspect, field, Re.Text(l, aspect), "title", a.Quote, "description", b.Quote);
+            }
+        }
+
+        // Bedrooms: the title's count against the description's (each must give exactly one number).
+        var fromTitle = Bedrooms().Matches(TextParts.Digits(title)).Select(m => m.Value.Trim()).Distinct().ToList();
+        var fromText = Bedrooms().Matches(TextParts.Digits(l.Description)).Select(m => m.Value.Trim()).Distinct().ToList();
+        if (fromTitle.Count == 1 && fromText.Count == 1
+            && Number(fromTitle[0]) is { } nt && Number(fromText[0]) is { } nd && nt != nd)
+        {
+            yield return Conflict("bedrooms", "attributes.bedrooms", Re.Int(l, "bedrooms")?.ToString(CultureInfo.InvariantCulture), "title", fromTitle[0], "description", fromText[0]);
+        }
+
+        // Area: the title's own area against the description's own area (a terrace or garden is not a second figure).
+        if (Re.PropertyType(l) != "land")
+        {
+            var inTitle = Own(TextParts.Digits(title));
+            var inText = Own(TextParts.Digits(l.Description));
+            if (inTitle.Count == 1 && inText.Count > 0 && !inText.Any(x => Cross.Close(x.Value, inTitle[0].Value)))
+            {
+                yield return Conflict("area", "attributes.size_sqm", Re.Int(l, "size_sqm")?.ToString(CultureInfo.InvariantCulture), "title", inTitle[0].Quote, "description", inText[0].Quote);
+            }
+        }
+    }
+
+    private static bool Compatible(RealEstateVertical vertical, string a, string b) =>
+        a == b || Claims.SameKind(a, b) || vertical.Consistent("property_type", a, b);
+
+    private static long? Number(string quote) =>
+        long.TryParse(Regex.Match(quote, @"\d+").Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    private static List<(long Value, string Quote)> Own(string text) =>
+        Area().Matches(text)
+            .Where(m => !OtherArea().IsMatch(text[Math.Max(0, m.Index - 25)..Math.Min(text.Length, m.Index + m.Length + 25)]))
+            .Select(m => (Value: long.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture), Quote: m.Value.Trim()))
+            .Where(m => m.Value >= 10).DistinctBy(m => m.Value).ToList();
+
+    private static FindingDraft Conflict(string aspect, string field, string? current, string firstSource, string firstText, string secondSource, string secondText) =>
+        new(FindingKind.Verify, FindingSeverity.Serious)
+        {
+            Field = field,
+            CurrentValue = current,
+            Params = new() { ["aspect"] = aspect, ["a"] = firstSource, ["aText"] = firstText, ["b"] = secondSource, ["bText"] = secondText },
+            Key = aspect,
+        };
+
+    [GeneratedRegex(@"\b(?<n>\d{1,2})\s*-?\s*(?:bed(?:room)?s?|brs?|bdrs?)\b|(?<n>\d{1,2})\s*غرف(?:ة)?\s+نوم", RegexOptions.IgnoreCase)]
+    private static partial Regex Bedrooms();
+
+    [GeneratedRegex(@"(?<![\d.])(?<n>\d+)\s*" + Cross.AreaUnit, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Area();
+
+    [GeneratedRegex(@"\b(?:land|plot|garden|terrace|roof(?:top)?|basement|balcon(?:y|ies)|yard|total|overall|storage)\b|أرض|ارض|حديقة|تراس|سطح|قبو|بدروم|شرفة|إجمالي|اجمالي|مستودع", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OtherArea();
+}

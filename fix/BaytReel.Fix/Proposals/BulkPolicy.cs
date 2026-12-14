@@ -23,6 +23,7 @@ public static class BulkPolicy
     {
         "deal_type_price", "price_per_sqm", "price_outlier", "instalment_price", "price_vs_text", "starting_price",
         "area_vs_text", "counts_vs_text", "location_vs_title", "vague_location", "type_vs_title", "ai_rent_period",
+        "fact_conflict", "text_wording", "duplicate_ref",
     };
 
     public static BulkMode ModeFor(string checkCode, FindingKind kind) => (checkCode, kind) switch
