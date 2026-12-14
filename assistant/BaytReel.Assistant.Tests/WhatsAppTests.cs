@@ -427,7 +427,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.d1", "96103555701", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
-            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 }, "Here is what we have.");
         Assert.NotNull(first.Lead.WantsJson);
         await CloseAsync(agency, first.Lead.Id);
 
@@ -478,7 +478,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.l1", "96103555703", "apartment to buy in Achrafieh",
-            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null });
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null }, "Here is what we have.");
         Assert.NotNull(first.Lead.WantsJson);
 
         await InScopeAsync(agency.Id, async sp =>
@@ -509,11 +509,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.s1", "96103555704", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
-            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 }, "Here is what we have.");
         Assert.NotNull(first.Lead.WantsJson);
 
         var second = await AskAsync(agency, phoneId, "wamid.s2", "96103555704", "actually I want to rent",
-            new { intent = "search", language = "english", dealType = "rent", category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
+            new { intent = "search", language = "english", dealType = "rent", category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }, "Here is what we have.");
 
         var wants = JsonSerializer.Deserialize<LeadWants>(second.Lead.WantsJson!, JsonDefaults.Options);
         Assert.Equal(new LeadWants("rent", null, null, null, null), wants);
