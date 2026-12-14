@@ -96,6 +96,10 @@ export interface Lead {
   previousLeadId?: string | null
   /** Why the Assistant is not answering on its own (opted_out, send_failed, handed_off_visit, search_failed, auto_reply_off...); null while it is. */
   stoppedReason?: string | null
+  /** The WhatsApp alert to the agent: when, how it went (sent, no_agent, agent_opted_out, not_connected, failed) and who. */
+  agentAlertAt?: string | null
+  agentAlertStatus?: string | null
+  agentAlertName?: string | null
   /** When WhatsApp stops allowing a free-form reply (24 hours after the lead last wrote); null when not a WhatsApp lead. */
   windowClosesAt?: string | null
 }

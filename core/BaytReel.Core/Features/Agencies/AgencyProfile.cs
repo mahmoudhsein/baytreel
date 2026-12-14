@@ -4,6 +4,12 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace BaytReel.Core.Features.Agencies;
 
+/// <summary>An agent who is told on WhatsApp when a lead of theirs needs a person. Agents never sign in; the agency lists their REF code and phone.</summary>
+/// <param name="Code">The agent code inside the REF (uppercase).</param>
+/// <param name="Phone">E.164.</param>
+/// <param name="OptedOut">The agent replied STOP from this number: no alerts until they send START. Set by the server, never by the client.</param>
+public sealed record AgentContact(string Code, string? Name, string Phone, bool OptedOut = false);
+
 /// <summary>
 /// Structured settings products read so generated content sounds like the agency (architecture
 /// §4.3a). Phase 0 has brand, contacts and the REF pattern; Studio adds voice and templates.
@@ -48,6 +54,23 @@ public class AgencyProfile : ITenantOwned
 
     public const int MaxOutdatedAfterMonths = 60;
 
+    /// <summary>The agents products alert (<see cref="AgentContact"/>s as JSON).</summary>
+    public string AgentsJson { get; set; } = "[]";
+
+    /// <summary>The office number alerted when a REF names no listed agent; empty means nobody is.</summary>
+    public string? AlertPhone { get; set; }
+
+    /// <summary>The office alert number replied STOP.</summary>
+    public bool AlertPhoneOptedOut { get; set; }
+
+    public const int MaxAgents = 100;
+
+    public IReadOnlyList<AgentContact> Agents() =>
+        System.Text.Json.JsonSerializer.Deserialize<List<AgentContact>>(AgentsJson, BaytReel.Core.Common.JsonDefaults.Options) ?? [];
+
+    public void SetAgents(IEnumerable<AgentContact> agents) =>
+        AgentsJson = System.Text.Json.JsonSerializer.Serialize(agents, BaytReel.Core.Common.JsonDefaults.Options);
+
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -65,5 +88,7 @@ public class AgencyProfileConfiguration : IEntityTypeConfiguration<AgencyProfile
         builder.Property(p => p.WhatsAppNumber).HasMaxLength(16);
         builder.Property(p => p.AddressLine).HasMaxLength(200);
         builder.Property(p => p.RefPattern).HasMaxLength(200);
+        builder.Property(p => p.AgentsJson).HasColumnType("jsonb");
+        builder.Property(p => p.AlertPhone).HasMaxLength(20);
     }
 }

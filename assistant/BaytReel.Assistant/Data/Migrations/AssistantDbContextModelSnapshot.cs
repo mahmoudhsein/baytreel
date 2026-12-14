@@ -34,6 +34,20 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
+                    b.Property<DateTimeOffset?>("AgentAlertAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("agent_alert_at");
+
+                    b.Property<string>("AgentAlertName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("agent_alert_name");
+
+                    b.Property<string>("AgentAlertStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("agent_alert_status");
+
                     b.Property<bool>("AutoReplyPending")
                         .HasColumnType("boolean")
                         .HasColumnName("auto_reply_pending");

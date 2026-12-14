@@ -3,6 +3,7 @@ using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
 using BaytReel.Assistant.Settings;
 using BaytReel.Core.Common;
+using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Speech;
 using BaytReel.Core.Storage;
@@ -22,6 +23,7 @@ public sealed record WhatsAppInbound(string StorageKey);
 /// </summary>
 public sealed class WhatsAppInboundHandler(
     AssistantDbContext assistant,
+    CoreDbContext core,
     IObjectStorage storage,
     IJobQueue jobs,
     AutoReplies autoReplies,
@@ -73,6 +75,67 @@ public sealed class WhatsAppInboundHandler(
         }
     }
 
+    public const string AgentStoppedText = "Done, you won't get lead alerts from BaytReel any more. Send START any time to get them again.";
+
+    public const string AgentStartedText = "Lead alerts from BaytReel are back on.";
+
+    /// <summary>
+    /// A message from an agent's (or the office alert) number is not a lead: it never creates one. STOP turns their alerts off and
+    /// START back on, each confirmed with one line (they just wrote, so the window is open). Returns true when the sender is one.
+    /// </summary>
+    private async Task<bool> HandleAgentMessageAsync(string phone, string? type, JsonElement message, CancellationToken cancellationToken)
+    {
+        var profile = await core.AgencyProfiles.SingleOrDefaultAsync(cancellationToken);
+        if (profile is null)
+        {
+            return false;
+        }
+
+        var agents = profile.Agents().ToList();
+        var agentIndex = agents.FindIndex(a => a.Phone == phone);
+        var isOffice = profile.AlertPhone == phone;
+        if (agentIndex < 0 && !isOffice)
+        {
+            return false;
+        }
+
+        string? text = null;
+        if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
+        {
+            text = body.GetString()?.Trim().ToLowerInvariant();
+        }
+
+        bool? optOut = text is null ? null : OptOutWords.Contains(text) ? true : OptInWords.Contains(text) ? false : null;
+        if (optOut is not { } stop)
+        {
+            return true;
+        }
+
+        if (agentIndex >= 0)
+        {
+            agents[agentIndex] = agents[agentIndex] with { OptedOut = stop };
+            profile.SetAgents(agents);
+        }
+
+        if (isOffice)
+        {
+            profile.AlertPhoneOptedOut = stop;
+        }
+
+        profile.UpdatedAt = time.GetUtcNow();
+        await core.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await channel.SendTextAsync(phone, stop ? AgentStoppedText : AgentStartedText, cancellationToken);
+        }
+        catch (ChannelSendException)
+        {
+            // The choice is saved; the confirmation is a courtesy.
+        }
+
+        return true;
+    }
+
     private static IEnumerable<JsonElement> Values(JsonElement root)
     {
         if (!root.TryGetProperty("entry", out var entries) || entries.ValueKind != JsonValueKind.Array)
@@ -119,6 +182,11 @@ public sealed class WhatsAppInboundHandler(
         }
 
         var type = message.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+        if (await HandleAgentMessageAsync(phone, type, message, cancellationToken))
+        {
+            return;
+        }
+
         string? text = null;
         if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
         {

@@ -31,11 +31,15 @@ public sealed record AgencyProfileDto(
     string? WhatsAppNumber,
     string? AddressLine,
     string? RefPattern,
-    int? OutdatedAfterMonths = null)
+    int? OutdatedAfterMonths = null,
+    IReadOnlyList<AgentContact>? Agents = null,
+    string? AlertPhone = null,
+    bool AlertPhoneOptedOut = false)
 {
     public static AgencyProfileDto From(AgencyProfile p) => new(
         p.DisplayNameEn, p.DisplayNameAr, p.PrimaryColor, p.Website,
-        p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.RefPattern, p.OutdatedAfterMonths);
+        p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.RefPattern, p.OutdatedAfterMonths,
+        p.Agents(), p.AlertPhone, p.AlertPhoneOptedOut);
 }
 
 /// <summary>The current agency (X-Agency-Id) and its profile.</summary>
@@ -157,6 +161,43 @@ public static partial class AgencyEndpoints
             {
                 profile.OutdatedAfterMonths = months;
             }
+        }
+
+        // Agents never sign in: the agency lists their REF code and WhatsApp number (Assistant alerts them). Left out (an
+        // older client): kept as they are. Whoever replied STOP stays opted out.
+        if (request.Agents is not null)
+        {
+            var stored = profile.Agents();
+            var agents = new List<AgentContact>();
+            foreach (var agent in request.Agents)
+            {
+                var code = agent.Code?.Trim().ToUpperInvariant() ?? string.Empty;
+                var name = string.IsNullOrWhiteSpace(agent.Name) ? null : agent.Name.Trim();
+                if (code.Length is 0 or > 20 || name?.Length > 40 || agents.Count >= AgencyProfile.MaxAgents || agents.Any(a => a.Code == code))
+                {
+                    errors["agents"] = [ValidationCodes.NotAllowed];
+                    break;
+                }
+
+                if (!PhoneNumberNormalizer.TryNormalize(agent.Phone, region, out var agentPhone))
+                {
+                    errors["agents"] = [ValidationCodes.InvalidPhone];
+                    break;
+                }
+
+                agents.Add(new AgentContact(code, name, agentPhone, stored.Any(a => a.Phone == agentPhone && a.OptedOut)));
+            }
+
+            string? alertPhone = null;
+            if (!string.IsNullOrWhiteSpace(request.AlertPhone))
+            {
+                if (PhoneNumberNormalizer.TryNormalize(request.AlertPhone, region, out var normalized)) alertPhone = normalized;
+                else errors["alertPhone"] = [ValidationCodes.InvalidPhone];
+            }
+
+            profile.AlertPhoneOptedOut = alertPhone is not null && alertPhone == profile.AlertPhone && profile.AlertPhoneOptedOut;
+            profile.AlertPhone = alertPhone;
+            profile.SetAgents(agents);
         }
 
         if (errors.Count > 0)

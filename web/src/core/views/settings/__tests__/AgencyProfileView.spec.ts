@@ -104,6 +104,30 @@ describe('AgencyProfileView', () => {
     expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
   })
 
+  it('lists the agents with their phone in the Agents tab, and keeps the office phone', async () => {
+    signIn(me('staff'))
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222', optedOut: true }] }))
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test=tab-agents]').trigger('click')
+    expect(wrapper.findAll('[data-test=agent-row]')).toHaveLength(1)
+    await wrapper.find('[data-test=add-agent]').trigger('click')
+    const inputs = wrapper.findAll('[data-test=agent-row]')[1]!.findAll('input')
+    await inputs[0]!.setValue('CD')
+    await inputs[2]!.setValue('03 555666')
+    await wrapper.find('#alert-phone').setValue('01 234567')
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const body = JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)
+    expect(body.agents).toEqual([
+      { code: 'AB', name: 'Ali', phone: '+9613111222' },
+      { code: 'CD', name: null, phone: '03 555666' },
+    ])
+    expect(body.alertPhone).toBe('01 234567')
+  })
+
   it('tries the REF pattern on a sample REF, naming the agent part', async () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))

@@ -400,6 +400,7 @@
       "tabs": {
         "brand": "Brand",
         "contacts": "Contacts",
+        "agents": "Agents",
         "rules": "Listing settings"
       },
       "hasErrors": "This tab has errors",
@@ -430,7 +431,18 @@
       "refTry": "Try a REF",
       "refMatch": "Matches.",
       "refMatchAgent": "Matches. Agent: {agent}",
-      "refNoMatch": "Doesn't match."
+      "refNoMatch": "Doesn't match.",
+      "agents": {
+        "title": "Agent alerts on WhatsApp",
+        "hint": "Agents don't sign in. When a lead needs a person, the agent on the REF gets a WhatsApp message on their own phone with the lead's chat link. Add each agent's code (as in the REF) and phone. An agent can send STOP to the agency's WhatsApp number to pause alerts and START to resume.",
+        "code": "Agent code",
+        "name": "Name (optional)",
+        "phone": "Phone",
+        "add": "Add an agent",
+        "remove": "Remove",
+        "officePhone": "Office phone (used when the REF names no agent)",
+        "optedOut": "Stopped alerts"
+      }
     }
   },
   "listings": {
@@ -555,7 +567,11 @@
     },
     "suggested": "Suggested",
     "listSeparator": ", ",
-    "factSources": { "title": "title", "description": "description", "field": "field" },
+    "factSources": {
+      "title": "title",
+      "description": "description",
+      "field": "field"
+    },
     "titleProblems": {
       "keyword_list": "a keyword list",
       "all_caps": "in capitals",
@@ -1272,6 +1288,13 @@
         "useDraft": "Use the draft",
         "closed": "More than 24 hours have passed since the lead last wrote, so WhatsApp does not allow a reply from here. Call them or wait for their next message.",
         "optedOut": "This lead asked to stop receiving messages."
+      },
+      "alert": {
+        "sent": "Agent {name} was alerted on WhatsApp at {time}.",
+        "no_agent": "No agent phone is set for this REF, so nobody was alerted. The lead waits in the shared list.",
+        "agent_opted_out": "Agent {name} stopped alerts, so nobody was alerted.",
+        "not_connected": "WhatsApp is not connected, so the agent could not be alerted.",
+        "failed": "The alert to agent {name} could not be sent."
       }
     },
     "status": {

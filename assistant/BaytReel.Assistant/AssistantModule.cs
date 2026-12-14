@@ -23,6 +23,7 @@ public static class AssistantModule
         services.AddOptions<WhatsAppOptions>().BindConfiguration(WhatsAppOptions.SectionName);
         services.AddJobHandler<SendWhatsAppMessage, SendWhatsAppHandler>(SendWhatsAppHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<WhatsAppInbound, WhatsAppInboundHandler>(WhatsAppInboundHandler.JobType, JobPriority.Interactive);
+        services.AddJobHandler<AgentAlert, AgentAlertHandler>(AgentAlertHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<FindMatches, FindMatchesHandler>(FindMatchesHandler.JobType, JobPriority.Interactive);
         return services;
     }

@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
+using BaytReel.Assistant.Settings;
+using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Speech;
 using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Common;
@@ -62,6 +64,21 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
             Cards.Add((to, imageUrl, body, buttonUrl));
             return Task.FromResult($"wamid.card{Cards.Count}");
+        }
+
+        public List<(string To, string Template, IReadOnlyList<string> Params)> Templates { get; } = [];
+
+        public ChannelSendException? FailTemplates { get; set; }
+
+        public Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken)
+        {
+            if (FailTemplates is not null)
+            {
+                throw FailTemplates;
+            }
+
+            Templates.Add((to, templateName, bodyParams));
+            return Task.FromResult($"wamid.tpl{Templates.Count}");
         }
 
         public List<(string To, string Url, string? Caption)> Images { get; } = [];
@@ -1300,6 +1317,124 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             .AssertProblemAsync(HttpStatusCode.Conflict, LeadErrorCodes.OptedOut);
         await (await other.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Hi" }))
             .AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+    }
+
+    private async Task<HttpResponseMessage> SetAgentsAsync(TestAgency agency, object[] agents, string? alertPhone = null) =>
+        await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { agents, alertPhone });
+
+    private Task RunAlertAsync(TestAgency agency, Guid leadId, string? code, IMessagingChannel channel, string reason = "person", int attempt = 1) =>
+        InScopeAsync(agency.Id, async sp =>
+        {
+            var handler = new AgentAlertHandler(
+                sp.GetRequiredService<AssistantDbContext>(), sp.GetRequiredService<CoreDbContext>(), channel, Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
+            await handler.HandleAsync(new AgentAlert(leadId, reason, code, "AB123", "Apartment for sale in Achrafieh, 2 bedrooms, up to $300000"),
+                new JobContext(Guid.NewGuid(), AgentAlertHandler.JobType, agency.Id, attempt, 2), default);
+            return 0;
+        });
+
+    private async Task<Lead> HandedOffLeadAsync(TestAgency agency, string phoneId, string wamid, string from)
+    {
+        var (lead, _) = await AskAsync(agency, phoneId, wamid, from, "can someone call me?", Understood("person"), "ok");
+        return lead;
+    }
+
+    [Fact]
+    public async Task TheAgentOnTheRef_GetsATemplateOnTheirOwnPhone_WithOnlyWhatTheyNeed()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        (await SetAgentsAsync(agency, [new { code = "ab", name = "Ali", phone = "+9613111222" }])).EnsureSuccessStatusCode();
+        var lead = await HandedOffLeadAsync(agency, phoneId, "wamid.aa1", "96103555720");
+
+        var channel = new FakeChannel();
+        await RunAlertAsync(agency, lead.Id, "AB", channel);
+        await RunAlertAsync(agency, lead.Id, "AB", channel); // runs twice: alerts once
+
+        var (to, template, values) = Assert.Single(channel.Templates);
+        Assert.Equal(("+9613111222", "agent_lead_alert"), (to, template));
+        Assert.Contains("https://wa.me/9613555720", values[1]);
+        Assert.Equal("asked to speak with a person", values[4]);
+        Assert.All(values, v => Assert.DoesNotContain('\n', v));
+        var (after, _) = await ReadLeadAsync(agency, "+9613555720");
+        Assert.Equal(("sent", "Ali"), (after.AgentAlertStatus, after.AgentAlertName));
+        Assert.NotNull(after.AgentAlertAt);
+    }
+
+    [Fact]
+    public async Task WithNoListedAgent_TheOfficeNumberIsAlerted_OrTheLeadJustWaits()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        var lead = await HandedOffLeadAsync(agency, phoneId, "wamid.aa2", "96103555721");
+
+        var channel = new FakeChannel();
+        await RunAlertAsync(agency, lead.Id, null, channel);
+        Assert.Empty(channel.Templates);
+        Assert.Equal("no_agent", (await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertStatus);
+
+        (await SetAgentsAsync(agency, [], "+9613222333")).EnsureSuccessStatusCode();
+        await RunAlertAsync(agency, lead.Id, null, channel);
+        Assert.Equal("+9613222333", Assert.Single(channel.Templates).To);
+        Assert.Equal(("sent", "office"), ((await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertStatus, (await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertName));
+    }
+
+    [Fact]
+    public async Task AnAgentWhoSendsStop_IsNotAlertedAgain_AndTheirMessageNeverBecomesALead()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "+9613111222" }])).EnsureSuccessStatusCode();
+        var lead = await HandedOffLeadAsync(agency, phoneId, "wamid.aa3", "96103555722");
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.agent1", "96103111222", "STOP"));
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            Assert.False(await db.Leads.AnyAsync(l => l.Phone == "+9613111222"));
+            Assert.True((await sp.GetRequiredService<CoreDbContext>().AgencyProfiles.AsNoTracking().SingleAsync()).Agents().Single().OptedOut);
+            return 0;
+        });
+
+        var channel = new FakeChannel();
+        await RunAlertAsync(agency, lead.Id, "AB", channel);
+        Assert.Empty(channel.Templates);
+        Assert.Equal("agent_opted_out", (await ReadLeadAsync(agency, "+9613555722")).Lead.AgentAlertStatus);
+
+        // Saving the list again keeps the opt-out; START turns alerts back on.
+        (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "03 111222" }])).EnsureSuccessStatusCode();
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            Assert.True((await sp.GetRequiredService<CoreDbContext>().AgencyProfiles.AsNoTracking().SingleAsync()).Agents().Single().OptedOut);
+            return 0;
+        });
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.agent2", "96103111222", "START"));
+        await RunAlertAsync(agency, lead.Id, "AB", channel);
+        Assert.Single(channel.Templates);
+    }
+
+    [Fact]
+    public async Task AFailedAlert_IsRecordedAsFailed_AndBadAgentDetailsAreRefused()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        (await SetAgentsAsync(agency, [new { code = "AB", name = (string?)null, phone = "+9613111222" }])).EnsureSuccessStatusCode();
+        var lead = await HandedOffLeadAsync(agency, phoneId, "wamid.aa4", "96103555723");
+
+        await RunAlertAsync(agency, lead.Id, "AB", new FakeChannel { FailTemplates = new ChannelSendException("rejected", false, "no") });
+        var (after, _) = await ReadLeadAsync(agency, "+9613555723");
+        Assert.Equal(("failed", "AB"), (after.AgentAlertStatus, after.AgentAlertName));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "123" }])).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetAgentsAsync(agency, [new { code = "", name = "Ali", phone = "+9613111222" }])).StatusCode);
+
+        // A profile saved without the agents (an older client) leaves them as they are.
+        (await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { displayNameEn = "Demo" })).EnsureSuccessStatusCode();
+        var profile = await agency.Owner.GetFromJsonAsync<AgencyProfileDto>("/api/agency/profile");
+        Assert.Equal("AB", Assert.Single(profile!.Agents!).Code);
     }
 
     private Task RunSendAsync(TestAgency agency, Guid messageId, IMessagingChannel channel, int attempt = 1) =>

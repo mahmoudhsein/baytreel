@@ -58,6 +58,27 @@ public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
         return null;
     }
 
+    /// <summary>
+    /// The REF a lead's request or the shown listing carries, and the code of the agent it names in the agency profile's Agents tab
+    /// (null when the REF has no agent code, or the agency hasn't listed that agent). Used to find who to alert on WhatsApp.
+    /// </summary>
+    public async Task<(string? Code, string? Reference)> AgentForAsync(string? requestText, string? shownRef, CancellationToken cancellationToken)
+    {
+        var references = References(requestText).Append(shownRef?.Replace("-", string.Empty).ToUpperInvariant()).OfType<string>().ToList();
+        var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var listed = (profile?.Agents() ?? []).Select(a => a.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var pattern = listed.Count == 0 ? null : profile?.RefPattern;
+        foreach (var reference in references)
+        {
+            if (AgentCode(pattern, reference) is { } code && listed.Contains(code))
+            {
+                return (code.ToUpperInvariant(), reference);
+            }
+        }
+
+        return (null, references.FirstOrDefault());
+    }
+
     /// <summary>The agent code in a REF, by the agency's REF pattern (its <c>agent</c> group); null when the pattern has none or the REF doesn't fit.</summary>
     public static string? AgentCode(string? pattern, string reference)
     {

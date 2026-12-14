@@ -35,5 +35,12 @@ public interface IMessagingChannel
     /// </summary>
     Task<string> SendCardAsync(string to, string? imageUrl, string body, string buttonLabel, string buttonUrl, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Sends an approved message template (the only kind of message allowed outside the 24-hour window, e.g. an alert to an agent who
+    /// has not written lately). <paramref name="bodyParams"/> fill {{1}}, {{2}}... in order; each must be one line.
+    /// </summary>
+    /// <exception cref="ChannelSendException">The message was not sent.</exception>
+    Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken);
+
     Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken);
 }
