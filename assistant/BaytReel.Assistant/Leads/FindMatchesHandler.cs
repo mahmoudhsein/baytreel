@@ -186,7 +186,7 @@ public sealed class FindMatchesHandler(
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var ask = arabic ? $"أكيد! هل تقصد {first} أم {unsureArea}؟" : $"Sure! Do you mean {first} or {unsureArea}?";
+                    var ask = arabic ? $"تكرم! تقصد {first} ولا {unsureArea}؟" : $"Just to be sure, do you mean {first} or {unsureArea}?";
                     detailMessages = [autoReplies.AddList(lead, await WrapAsync(lead, ask, settings, cancellationToken))];
                 }
 
@@ -211,8 +211,8 @@ public sealed class FindMatchesHandler(
                     var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
                     var ask = (missing, arabic) switch
                     {
-                        ("budget", true) => "أكيد! شو ميزانيتك تقريبًا حتى نعرض عليك خيارات أنسب؟",
-                        ("budget", false) => "Sure! What budget do you have in mind, so we can show you better-fitting options?",
+                        ("budget", true) => "أكيد! شو ميزانيتك تقريبًا؟",
+                        ("budget", false) => "Sure! Roughly what's your budget?",
                         (_, true) => "أكيد! كم غرفة نوم بدّك؟",
                         _ => "Sure! How many bedrooms would you like?",
                     };
@@ -239,15 +239,11 @@ public sealed class FindMatchesHandler(
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
                     var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
-                    var fresh = message.NewSession;
-                    var ask = arabic
-                        ? "أهلًا وسهلًا! شو نوع العقار يلي بتدور عليه؟ بدّك تشتري أو تستأجر، بأي منطقة، وكم غرفة نوم وميزانيتك؟"
-                        : "Welcome! What kind of property are you looking for? Are you buying or renting, in which area, how many bedrooms and what budget?";
-                    if (fresh)
-                    {
-                        // A new session with a lead we have talked to before: say so, instead of the plain welcome.
-                        ask = (arabic ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn) + " " + ask[(ask.IndexOf(arabic ? "! " : "! ", StringComparison.Ordinal) + 2)..];
-                    }
+                    // A new session with a lead we have talked to before says so, instead of the plain welcome.
+                    var welcome = message.NewSession
+                        ? (arabic ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn)
+                        : (arabic ? "أهلًا وسهلًا!" : "Welcome!");
+                    var ask = welcome + " " + SmallTalk.Questions(arabic);
 
                     // "Hi, kifak": answer in kind once (only before the Assistant has said anything), then the usual questions.
                     if (SmallTalk.HowAreYou(message.Text) && !await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team, cancellationToken))
@@ -373,7 +369,7 @@ public sealed class FindMatchesHandler(
                 var arabicReply = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
                 var missingFields = NoResultReplies.Missing(wants);
                 var text = missingFields.Count > 0
-                    ? NoResultReplies.Ask(missingFields, arabicReply)
+                    ? NoResultReplies.Ask(missingFields, arabicReply, lead.Number)
                     : arabicReply ? NoResultReplies.TeamWillCheckAr : NoResultReplies.TeamWillCheckEn;
                 lead.DraftError = null;
                 lead.DraftText = await WrapAsync(lead, text, settings, cancellationToken);
@@ -495,7 +491,7 @@ public sealed class FindMatchesHandler(
                 text = StripQuestions(text);
                 if (text.Length == 0)
                 {
-                    text = AutoReplies.IsArabic(request) || settings.ReplyLanguage == "ar" ? "هي الخيارات المناسبة لطلبك:" : "Here are the listings that fit your request:";
+                    text = AutoReplies.IsArabic(request) || settings.ReplyLanguage == "ar" ? "تكرم، هيدي الخيارات المناسبة:" : "Here's what I found for you:";
                 }
             }
 
