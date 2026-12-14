@@ -24,6 +24,12 @@ public class AssistantSettings : ITenantOwned
     /// <summary>A line after every drafted reply ("Best regards, Demo Realty").</summary>
     public string? Signoff { get; set; }
 
+    /// <summary>What the Assistant calls itself when a lead asks its name; <see cref="DefaultAssistantName"/> when empty.</summary>
+    public string? AssistantName { get; set; }
+
+    /// <summary>A short, neutral first name (no brand word in it).</summary>
+    public const string DefaultAssistantName = "Nour";
+
     /// <summary>"auto" (the lead's language), "ar" or "en".</summary>
     public string ReplyLanguage { get; set; } = "auto";
 
@@ -61,6 +67,8 @@ public class AssistantSettingsConfiguration : IEntityTypeConfiguration<Assistant
 {
     public const int LineMaxLength = 200;
 
+    public const int NameMaxLength = 40;
+
     public const int MessageMaxLength = 500;
 
     public void Configure(EntityTypeBuilder<AssistantSettings> builder)
@@ -70,6 +78,7 @@ public class AssistantSettingsConfiguration : IEntityTypeConfiguration<Assistant
         builder.Property(s => s.AgencyId).ValueGeneratedNever();
         builder.Property(s => s.Greeting).HasMaxLength(LineMaxLength);
         builder.Property(s => s.Signoff).HasMaxLength(LineMaxLength);
+        builder.Property(s => s.AssistantName).HasMaxLength(NameMaxLength);
         builder.Property(s => s.ReplyLanguage).HasMaxLength(4);
         builder.Property(s => s.OfficeHoursJson).HasColumnType("jsonb");
         builder.Property(s => s.TimeZone).HasMaxLength(60);

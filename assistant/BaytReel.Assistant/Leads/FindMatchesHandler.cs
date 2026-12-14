@@ -21,6 +21,7 @@ public sealed class FindMatchesHandler(
     AssistantDbContext assistant,
     IAiService ai,
     IPropertySearchService search,
+    BaytReel.Core.Data.CoreDbContext core,
     AutoReplies autoReplies,
     LeadRouter router,
     TimeProvider time,
@@ -108,6 +109,11 @@ public sealed class FindMatchesHandler(
             var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
             intent = result.Output.Intent is "chat" or "optout" or "identity" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (SmallTalk.AsksName(message.Text) && intent is "chat" or "greeting" or "other" or "identity")
+            {
+                intent = "name";
+            }
+
             if (intent == "chat" && earlier is not null && lead.SearchState != LeadSearchState.Failed
                 && await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken))
             {
@@ -264,15 +270,26 @@ public sealed class FindMatchesHandler(
                 return;
             }
 
-            if (intent == "identity")
+            if (intent is "identity" or "name")
             {
-                // "Am I talking to a person or a bot?": an honest answer, and the conversation carries on.
+                // "What's your name?" or "am I talking to a bot?": the Assistant's own name and the truth about what it is, then
+                // (for a name question) the usual questions. Never a claim to be a person.
                 lead.SearchState = LeadSearchState.None;
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
                     var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
-                    detailMessages = [autoReplies.AddList(lead, arabic ? SmallTalk.IdentityAr : SmallTalk.IdentityEn)];
+                    var assistantName = string.IsNullOrWhiteSpace(settings.AssistantName) ? AssistantSettings.DefaultAssistantName : settings.AssistantName.Trim();
+                    var agencyName = await core.Agencies.Select(a => a.Name).FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
+                    var reply = intent == "name"
+                        ? SmallTalk.Introduction(assistantName, agencyName, message.Text, arabic)
+                        : SmallTalk.Identity(assistantName, agencyName, message.Text, arabic);
+                    if (intent == "name")
+                    {
+                        reply += " " + SmallTalk.Questions(arabic);
+                    }
+
+                    detailMessages = [autoReplies.AddList(lead, reply)];
                 }
 
                 lead.AutoReplyPending = false;

@@ -1358,7 +1358,9 @@
         "langAr": "Always Arabic",
         "langEn": "Always English",
         "greeting": "Greeting (optional)",
-        "signoff": "Sign-off (optional)"
+        "signoff": "Sign-off (optional)",
+        "assistantName": "Assistant name",
+        "assistantNameHint": "What the Assistant calls itself when a lead asks. Leave empty to use \"Nour\"."
       },
       "hours": {
         "title": "Office hours",
