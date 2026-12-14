@@ -304,7 +304,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ReceiveAsync(agency, Payload(phoneId, "wamid.c", "96103555333", "apartment for sale in Achrafieh"));
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555333");
         _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "search", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null }));
-        _factory.Ai.Answer(JsonSerializer.Serialize(new { text = "Thank you, we are checking what we have in Achrafieh." }));
 
         await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
             .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
@@ -312,7 +311,8 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (after, all) = await ReadLeadAsync(agency, "+9613555333");
         var sent = all.Single(m => m.Side == MessageSide.Team);
         Assert.Equal((true, false), (sent.Automated, after.HandedOff));
-        Assert.Contains("Achrafieh", sent.Text);
+        Assert.Contains("bedrooms", sent.Text); // nothing in stock: it asks for what is still missing instead of repeating the request
+        Assert.DoesNotContain("Achrafieh", sent.Text);
     }
 
     [Fact]
@@ -406,6 +406,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
             .HandleAsync(new FindMatches(lead.Id, messages.Last(m => m.Side == MessageSide.Lead).Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
+        _factory.Ai.Clear();
         return await ReadLeadAsync(agency, Normalized(from));
     }
 
@@ -948,7 +949,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
-        var from = $"961035{Random.Shared.Next(100000, 999999)}";
+        var from = $"961035{Random.Shared.Next(10000, 99999)}";
 
         var (_, messages) = await AskAsync(agency, phoneId, $"wamid.g{from}", from, hello, Understood("greeting", language));
 
