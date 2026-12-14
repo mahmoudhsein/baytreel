@@ -348,7 +348,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         });
         await ReceiveAsync(agency, Payload(phoneId, "wamid.f1", "96103555666", "apartment for sale in Achrafieh"));
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555666");
-        _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "search", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null }));
+        _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "search", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 400_000L, bedrooms = 3 }));
         _factory.Ai.Answer(JsonSerializer.Serialize(new { text = "Here is CS1083 for $380,000." }));
         await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
             .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
@@ -631,6 +631,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
                 Id = Guid.NewGuid(), Vertical = "real_estate", Ref = "CS2001", Status = ListingStatus.Active, DealType = "sale", Category = "Apartment",
                 Title = "Apartment in Zalka", PriceAmount = 250_000, PriceCurrency = "USD", Location = "Zalka, Metn",
                 ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
+                Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(2) },
             };
             listing.Photos.Add(new ListingPhoto { Id = Guid.NewGuid(), AgencyId = agency.Id, ListingId = listing.Id, Position = 0, SourceUrl = "https://cdn.example.com/CS2001.jpg" });
             db.ListingSources.Add(source);
@@ -641,7 +642,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             return 0;
         });
 
-        var (lead, all) = await AskAsync(agency, phoneId, "wamid.j1", "96103555883", "apartment for sale in Zalka", Understood("search", area: "Zalka"), "Here is one in Zalka.");
+        var (lead, all) = await AskAsync(agency, phoneId, "wamid.j1", "96103555883", "apartment for sale in Zalka", Wants("search", "sale", "Apartment", "Zalka", 300_000, 2), "Here is one in Zalka.");
 
         var team = all.Where(m => m.Side == MessageSide.Team).ToList();
         Assert.Equal(2, team.Count);
@@ -655,7 +656,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         // An app that can't show the card gets the same facts as text, with the link.
         var failing = new FakeChannel { FailCards = new ChannelSendException("rejected", false, "no cards") };
-        var other = await AskAsync(agency, phoneId, "wamid.j2", "96103555883", "and in Zalka?", Understood("search", area: "Zalka"), "Same one.");
+        var other = await AskAsync(agency, phoneId, "wamid.j2", "96103555883", "and in Zalka?", Wants("search", "sale", "Apartment", "Zalka", 300_000, 2), "Same one.");
         var second = other.Messages.Where(m => m.Side == MessageSide.Team && m.ButtonUrl != null).Last();
         await RunSendAsync(agency, second.Id, failing);
         Assert.Contains("https://agency.example/property/CS2001", Assert.Single(failing.Sent).Text);
@@ -877,7 +878,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         });
 
         var (afterList, listed) = await AskAsync(agency, phoneId, "wamid.c1", "96103555706", "apartment for sale in Zalka",
-            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Zalka", maxPrice = (long?)null, bedrooms = (int?)null }, "Here is CL1.");
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Zalka", maxPrice = 250_000L, bedrooms = 2 }, "Here is CL1.");
         Assert.DoesNotContain(listed, m => m.Text == AutoReplies.ClosingEn);
         Assert.False(afterList.ClosingSent);
 
@@ -1086,6 +1087,70 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     {
         Assert.Equal("Nour", BaytReel.Assistant.Settings.AssistantSettings.DefaultAssistantName);
         Assert.DoesNotContain("bayt", BaytReel.Assistant.Settings.AssistantSettings.DefaultAssistantName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task SeedZalkaAsync(TestAgency agency, string reference)
+    {
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<CoreDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.Listings.Add(new Listing
+            {
+                Id = Guid.NewGuid(), Vertical = "real_estate", Ref = reference, Status = ListingStatus.Active, DealType = "sale", Category = "Apartment",
+                Title = "Apartment in Zalka", PriceAmount = 200_000, PriceCurrency = "USD", Location = "Zalka, Metn",
+                ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
+                Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(2) },
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task WhileADetailIsMissing_TheLeadGetsOnlyThatQuestion_EvenWhenListingsExist()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await SeedZalkaAsync(agency, "MX1");
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.mx1", "96103555714", "apartment for sale in Zalka under 300k",
+            Wants("search", "sale", "Apartment", "Zalka", 300_000, null));
+
+        var team = messages.Where(m => m.Side == MessageSide.Team).ToList();
+        var reply = Assert.Single(team);
+        Assert.Equal("How many bedrooms would you like?", reply.Text);
+        Assert.Null(reply.ButtonUrl);
+        Assert.DoesNotContain("MX1", reply.Text);
+        Assert.Equal(0, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == lead.Id)));
+    }
+
+    [Fact]
+    public async Task WhenEverythingIsKnown_TheLeadGetsTheListings_WithALeadInThatAsksNothing()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await SeedZalkaAsync(agency, "MX2");
+
+        var (_, messages) = await AskAsync(agency, phoneId, "wamid.mx2", "96103555715", "2 bedroom apartment for sale in Zalka under 300k",
+            Wants("search", "sale", "Apartment", "Zalka", 300_000, 2), "Here is a match. Which one do you prefer? Details are coming now.");
+
+        var team = messages.Where(m => m.Side == MessageSide.Team).ToList();
+        Assert.Equal(2, team.Count);
+        Assert.DoesNotContain("?", team[0].Text);
+        Assert.Contains("MX2", team[1].Text);
+    }
+
+    [Fact]
+    public void ALeadIn_LosesAnySentenceThatAsksSomething()
+    {
+        Assert.Equal("Here are two options.", FindMatchesHandler.StripQuestions("Here are two options. Which do you prefer?"));
+        Assert.Equal("هي خياراتك.", FindMatchesHandler.StripQuestions("هي خياراتك. قديش غرفة نوم حابب؟"));
+        Assert.Equal(string.Empty, FindMatchesHandler.StripQuestions("How many bedrooms?"));
     }
 
     [Fact]
