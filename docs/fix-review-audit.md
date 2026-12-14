@@ -83,3 +83,21 @@ by statistics and the evidence step, and are not sent to it.
 `SecondReviewTests` covers the earlier bad cases (a rental marked as sale, a land with a yearly rent price, a project with
 many units in English, Arabic and French), the recheck's keep, change and drop, and the rule that the second reader
 cannot propose a value; `AiReviewTests` runs the full pipeline and checks the counts.
+
+## Cleanup Rule Spec v0.1 (December 2026)
+
+Rule changes that follow the BaytReel Cleanup Rule Spec v0.1; each spec fixture has a test in `CleanupSpecTests`.
+
+- **Size format**: decimals (`160.5 SQM`) and codes (`REF160SQM`) handled; when the structured size says another number the
+  finding is Likely (never a sure fix or bulk) and the conflict is raised by `area_vs_text`.
+- **Title format**: a slash list that holds a sale/rent headline keeps its words (`Ground-floor shop for rent with high
+  ceiling – Mtayleb`); "under construction" is kept; a title with Arabic or ambiguous wording is not rewritten (needs checking).
+- **Text wording** (new, `text_wording`): "2 mine from the beach" asks if minutes were meant; "Paint houses" next to townhouses
+  asks instead of becoming "penthouses" (the known-typo fix steps aside); "Beautifully apartment" is a Likely candidate.
+- **Fact conflict** (new, `fact_conflict`): deal, kind, condition, furnishing, bedrooms and area stated twice in the title, the
+  start of the description and the fields; both passages shown, nothing suggested; missing data, several kinds or a project never conflict.
+- **Language mismatch**: also kind, deal, condition and furnishing, with both quoted phrases.
+- **Starting price**: only when the "from" amount equals the price field (not a deposit, instalment or per-m² figure).
+- **Vague location**: "near X" is proximity, not evidence of the area.
+- **Duplicate REF** is now a confirmation (needs checking), not a sure fix; **cover photo**: no "watermark" file-name rule,
+  development renderings are never asked to be real photos, and with no other photo nothing is suggested.

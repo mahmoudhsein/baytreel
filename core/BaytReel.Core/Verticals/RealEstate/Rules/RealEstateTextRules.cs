@@ -100,7 +100,7 @@ public sealed partial class SizeFormatRule : IListingRule
 {
     public string Code => "size_format";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
@@ -112,13 +112,18 @@ public sealed partial class SizeFormatRule : IListingRule
         {
             foreach (var match in Size().Matches(text).DistinctBy(m => m.Value.ToLowerInvariant()).Take(5))
             {
-                yield return TextParts.Replace(FindingKind.Confirmed, field, match.Value, $"{match.Groups["n"].Value} m²");
+                // Only the notation changes, the number stays as written. When the structured size says another number, that
+                // conflict is for a person (area_vs_text): this one is then no sure fix and never part of an "approve all".
+                var number = decimal.TryParse(match.Groups["n"].Value.Replace(",", "", StringComparison.Ordinal), NumberStyles.Number, CultureInfo.InvariantCulture, out var n) ? n : (decimal?)null;
+                var conflict = Re.Int(l, "size_sqm") is { } size && Re.PropertyType(l) != "land" && number is { } value && !Cross.Close(value, size);
+                yield return TextParts.Replace(conflict ? FindingKind.Likely : FindingKind.Confirmed, field, match.Value, $"{match.Groups["n"].Value} m²",
+                    conflict ? new() { ["conflict"] = "size" } : null);
             }
         }
     }
 
     // A number followed by a square-metre unit written another way. "m²" itself and square feet are left alone.
-    [GeneratedRegex(@"(?<![\d.,])(?<n>\d{1,3}(?:,\d{3})+|\d+)\s*(?:sq\.?\s*m(?:eters?|etres?|trs?)?|sqms?|m2|m\^2|square\s+(?:meters?|metres?))(?![\p{L}\d])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![\p{L}\d.,])(?<n>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:sq\.?\s*m(?:eters?|etres?|trs?)?|sqms?|m2|m\^2|square\s+(?:meters?|metres?))(?![\p{L}\d])", RegexOptions.IgnoreCase)]
     private static partial Regex Size();
 }
 
@@ -130,7 +135,7 @@ public sealed partial class KnownTypoRule : IListingRule
 {
     public string Code => "known_typo";
 
-    public int Version => 2;
+    public int Version => 3;
 
     public string Vertical => Re.Vertical;
 
@@ -193,6 +198,12 @@ public sealed partial class KnownTypoRule : IListingRule
             {
                 var index = Enumerable.Range(0, Words.Length).First(i => match.Groups[$"w{i}"].Success);
                 var right = Words[index].Right;
+                // "Paint houses" next to townhouses in the other language is not safely "penthouses": text_wording asks.
+                if (right.StartsWith("penthouse", StringComparison.Ordinal) && TextAmbiguity.PaintHouse(l))
+                {
+                    continue;
+                }
+
                 // "high ceiling" keeps the plural it was written with.
                 if (right == "high ceiling" && match.Value.EndsWith('s'))
                 {
@@ -331,7 +342,8 @@ public sealed partial class VagueLocationRule : IListingRule
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(x => x.Split(',')[0].Trim() is { Length: >= 4 } area
                 && !area.Equals(region, StringComparison.OrdinalIgnoreCase)
-                && Regex.IsMatch(text, $@"(?<!\p{{L}}){Regex.Escape(area)}(?!\p{{L}})", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)))
+                && Regex.Matches(text, $@"(?<!\p{{L}}){Regex.Escape(area)}(?!\p{{L}})", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1))
+                    .Any(m => !Proximity().IsMatch(text[Math.Max(0, m.Index - 40)..m.Index])))
             .ToList();
 
         yield return named.Count == 1
@@ -350,39 +362,62 @@ public sealed partial class VagueLocationRule : IListingRule
             };
     }
 
+    // "near X", "5 minutes from X", "بالقرب من X": where something is close to, not where the property is.
+    [GeneratedRegex(@"(?:\bnear|\bclose\s+to|\bnext\s+to|\bnearby|\bminutes?\s+(?:from|to|away\s+from)|\bwalking\s+distance\s+(?:from|to)|\baround|بالقرب\s+من|قرب|بجوار|على\s+مقربة\s+من)\s+(?:the\s+)?(?:[\p{L}'’-]+\s+){0,2}$", RegexOptions.IgnoreCase)]
+    private static partial Regex Proximity();
+
     [GeneratedRegex(@"^\s*other\s+in\s+(?<region>.+?)(?:,.*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex Other();
 }
 
 /// <summary>
-/// The text gives the price as a starting price ("starting from $350,000", "ابتداءً من") while the price field
-/// reads as the price of this unit. A person decides whether the field should say "from".
+/// The text gives the same amount as the price field as a starting price ("starting from $350,000", "ابتداءً من") while
+/// the field reads as the price of this unit. A person decides whether the field should say "from". An amount that is
+/// another figure (a deposit, an instalment, a price per m², another unit) is another offer and raises nothing; so does
+/// a "from" with no amount. The amount is never changed.
 /// </summary>
 public sealed partial class StartingPriceRule : IListingRule
 {
     public string Code => "starting_price";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        if (l.PriceAmount is null || StartingFrom().Match($"{l.Title}\n{l.Description}") is not { Success: true } match)
+        if (l.PriceAmount is not > 0)
         {
             yield break;
         }
 
-        yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
+        var text = TextParts.Digits($"{l.Title}\n{l.Description}");
+        foreach (Match match in StartingFrom().Matches(text))
         {
-            Field = "price_amount",
-            CurrentValue = l.PriceAmount.Value.ToString(CultureInfo.InvariantCulture),
-            Params = new() { ["quote"] = match.Value.Trim(), ["price"] = Re.Money(l.PriceAmount.Value) },
-        };
+            var amount = long.Parse(match.Groups["n"].Value, CultureInfo.InvariantCulture);
+            var before = text[Math.Max(0, match.Index - 40)..match.Index];
+            var after = text[(match.Index + match.Length)..Math.Min(text.Length, match.Index + match.Length + 20)];
+            if (!Cross.Close(amount, l.PriceAmount.Value, 0.02) || Re.MentionsInstalments().IsMatch(before + match.Value) || PerUnit().IsMatch(after))
+            {
+                continue;
+            }
+
+            yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
+            {
+                Field = "price_amount",
+                CurrentValue = l.PriceAmount.Value.ToString(CultureInfo.InvariantCulture),
+                Params = new() { ["quote"] = match.Groups["q"].Value.Trim(), ["price"] = Re.Money(l.PriceAmount.Value) },
+            };
+            yield break;
+        }
     }
 
-    [GeneratedRegex(@"\bstarting\s+(?:from|at)\b|\bstarting\s+price\b|\bprices?\s+start(?:s|ing)?\b|\bfrom\s*(?:usd|\$)\s*\d|\bà\s+partir\s+de\b|ابتداءً?\s+من|ابتداء\s+من|اعتباراً?\s+من\s+\d|(?:تبدأ|يبدأ)\s+(?:الأسعار\s+)?من", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<q>\bstarting\s+(?:from|at)\b|\bstarting\s+price\b|\bprices?\s+start(?:s|ing)?(?:\s+(?:from|at))?|\bfrom(?=\s*(?:usd|us\$|\$))|\bà\s+partir\s+de\b|ابتداءً?\s+من|اعتباراً?\s+من|(?:تبدأ|يبدأ)\s+(?:الأسعار\s+)?من)\s*[:\-]?\s*(?:usd|us\$|\$|us\s*dollars?)?\s*(?<n>\d{3,10})(?!\d|%|\.\d)", RegexOptions.IgnoreCase)]
     private static partial Regex StartingFrom();
+
+    // A price per metre is another basis ("from $2,000 per sqm").
+    [GeneratedRegex(@"^\s*(?:usd|dollars?|دولار|\$)?\s*(?:/|per\s+|للمتر)\s*(?:sq|m)", RegexOptions.IgnoreCase)]
+    private static partial Regex PerUnit();
 }
 
 /// <summary>
@@ -393,7 +428,7 @@ public sealed partial class LanguageMismatchRule : IListingRule
 {
     public string Code => "language_mismatch";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
@@ -421,7 +456,28 @@ public sealed partial class LanguageMismatchRule : IListingRule
                 yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
                 {
                     Field = "description",
-                    Params = new() { ["aspect"] = aspect, ["en"] = inEnglish[0], ["ar"] = inArabic[0] },
+                    Params = new()
+                    {
+                        ["aspect"] = aspect, ["en"] = inEnglish[0], ["ar"] = inArabic[0],
+                        ["enQuote"] = en.Match(TextParts.Digits(english)).Value.Trim(), ["arQuote"] = ar.Match(TextParts.Digits(arabic)).Value.Trim(),
+                    },
+                    Key = aspect,
+                };
+            }
+        }
+
+        // Facts that are words, not numbers: each language must state one clear value, and the two must disagree. A fact
+        // only one language mentions is a gap, not a contradiction. "Paint houses" in one language never becomes a claim.
+        var vertical = new RealEstateVertical();
+        foreach (var (aspect, claim) in new (string, Func<string, Claim?>)[] { ("type", Claims.Type), ("purpose", Claims.Purpose), ("condition", Claims.Condition), ("furnished", Claims.Furnished) })
+        {
+            if (claim(english) is { } e && claim(arabic) is { } a && e.Value != a.Value
+                && !(aspect == "type" && (vertical.Consistent("property_type", e.Value, a.Value) || Claims.SameKind(e.Value, a.Value))))
+            {
+                yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
+                {
+                    Field = "description",
+                    Params = new() { ["aspect"] = aspect, ["en"] = e.Value, ["ar"] = a.Value, ["enQuote"] = e.Quote, ["arQuote"] = a.Quote },
                     Key = aspect,
                 };
             }
@@ -450,4 +506,169 @@ public sealed partial class LanguageMismatchRule : IListingRule
 
     [GeneratedRegex(@"(?<n>\d{4,10})\s*(?:دولار|\$)|\$\s*(?<n>\d{4,10})")]
     private static partial Regex ArPrice();
+}
+
+/// <summary>One fact a text states, with the exact words that state it.</summary>
+internal readonly record struct Claim(string Value, string Quote);
+
+/// <summary>
+/// What a text says about a property's kind, deal, condition or furnishing, English and Arabic. A claim exists only
+/// when the text says one clear thing: two different kinds ("apartments and townhouses" in a project), or both "for sale"
+/// and "for rent", make no claim, so a mixed text can never be a contradiction.
+/// </summary>
+internal static partial class Claims
+{
+    private static readonly (Regex Pattern, string Value)[] Types =
+    [
+        (new(@"(?<![\p{L}])(?:town\s?-?houses?|تاون\s?-?هاوس|تاونهاوس|تاون\s?هوم)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "townhouse"),
+        (new(@"(?<![\p{L}])(?:penthouses?|بنت\s?هاوس|بنتهاوس)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "penthouse"),
+        (new(@"(?<![\p{L}])(?:villas?|فيلا|فلل)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "villa"),
+        (new(@"(?<![\p{L}])(?:houses?|بيت|منزل)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "house"),
+        (new(@"(?<![\p{L}])(?:duplex(?:es)?|دوبلكس)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "duplex"),
+        (new(@"(?<![\p{L}])(?:apartments?|flats?|شقة|الشقة|شقق)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "apartment"),
+        (new(@"(?<![\p{L}])(?:offices?|مكتب)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "office"),
+        (new(@"(?<![\p{L}])(?:shops?|محل)(?![\p{L}])", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), "shop"),
+    ];
+
+    /// <summary>A house and a villa are one kind of thing for this purpose.</summary>
+    public static bool SameKind(string a, string b) => a == b || (a is "house" or "villa") && (b is "house" or "villa");
+
+    public static Claim? Type(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        text = PaintHouse().Replace(text, " ");
+        var found = Types.Select(t => (t.Value, Match: t.Pattern.Match(text))).Where(x => x.Match.Success).ToList();
+        return found.Select(x => x.Value).Distinct().Count() == 1 ? new Claim(found[0].Value, found[0].Match.Value) : null;
+    }
+
+    public static Claim? Purpose(string? text) =>
+        One(text, [(ForSale(), "sale"), (ForRent(), "rent")]);
+
+    public static Claim? Condition(string? text) =>
+        One(text, [(UnderConstruction(), "under_construction"), (Ready(), "ready")]);
+
+    public static Claim? Furnished(string? text) =>
+        One(text, [(Unfurnished(), "unfurnished"), (Semi(), "semi_furnished"), (FurnishedYes(), "furnished")]);
+
+    private static Claim? One(string? text, (Regex Pattern, string Value)[] options)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var found = options.Select(o => (o.Value, Match: o.Pattern.Match(text))).Where(x => x.Match.Success).ToList();
+        return found.Count == 1 ? new Claim(found[0].Value, found[0].Match.Value.Trim()) : null;
+    }
+
+    [GeneratedRegex(@"paint\s*houses?", RegexOptions.IgnoreCase)]
+    public static partial Regex PaintHouse();
+
+    [GeneratedRegex(@"(?<![\p{L}])(?:town\s?-?houses?|تاون\s?-?هاوس|تاونهاوس|تاون\s?هوم)(?![\p{L}])", RegexOptions.IgnoreCase)]
+    public static partial Regex Townhouse();
+
+    [GeneratedRegex(@"(?<![\p{L}])(?:penthouses?|بنت\s?هاوس|بنتهاوس)(?![\p{L}])", RegexOptions.IgnoreCase)]
+    public static partial Regex Penthouse();
+
+    [GeneratedRegex(@"\bfor\s+sale\b|للبيع|\bà\s+vendre\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ForSale();
+
+    [GeneratedRegex(@"\bfor\s+(?:rent|lease)\b|للإيجار|للايجار|للأيجار|للتأجير|\bà\s+louer\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ForRent();
+
+    [GeneratedRegex(@"\bunder[\s-]+construction\b|\boff[\s-]+plan\b|قيد\s+الإنشاء|قيد\s+الانشاء|قيد\s+البناء|على\s+الخريطة", RegexOptions.IgnoreCase)]
+    private static partial Regex UnderConstruction();
+
+    [GeneratedRegex(@"\bready\s+to\s+move(?:\s+in)?\b|\bmove[\s-]+in\s+ready\b|\bready\s+for\s+(?:occupancy|living)\b|جاهزة?\s+للسكن|جاهزة?\s+للتسليم", RegexOptions.IgnoreCase)]
+    private static partial Regex Ready();
+
+    [GeneratedRegex(@"\bun-?furnished\b|\bnon-?furnished\b|غير\s+مفروشة?", RegexOptions.IgnoreCase)]
+    private static partial Regex Unfurnished();
+
+    [GeneratedRegex(@"\bsemi[\s-]?furnished\b|\bpartially\s+furnished\b|نصف\s+مفروشة?|مفروشة?\s+جزئي", RegexOptions.IgnoreCase)]
+    private static partial Regex Semi();
+
+    [GeneratedRegex(@"(?<!\b(?:un|non|semi|semi-|partially|partly)\s?-?)\b(?:fully\s+)?furnished\b|(?<!غير\s|نصف\s)مفروشة?(?!\s+جزئي)", RegexOptions.IgnoreCase)]
+    private static partial Regex FurnishedYes();
+}
+
+/// <summary>Wording whose meaning a rule can't safely settle.</summary>
+internal static class TextAmbiguity
+{
+    /// <summary>
+    /// "Paint house(s)" is a slip for "penthouse(s)" unless the listing speaks of townhouses (in either language) and not
+    /// of penthouses: then it may be a third thing, and nothing is changed for it.
+    /// </summary>
+    public static bool PaintHouse(Listing l)
+    {
+        var text = $"{l.Title}\n{l.Description}";
+        return Claims.PaintHouse().IsMatch(text) && !Claims.Penthouse().IsMatch(text)
+            && (Claims.Townhouse().IsMatch(text) || Re.Text(l, "property_type") == "townhouse");
+    }
+}
+
+/// <summary>
+/// Wording a person should look at: a travel time with a wrong unit ("2 mine from the beach": minutes? the text does not
+/// say), "paint houses" that may not be penthouses, and a plain grammar slip ("Beautifully apartment"). Only the grammar
+/// slip comes with a candidate (likely); the others ask, with no value, because the fact (a time, a kind of property) is
+/// not the rule's to state.
+/// </summary>
+public sealed partial class TextWordingRule : IListingRule
+{
+    public string Code => "text_wording";
+
+    public int Version => 1;
+
+    public string Vertical => Re.Vertical;
+
+    private static readonly Dictionary<string, string> Adjectives = new()
+    {
+        ["beautifully"] = "beautiful", ["spaciously"] = "spacious", ["luxuriously"] = "luxurious", ["elegantly"] = "elegant",
+    };
+
+    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
+    {
+        var ambiguous = TextAmbiguity.PaintHouse(l);
+        foreach (var (field, text) in TextParts.Texts(l))
+        {
+            foreach (var match in Travel().Matches(text).DistinctBy(m => m.Value.ToLowerInvariant()).Take(3))
+            {
+                yield return Ask(field, match.Value, "minutes");
+            }
+
+            if (ambiguous)
+            {
+                foreach (var match in Claims.PaintHouse().Matches(text).DistinctBy(m => m.Value.ToLowerInvariant()).Take(3))
+                {
+                    yield return Ask(field, match.Value, "paint_house");
+                }
+            }
+
+            foreach (var match in Adverb().Matches(text).DistinctBy(m => m.Value.ToLowerInvariant()).Take(3))
+            {
+                var adjective = TextParts.SameCase(match.Groups["adv"].Value, Adjectives[match.Groups["adv"].Value.ToLowerInvariant()]);
+                yield return TextParts.Replace(FindingKind.Likely, field, match.Value, $"{adjective} {match.Groups["noun"].Value}", new() { ["aspect"] = "grammar" });
+            }
+        }
+    }
+
+    private static FindingDraft Ask(string field, string quote, string aspect) =>
+        new(FindingKind.Verify, FindingSeverity.Polish)
+        {
+            Field = field,
+            CurrentValue = quote,
+            Params = new() { ["quote"] = quote, ["aspect"] = aspect },
+            Key = quote.ToLowerInvariant(),
+        };
+
+    // "2 mine from", "5 minuts away": a number, a near-miss of "minutes", then a distance word.
+    [GeneratedRegex(@"(?<![\d.])\d{1,3}\s+(?:mines?|minuts?|minuets?|minites?)\s+(?:from|to|away|walk|drive)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Travel();
+
+    [GeneratedRegex(@"\b(?<adv>beautifully|spaciously|luxuriously|elegantly)\s+(?<noun>apartments?|flats?|villas?|houses?|duplex|penthouses?|studio|office|shop|townhouses?|chalet)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Adverb();
 }

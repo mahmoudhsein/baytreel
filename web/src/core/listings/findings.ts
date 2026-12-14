@@ -120,7 +120,20 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
       })
     }
     case 'language_mismatch':
-      return t(`findings.checks.language_mismatch_${p.aspect ?? 'size'}`, p)
+      return t(
+        te(`findings.checks.language_mismatch_${p.aspect}`)
+          ? `findings.checks.language_mismatch_${p.aspect}`
+          : 'findings.checks.language_mismatch_fact',
+        p,
+      )
+    case 'text_wording':
+      return t(`findings.checks.text_wording_${p.aspect ?? 'grammar'}`, p)
+    case 'fact_conflict':
+      return t('findings.checks.fact_conflict', {
+        ...p,
+        a: t(`findings.factSources.${p.a}`),
+        b: t(`findings.factSources.${p.b}`),
+      })
     case 'shared_cover_photo': {
       const head =
         p.reason === 'banner'
@@ -170,6 +183,8 @@ const checkIcons: Record<string, IconName> = {
   vague_location: 'pin',
   location_vs_title: 'pin',
   language_mismatch: 'globe',
+  fact_conflict: 'alert',
+  text_wording: 'text',
   counts_vs_text: 'home',
   details_contradict: 'alert',
   ai_mismatch: 'alert',

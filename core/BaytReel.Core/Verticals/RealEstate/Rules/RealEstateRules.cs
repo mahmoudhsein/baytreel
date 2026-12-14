@@ -418,7 +418,7 @@ public sealed partial class TitleFormatRule : IListingRule
 {
     public string Code => "title_format";
 
-    public int Version => 2;
+    public int Version => 3;
 
     public string Vertical => Re.Vertical;
 
@@ -438,15 +438,56 @@ public sealed partial class TitleFormatRule : IListingRule
             yield break;
         }
 
-        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Polish)
+        // A title in both languages is not rewritten (the Arabic would be lost), and neither is one whose wording is
+        // ambiguous ("Paint houses" with townhouses in the Arabic): a person looks, with nothing suggested.
+        var bilingual = TextParts.Arabic().IsMatch(title) && TextParts.Latin().IsMatch(title);
+        var suggestion = bilingual || TextAmbiguity.PaintHouse(l) ? null : SuggestFromTitle(l, title) ?? SuggestTitle(l);
+        yield return new FindingDraft(suggestion is null ? FindingKind.Verify : FindingKind.Likely, FindingSeverity.Polish)
         {
             Field = "title",
             CurrentValue = title,
-            SuggestedValue = SuggestTitle(l),
+            SuggestedValue = suggestion,
             Params = new() { ["problems"] = string.Join(",", problems) },
             Evidence = Re.Evidence(("problems", problems)),
         };
     }
+
+    /// <summary>
+    /// A slash list that already holds a sale or rent headline ("GROUND FLOOR SHOP FOR RENT/HIGH CEILING/MTAYLEB")
+    /// becomes a sentence with the same words: headline, "with" features, then the place. Nothing is added and nothing
+    /// is dropped; a segment with a number, a REF or Arabic stops the rewrite (the fields speak then).
+    /// </summary>
+    internal static string? SuggestFromTitle(Listing l, string title)
+    {
+        var segments = title.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+        segments.RemoveAll(x => Re.RefInText().IsMatch(x));
+        if (segments.Count < 3 || segments.Any(x => x.Any(char.IsDigit) || TextParts.Arabic().IsMatch(x)) || !ForSale().IsMatch(segments[0]) && !ForRent().IsMatch(segments[0]))
+        {
+            return null;
+        }
+
+        // The last segment is the place only when it is one word or the listing's own location says it; otherwise it may be
+        // another feature ("Panoramic view") and the fields speak instead.
+        if (!OneWord().IsMatch(segments[^1]) && l.Location?.Contains(segments[^1], StringComparison.OrdinalIgnoreCase) != true)
+        {
+            return null;
+        }
+
+        var head = Floor().Replace(segments[0].ToLowerInvariant().Trim(), "$1-floor");
+        var features = segments.Skip(1).Take(segments.Count - 2).Select(x => x.ToLowerInvariant().Trim('.', ' '))
+            .Select(x => x.StartsWith("with ", StringComparison.Ordinal) ? x : $"with {x}");
+        var place = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(segments[^1].ToLowerInvariant());
+        return $"{char.ToUpperInvariant(head[0])}{head[1..]} {string.Join(" and ", features)} – {place}";
+    }
+
+    [GeneratedRegex(@"\b(ground|top|first|second|third)\s+floor\b(?=\s+(?!for\b|in\b|at\b))")]
+    private static partial Regex Floor();
+
+    [GeneratedRegex(@"^[\p{L}'’-]+$")]
+    private static partial Regex OneWord();
+
+    [GeneratedRegex(@"\bunder[\s-]+construction\b|\boff[\s-]+plan\b|قيد\s+الإنشاء|قيد\s+الانشاء|قيد\s+البناء|على\s+الخريطة", RegexOptions.IgnoreCase)]
+    private static partial Regex UnderConstruction();
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CheckContext, HashSet<string>> Styles = [];
 
@@ -515,6 +556,12 @@ public sealed partial class TitleFormatRule : IListingRule
         var size = project ? null : Re.Int(l, "size_sqm") ?? Re.Int(l, "land_sqm");
         var head = bedrooms is > 0 && Re.IsResidential(type) ? $"{bedrooms}-bedroom {kind}" : kind;
         var text = $"{char.ToUpperInvariant(head[0])}{head[1..]}";
+        // A qualification the listing states stays in the title (a buyer must know the flat is not built yet).
+        if (UnderConstruction().IsMatch($"{l.Title}\n{l.Description}") || Re.Text(l, "condition") == "under_construction")
+        {
+            text = $"Under-construction {char.ToLowerInvariant(text[0])}{text[1..]}";
+        }
+
         if (dealType is not null)
         {
             text += $" for {dealType}";
@@ -587,7 +634,7 @@ public sealed class DuplicateRefRule : IListingRule
 {
     public string Code => "duplicate_ref";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
@@ -598,7 +645,9 @@ public sealed class DuplicateRefRule : IListingRule
             yield break;
         }
 
-        yield return new FindingDraft(FindingKind.Confirmed, FindingSeverity.Serious)
+        // A shared REF (also one that is the same only after a wrapper such as "#" or "REF#" is removed) is a question for
+        // a person, not proof that the listings are the same item: nothing is merged or changed.
+        yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
         {
             Field = "ref",
             CurrentValue = l.Ref,
@@ -616,13 +665,14 @@ public sealed partial class SharedCoverPhotoRule : IListingRule
 {
     public string Code => "shared_cover_photo";
 
-    public int Version => 2;
+    public int Version => 3;
 
     public string Vertical => Re.Vertical;
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        if (CheckContext.CoverKey(l) is not { } key)
+        // A development's rendering is legitimately shared by its units; a file name never proves a banner on its own.
+        if (CheckContext.CoverKey(l) is not { } key || Rendering().IsMatch(key))
         {
             yield break;
         }
@@ -647,7 +697,8 @@ public sealed partial class SharedCoverPhotoRule : IListingRule
             parameters["position"] = (photos.IndexOf(better) + 1).ToString(CultureInfo.InvariantCulture);
         }
 
-        yield return new FindingDraft(FindingKind.Likely, FindingSeverity.Polish)
+        // With no other photo of the listing there is nothing to switch to: a person looks, nothing is suggested.
+        yield return new FindingDraft(better is null ? FindingKind.Verify : FindingKind.Likely, FindingSeverity.Polish)
         {
             Field = "photos",
             CurrentValue = photos[0].SourceUrl,
@@ -656,10 +707,13 @@ public sealed partial class SharedCoverPhotoRule : IListingRule
         };
     }
 
+    [GeneratedRegex(@"render|rendering|3d|perspective|masterplan|master[\s_-]?plan", RegexOptions.IgnoreCase)]
+    private static partial Regex Rendering();
+
     private static bool IsBanner(string key) => Banner().IsMatch(Uri.UnescapeDataString(key));
 
     // Words a portal banner, a logo or a "for sale" card carries in its file name. Image text itself needs the AI.
-    [GeneratedRegex(@"(?:^|[\s_-])(?:olx|banner|logo|watermark|for[\s_-]?sale|for[\s_-]?rent|sold|placeholder|coming[\s_-]?soon)(?:$|[\s_-]|\d)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:^|[\s_-])(?:olx|banner|logo|for[\s_-]?sale|for[\s_-]?rent|sold|placeholder|coming[\s_-]?soon)(?:$|[\s_-]|\d)", RegexOptions.IgnoreCase)]
     private static partial Regex Banner();
 }
 
@@ -707,7 +761,7 @@ public static class RealEstateRules
         new TitleFormatRule(), new RefMismatchRule(), new DuplicateRefRule(), new SharedCoverPhotoRule(), new PossiblyOutdatedRule(),
         new NearDuplicateRule(Re.Vertical),
         new SizeFormatRule(), new KnownTypoRule(), new DetailsContradictRule(), new VagueLocationRule(),
-        new StartingPriceRule(), new LanguageMismatchRule(),
+        new StartingPriceRule(), new LanguageMismatchRule(), new TextWordingRule(), new FactConflictRule(),
         new AreaVsTextRule(), new CountsVsTextRule(), new LocationVsTitleRule(), new TypeVsTitleRule(), new PriceVsTextRule(), new DetailsOnlyInTextRule(),
     ];
 }

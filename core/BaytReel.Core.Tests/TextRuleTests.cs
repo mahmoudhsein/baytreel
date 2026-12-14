@@ -112,7 +112,9 @@ public sealed class TextRuleTests
     [InlineData("1,100 square meters", "1,100 m²")]
     public void SizeFormat_SuggestsTheVerticalUnit(string written, string expected)
     {
-        var finding = Assert.Single(Run("size_format", Listing(description: $"A bright flat of {written}. Sea view.")));
+        var flat = Listing(description: $"A bright flat of {written}. Sea view.");
+        flat.Attributes.Remove("size_sqm"); // no structured size to disagree with (a conflict is not a sure fix)
+        var finding = Assert.Single(Run("size_format", flat));
         Assert.Equal(FindingKind.Confirmed, finding.Kind);
         Assert.Equal("description", finding.Field);
         Assert.Equal(written, finding.CurrentValue);
@@ -246,7 +248,7 @@ public sealed class TextRuleTests
     public void VagueLocation_SuggestsTheAgencysOwnAreaTheTextNames()
     {
         var neighbour = Listing(location: "Kfaraabida, Batroun");
-        var likely = Assert.Single(Run("vague_location", Listing(description: Batroun, location: "Other in Batroun"), neighbour));
+        var likely = Assert.Single(Run("vague_location", Listing(description: "A bright apartment in Kfaraabida, close to the souks.", location: "Other in Batroun"), neighbour));
         Assert.Equal((FindingKind.Likely, "Kfaraabida, Batroun"), (likely.Kind, likely.SuggestedValue));
 
         var verify = Assert.Single(Run("vague_location", Listing(description: "Near the sea.", location: "Other in Batroun"), neighbour));
