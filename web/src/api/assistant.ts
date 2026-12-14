@@ -177,6 +177,8 @@ export interface AssistantSettings {
   agentCodes: Record<string, string>
   areaRules: AreaRule[]
   roundRobin: boolean
+  /** What the Assistant calls itself when a lead asks its name; empty means the default (Nour). */
+  assistantName?: string | null
 }
 
 export const getSettings = () => getJson<AssistantSettings>('/api/assistant/settings')

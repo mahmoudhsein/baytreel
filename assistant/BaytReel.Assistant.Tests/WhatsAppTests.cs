@@ -984,8 +984,9 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.b1", "96103555710", "are you a real person or a bot?", Understood("identity"));
 
         Assert.False(lead.HandedOff);
-        Assert.Equal(SmallTalk.IdentityEn, messages.Single(m => m.Side == MessageSide.Team).Text);
-        Assert.Contains("virtual assistant", SmallTalk.IdentityEn);
+        var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
+        Assert.Contains("virtual assistant, not a person", reply);
+        Assert.DoesNotContain("Bayt", reply, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -1033,6 +1034,58 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var (_, messages) = await ReadLeadAsync(agency, "+9613555712");
         Assert.Equal([false, true], messages.Where(m => m.Side == MessageSide.Lead).Select(m => m.NewSession));
+    }
+
+    private async Task SetAssistantNameAsync(TestAgency agency, string? name)
+    {
+        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "auto", autoReply = true, officeHours = Array.Empty<object>(), assistantName = name });
+        response.EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData("shu esmak?", "arabic", "Ana Nour, el mosa3ed el iftiradi la ")]
+    [InlineData("شو اسمك؟", "arabic", "أنا Nour، المساعد الافتراضي لـ")]
+    [InlineData("what's your name?", "english", "I'm Nour, ")]
+    public async Task AskedItsName_TheAssistantAnswersWithTheDefaultName_AndTheTruth_ThenTheUsualQuestions(string question, string language, string start)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAssistantNameAsync(agency, null);
+        var from = $"961035{Random.Shared.Next(10000, 99999)}";
+
+        var (lead, messages) = await AskAsync(agency, phoneId, $"wamid.nm{from}", from, question, Understood("other", language));
+
+        var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
+        Assert.StartsWith(start, reply);
+        Assert.Contains(language == "english" ? "What kind of property" : "شو نوع العقار", reply);
+        Assert.DoesNotContain("Bayt", reply, StringComparison.OrdinalIgnoreCase);
+        Assert.False(lead.HandedOff);
+    }
+
+    [Fact]
+    public async Task TheAgencyCanChooseTheAssistantsName_AndTheReplyNamesTheAgency()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAssistantNameAsync(agency, "  Layla ");
+        var settings = await agency.Owner.GetFromJsonAsync<BaytReel.Assistant.Settings.SettingsResponse>("/api/assistant/settings", JsonDefaults.Options);
+        Assert.Equal("Layla", settings!.AssistantName);
+
+        var (_, messages) = await AskAsync(agency, phoneId, "wamid.nm2", "96103555713", "what is your name", Understood("chat"));
+
+        var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
+        Assert.StartsWith("I'm Layla, ", reply);
+        Assert.Contains("virtual assistant", reply);
+        Assert.DoesNotContain("Nour", reply);
+    }
+
+    [Fact]
+    public void TheDefaultAssistantName_HasNoBrandWordInIt()
+    {
+        Assert.Equal("Nour", BaytReel.Assistant.Settings.AssistantSettings.DefaultAssistantName);
+        Assert.DoesNotContain("bayt", BaytReel.Assistant.Settings.AssistantSettings.DefaultAssistantName, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

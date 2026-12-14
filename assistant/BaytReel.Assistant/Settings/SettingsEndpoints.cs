@@ -29,7 +29,8 @@ public sealed record SettingsResponse(
     bool AutoReply,
     IReadOnlyDictionary<string, Guid> AgentCodes,
     IReadOnlyList<AreaRule> AreaRules,
-    bool RoundRobin);
+    bool RoundRobin,
+    string? AssistantName = null);
 
 /// <summary>The whole settings; anything left out is cleared, so send them all.</summary>
 public sealed record UpdateSettingsRequest(
@@ -44,7 +45,8 @@ public sealed record UpdateSettingsRequest(
     bool? AutoReply,
     IReadOnlyDictionary<string, Guid>? AgentCodes,
     IReadOnlyList<AreaRule>? AreaRules,
-    bool? RoundRobin);
+    bool? RoundRobin,
+    string? AssistantName = null);
 
 /// <summary>Assistant settings (docs/assistant-plan.md, step 5). Changes go to the audit log.</summary>
 public static class SettingsEndpoints
@@ -64,7 +66,7 @@ public static class SettingsEndpoints
 
     private static SettingsResponse ToResponse(AssistantSettings s) => new(
         s.Greeting, s.Signoff, s.ReplyLanguage, SettingsStore.OfficeHours(s), s.OutOfHoursEn, s.OutOfHoursAr, s.HandoffEn, s.HandoffAr,
-        s.AutoReply, SettingsStore.AgentCodes(s), SettingsStore.AreaRules(s), s.RoundRobin);
+        s.AutoReply, SettingsStore.AgentCodes(s), SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
 
     private static async Task<Results<Ok<SettingsResponse>, ValidationProblem>> Update(
         UpdateSettingsRequest request, AssistantDbContext assistant, CoreDbContext core, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
@@ -83,6 +85,7 @@ public static class SettingsEndpoints
 
         var greeting = Line("greeting", request.Greeting, AssistantSettingsConfiguration.LineMaxLength);
         var signoff = Line("signoff", request.Signoff, AssistantSettingsConfiguration.LineMaxLength);
+        var name = Line("assistantName", request.AssistantName, AssistantSettingsConfiguration.NameMaxLength);
         var outEn = Line("outOfHoursEn", request.OutOfHoursEn, AssistantSettingsConfiguration.MessageMaxLength);
         var outAr = Line("outOfHoursAr", request.OutOfHoursAr, AssistantSettingsConfiguration.MessageMaxLength);
         var handEn = Line("handoffEn", request.HandoffEn, AssistantSettingsConfiguration.MessageMaxLength);
@@ -154,6 +157,7 @@ public static class SettingsEndpoints
         var before = new { settings.AutoReply, settings.RoundRobin };
         settings.Greeting = greeting;
         settings.Signoff = signoff;
+        settings.AssistantName = name;
         settings.ReplyLanguage = language;
         settings.OfficeHoursJson = JsonSerializer.Serialize(hours, JsonDefaults.Options);
         settings.OutOfHoursEn = outEn;

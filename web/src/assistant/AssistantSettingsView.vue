@@ -35,6 +35,7 @@ const fieldErrors = ref<Record<string, string>>({})
 const form = ref({
   greeting: '',
   signoff: '',
+  assistantName: '',
   replyLanguage: 'auto' as AssistantSettings['replyLanguage'],
   autoReply: false,
   outOfHoursEn: '',
@@ -51,6 +52,7 @@ function showSettings(s: AssistantSettings) {
   form.value = {
     greeting: s.greeting ?? '',
     signoff: s.signoff ?? '',
+    assistantName: s.assistantName ?? '',
     replyLanguage: s.replyLanguage,
     autoReply: s.autoReply,
     outOfHoursEn: s.outOfHoursEn ?? '',
@@ -81,6 +83,7 @@ async function saveSettings() {
       await updateSettings({
         greeting: f.greeting || null,
         signoff: f.signoff || null,
+        assistantName: f.assistantName || null,
         replyLanguage: f.replyLanguage,
         officeHours,
         outOfHoursEn: f.outOfHoursEn || null,
@@ -297,6 +300,12 @@ onMounted(async () => {
             <option value="ar">{{ t('assistant.settings.replies.langAr') }}</option>
             <option value="en">{{ t('assistant.settings.replies.langEn') }}</option>
           </select>
+        </div>
+        <div class="field">
+          <label for="s-name">{{ t('assistant.settings.replies.assistantName') }}</label>
+          <input id="s-name" v-model="form.assistantName" class="input" dir="auto" maxlength="40" placeholder="Nour" data-test="settings-assistant-name" />
+          <p class="muted small">{{ t('assistant.settings.replies.assistantNameHint') }}</p>
+          <p v-if="fieldErrors.assistantName" class="error">{{ t(fieldErrors.assistantName) }}</p>
         </div>
         <div class="field">
           <label for="s-greeting">{{ t('assistant.settings.replies.greeting') }}</label>

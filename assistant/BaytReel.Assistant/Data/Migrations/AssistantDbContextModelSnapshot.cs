@@ -298,6 +298,11 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("area_rules_json");
 
+                    b.Property<string>("AssistantName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("assistant_name");
+
                     b.Property<bool>("AutoReply")
                         .HasColumnType("boolean")
                         .HasColumnName("auto_reply");
