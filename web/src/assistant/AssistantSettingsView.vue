@@ -46,6 +46,9 @@ const form = ref({
 })
 const hours = ref<{ day: OfficeDay['day']; on: boolean; open: string; close: string }[]>([])
 const codes = ref<{ code: string; userId: string }[]>([])
+// For now leads go only to the agent whose code is in the REF. Set to true to show area rules and "share the rest evenly"
+// again (their saved values are kept and still sent on save; the API has a matching flag, LeadRouter.ExtraRouting).
+const EXTRA_ROUTING = false
 const areas = ref<{ area: string; userId: string }[]>([])
 
 function showSettings(s: AssistantSettings) {
@@ -365,6 +368,7 @@ onMounted(async () => {
         </button>
         <p v-if="fieldErrors.agentCodes" class="error">{{ t(fieldErrors.agentCodes) }}</p>
 
+        <template v-if="EXTRA_ROUTING">
         <div v-for="(a, i) in areas" :key="`a${i}`" class="rule">
           <input v-model="a.area" class="input" dir="auto" :aria-label="t('assistant.settings.routing.area')" :placeholder="t('assistant.settings.routing.area')" />
           <select v-model="a.userId" class="input" :aria-label="t('assistant.settings.routing.person')">
@@ -381,6 +385,7 @@ onMounted(async () => {
           <input v-model="form.roundRobin" type="checkbox" />
           <span>{{ t('assistant.settings.routing.roundRobin') }}</span>
         </label>
+        </template>
 
         <button type="submit" class="btn btn-primary" :disabled="busy" data-test="settings-save">
           {{ t('assistant.settings.save') }}

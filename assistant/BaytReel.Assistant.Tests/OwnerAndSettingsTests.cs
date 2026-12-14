@@ -137,4 +137,7 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     [InlineData(null, "CD143282", null)]
     public void TheAgentCode_ComesFromTheRefPattern(string? pattern, string reference, string? expected) =>
         Assert.Equal(expected, LeadRouter.AgentCode(pattern, reference));
+
+    [Fact]
+    public void ExtraRouting_IsOffForNow_SoOnlyTheRefAgentGetsALead() => Assert.False(LeadRouter.ExtraRouting);
 }
