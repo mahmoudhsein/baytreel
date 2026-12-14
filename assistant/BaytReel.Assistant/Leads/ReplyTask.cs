@@ -16,7 +16,7 @@ public static class ReplyTask
 {
     public const string Name = "assistant.reply";
 
-    public const string PromptVersion = "v5";
+    public const string PromptVersion = "v6";
 
     private const string Instructions = """
         You write a short, friendly reply that a real-estate agency in Lebanon will send to someone looking for a property.

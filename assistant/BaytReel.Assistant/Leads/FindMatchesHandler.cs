@@ -337,10 +337,16 @@ public sealed class FindMatchesHandler(
                 }
             }
 
-            found = await search.SearchAsync(
-                new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesPerLead), cancellationToken);
+            // On WhatsApp the lead gets either a question or the listings, never both in one reply. While something the
+            // search needs is still missing (buy or rent, kind, area, bedrooms, budget), no listing is announced or sent:
+            // only that is asked for. Staff, who read the matches on the lead page, still get them.
+            var askOnly = intent == "search" && lead.AutoReplyPending && AutoReplies.MayAnswer(lead) && NoResultReplies.Missing(wants).Count > 0;
+            found = askOnly
+                ? []
+                : await search.SearchAsync(
+                    new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesPerLead), cancellationToken);
             string? note = null;
-            if (found.Count == 0)
+            if (found.Count == 0 && !askOnly)
             {
                 // Nothing fits exactly: show the closest in the same area and deal type, worded as alternatives. The kind of
                 // deal and the area are never relaxed, and the listings still come from the agency's own data.
@@ -459,7 +465,7 @@ public sealed class FindMatchesHandler(
             };
             if (asCards)
             {
-                data.Add(new AiData("delivery", "Each listing is sent right after your message as its own card with photo, title, price, REF and a button to open it. Do not list the listings or repeat their details: write one or two short lines that lead into them, and one natural question if something is still missing."));
+                data.Add(new AiData("delivery", "Each listing is sent right after your message as its own card with photo, title, price, REF and a button to open it. Do not list the listings or repeat their details: write one short line that leads into them. Do not ask any question, and do not say that details are coming or will be sent."));
             }
 
             if (note is not null)
@@ -482,6 +488,17 @@ public sealed class FindMatchesHandler(
                 },
                 cancellationToken);
             var text = result.Output.Text.Trim();
+            if (asCards)
+            {
+                // The listings follow as cards and the lead is then left to answer: the lead-in carries no question and no
+                // "details are coming".
+                text = StripQuestions(text);
+                if (text.Length == 0)
+                {
+                    text = AutoReplies.IsArabic(request) || settings.ReplyLanguage == "ar" ? "هي الخيارات المناسبة لطلبك:" : "Here are the listings that fit your request:";
+                }
+            }
+
             if (text.Length == 0)
             {
                 lead.DraftError = "empty";
@@ -522,6 +539,33 @@ public sealed class FindMatchesHandler(
     {
         var spoken = await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team, cancellationToken);
         return spoken ? text : string.Join("\n", new[] { settings.Greeting, text, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+    }
+
+    /// <summary>The text without any sentence that asks something (ends with ? or ؟).</summary>
+    public static string StripQuestions(string text)
+    {
+        var kept = new List<string>();
+        var sentence = new System.Text.StringBuilder();
+        foreach (var c in text)
+        {
+            sentence.Append(c);
+            if (c is '.' or '!' or '?' or '؟' or '\n')
+            {
+                if (c is not ('?' or '؟'))
+                {
+                    kept.Add(sentence.ToString());
+                }
+
+                sentence.Clear();
+            }
+        }
+
+        if (sentence.Length > 0)
+        {
+            kept.Add(sentence.ToString());
+        }
+
+        return string.Concat(kept).Trim();
     }
 
     /// <summary>The share of the earlier budget "cheaper" means: 15% lower.</summary>
