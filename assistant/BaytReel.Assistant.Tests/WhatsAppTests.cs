@@ -1052,7 +1052,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
         await SetAssistantNameAsync(agency, null);
-        var from = $"961035{Random.Shared.Next(100000, 999999)}";
+        var from = $"961035{Random.Shared.Next(10000, 99999)}";
 
         var (lead, messages) = await AskAsync(agency, phoneId, $"wamid.nm{from}", from, question, Understood("other", language));
 
