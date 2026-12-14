@@ -59,17 +59,15 @@ public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
     }
 
     /// <summary>
-    /// The REF a lead's request or the shown listing carries, and the code of the listed agent it names (null when the REF has no
-    /// agent code, or the agency hasn't listed that agent). Used to find who to alert on WhatsApp.
+    /// The REF a lead's request or the shown listing carries, and the code of the agent it names in the agency profile's Agents tab
+    /// (null when the REF has no agent code, or the agency hasn't listed that agent). Used to find who to alert on WhatsApp.
     /// </summary>
     public async Task<(string? Code, string? Reference)> AgentForAsync(string? requestText, string? shownRef, CancellationToken cancellationToken)
     {
         var references = References(requestText).Append(shownRef?.Replace("-", string.Empty).ToUpperInvariant()).OfType<string>().ToList();
-        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
-        var listed = SettingsStore.Agents(settings).Select(a => a.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var pattern = listed.Count == 0
-            ? null
-            : await core.AgencyProfiles.AsNoTracking().Select(p => p.RefPattern).SingleOrDefaultAsync(cancellationToken);
+        var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var listed = (profile?.Agents() ?? []).Select(a => a.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var pattern = listed.Count == 0 ? null : profile?.RefPattern;
         foreach (var reference in references)
         {
             if (AgentCode(pattern, reference) is { } code && listed.Contains(code))

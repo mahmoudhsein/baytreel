@@ -6,6 +6,7 @@ using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
 using BaytReel.Assistant.Settings;
+using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Speech;
 using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Common;
@@ -1319,13 +1320,13 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     private async Task<HttpResponseMessage> SetAgentsAsync(TestAgency agency, object[] agents, string? alertPhone = null) =>
-        await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "auto", autoReply = true, officeHours = Array.Empty<object>(), agents, alertPhone });
+        await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { agents, alertPhone });
 
     private Task RunAlertAsync(TestAgency agency, Guid leadId, string? code, IMessagingChannel channel, string reason = "person", int attempt = 1) =>
         InScopeAsync(agency.Id, async sp =>
         {
             var handler = new AgentAlertHandler(
-                sp.GetRequiredService<AssistantDbContext>(), channel, Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
+                sp.GetRequiredService<AssistantDbContext>(), sp.GetRequiredService<CoreDbContext>(), channel, Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
             await handler.HandleAsync(new AgentAlert(leadId, reason, code, "AB123", "Apartment for sale in Achrafieh, 2 bedrooms, up to $300000"),
                 new JobContext(Guid.NewGuid(), AgentAlertHandler.JobType, agency.Id, attempt, 2), default);
             return 0;
@@ -1393,7 +1394,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         {
             var db = sp.GetRequiredService<AssistantDbContext>();
             Assert.False(await db.Leads.AnyAsync(l => l.Phone == "+9613111222"));
-            Assert.True(SettingsStore.Agents(await SettingsStore.GetAsync(db, default)).Single().OptedOut);
+            Assert.True((await sp.GetRequiredService<CoreDbContext>().AgencyProfiles.AsNoTracking().SingleAsync()).Agents().Single().OptedOut);
             return 0;
         });
 
@@ -1406,7 +1407,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "03 111222" }])).EnsureSuccessStatusCode();
         await InScopeAsync(agency.Id, async sp =>
         {
-            Assert.True(SettingsStore.Agents(await SettingsStore.GetAsync(sp.GetRequiredService<AssistantDbContext>(), default)).Single().OptedOut);
+            Assert.True((await sp.GetRequiredService<CoreDbContext>().AgencyProfiles.AsNoTracking().SingleAsync()).Agents().Single().OptedOut);
             return 0;
         });
         await ReceiveAsync(agency, Payload(phoneId, "wamid.agent2", "96103111222", "START"));
@@ -1429,6 +1430,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         Assert.Equal(HttpStatusCode.BadRequest, (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "123" }])).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await SetAgentsAsync(agency, [new { code = "", name = "Ali", phone = "+9613111222" }])).StatusCode);
+
+        // A profile saved without the agents (an older client) leaves them as they are.
+        (await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { displayNameEn = "Demo" })).EnsureSuccessStatusCode();
+        var profile = await agency.Owner.GetFromJsonAsync<AgencyProfileDto>("/api/agency/profile");
+        Assert.Equal("AB", Assert.Single(profile!.Agents!).Code);
     }
 
     private Task RunSendAsync(TestAgency agency, Guid messageId, IMessagingChannel channel, int attempt = 1) =>

@@ -1,7 +1,8 @@
 using System.Text.RegularExpressions;
 using BaytReel.Assistant.Data;
-using BaytReel.Assistant.Settings;
 using BaytReel.Assistant.WhatsApp;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Jobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -19,7 +20,7 @@ public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, s
 /// office number, else the lead just waits in the shared list. Sent once per lead; an agent who replied STOP is not messaged.
 /// Only what the agent needs goes out: the lead's first name or number, a chat link, a few words of the request and the REF.
 /// </summary>
-public sealed partial class AgentAlertHandler(AssistantDbContext assistant, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
+public sealed partial class AgentAlertHandler(AssistantDbContext assistant, CoreDbContext core, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
     : IJobHandler<AgentAlert>
 {
     public const string JobType = "assistant.agent_alert";
@@ -34,8 +35,8 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, IMes
             return;
         }
 
-        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
-        var agent = payload.AgentCode is null ? null : SettingsStore.Agents(settings).FirstOrDefault(a => string.Equals(a.Code, payload.AgentCode, StringComparison.OrdinalIgnoreCase));
+        var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken) ?? new AgencyProfile();
+        var agent = payload.AgentCode is null ? null : profile.Agents().FirstOrDefault(a => string.Equals(a.Code, payload.AgentCode, StringComparison.OrdinalIgnoreCase));
         string? to;
         string name;
         bool optedOut;
@@ -43,9 +44,9 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, IMes
         {
             (to, name, optedOut) = (agent.Phone, agent.Name ?? agent.Code, agent.OptedOut);
         }
-        else if (!string.IsNullOrWhiteSpace(settings.AlertPhone))
+        else if (!string.IsNullOrWhiteSpace(profile.AlertPhone))
         {
-            (to, name, optedOut) = (settings.AlertPhone, "office", settings.AlertPhoneOptedOut);
+            (to, name, optedOut) = (profile.AlertPhone, "office", profile.AlertPhoneOptedOut);
         }
         else
         {

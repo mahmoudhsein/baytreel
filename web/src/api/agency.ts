@@ -30,6 +30,19 @@ export interface AgencyProfile {
   refPattern: string | null
   /** Listings listed longer ago than this many months get a "still available?" check; 0 turns it off. */
   outdatedAfterMonths?: number
+  /** Agents told on their own WhatsApp when a lead on their REF needs a person (agents never sign in). */
+  agents?: AgentContact[]
+  /** The office number told when the REF names no listed agent. */
+  alertPhone?: string | null
+  alertPhoneOptedOut?: boolean
+}
+
+export interface AgentContact {
+  code: string
+  name?: string | null
+  phone: string
+  /** The agent replied STOP; set by the server. */
+  optedOut?: boolean
 }
 
 export const getAgencyProfile = () => getJson<AgencyProfile>('/api/agency/profile')

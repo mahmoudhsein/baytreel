@@ -10,12 +10,6 @@ public sealed record OfficeDay(string Day, string? Open, string? Close);
 /// <summary>A lead who asks about <paramref name="Area"/> goes to this team member.</summary>
 public sealed record AreaRule(string Area, Guid UserId);
 
-/// <summary>An agent who is told on WhatsApp when a lead of theirs needs a person. Agents never sign in; the agency lists their REF code and phone.</summary>
-/// <param name="Code">The agent code inside the REF (uppercase).</param>
-/// <param name="Phone">E.164.</param>
-/// <param name="OptedOut">The agent replied STOP from this number: no alerts until they send START.</param>
-public sealed record AgentContact(string Code, string? Name, string Phone, bool OptedOut = false);
-
 /// <summary>
 /// How the agency wants the Assistant to behave (docs/assistant-plan.md, step 5): the words around replies, office
 /// hours, who follows leads up, and whether BaytReel answers WhatsApp leads on its own. One row per agency.
@@ -63,15 +57,6 @@ public class AssistantSettings : ITenantOwned
 
     public string AreaRulesJson { get; set; } = "[]";
 
-    /// <summary>The agents to alert on WhatsApp (<see cref="AgentContact"/>s as JSON).</summary>
-    public string AgentsJson { get; set; } = "[]";
-
-    /// <summary>The office number that is alerted when a lead's REF names no listed agent; empty means the lead only waits in the shared list.</summary>
-    public string? AlertPhone { get; set; }
-
-    /// <summary>The office number replied STOP.</summary>
-    public bool AlertPhoneOptedOut { get; set; }
-
     /// <summary>When no rule fits, give the lead to the team member with the fewest open leads.</summary>
     public bool RoundRobin { get; set; }
 
@@ -103,7 +88,5 @@ public class AssistantSettingsConfiguration : IEntityTypeConfiguration<Assistant
         builder.Property(s => s.HandoffAr).HasMaxLength(MessageMaxLength);
         builder.Property(s => s.AgentCodesJson).HasColumnType("jsonb");
         builder.Property(s => s.AreaRulesJson).HasColumnType("jsonb");
-        builder.Property(s => s.AgentsJson).HasColumnType("jsonb");
-        builder.Property(s => s.AlertPhone).HasMaxLength(20);
     }
 }

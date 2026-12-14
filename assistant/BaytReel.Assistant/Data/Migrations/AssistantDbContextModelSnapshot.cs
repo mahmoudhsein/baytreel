@@ -302,20 +302,6 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
-                    b.Property<string>("AgentsJson")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("agents_json");
-
-                    b.Property<string>("AlertPhone")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("alert_phone");
-
-                    b.Property<bool>("AlertPhoneOptedOut")
-                        .HasColumnType("boolean")
-                        .HasColumnName("alert_phone_opted_out");
-
                     b.Property<string>("AgentCodesJson")
                         .IsRequired()
                         .HasColumnType("jsonb")

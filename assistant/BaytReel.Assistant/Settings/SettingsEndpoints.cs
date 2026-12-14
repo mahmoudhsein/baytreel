@@ -30,10 +30,7 @@ public sealed record SettingsResponse(
     IReadOnlyDictionary<string, Guid> AgentCodes,
     IReadOnlyList<AreaRule> AreaRules,
     bool RoundRobin,
-    string? AssistantName = null,
-    IReadOnlyList<AgentContact>? Agents = null,
-    string? AlertPhone = null,
-    bool AlertPhoneOptedOut = false);
+    string? AssistantName = null);
 
 /// <summary>The whole settings; anything left out is cleared, so send them all.</summary>
 public sealed record UpdateSettingsRequest(
@@ -49,9 +46,7 @@ public sealed record UpdateSettingsRequest(
     IReadOnlyDictionary<string, Guid>? AgentCodes,
     IReadOnlyList<AreaRule>? AreaRules,
     bool? RoundRobin,
-    string? AssistantName = null,
-    IReadOnlyList<AgentContact>? Agents = null,
-    string? AlertPhone = null);
+    string? AssistantName = null);
 
 /// <summary>Assistant settings (docs/assistant-plan.md, step 5). Changes go to the audit log.</summary>
 public static class SettingsEndpoints
@@ -71,8 +66,7 @@ public static class SettingsEndpoints
 
     private static SettingsResponse ToResponse(AssistantSettings s) => new(
         s.Greeting, s.Signoff, s.ReplyLanguage, SettingsStore.OfficeHours(s), s.OutOfHoursEn, s.OutOfHoursAr, s.HandoffEn, s.HandoffAr,
-        s.AutoReply, SettingsStore.AgentCodes(s), SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName,
-        SettingsStore.Agents(s), s.AlertPhone, s.AlertPhoneOptedOut);
+        s.AutoReply, SettingsStore.AgentCodes(s), SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
 
     private static async Task<Results<Ok<SettingsResponse>, ValidationProblem>> Update(
         UpdateSettingsRequest request, AssistantDbContext assistant, CoreDbContext core, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
@@ -135,43 +129,6 @@ public static class SettingsEndpoints
             codes[key] = user;
         }
 
-        // Agents never sign in: the agency lists their REF code and WhatsApp number. Whoever replied STOP stays opted out.
-        var storedSettings = await assistant.Settings.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        var storedAgents = storedSettings is null ? [] : SettingsStore.Agents(storedSettings);
-        var agents = new List<AgentContact>();
-        foreach (var agent in request.Agents ?? [])
-        {
-            var code = agent.Code?.Trim().ToUpperInvariant() ?? string.Empty;
-            var agentName = string.IsNullOrWhiteSpace(agent.Name) ? null : agent.Name.Trim();
-            if (code.Length is 0 or > 20 || agentName?.Length > AssistantSettingsConfiguration.NameMaxLength || agents.Count >= MaxRules
-                || agents.Any(a => a.Code == code))
-            {
-                errors["agents"] = [ValidationCodes.NotAllowed];
-                break;
-            }
-
-            if (!PhoneNumberNormalizer.TryNormalize(agent.Phone, "LB", out var agentPhone))
-            {
-                errors["agents"] = [ValidationCodes.InvalidPhone];
-                break;
-            }
-
-            agents.Add(new AgentContact(code, agentName, agentPhone, storedAgents.Any(a => a.Phone == agentPhone && a.OptedOut)));
-        }
-
-        string? alertPhone = null;
-        if (!string.IsNullOrWhiteSpace(request.AlertPhone))
-        {
-            if (PhoneNumberNormalizer.TryNormalize(request.AlertPhone, "LB", out var normalized))
-            {
-                alertPhone = normalized;
-            }
-            else
-            {
-                errors["alertPhone"] = [ValidationCodes.InvalidPhone];
-            }
-        }
-
         var areas = new List<AreaRule>();
         foreach (var rule in request.AreaRules ?? [])
         {
@@ -211,9 +168,6 @@ public static class SettingsEndpoints
         settings.AgentCodesJson = JsonSerializer.Serialize(codes, JsonDefaults.Options);
         settings.AreaRulesJson = JsonSerializer.Serialize(areas, JsonDefaults.Options);
         settings.RoundRobin = request.RoundRobin ?? false;
-        settings.AgentsJson = JsonSerializer.Serialize(agents, JsonDefaults.Options);
-        settings.AlertPhoneOptedOut = alertPhone is not null && alertPhone == storedSettings?.AlertPhone && storedSettings.AlertPhoneOptedOut;
-        settings.AlertPhone = alertPhone;
         settings.UpdatedAt = time.GetUtcNow();
         await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))
         {

@@ -3,6 +3,7 @@ using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
 using BaytReel.Assistant.Settings;
 using BaytReel.Core.Common;
+using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Speech;
 using BaytReel.Core.Storage;
@@ -22,6 +23,7 @@ public sealed record WhatsAppInbound(string StorageKey);
 /// </summary>
 public sealed class WhatsAppInboundHandler(
     AssistantDbContext assistant,
+    CoreDbContext core,
     IObjectStorage storage,
     IJobQueue jobs,
     AutoReplies autoReplies,
@@ -83,10 +85,15 @@ public sealed class WhatsAppInboundHandler(
     /// </summary>
     private async Task<bool> HandleAgentMessageAsync(string phone, string? type, JsonElement message, CancellationToken cancellationToken)
     {
-        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
-        var agents = SettingsStore.Agents(settings).ToList();
+        var profile = await core.AgencyProfiles.SingleOrDefaultAsync(cancellationToken);
+        if (profile is null)
+        {
+            return false;
+        }
+
+        var agents = profile.Agents().ToList();
         var agentIndex = agents.FindIndex(a => a.Phone == phone);
-        var isOffice = settings.AlertPhone == phone;
+        var isOffice = profile.AlertPhone == phone;
         if (agentIndex < 0 && !isOffice)
         {
             return false;
@@ -107,16 +114,16 @@ public sealed class WhatsAppInboundHandler(
         if (agentIndex >= 0)
         {
             agents[agentIndex] = agents[agentIndex] with { OptedOut = stop };
-            settings.AgentsJson = JsonSerializer.Serialize(agents, JsonDefaults.Options);
+            profile.SetAgents(agents);
         }
 
         if (isOffice)
         {
-            settings.AlertPhoneOptedOut = stop;
+            profile.AlertPhoneOptedOut = stop;
         }
 
-        settings.UpdatedAt = time.GetUtcNow();
-        await assistant.SaveChangesAsync(cancellationToken);
+        profile.UpdatedAt = time.GetUtcNow();
+        await core.SaveChangesAsync(cancellationToken);
         try
         {
             await channel.SendTextAsync(phone, stop ? AgentStoppedText : AgentStartedText, cancellationToken);

@@ -123,7 +123,7 @@ New `assistant` module and schema per the architecture; leads and messages table
 
 ## Agent alerts on WhatsApp
 
-Agents never sign in. In Settings the agency lists each agent's REF code and WhatsApp phone (and optionally an office phone).
+Agents never sign in. In the agency profile (Agents tab) the agency lists each agent's REF code and WhatsApp phone (and optionally an office phone).
 When a lead needs a person (a visit, a person, a price talk, anything unclear, or a failed search), job `assistant.agent_alert` sends the
 agent on the lead's REF an approved WhatsApp **template** (agents are outside the 24-hour window): the lead's name or number, a
 `wa.me` chat link, the request in a few plain words (built from the understood request, never the lead's own text), the listing REF

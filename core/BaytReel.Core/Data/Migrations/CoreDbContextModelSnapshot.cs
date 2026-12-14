@@ -478,6 +478,20 @@ namespace BaytReel.Core.Data.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("office_phones");
 
+                    b.Property<string>("AgentsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("agents_json");
+
+                    b.Property<string>("AlertPhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("alert_phone");
+
+                    b.Property<bool>("AlertPhoneOptedOut")
+                        .HasColumnType("boolean")
+                        .HasColumnName("alert_phone_opted_out");
+
                     b.Property<int>("OutdatedAfterMonths")
                         .HasColumnType("integer")
                         .HasColumnName("outdated_after_months");

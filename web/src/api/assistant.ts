@@ -183,19 +183,6 @@ export interface AssistantSettings {
   roundRobin: boolean
   /** What the Assistant calls itself when a lead asks its name; empty means the default (Nour). */
   assistantName?: string | null
-  /** Agents alerted on their own WhatsApp when a lead on their REF needs a person (agents never sign in). */
-  agents?: AgentContact[]
-  /** The office number alerted when the REF names no listed agent. */
-  alertPhone?: string | null
-  alertPhoneOptedOut?: boolean
-}
-
-export interface AgentContact {
-  code: string
-  name?: string | null
-  phone: string
-  /** The agent replied STOP; set by the server. */
-  optedOut?: boolean
 }
 
 export const getSettings = () => getJson<AssistantSettings>('/api/assistant/settings')

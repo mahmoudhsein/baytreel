@@ -20,9 +20,6 @@ public static class SettingsStore
     public static IReadOnlyDictionary<string, Guid> AgentCodes(AssistantSettings settings) =>
         JsonSerializer.Deserialize<Dictionary<string, Guid>>(settings.AgentCodesJson, JsonDefaults.Options) ?? [];
 
-    public static IReadOnlyList<AgentContact> Agents(AssistantSettings settings) =>
-        JsonSerializer.Deserialize<List<AgentContact>>(settings.AgentsJson, JsonDefaults.Options) ?? [];
-
     public static IReadOnlyList<AreaRule> AreaRules(AssistantSettings settings) =>
         JsonSerializer.Deserialize<List<AreaRule>>(settings.AreaRulesJson, JsonDefaults.Options) ?? [];
 
