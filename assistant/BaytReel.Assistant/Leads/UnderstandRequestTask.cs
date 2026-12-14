@@ -5,7 +5,7 @@ using BaytReel.Core.Products;
 namespace BaytReel.Assistant.Leads;
 
 /// <summary>What the model reads out of a lead's words. Every field is null when the lead didn't say it.</summary>
-/// <param name="Intent">What the lead wants from the agency: "search", "details", "visit", "person", "negotiation" or "other". Anything but "search", "optout", "greeting" and "details" goes to a person.</param>
+/// <param name="Intent">What the lead wants from the agency: "search", "details", "visit", "person", "negotiation" or "other". Anything but "search", "optout", "chat", "greeting" and "details" goes to a person.</param>
 /// <param name="Reference">For "details": the REF the lead named, as written; null when they didn't name one.</param>
 /// <param name="Position">For "details": which listing of the list just sent they mean (1 = the first); null when not said.</param>
 /// <param name="Adjustment">"cheaper" or "bigger" when the lead asks for a change with no number ("something cheaper", "a bigger one"); null otherwise.</param>
@@ -22,14 +22,14 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v6";
+    public const string PromptVersion = "v7";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
         The words may be Arabic, Lebanese dialect, Arabizi (Arabic written in Latin letters and digits), English, or a mix with
         French words. The request comes in the "lead_request" data block. Fill in only what the lead states:
         Arabizi you will meet: badde, bade, biddi = I want; she2a, sha2a = apartment; ajar, ejar = rent; bay3, shiri, sheri =
-        buy; ghorfe, ghoraf, ghorfet, noum = bedroom(s) ("3 ghoraf" is 3 bedrooms); bel, fi, b = in; el, al = the; million,
+        buy; bet, beit, bayt = a house (category "House"; a "villa" is Villa); ghorfe, ghoraf, ghorfet, girften, noum = bedroom(s) ("3 ghoraf" is 3 bedrooms); bel, fi, b = in; el, al = the; million,
         melyon = million. Digits stand for Arabic letters: 2 = hamza, 3 = ain, 5 = kha, 7 = ha, 8 = ghain, 9 = qaf.
         - dealType: "sale" when they want to buy, "rent" when they want to rent. Null when they don't say.
         - category: the kind of property in English ("Apartment", "Villa", "Office", "Land"...). Null when not stated.
@@ -42,11 +42,14 @@ public static class UnderstandRequestTask
           is available; "optout" only when they clearly ask the agency to stop messaging them or to leave them alone ("please stop messaging me",
           "don't contact me again", "وقف ترسل لي", "mat b3tou ktir", "bala ma tkellmouni"). NOT when they say stop about something
           else or ask to keep receiving ("don't stop sending me listings in Dbayeh", "stop, that one is too expensive");
+          "chat" when they say something short inside an ongoing conversation that is not a new request, a visit or a
+          price talk: an acknowledgement, thanks, or a follow-up ("ok", "tayeb", "tayeb bisayda?", "hmm", "and then?", "really?");
           "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
           "details" when they ask for more details, photos, pictures or the link of one of the listings
           already sent to them ("tell me more about the first one", "send photos of CS1083", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing; "person" when they ask to
           talk to a person, an agent or to be called; "negotiation" when they talk about lowering the price, a discount,
-          payment terms, a contract, paperwork or legal matters; "other" for anything else, unclear or not about finding a property.
+          payment terms, a contract, paperwork or legal matters; "other" only for something clearly not about finding a property (a complaint, a job request, spam, abuse); a short or
+          vague message inside an ongoing property conversation is "chat", never "other".
         - reference: for "details", the listing REF they wrote (letters then digits, like CS1083), exactly as written. Null otherwise.
         - position: for "details", which listing of the list they mean by its place: first (awal, awwal, el 2ewle) = 1,
           second (tene, tani) = 2, third (talet, talit) = 3. Null when they named a REF or no place.
@@ -78,7 +81,7 @@ public static class UnderstandRequestTask
                 ["area"] = new { type = new[] { "string", "null" } },
                 ["maxPrice"] = new { type = new[] { "integer", "null" } },
                 ["bedrooms"] = new { type = new[] { "integer", "null" } },
-                ["intent"] = new { type = "string", @enum = new[] { "search", "optout", "greeting", "details", "visit", "person", "negotiation", "other" } },
+                ["intent"] = new { type = "string", @enum = new[] { "search", "optout", "chat", "greeting", "details", "visit", "person", "negotiation", "other" } },
                 ["reference"] = new { type = new[] { "string", "null" } },
                 ["position"] = new { type = new[] { "integer", "null" } },
                 ["language"] = new { type = "string", @enum = new[] { "arabic", "english" } },

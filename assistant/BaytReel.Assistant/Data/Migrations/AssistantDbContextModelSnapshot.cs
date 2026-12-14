@@ -74,6 +74,11 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("handed_off");
 
+                    b.Property<string>("HandOffReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("hand_off_reason");
+
                     b.Property<DateTimeOffset>("LastActivityAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at");
@@ -202,6 +207,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("button_url");
+
+                    b.Property<bool>("Transcribed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transcribed");
 
                     b.Property<bool>("ConfirmsOptOut")
                         .HasColumnType("boolean")

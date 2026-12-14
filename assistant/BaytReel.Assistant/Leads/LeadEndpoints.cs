@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Settings;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
@@ -57,7 +58,7 @@ public sealed record LeadsOverview(LeadCounts Counts, TodayCounts Today, IReadOn
 
 /// <param name="Automated">BaytReel sent it on its own.</param>
 /// <param name="SendError">Why a WhatsApp message could not be sent; null otherwise.</param>
-public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt, bool Automated = false, string? SendError = null);
+public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt, bool Automated = false, string? SendError = null, bool Transcribed = false);
 
 /// <param name="Wants">What was understood from the lead's latest request; null until a search is done.</param>
 /// <param name="Matches">The agency's listings that fit, up to 3.</param>
@@ -82,7 +83,8 @@ public sealed record LeadResponse(
     DateTimeOffset LastActivityAt,
     bool HandedOff = false,
     bool OptedOut = false,
-    DateTimeOffset? WindowClosesAt = null);
+    DateTimeOffset? WindowClosesAt = null,
+    string? StoppedReason = null);
 
 public sealed record SendWhatsAppRequest(string? Text);
 
@@ -369,6 +371,7 @@ public static class LeadEndpoints
         var added = NewMessage(lead, MessageSide.Team, text, tenant, now);
         assistant.LeadMessages.Add(added);
         lead.HandedOff = true;
+        lead.HandOffReason = "staff";
         lead.OwnerUserId ??= tenant.UserId;
         lead.LastActivityAt = now;
         lead.UpdatedAt = now;
@@ -554,12 +557,53 @@ public static class LeadEndpoints
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).ToListAsync(cancellationToken);
         return new LeadResponse(
             lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note, lead.OwnerUserId, lead.FollowUpOn,
-            messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt, m.Automated, m.SendError)).ToList(),
+            messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt, m.Automated, m.SendError, m.Transcribed)).ToList(),
             new LeadSearch(lead.SearchState, lead.SearchError, wants, matches, new LeadDraft(lead.DraftText, lead.DraftError)),
             lead.CreatedAt, lead.LastActivityAt, lead.HandedOff, lead.OptedOut,
             lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && messages.LastOrDefault(m => m.Side == MessageSide.Lead) is { } lastFromLead
                 ? lastFromLead.CreatedAt + SendWhatsAppHandler.Window
-                : null);
+                : null,
+            await StoppedReasonAsync(lead, messages, assistant, cancellationToken));
+    }
+
+    /// <summary>
+    /// Why the Assistant is not answering this lead on its own, in one code staff can read: the lead opted out, a message
+    /// could not be sent, the Assistant handed over (and why), the search failed, or the automatic reply is switched off.
+    /// Null while it is still answering. (Whether the 24-hour window has passed is shown from <c>WindowClosesAt</c>.)
+    /// </summary>
+    private static async Task<string?> StoppedReasonAsync(Lead lead, List<LeadMessage> messages, AssistantDbContext assistant, CancellationToken cancellationToken)
+    {
+        if (lead.Channel != LeadChannel.Whatsapp)
+        {
+            return null;
+        }
+
+        if (lead.OptedOut)
+        {
+            return "opted_out";
+        }
+
+        if (messages.LastOrDefault(m => m.Side == MessageSide.Team && m.Automated) is { SendError: not null })
+        {
+            return "send_failed";
+        }
+
+        if (lead.HandedOff)
+        {
+            return $"handed_off_{lead.HandOffReason ?? "other"}";
+        }
+
+        if (lead.SearchState == LeadSearchState.Failed)
+        {
+            return lead.SearchError == "budget_exceeded" ? "search_budget" : "search_failed";
+        }
+
+        if (!messages.Any(m => m.Automated) && !(await SettingsStore.GetAsync(assistant, cancellationToken)).AutoReply)
+        {
+            return "auto_reply_off";
+        }
+
+        return null;
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Leads;
+using BaytReel.Core.Speech;
 using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
@@ -43,6 +44,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             Sent.Add((to, text));
             return Task.FromResult($"wamid.out{Sent.Count}");
         }
+
+        public InboundMedia? Media { get; set; }
+
+        public Task<InboundMedia?> DownloadMediaAsync(string mediaId, int maxBytes, CancellationToken cancellationToken) => Task.FromResult(Media);
 
         public List<(string To, string? Image, string Body, string Url)> Cards { get; } = [];
 
@@ -515,7 +520,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
 
         var (after, all) = await ReadLeadAsync(agency, "+9613555444");
-        Assert.Equal((true, LeadStatus.Waiting), (after.HandedOff, after.Status));
+        Assert.Equal((true, LeadStatus.Waiting, "visit"), (after.HandedOff, after.Status, after.HandOffReason));
         Assert.Equal(AutoReplies.DefaultHandoffEn, all.Single(m => m.Side == MessageSide.Team).Text);
     }
 
@@ -536,22 +541,86 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task APictureOrVoiceNote_IsHandedToAPerson()
+    public async Task APicture_IsHandedToAPerson()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
         await SetAutoReplyAsync(agency, true);
 
-        await ReceiveAsync(agency, Payload(phoneId, "wamid.f", "96103555666", null, "audio"));
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.f", "96103555666", null, "image"));
 
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555666");
         Assert.True(lead.HandedOff);
         Assert.Equal(2, messages.Count);
     }
 
+    private sealed class FakeSpeech(string? words) : ISpeechTranscriber
+    {
+        public Task<string> TranscribeAsync(Stream audio, string contentType, CancellationToken cancellationToken) =>
+            words is null ? throw new SpeechUnavailableException("rejected", false, "no") : Task.FromResult(words);
+    }
+
+    private async Task ReceiveVoiceAsync(TestAgency agency, string phoneId, string wamid, string from, FakeChannel channel, ISpeechTranscriber speech)
+    {
+        var body = JsonSerializer.Serialize(new
+        {
+            entry = new[] { new { changes = new[] { new { value = new
+            {
+                metadata = new { phone_number_id = phoneId },
+                messages = new[] { new { id = wamid, from, type = "audio", audio = new { id = "media-1", voice = true } } },
+            } } } } },
+        });
+        var key = StorageKeys.For(agency.Id, "assistant", "whatsapp", $"{Guid.NewGuid():N}.json");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            await sp.GetRequiredService<IObjectStorage>().PutAsync(key, new MemoryStream(Encoding.UTF8.GetBytes(body)), "application/json", default);
+            var handler = ActivatorUtilities.CreateInstance<WhatsAppInboundHandler>(sp, channel, speech);
+            await handler.HandleAsync(new WhatsAppInbound(key), new JobContext(Guid.NewGuid(), WhatsAppInboundHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+    }
+
     [Fact]
-    public async Task OnceAPersonHasTakenOver_BaytReelStaysSilent()
+    public async Task AVoiceNote_IsReadAsText_AndTheNormalFlowFollows()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var channel = new FakeChannel { Media = new InboundMedia([1, 2, 3], "audio/ogg") };
+
+        await ReceiveVoiceAsync(agency, phoneId, "wamid.v1", "96103555887", channel, new FakeSpeech("bde she2a lal ajar b dbaye"));
+
+        var (lead, messages) = await ReadLeadAsync(agency, "+9613555887");
+        var said = messages.Single(m => m.Side == MessageSide.Lead);
+        Assert.Equal(("bde she2a lal ajar b dbaye", true), (said.Text, said.Transcribed));
+        Assert.Equal((LeadSearchState.Searching, false), (lead.SearchState, lead.HandedOff));
+    }
+
+    [Fact]
+    public async Task AVoiceNoteThatCantBeRead_AsksForText_WithoutAHandOver()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        await ReceiveVoiceAsync(agency, phoneId, "wamid.v2", "96103555888", new FakeChannel { Media = new InboundMedia([1], "audio/ogg") }, new FakeSpeech(null));
+        await ReceiveVoiceAsync(agency, phoneId, "wamid.v3", "96103555889", new FakeChannel(), new FakeSpeech("never used"));
+
+        foreach (var number in new[] { "+9613555888", "+9613555889" })
+        {
+            var (lead, messages) = await ReadLeadAsync(agency, number);
+            Assert.False(lead.HandedOff);
+            Assert.Equal(AutoReplies.VoiceFailed, messages.Single(m => m.Side == MessageSide.Team).Text);
+            Assert.Equal("[voice note could not be transcribed]", messages.Single(m => m.Side == MessageSide.Lead).Text);
+        }
+    }
+
+    [Fact]
+    public async Task AfterAHandOver_TheLeadIsStillAnswered_UntilAPersonReplies_ThenBaytReelStaysSilent()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -559,11 +628,73 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await SetAutoReplyAsync(agency, true);
         await ReceiveAsync(agency, Payload(phoneId, "wamid.g1", "96103555777", null, "image"));
 
+        // BaytReel's own hand-over doesn't silence the chat: a later message is searched again.
         await ReceiveAsync(agency, Payload(phoneId, "wamid.g2", "96103555777", "hello again"));
-
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555777");
-        Assert.Equal((LeadStatus.Waiting, LeadSearchState.None), (lead.Status, lead.SearchState));
+        Assert.Equal(("unsupported_message", LeadSearchState.Searching), (lead.HandOffReason, lead.SearchState));
         Assert.Equal(1, messages.Count(m => m.Side == MessageSide.Team));
+
+        // Once a person has replied on the chat, nothing new is searched or sent.
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            var row = await db.Leads.SingleAsync(l => l.Id == lead.Id);
+            row.HandOffReason = "staff";
+            row.SearchState = LeadSearchState.Done;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.g3", "96103555777", "anyone there?"));
+        var (after, all) = await ReadLeadAsync(agency, "+9613555777");
+        Assert.Equal((LeadStatus.Waiting, LeadSearchState.Done), (after.Status, after.SearchState));
+        Assert.Equal(1, all.Count(m => m.Side == MessageSide.Team));
+    }
+
+    [Fact]
+    public async Task AfterAVisitHandOver_NormalQuestionsStillGetAnswers_AndTheNoticeIsNotRepeated()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await AskAsync(agency, phoneId, "wamid.m1", "96103555886", "can I visit tomorrow?", Understood("visit"), "ok");
+
+        // A normal question afterwards is answered.
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.m2", "96103555886", "apartment in Hamra", Understood("search", area: "Hamra"), "Nothing in Hamra yet.");
+        Assert.Equal(("visit", 2), (lead.HandOffReason, messages.Count(m => m.Side == MessageSide.Team)));
+
+        // Asking for a visit again says nothing more: the team has it.
+        var (_, again) = await AskAsync(agency, phoneId, "wamid.m3", "96103555886", "so can we visit?", Understood("visit"), "ok");
+        Assert.Equal(2, again.Count(m => m.Side == MessageSide.Team));
+    }
+
+    [Fact]
+    public async Task TheHandOffNotice_FollowsTheLeadsLanguage_EvenWhenWrittenInArabizi()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.k1", "96103555884", "badde zour el she2a bokra", Understood("visit", "arabic"), "ok");
+
+        Assert.Equal("visit", lead.HandOffReason);
+        Assert.Equal(AutoReplies.DefaultHandoffAr, messages.Single(m => m.Side == MessageSide.Team).Text);
+    }
+
+    [Fact]
+    public async Task AShortFollowUp_InAnOngoingChat_ContinuesTheSearch_AndIsNotHandedOver()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await AskAsync(agency, phoneId, "wamid.l1", "96103555885", "house for rent in Kfarmelki", Understood("search", area: "Kfarmelki"), "Nothing there yet.");
+
+        var (lead, messages) = await AskAsync(agency, phoneId, "wamid.l2", "96103555885", "tayeb bisayda?", Understood("chat", "arabic"), "Still looking.");
+
+        Assert.False(lead.HandedOff);
+        Assert.Equal(2, messages.Count(m => m.Side == MessageSide.Team));
     }
 
     [Fact]

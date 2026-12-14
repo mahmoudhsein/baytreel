@@ -72,7 +72,8 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
         if (query.Area?.Trim() is { Length: > 0 } area)
         {
             // One case-insensitive regular expression with every spelling (translated to Postgres's ~*).
-            var spellings = "(" + string.Join("|", AreaSpellings(area).Select(System.Text.RegularExpressions.Regex.Escape)) + ")";
+            // A space or hyphen may sit between any two letters ("Kfarmelki", "Kfar Melki", "Kfar-Melki").
+            var spellings = "(" + string.Join("|", AreaSpellings(area).Select(v => string.Join("[ -]?", v.Replace(" ", string.Empty).Replace("-", string.Empty).Select(c => System.Text.RegularExpressions.Regex.Escape(c.ToString()))))) + ")";
             listings = listings.Where(l =>
                 (l.Location != null && System.Text.RegularExpressions.Regex.IsMatch(l.Location, spellings, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 || (l.Title != null && System.Text.RegularExpressions.Regex.IsMatch(l.Title, spellings, System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
@@ -148,12 +149,12 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
         }
 
         var variants = new HashSet<string> { stem };
-        foreach (var (a, b) in new[] { ("ch", "sh"), ("sh", "ch"), ("k", "c"), ("c", "k"), ("y", "i"), ("i", "y") })
+        foreach (var (a, b) in new[] { ("ch", "sh"), ("sh", "ch"), ("k", "c"), ("c", "k"), ("y", "i"), ("i", "y"), ("kh", "ch"), ("ch", "kh"), ("kh", "h"), ("ou", "u"), ("u", "ou"), ("o", "u"), ("u", "o"), ("ph", "f") })
         {
             variants.UnionWith(variants.Where(v => v.Contains(a)).Select(v => v.Replace(a, b)).ToList());
         }
 
-        return variants.Take(16).ToList();
+        return variants.Take(32).ToList();
     }
 
     /// <summary>Makes the text match literally inside an ILIKE pattern.</summary>

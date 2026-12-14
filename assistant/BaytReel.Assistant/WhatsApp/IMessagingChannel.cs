@@ -1,5 +1,8 @@
 namespace BaytReel.Assistant.WhatsApp;
 
+/// <summary>A file a lead sent: its bytes (held in memory only) and type.</summary>
+public sealed record InboundMedia(byte[] Bytes, string ContentType);
+
 /// <summary>A message could not be sent. <see cref="Transient"/> means trying again later may work.</summary>
 public sealed class ChannelSendException(string code, bool transient, string message) : Exception(message)
 {
@@ -20,6 +23,9 @@ public interface IMessagingChannel
     /// <returns>The channel's own id for the sent message.</returns>
     /// <exception cref="ChannelSendException">The message was not sent.</exception>
     Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken);
+
+    /// <summary>Downloads a file the lead sent (a voice note) by the channel's id for it; null when it is gone or larger than <paramref name="maxBytes"/>.</summary>
+    Task<InboundMedia?> DownloadMediaAsync(string mediaId, int maxBytes, CancellationToken cancellationToken);
 
     /// <summary>Sends a picture the channel fetches from a public link, with an optional caption.</summary>
     /// <exception cref="ChannelSendException">The message was not sent.</exception>

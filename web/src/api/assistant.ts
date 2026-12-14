@@ -43,6 +43,8 @@ export interface LeadMessage {
   automated?: boolean
   /** Why a WhatsApp message could not be sent (window_closed, opted_out, ...). */
   sendError?: string | null
+  /** The lead's voice note, shown as the words it was turned into. */
+  transcribed?: boolean
 }
 
 export type SearchState = 'none' | 'searching' | 'done' | 'failed'
@@ -88,6 +90,8 @@ export interface Lead {
   /** A person has taken over: BaytReel stays silent on this chat. */
   handedOff?: boolean
   optedOut?: boolean
+  /** Why the Assistant is not answering on its own (opted_out, send_failed, handed_off_visit, search_failed, auto_reply_off...); null while it is. */
+  stoppedReason?: string | null
   /** When WhatsApp stops allowing a free-form reply (24 hours after the lead last wrote); null when not a WhatsApp lead. */
   windowClosesAt?: string | null
 }

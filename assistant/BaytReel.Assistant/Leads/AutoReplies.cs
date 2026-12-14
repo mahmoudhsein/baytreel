@@ -24,7 +24,11 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     public const string DefaultClosedAr = "شكرًا لك! مكتبنا مغلق حاليًا. سيتواصل معك أحد أفراد فريقنا عند فتح المكتب.";
 
     /// <summary>Whether BaytReel may write to this lead on its own at all.</summary>
-    public static bool MayAnswer(Lead lead) => lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && !lead.OptedOut && !lead.HandedOff;
+    public static bool MayAnswer(Lead lead) =>
+        lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && !lead.OptedOut && !StaffTookOver(lead);
+
+    /// <summary>A person replied on this chat (or an older hand-over with no recorded reason): the Assistant stays silent.</summary>
+    public static bool StaffTookOver(Lead lead) => lead.HandedOff && lead.HandOffReason is null or "staff";
 
     /// <summary>Adds the list as a message from BaytReel; the caller saves, then calls <see cref="EnqueueSendAsync"/>.</summary>
     public LeadMessage AddList(Lead lead, string text) => Add(lead, text);
@@ -33,12 +37,21 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     /// A person takes over: the lead is flagged for follow-up, given an owner by the agency's rules, and told so in one
     /// short message (the office-closed wording outside office hours). The caller saves, then calls <see cref="EnqueueSendAsync"/>.
     /// </summary>
-    public async Task<LeadMessage?> HandOffAsync(Lead lead, LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken)
+    public async Task<LeadMessage?> HandOffAsync(
+        Lead lead, LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken, string reason = "other", bool? arabicReply = null)
     {
+        var alreadyHandedOff = lead.HandedOff;
         lead.HandedOff = true;
+        lead.HandOffReason = reason;
         lead.Status = LeadStatus.Waiting;
         lead.OwnerUserId ??= await router.OwnerForAsync(wants, requestText, shownRef, cancellationToken);
         if (lead.OptedOut || lead.Channel != LeadChannel.Whatsapp || lead.Phone is null)
+        {
+            return null;
+        }
+
+        // The notice is said once: a lead already handed over is not told again, and everything else keeps being answered.
+        if (alreadyHandedOff)
         {
             return null;
         }
@@ -48,7 +61,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         {
             "ar" => true,
             "en" => false,
-            _ => IsArabic(requestText),
+            _ => arabicReply ?? IsArabic(requestText),
         };
         var open = SettingsStore.IsOpen(settings, time.GetUtcNow());
         var text = open
@@ -69,6 +82,10 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         var letters = (text ?? string.Empty).Where(char.IsLetter).ToList();
         return letters.Count > 0 && letters.Count(c => c is >= '؀' and <= 'ۿ') * 2 >= letters.Count;
     }
+
+    /// <summary>When a voice note can't be read: asked for as text, in both languages since there are no words to judge by.</summary>
+    public const string VoiceFailed =
+        "Sorry, I couldn't make out your voice note. Could you send it as a text message?\nعذرًا، ما قدرت أسمع رسالتك الصوتية منيح. فيك تبعتها مكتوبة؟";
 
     public const string OptOutEn = "Okay, we won't message you again. If you change your mind, just send START.";
 

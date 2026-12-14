@@ -61,6 +61,7 @@ public sealed class FindMatchesHandler(
         var intent = "search";
         var succeeded = false;
         List<LeadMessage> detailMessages = [];
+        string? understoodLanguage = null;
         try
         {
             // The lead is referred to the model by nothing at all: only the words, never the name or number.
@@ -82,9 +83,17 @@ public sealed class FindMatchesHandler(
                 ? null
                 : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
             var wants = Merge(earlier, Validate(result.Output));
+            understoodLanguage = result.Output.Language;
             var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
-            intent = result.Output.Intent is "optout" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            intent = result.Output.Intent is "chat" or "optout" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if (intent == "chat")
+            {
+                // A short follow-up or acknowledgement inside a conversation continues it: search again on what is known.
+                // With nothing known yet, it is treated as a hello and the lead is asked what they look for.
+                intent = earlier is null ? "greeting" : "search";
+            }
+
             if (intent == "optout")
             {
                 var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
@@ -247,6 +256,8 @@ public sealed class FindMatchesHandler(
         // is available; anything else (a visit, a person, a price talk, something unclear, or a failed read) goes to staff.
         LeadMessage? outbound = null;
         List<LeadMessage> cards = [];
+        // The lead's own language and style decide the notice's language, so Arabizi gets Arabic, not English.
+        var leadWritesArabic = understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text);
         if (lead.AutoReplyPending)
         {
             lead.AutoReplyPending = false;
@@ -263,7 +274,8 @@ public sealed class FindMatchesHandler(
                 {
                     outbound = listed
                         ? autoReplies.AddList(lead, lead.DraftText!)
-                        : await autoReplies.HandOffAsync(lead, understood, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
+                        : await autoReplies.HandOffAsync(lead, understood, message.Text, found.FirstOrDefault()?.Ref, cancellationToken,
+                            !succeeded ? "search_failed" : intent == "search" ? "no_reply" : intent, leadWritesArabic);
                 }
             }
         }
@@ -439,24 +451,45 @@ public sealed class FindMatchesHandler(
             now.MaxPrice ?? earlier.MaxPrice,
             now.Bedrooms ?? earlier.Bedrooms);
 
-    /// <summary>The closest listings when nothing fits: first without the bedroom count, then also without the budget.</summary>
+    /// <summary>
+    /// The closest listings when nothing fits, widening one thing at a time and always staying in the lead's area: first
+    /// without the bedroom count, then also without the budget, then any kind of property, then the other deal type
+    /// (sale for rent, rent for sale). The reply must say plainly what was widened.
+    /// </summary>
     private async Task<(IReadOnlyList<PropertyMatch> Found, string? Note)> ClosestAsync(LeadWants wants, CancellationToken cancellationToken)
     {
+        var steps = new List<(PropertySearchQuery Query, string Note)>();
         if (wants.Bedrooms is not null)
         {
-            var found = await search.SearchAsync(new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, null, MatchesPerLead), cancellationToken);
-            if (found.Count > 0)
-            {
-                return (found, "No listing has exactly the requested number of bedrooms. These are the closest in the same area and deal type; say plainly that they are alternatives with a different number of bedrooms.");
-            }
+            steps.Add((new(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, null, MatchesPerLead),
+                "No listing has exactly the requested number of bedrooms. These are the closest in the same area and deal type; say plainly that they are alternatives with a different number of bedrooms."));
         }
 
         if (wants.MaxPrice is not null)
         {
-            var found = await search.SearchAsync(new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, null, null, MatchesPerLead), cancellationToken);
+            steps.Add((new(wants.DealType, wants.Category, wants.Area, null, null, MatchesPerLead),
+                "No listing fits the budget. These are the closest in the same area and deal type; say plainly that they are alternatives above the budget."));
+        }
+
+        if (wants.Category is not null)
+        {
+            steps.Add((new(wants.DealType, null, wants.Area, null, null, MatchesPerLead),
+                "Nothing of that kind of property is available there for this deal type. These are other kinds of property in the same area and deal type; say plainly that they are a different kind of property."));
+        }
+
+        if (wants.DealType is "rent" or "sale")
+        {
+            var other = wants.DealType == "rent" ? "sale" : "rent";
+            steps.Add((new(other, null, wants.Area, null, null, MatchesPerLead),
+                $"Nothing is available for {wants.DealType} there. These are for {other} in the same area; say plainly that they are for {other}, not {wants.DealType}, and ask if that could interest them."));
+        }
+
+        foreach (var (query, note) in steps)
+        {
+            var found = await search.SearchAsync(query, cancellationToken);
             if (found.Count > 0)
             {
-                return (found, "No listing fits the budget. These are the closest in the same area and deal type; say plainly that they are alternatives above the budget.");
+                return (found, note);
             }
         }
 
