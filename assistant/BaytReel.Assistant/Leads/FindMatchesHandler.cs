@@ -441,8 +441,11 @@ public sealed class FindMatchesHandler(
         return listings.Count == 1 ? listings[0].Id : null;
     }
 
-    /// <summary>Values from the new message win; anything it doesn't mention is kept from before.</summary>
-    public static LeadWants Merge(LeadWants? earlier, LeadWants now) => earlier is null
+    /// <summary>
+    /// Values from the new message win; anything it doesn't mention is kept from before. A message that moves to another
+    /// area or the other kind of deal (buy instead of rent) is a different search, not a refinement: nothing is kept then.
+    /// </summary>
+    public static LeadWants Merge(LeadWants? earlier, LeadWants now) => earlier is null || IsNewSearch(earlier, now)
         ? now
         : new LeadWants(
             now.DealType ?? earlier.DealType,
@@ -450,6 +453,11 @@ public sealed class FindMatchesHandler(
             now.Area ?? earlier.Area,
             now.MaxPrice ?? earlier.MaxPrice,
             now.Bedrooms ?? earlier.Bedrooms);
+
+    private static bool IsNewSearch(LeadWants earlier, LeadWants now) =>
+        (now.DealType is not null && earlier.DealType is not null && now.DealType != earlier.DealType)
+        || (!string.IsNullOrWhiteSpace(now.Area) && !string.IsNullOrWhiteSpace(earlier.Area)
+            && !string.Equals(now.Area.Trim(), earlier.Area.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The closest listings when nothing fits, widening one thing at a time and always staying in the lead's area: first

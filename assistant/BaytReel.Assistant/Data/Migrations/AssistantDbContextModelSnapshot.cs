@@ -110,6 +110,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("phone");
 
+                    b.Property<Guid?>("PreviousLeadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_lead_id");
+
                     b.Property<string>("SearchError")
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")

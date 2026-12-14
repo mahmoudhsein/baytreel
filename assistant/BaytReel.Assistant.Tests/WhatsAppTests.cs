@@ -408,6 +408,109 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         return await ReadLeadAsync(agency, Normalized(from));
     }
 
+    private async Task<List<Lead>> LeadsOfAsync(TestAgency agency, string phone) =>
+        await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().Leads.AsNoTracking()
+            .Where(l => l.Phone == phone).OrderBy(l => l.CreatedAt).ToListAsync());
+
+    private async Task CloseAsync(TestAgency agency, Guid leadId)
+    {
+        var response = await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{leadId}/status", new { status = "closed" });
+        response.EnsureSuccessStatusCode();
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+    }
+
+    [Fact]
+    public async Task ANewMessage_AfterTheLeadWasClosed_StartsANewLead_WithNoOldSearch_AndKeepsTheOldHistory()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var first = await AskAsync(agency, phoneId, "wamid.d1", "96103555701", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
+        Assert.NotNull(first.Lead.WantsJson);
+        await CloseAsync(agency, first.Lead.Id);
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.d2", "96103555701", "office to rent in Jounieh"));
+
+        var leads = await LeadsOfAsync(agency, "+9613555701");
+        Assert.Equal(2, leads.Count);
+        var (old, fresh) = (leads[0], leads[1]);
+        Assert.Equal(LeadStatus.Closed, old.Status);
+        Assert.NotNull(old.WantsJson);
+        Assert.Equal((LeadStatus.New, old.Id, (string?)null), (fresh.Status, fresh.PreviousLeadId, fresh.WantsJson));
+        Assert.Equal(old.Number + 1, fresh.Number);
+        var counts = await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            return (await db.LeadMessages.CountAsync(m => m.LeadId == old.Id), await db.LeadMessages.CountAsync(m => m.LeadId == fresh.Id));
+        });
+        Assert.Equal(1, counts.Item2);
+        Assert.True(counts.Item1 >= 1);
+        var shown = await agency.Owner.GetFromJsonAsync<LeadResponse>($"/api/assistant/leads/{fresh.Id}", JsonDefaults.Options);
+        Assert.Equal(old.Id, shown!.PreviousLeadId);
+        Assert.Equal(LeadStatus.Closed, (await agency.Owner.GetFromJsonAsync<LeadResponse>($"/api/assistant/leads/{old.Id}", JsonDefaults.Options))!.Status);
+    }
+
+    [Fact]
+    public async Task ANewLead_AfterAClose_KeepsTheOptOut_AndDoesNotInheritTheHandOver()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.o1", "96103555702", "STOP"));
+        var stopped = (await LeadsOfAsync(agency, "+9613555702")).Single();
+        Assert.True(stopped.OptedOut);
+        await CloseAsync(agency, stopped.Id);
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.o2", "96103555702", "apartment in Hamra"));
+
+        var fresh = (await LeadsOfAsync(agency, "+9613555702")).Last();
+        Assert.Equal((true, false, LeadSearchState.None), (fresh.OptedOut, fresh.HandedOff, fresh.SearchState));
+    }
+
+    [Fact]
+    public async Task AnOpenLead_AfterALongSilence_ForgetsTheOldSearch_ButStaysTheSameLead()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SetAutoReplyAsync(agency, true);
+        var first = await AskAsync(agency, phoneId, "wamid.l1", "96103555703", "apartment to buy in Achrafieh",
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null });
+        Assert.NotNull(first.Lead.WantsJson);
+
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            foreach (var m in await db.LeadMessages.ToListAsync())
+            {
+                m.CreatedAt -= FindMatchesHandler.ConversationWindow + TimeSpan.FromHours(1);
+            }
+
+            var lead = await db.Leads.SingleAsync();
+            lead.LastActivityAt -= FindMatchesHandler.ConversationWindow + TimeSpan.FromHours(1);
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.l2", "96103555703", "hello again"));
+
+        var lead = Assert.Single(await LeadsOfAsync(agency, "+9613555703"));
+        Assert.Equal((first.Lead.Id, (string?)null, LeadSearchState.Searching), (lead.Id, lead.WantsJson, lead.SearchState));
+    }
+
+    [Fact]
+    public void AMessage_ThatMovesToAnotherAreaOrDeal_IsANewSearch_NotAMerge()
+    {
+        var earlier = new LeadWants("sale", "Apartment", "Achrafieh", 500_000, 3);
+
+        Assert.Equal(new LeadWants(null, null, "Jounieh", null, null), FindMatchesHandler.Merge(earlier, new LeadWants(null, null, "Jounieh", null, null)));
+        Assert.Equal(new LeadWants("rent", null, null, null, null), FindMatchesHandler.Merge(earlier, new LeadWants("rent", null, null, null, null)));
+        Assert.Equal(new LeadWants("sale", "Apartment", "Achrafieh", 400_000, 3), FindMatchesHandler.Merge(earlier, new LeadWants(null, null, null, 400_000, null)));
+    }
+
     /// <summary>The number as stored: 96103555881 is +9613555881.</summary>
     private static string Normalized(string from) => "+961" + from[4..];
 

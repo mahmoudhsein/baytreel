@@ -140,27 +140,39 @@ public sealed class WhatsAppInboundHandler(
         var lead = await assistant.Leads.Where(l => l.Phone == phone && l.Channel == LeadChannel.Whatsapp)
             .OrderByDescending(l => l.CreatedAt).FirstOrDefaultAsync(cancellationToken);
         var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
-        if (lead is null)
+        if (lead is null || lead.Status == LeadStatus.Closed)
         {
+            // A closed lead is finished (the deal is done or lost): the same number writing again is a new request, so it
+            // gets a new lead with a clean search. The old lead and its history stay as they were, for staff. Only the
+            // lead's opt-out carries over: a person who asked us to stop is not messaged again because a lead was closed.
+            var previous = lead;
             lead = new Lead
             {
                 Id = Guid.CreateVersion7(now),
                 Phone = phone,
                 Channel = LeadChannel.Whatsapp,
                 Status = LeadStatus.New,
+                Name = previous?.Name,
                 Number = await assistant.Leads.MaxAsync(l => (int?)l.Number, cancellationToken) is { } last ? last + 1 : 1,
+                PreviousLeadId = previous?.Id,
+                OptedOut = previous?.OptedOut ?? false,
                 CreatedAt = now,
                 UpdatedAt = now,
                 LastActivityAt = now,
             };
             assistant.Leads.Add(lead);
         }
-        else if (lead.Status == LeadStatus.Closed)
+        else if (now - lead.LastActivityAt > FindMatchesHandler.ConversationWindow)
         {
-            lead.Status = LeadStatus.New;
-            lead.ClosedAt = null;
-            lead.HandedOff = false;
-            lead.HandOffReason = null;
+            // A long silence on a lead that is still open: it is the same lead for staff (owner, notes, any hand-over stay),
+            // but what the lead asked for before no longer counts. The next message starts a fresh search.
+            lead.WantsJson = null;
+            lead.DraftText = null;
+            lead.DraftError = null;
+            lead.SearchState = LeadSearchState.None;
+            lead.SearchError = null;
+            var stale = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
+            assistant.LeadMatches.RemoveRange(stale);
         }
 
         var stored = new LeadMessage
