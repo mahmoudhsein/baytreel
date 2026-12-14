@@ -73,6 +73,16 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         lead.HandOffReason = reason;
         lead.Status = LeadStatus.Waiting;
         lead.OwnerUserId ??= await router.OwnerForAsync(wants, requestText, shownRef, cancellationToken);
+        if (!alreadyHandedOff && reason is not ("unsupported_message" or "staff"))
+        {
+            // The agent on the REF is told on their own phone (agents don't sign in). The job runs after the caller has saved the lead.
+            var (code, reference) = await router.AgentForAsync(requestText, shownRef, cancellationToken);
+            await jobs.EnqueueAsync(
+                new AgentAlert(lead.Id, reason, code, reference, AgentAlertHandler.Describe(wants)),
+                new EnqueueOptions { IdempotencyKey = $"assistant-agent-alert:{lead.Id:N}", Priority = JobPriority.Interactive },
+                cancellationToken);
+        }
+
         if (lead.OptedOut || lead.Channel != LeadChannel.Whatsapp || lead.Phone is null)
         {
             return null;

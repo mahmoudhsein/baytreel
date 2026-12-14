@@ -18,6 +18,12 @@ public sealed class WhatsAppOptions
     /// <summary>The public address of the API, for the webhook address agencies give Meta; the request's own address when empty.</summary>
     public string? PublicBaseUrl { get; set; }
 
+    /// <summary>The name of the approved template that alerts an agent about a lead (docs/assistant-plan.md, agent alerts).</summary>
+    public string AgentAlertTemplate { get; set; } = "agent_lead_alert";
+
+    /// <summary>The language the template was approved in.</summary>
+    public string AgentAlertLanguage { get; set; } = "en";
+
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(20);
 }
 
@@ -49,6 +55,21 @@ public sealed class WhatsAppCloudChannel(
 
         return SendAsync(to, "interactive", interactive, cancellationToken);
     }
+
+    public Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
+        SendAsync(
+            to,
+            "template",
+            new Dictionary<string, object>
+            {
+                ["name"] = templateName,
+                ["language"] = new { code = language },
+                ["components"] = new object[]
+                {
+                    new { type = "body", parameters = bodyParams.Select(p => new { type = "text", text = p }).ToArray() },
+                },
+            },
+            cancellationToken);
 
     public Task<string> SendImageAsync(string to, string imageUrl, string? caption, CancellationToken cancellationToken) =>
         SendAsync(to, "image", string.IsNullOrWhiteSpace(caption) ? new { link = imageUrl } : new { link = imageUrl, caption }, cancellationToken);

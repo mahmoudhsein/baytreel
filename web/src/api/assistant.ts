@@ -96,6 +96,10 @@ export interface Lead {
   previousLeadId?: string | null
   /** Why the Assistant is not answering on its own (opted_out, send_failed, handed_off_visit, search_failed, auto_reply_off...); null while it is. */
   stoppedReason?: string | null
+  /** The WhatsApp alert to the agent: when, how it went (sent, no_agent, agent_opted_out, not_connected, failed) and who. */
+  agentAlertAt?: string | null
+  agentAlertStatus?: string | null
+  agentAlertName?: string | null
   /** When WhatsApp stops allowing a free-form reply (24 hours after the lead last wrote); null when not a WhatsApp lead. */
   windowClosesAt?: string | null
 }
@@ -179,6 +183,19 @@ export interface AssistantSettings {
   roundRobin: boolean
   /** What the Assistant calls itself when a lead asks its name; empty means the default (Nour). */
   assistantName?: string | null
+  /** Agents alerted on their own WhatsApp when a lead on their REF needs a person (agents never sign in). */
+  agents?: AgentContact[]
+  /** The office number alerted when the REF names no listed agent. */
+  alertPhone?: string | null
+  alertPhoneOptedOut?: boolean
+}
+
+export interface AgentContact {
+  code: string
+  name?: string | null
+  phone: string
+  /** The agent replied STOP; set by the server. */
+  optedOut?: boolean
 }
 
 export const getSettings = () => getJson<AssistantSettings>('/api/assistant/settings')

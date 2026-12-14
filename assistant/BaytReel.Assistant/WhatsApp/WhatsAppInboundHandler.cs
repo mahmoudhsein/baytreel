@@ -73,6 +73,62 @@ public sealed class WhatsAppInboundHandler(
         }
     }
 
+    public const string AgentStoppedText = "Done, you won't get lead alerts from BaytReel any more. Send START any time to get them again.";
+
+    public const string AgentStartedText = "Lead alerts from BaytReel are back on.";
+
+    /// <summary>
+    /// A message from an agent's (or the office alert) number is not a lead: it never creates one. STOP turns their alerts off and
+    /// START back on, each confirmed with one line (they just wrote, so the window is open). Returns true when the sender is one.
+    /// </summary>
+    private async Task<bool> HandleAgentMessageAsync(string phone, string? type, JsonElement message, CancellationToken cancellationToken)
+    {
+        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
+        var agents = SettingsStore.Agents(settings).ToList();
+        var agentIndex = agents.FindIndex(a => a.Phone == phone);
+        var isOffice = settings.AlertPhone == phone;
+        if (agentIndex < 0 && !isOffice)
+        {
+            return false;
+        }
+
+        string? text = null;
+        if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
+        {
+            text = body.GetString()?.Trim().ToLowerInvariant();
+        }
+
+        bool? optOut = text is null ? null : OptOutWords.Contains(text) ? true : OptInWords.Contains(text) ? false : null;
+        if (optOut is not { } stop)
+        {
+            return true;
+        }
+
+        if (agentIndex >= 0)
+        {
+            agents[agentIndex] = agents[agentIndex] with { OptedOut = stop };
+            settings.AgentsJson = JsonSerializer.Serialize(agents, JsonDefaults.Options);
+        }
+
+        if (isOffice)
+        {
+            settings.AlertPhoneOptedOut = stop;
+        }
+
+        settings.UpdatedAt = time.GetUtcNow();
+        await assistant.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await channel.SendTextAsync(phone, stop ? AgentStoppedText : AgentStartedText, cancellationToken);
+        }
+        catch (ChannelSendException)
+        {
+            // The choice is saved; the confirmation is a courtesy.
+        }
+
+        return true;
+    }
+
     private static IEnumerable<JsonElement> Values(JsonElement root)
     {
         if (!root.TryGetProperty("entry", out var entries) || entries.ValueKind != JsonValueKind.Array)
@@ -119,6 +175,11 @@ public sealed class WhatsAppInboundHandler(
         }
 
         var type = message.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+        if (await HandleAgentMessageAsync(phone, type, message, cancellationToken))
+        {
+            return;
+        }
+
         string? text = null;
         if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
         {

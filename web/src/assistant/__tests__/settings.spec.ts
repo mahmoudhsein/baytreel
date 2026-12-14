@@ -82,6 +82,24 @@ describe('Assistant settings', () => {
     expect(wrapper.text()).not.toContain('Share the rest evenly')
   })
 
+  it('saves the agents with their phone, and the office phone, for WhatsApp alerts', async () => {
+    const calls = serve(disconnected)
+    const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
+    await flushPromises()
+    await wrapper.find('[data-test="add-agent"]').trigger('click')
+    const inputs = wrapper.find('[data-test="agent-row"]').findAll('input')
+    await inputs[0]!.setValue('AB')
+    await inputs[1]!.setValue('Ali')
+    await inputs[2]!.setValue('03 111222')
+    await wrapper.find('#s-alert-phone').setValue('01 234567')
+    await wrapper.find('[data-test="settings-form"]').trigger('submit')
+    await flushPromises()
+    const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/settings'))
+    const body = JSON.parse(put!.body!)
+    expect(body.agents).toEqual([{ code: 'AB', name: 'Ali', phone: '03 111222' }])
+    expect(body.alertPhone).toBe('01 234567')
+  })
+
   it('hides the Meta steps until the number is saved', async () => {
     serve(disconnected)
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })

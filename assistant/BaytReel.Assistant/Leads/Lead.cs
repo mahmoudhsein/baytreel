@@ -106,6 +106,15 @@ public class Lead : ITenantOwned
     /// <summary>The closing line ("the team can keep looking and arrange a visit or call") was sent: it goes out once per lead, never again.</summary>
     public bool ClosingSent { get; set; }
 
+    /// <summary>When the agent was last alerted on WhatsApp about this lead (or when it was tried).</summary>
+    public DateTimeOffset? AgentAlertAt { get; set; }
+
+    /// <summary>How the agent alert went: sent, no_agent, agent_opted_out, not_connected, failed. Null before any attempt.</summary>
+    public string? AgentAlertStatus { get; set; }
+
+    /// <summary>Who was alerted (the agent's name, or their code, or "office").</summary>
+    public string? AgentAlertName { get; set; }
+
     /// <summary>The lead asked to stop: nothing automated is sent to them any more.</summary>
     public bool OptedOut { get; set; }
 
@@ -217,6 +226,8 @@ public class LeadConfiguration : IEntityTypeConfiguration<Lead>
         builder.Property(l => l.SearchState).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.SearchError).HasMaxLength(60);
         builder.Property(l => l.HandOffReason).HasMaxLength(40);
+        builder.Property(l => l.AgentAlertStatus).HasMaxLength(30);
+        builder.Property(l => l.AgentAlertName).HasMaxLength(60);
         builder.Property(l => l.WantsJson).HasColumnType("jsonb");
         builder.Property(l => l.DraftText).HasMaxLength(2000);
         builder.Property(l => l.DraftError).HasMaxLength(60);

@@ -85,7 +85,10 @@ public sealed record LeadResponse(
     bool OptedOut = false,
     DateTimeOffset? WindowClosesAt = null,
     string? StoppedReason = null,
-    Guid? PreviousLeadId = null);
+    Guid? PreviousLeadId = null,
+    DateTimeOffset? AgentAlertAt = null,
+    string? AgentAlertStatus = null,
+    string? AgentAlertName = null);
 
 public sealed record SendWhatsAppRequest(string? Text);
 
@@ -565,7 +568,7 @@ public static class LeadEndpoints
                 ? lastFromLead.CreatedAt + SendWhatsAppHandler.Window
                 : null,
             await StoppedReasonAsync(lead, messages, assistant, cancellationToken),
-            lead.PreviousLeadId);
+            lead.PreviousLeadId, lead.AgentAlertAt, lead.AgentAlertStatus, lead.AgentAlertName);
     }
 
     /// <summary>

@@ -50,6 +50,9 @@ const codes = ref<{ code: string; userId: string }[]>([])
 // again (their saved values are kept and still sent on save; the API has a matching flag, LeadRouter.ExtraRouting).
 const EXTRA_ROUTING = false
 const areas = ref<{ area: string; userId: string }[]>([])
+const agents = ref<{ code: string; name: string; phone: string; optedOut: boolean }[]>([])
+const alertPhone = ref('')
+const alertPhoneOptedOut = ref(false)
 
 function showSettings(s: AssistantSettings) {
   form.value = {
@@ -70,6 +73,9 @@ function showSettings(s: AssistantSettings) {
   })
   codes.value = Object.entries(s.agentCodes).map(([code, userId]) => ({ code, userId }))
   areas.value = s.areaRules.map((r) => ({ ...r }))
+  agents.value = (s.agents ?? []).map((a) => ({ code: a.code, name: a.name ?? '', phone: a.phone, optedOut: !!a.optedOut }))
+  alertPhone.value = s.alertPhone ?? ''
+  alertPhoneOptedOut.value = !!s.alertPhoneOptedOut
 }
 
 async function saveSettings() {
@@ -99,6 +105,10 @@ async function saveSettings() {
         ),
         areaRules: areas.value.filter((a) => a.area.trim() && a.userId) as AreaRule[],
         roundRobin: f.roundRobin,
+        agents: agents.value
+          .filter((a) => a.code.trim() || a.phone.trim())
+          .map((a) => ({ code: a.code.trim(), name: a.name.trim() || null, phone: a.phone.trim() })),
+        alertPhone: alertPhone.value.trim() || null,
       }),
     )
     saved.value = true
@@ -367,6 +377,26 @@ onMounted(async () => {
           {{ t('assistant.settings.routing.addCode') }}
         </button>
         <p v-if="fieldErrors.agentCodes" class="error">{{ t(fieldErrors.agentCodes) }}</p>
+
+        <h3>{{ t('assistant.settings.agents.title') }}</h3>
+        <p class="muted small">{{ t('assistant.settings.agents.hint') }}</p>
+        <div v-for="(a, i) in agents" :key="`g${i}`" class="rule" data-test="agent-row">
+          <input v-model="a.code" class="input code" dir="ltr" :aria-label="t('assistant.settings.agents.code')" :placeholder="t('assistant.settings.agents.code')" />
+          <input v-model="a.name" class="input" dir="auto" :aria-label="t('assistant.settings.agents.name')" :placeholder="t('assistant.settings.agents.name')" />
+          <input v-model="a.phone" class="input" dir="ltr" inputmode="tel" :aria-label="t('assistant.settings.agents.phone')" :placeholder="t('assistant.settings.agents.phone')" />
+          <span v-if="a.optedOut" class="badge warn">{{ t('assistant.settings.agents.optedOut') }}</span>
+          <button type="button" class="btn" @click="agents.splice(i, 1)">{{ t('assistant.settings.agents.remove') }}</button>
+        </div>
+        <button type="button" class="btn" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">
+          {{ t('assistant.settings.agents.add') }}
+        </button>
+        <p v-if="fieldErrors.agents" class="error">{{ t(fieldErrors.agents) }}</p>
+        <div class="field">
+          <label for="s-alert-phone">{{ t('assistant.settings.agents.officePhone') }}</label>
+          <input id="s-alert-phone" v-model="alertPhone" class="input" dir="ltr" inputmode="tel" />
+          <span v-if="alertPhoneOptedOut" class="badge warn">{{ t('assistant.settings.agents.optedOut') }}</span>
+          <p v-if="fieldErrors.alertPhone" class="error">{{ t(fieldErrors.alertPhone) }}</p>
+        </div>
 
         <template v-if="EXTRA_ROUTING">
         <div v-for="(a, i) in areas" :key="`a${i}`" class="rule">

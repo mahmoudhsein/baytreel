@@ -120,3 +120,17 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 
 ## Technical notes (short)
 New `assistant` module and schema per the architecture; leads and messages tables with the agency's row security; search is a normal database search (words, filters and later meaning-based matching), not the AI; AI tasks `assistant.understand` and `assistant.reply` with a check on the result. Details in architecture §7.
+
+## Agent alerts on WhatsApp
+
+Agents never sign in. In Settings the agency lists each agent's REF code and WhatsApp phone (and optionally an office phone).
+When a lead needs a person (a visit, a person, a price talk, anything unclear, or a failed search), job `assistant.agent_alert` sends the
+agent on the lead's REF an approved WhatsApp **template** (agents are outside the 24-hour window): the lead's name or number, a
+`wa.me` chat link, the request in a few plain words (built from the understood request, never the lead's own text), the listing REF
+and the reason. No agent on the REF means the office phone, else the lead waits in the shared list. Sent once per lead. An agent who
+sends STOP from their number is not alerted until START, and a message from an agent or office number never becomes a lead. The lead
+page shows who was alerted and when, or why nobody was (`no_agent`, `agent_opted_out`, `not_connected`, `failed`). This records the
+send, not delivery: delivery receipts are not read yet.
+
+Template `agent_lead_alert` (language `en`, category Utility), body:
+`BaytReel: {{1}} needs a follow-up from you. Chat with them: {{2}}. They are looking for: {{3}}. Listing: {{4}}. Reason: {{5}}.`

@@ -55,6 +55,13 @@ const windowOpen = computed(
   () => !!lead.value?.windowClosesAt && new Date(lead.value.windowClosesAt).getTime() > Date.now(),
 )
 
+/** When the agent was alerted, as the reader's clock shows it. */
+const alertTime = computed(() =>
+  lead.value?.agentAlertAt
+    ? new Date(lead.value.agentAlertAt).toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
+    : '',
+)
+
 /** Why the Assistant is not answering on its own; the 24-hour window is judged here, from the clock. */
 const stoppedCode = computed(() => {
   const l = lead.value
@@ -161,6 +168,9 @@ onMounted(async () => {
         <RouterLink :to="{ name: 'assistant-lead', params: { id: lead.previousLeadId } }">{{ t('assistant.lead.previousLead') }}</RouterLink>
       </p>
       <p v-if="stoppedCode" class="muted" data-test="lead-stopped">{{ t(`assistant.lead.stopped.${stoppedCode}`) }}</p>
+      <p v-if="lead.agentAlertStatus" class="muted" data-test="lead-agent-alert">
+        {{ t(`assistant.lead.alert.${lead.agentAlertStatus}`, { name: lead.agentAlertName ?? '', time: alertTime }) }}
+      </p>
       <div class="actions">
         <button v-if="lead.status !== 'waiting'" type="button" class="btn" :disabled="busy" data-test="lead-waiting" @click="setStatus('waiting')">
           {{ t(lead.status === 'closed' ? 'assistant.lead.reopen' : 'assistant.lead.markWaiting') }}
