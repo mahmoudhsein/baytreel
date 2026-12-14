@@ -63,6 +63,8 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
         await scope.ServiceProvider.GetRequiredService<FindMatchesHandler>()
             .HandleAsync(new FindMatches(leadId, messageId), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agencyId, attempt, 3), default);
+        // A search that found nothing writes its own reply, so the queued draft answer was never asked for.
+        _factory.Ai.Clear();
     }
 
     private static async Task<LeadResponse> ReadAsync(HttpResponseMessage response)
