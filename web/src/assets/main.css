@@ -376,33 +376,29 @@ textarea.input.code {
   color: var(--ink);
 }
 
-/* Section tabs */
+/* Tabs and filter chips share one look: white pills, the chosen one filled dark. */
 
 .tabs {
   display: flex;
-  gap: 0;
-  overflow-x: auto;
-  padding: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--slate-tint);
-  scrollbar-width: none;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .tab {
-  padding: 7px 16px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: none;
-  color: var(--soft);
-  font-size: 15px;
+  padding: 6px 15px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
   white-space: nowrap;
 }
 
 .tab[aria-selected='true'] {
-  background: var(--card);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 3px #0f1b2d1a;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 500;
 }
 
 /* Listing facts as small tiles; an empty fact is hatched so it stands out (product design). */

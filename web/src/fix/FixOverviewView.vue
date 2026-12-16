@@ -134,26 +134,16 @@ async function refresh() {
       <div class="stack">
         <div class="tabs" role="tablist" data-test="tabs">
           <button
-            v-for="(name, i) in tabs"
+            v-for="name in tabs"
             :key="name"
             type="button"
             role="tab"
             :aria-selected="tab === name"
-            :class="['tab', { active: tab === name }]"
+            class="tab"
             :data-test="`tab-${name}`"
             @click="chosen = name"
           >
-            <AppIcon :name="name === 'sure' ? 'check' : name === 'likely' ? 'sparkle' : 'search'" />
-            <span class="tab-text">
-              <strong>{{ i + 1 }}. {{ t(`fix.tabs.${name}`) }}</strong>
-              <span class="muted small">{{
-                t(
-                  'fix.tabs.remaining',
-                  { n: formatNumber(remaining(name), locale) },
-                  remaining(name),
-                )
-              }}</span>
-            </span>
+            {{ t(`fix.tabs.${name}`) }} <bdi>{{ formatNumber(remaining(name), locale) }}</bdi>
           </button>
         </div>
 
@@ -288,43 +278,6 @@ async function refresh() {
 .tab-head h3 {
   margin: 0;
   font-size: 18px;
-}
-
-.tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.tab {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.tab.active {
-  border-color: var(--sea);
-  background: var(--sea-tint);
-}
-
-.tab-text {
-  display: flex;
-  flex-direction: column;
-  min-inline-size: 0;
-}
-
-@media (max-width: 719px) {
-  .tabs {
-    grid-template-columns: 1fr;
-  }
 }
 
 .skipped-head {

@@ -183,7 +183,7 @@
       "agencies": "Agencies",
       "sources": "Sources",
       "jobs": "Jobs",
-      "aiUsage": "AI usage"
+      "aiUsage": "Usage"
     },
     "agencies": {
       "empty": "No agencies yet.",
@@ -314,8 +314,8 @@
     },
     "jobs": {
       "status": "Show",
-      "dead": "Dead (attempts ran out)",
-      "failed": "Failed (can't be retried automatically)",
+      "dead": "Dead",
+      "failed": "Failed",
       "deadHint": "These jobs failed every attempt. Fix the cause, then retry.",
       "failedHint": "The handler said retrying wouldn't help. Retry only after fixing the cause.",
       "empty": "No jobs here.",
@@ -399,8 +399,8 @@
     "profile": {
       "title": "Settings",
       "tabs": {
-        "profile": "Agency profile",
-        "recipients": "Lead recipients"
+        "profile": "Profile",
+        "recipients": "Consultants"
       },
       "hasErrors": "This tab has errors",
       "nameEn": "Name in English",
@@ -444,8 +444,8 @@
       "all": "All",
       "sale": "Sale",
       "rent": "Rent",
-      "findings": "Has findings",
-      "changed": "Changed in last sync"
+      "findings": "Findings",
+      "changed": "Changed"
     },
     "empty": "No listings yet. They appear after the first sync of a listing source.",
     "sync": "Sync",
@@ -766,9 +766,9 @@
         "facebook_post": "1200 × 630"
       },
       "format": {
-        "instagram_post": "Instagram post",
-        "instagram_story": "Instagram story",
-        "facebook_post": "Facebook post"
+        "instagram_post": "Instagram",
+        "instagram_story": "Story",
+        "facebook_post": "Facebook"
       },
       "share": "Share",
       "shareHint": "Opens your phone’s share menu with the photos and the caption. The caption is copied too: paste it if the app leaves it empty.",
@@ -1079,7 +1079,7 @@
       "seeWaiting": "Waiting | Waiting | Waiting",
       "seeAll": "Exported",
       "tabs": {
-        "not_live": "Not live yet",
+        "not_live": "Waiting",
         "live": "Live",
         "cannot_check": "Can't check"
       },
@@ -1181,10 +1181,9 @@
       }
     },
     "tabs": {
-      "sure": "Sure fixes",
-      "likely": "Likely fixes",
-      "check": "Needs checking",
-      "remaining": "No changes remaining | 1 change remaining | {n} changes remaining",
+      "sure": "Sure",
+      "likely": "Likely",
+      "check": "Check",
       "pill": {
         "sure": "Sure fix",
         "likely": "Likely fix",
@@ -1234,8 +1233,8 @@
       "reopen": "Reopen",
       "close": "Close",
       "add": {
-        "lead": "They said",
-        "team": "We replied",
+        "lead": "Lead",
+        "team": "Team",
         "save": "Add"
       },
       "owner": "Follows this lead up",
@@ -1291,7 +1290,7 @@
     },
     "status": {
       "new": "New",
-      "waiting": "Waiting for follow-up",
+      "waiting": "Waiting",
       "closed": "Closed"
     },
     "channel": {
@@ -1330,8 +1329,8 @@
     "today": {
       "title": "Today",
       "mine": "Mine",
-      "due": "Due today",
-      "stale": "Waiting over a day"
+      "due": "Due",
+      "stale": "Overdue"
     },
     "settings": {
       "title": "Assistant settings",

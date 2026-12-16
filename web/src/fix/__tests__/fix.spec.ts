@@ -1081,9 +1081,9 @@ describe('Fix review', () => {
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
     // Tabs say how sure BaytReel is, never which engine found it.
-    expect(wrapper.find('[data-test=tab-sure]').text()).toContain('326 changes remaining')
-    expect(wrapper.find('[data-test=tab-likely]').text()).toContain('30 changes remaining')
-    expect(wrapper.find('[data-test=tab-check]').text()).toContain('16 changes remaining')
+    expect(wrapper.find('[data-test=tab-sure]').text()).toContain('326')
+    expect(wrapper.find('[data-test=tab-likely]').text()).toContain('30')
+    expect(wrapper.find('[data-test=tab-check]').text()).toContain('16')
     expect(wrapper.text()).not.toMatch(/\bAI\b|\brules?\b|Serious/)
 
     const card = wrapper.find('[data-test=group-confirmed-size_format]')
