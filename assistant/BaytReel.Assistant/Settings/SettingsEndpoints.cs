@@ -14,13 +14,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Assistant.Settings;
 
-/// <param name="OfficeHours">One entry per weekday (mon..sun); a day left out, or with no times, is closed. Empty means always open.</param>
 public sealed record SettingsResponse(
     string? Greeting,
     string? Signoff,
-    IReadOnlyList<OfficeDay> OfficeHours,
-    string? OutOfHoursEn,
-    string? OutOfHoursAr,
     string? HandoffEn,
     string? HandoffAr,
     IReadOnlyList<AreaRule> AreaRules,
@@ -31,9 +27,6 @@ public sealed record SettingsResponse(
 public sealed record UpdateSettingsRequest(
     string? Greeting,
     string? Signoff,
-    IReadOnlyList<OfficeDay>? OfficeHours,
-    string? OutOfHoursEn,
-    string? OutOfHoursAr,
     string? HandoffEn,
     string? HandoffAr,
     IReadOnlyList<AreaRule>? AreaRules,
@@ -57,7 +50,7 @@ public static class SettingsEndpoints
         TypedResults.Ok(ToResponse(await SettingsStore.GetAsync(assistant, cancellationToken)));
 
     private static SettingsResponse ToResponse(AssistantSettings s) => new(
-        s.Greeting, s.Signoff, SettingsStore.OfficeHours(s), s.OutOfHoursEn, s.OutOfHoursAr, s.HandoffEn, s.HandoffAr,
+        s.Greeting, s.Signoff, s.HandoffEn, s.HandoffAr,
         SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
 
     private static async Task<Results<Ok<SettingsResponse>, ValidationProblem>> Update(
@@ -78,27 +71,8 @@ public static class SettingsEndpoints
         var greeting = Line("greeting", request.Greeting, AssistantSettingsConfiguration.LineMaxLength);
         var signoff = Line("signoff", request.Signoff, AssistantSettingsConfiguration.LineMaxLength);
         var name = Line("assistantName", request.AssistantName, AssistantSettingsConfiguration.NameMaxLength);
-        var outEn = Line("outOfHoursEn", request.OutOfHoursEn, AssistantSettingsConfiguration.MessageMaxLength);
-        var outAr = Line("outOfHoursAr", request.OutOfHoursAr, AssistantSettingsConfiguration.MessageMaxLength);
         var handEn = Line("handoffEn", request.HandoffEn, AssistantSettingsConfiguration.MessageMaxLength);
         var handAr = Line("handoffAr", request.HandoffAr, AssistantSettingsConfiguration.MessageMaxLength);
-
-        var hours = new List<OfficeDay>();
-        foreach (var day in request.OfficeHours ?? [])
-        {
-            var valid = SettingsStore.Days.Contains(day.Day)
-                && !hours.Any(h => h.Day == day.Day)
-                && (day.Open is null) == (day.Close is null)
-                && (day.Open is null
-                    || (TimeOnly.TryParseExact(day.Open, "HH:mm", out var open) && TimeOnly.TryParseExact(day.Close, "HH:mm", out var close) && open < close));
-            if (!valid)
-            {
-                errors["officeHours"] = [ValidationCodes.Unsupported];
-                break;
-            }
-
-            hours.Add(day);
-        }
 
         // Only people on this agency's team can be given leads.
         var team = await core.Memberships.AsNoTracking().Select(m => m.UserId).ToListAsync(cancellationToken);
@@ -131,9 +105,6 @@ public static class SettingsEndpoints
         settings.Greeting = greeting;
         settings.Signoff = signoff;
         settings.AssistantName = name;
-        settings.OfficeHoursJson = JsonSerializer.Serialize(hours, JsonDefaults.Options);
-        settings.OutOfHoursEn = outEn;
-        settings.OutOfHoursAr = outAr;
         settings.HandoffEn = handEn;
         settings.HandoffAr = handAr;
         settings.AreaRulesJson = JsonSerializer.Serialize(areas, JsonDefaults.Options);

@@ -162,12 +162,6 @@ export const markDraftCopied = (id: string) => postEmpty(`/api/assistant/leads/$
 export const sendWhatsApp = (id: string, text: string) =>
   postJson<Lead>(`/api/assistant/leads/${id}/send`, { text })
 
-export interface OfficeDay {
-  day: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
-  open: string | null
-  close: string | null
-}
-
 export interface AreaRule {
   area: string
   userId: string
@@ -176,9 +170,6 @@ export interface AreaRule {
 export interface AssistantSettings {
   greeting: string | null
   signoff: string | null
-  officeHours: OfficeDay[]
-  outOfHoursEn: string | null
-  outOfHoursAr: string | null
   handoffEn: string | null
   handoffAr: string | null
   areaRules: AreaRule[]

@@ -86,7 +86,6 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
             greeting = "Hello!",
             signoff = "— Team",
             roundRobin = true,
-            officeHours = new[] { new { day = "mon", open = "09:00", close = "17:00" } },
             areaRules = new[] { new { area = "Achrafieh", userId = me } },
         }));
 
@@ -102,7 +101,6 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { officeHours = new[] { new { day = "mon", open = "18:00", close = "09:00" } } })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { areaRules = new[] { new { area = "Achrafieh", userId = Guid.NewGuid() } } })).StatusCode);
     }
 
@@ -112,18 +110,6 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
 
         await (await agency.Owner.GetAsync("/api/assistant/settings")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
-    }
-
-    [Fact]
-    public void TheOffice_IsOpenInItsHours_AndAlwaysOpenWithNoHours()
-    {
-        var hours = new AssistantSettings { TimeZone = "UTC" };
-        Assert.True(SettingsStore.IsOpen(hours, new DateTimeOffset(2026, 1, 12, 3, 0, 0, TimeSpan.Zero)));
-        hours.OfficeHoursJson = "[{\"day\":\"mon\",\"open\":\"09:00\",\"close\":\"17:00\"}]";
-
-        Assert.True(SettingsStore.IsOpen(hours, new DateTimeOffset(2026, 1, 12, 10, 0, 0, TimeSpan.Zero)));
-        Assert.False(SettingsStore.IsOpen(hours, new DateTimeOffset(2026, 1, 12, 18, 0, 0, TimeSpan.Zero)));
-        Assert.False(SettingsStore.IsOpen(hours, new DateTimeOffset(2026, 1, 13, 10, 0, 0, TimeSpan.Zero)));
     }
 
     [Theory]

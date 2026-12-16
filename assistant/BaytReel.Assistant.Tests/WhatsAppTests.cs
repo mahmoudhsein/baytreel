@@ -1039,7 +1039,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
     private async Task SetAssistantNameAsync(TestAgency agency, string? name)
     {
-        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { officeHours = Array.Empty<object>(), assistantName = name });
+        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { assistantName = name });
         response.EnsureSuccessStatusCode();
     }
 
@@ -1222,7 +1222,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { officeHours = Array.Empty<object>(), handoffEn = "Noted, Rami will call you." })).EnsureSuccessStatusCode();
+        (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { handoffEn = "Noted, Rami will call you." })).EnsureSuccessStatusCode();
 
         var (_, messages) = await AskAsync(agency, phoneId, "wamid.hn3", "96103555720", "can I visit it?", Understood("visit"), "ok");
 

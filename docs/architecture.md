@@ -1038,7 +1038,6 @@ stop all automated messages.
   connected;
   the bot stays silent while a human owns the conversation and resumes only when the agent hands it
   back or after a configurable quiet period.
-- Office hours and out-of-hours message per agency.
 
 ### 7.4b WhatsApp as built (Dec 2026)
 

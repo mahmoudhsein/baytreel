@@ -101,10 +101,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             return null;
         }
 
-        var open = SettingsStore.IsOpen(settings, time.GetUtcNow());
-        var custom = open
-            ? (arabic ? settings.HandoffAr : settings.HandoffEn)
-            : (arabic ? settings.OutOfHoursAr : settings.OutOfHoursEn);
+        var custom = arabic ? settings.HandoffAr : settings.HandoffEn;
         var text = custom ?? (reason == "visit" ? (arabic ? VisitAr : VisitEn) : (arabic ? PersonAr : PersonEn));
         return Add(lead, text);
     }

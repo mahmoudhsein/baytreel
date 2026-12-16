@@ -7,22 +7,19 @@ import {
   updateSettings,
   type AreaRule,
   type AssistantSettings,
-  type OfficeDay,
   type TeamMember,
 } from '@/api/assistant'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import InfoTip from '@/core/components/InfoTip.vue'
 
-/** Assistant settings (docs/assistant-plan.md, step 5): how BaytReel words its replies, when the office is open, who gets leads. */
+/** Assistant settings (docs/assistant-plan.md, step 5): how BaytReel words its replies, who gets leads. */
 const { t } = useI18n()
-
-const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const team = ref<TeamMember[]>([])
 
-// Replies, office hours and routing.
+// Replies and routing.
 const busy = ref(false)
 const saved = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
@@ -30,13 +27,10 @@ const form = ref({
   greeting: '',
   signoff: '',
   assistantName: '',
-  outOfHoursEn: '',
-  outOfHoursAr: '',
   handoffEn: '',
   handoffAr: '',
   roundRobin: false,
 })
-const hours = ref<{ day: OfficeDay['day']; on: boolean; open: string; close: string }[]>([])
 // For now leads go only to the agent whose code is in the REF. Set to true to show area rules and "share the rest evenly"
 // again (their saved values are kept and still sent on save; the API has a matching flag, LeadRouter.ExtraRouting).
 const EXTRA_ROUTING = false
@@ -47,16 +41,10 @@ function showSettings(s: AssistantSettings) {
     greeting: s.greeting ?? '',
     signoff: s.signoff ?? '',
     assistantName: s.assistantName ?? '',
-    outOfHoursEn: s.outOfHoursEn ?? '',
-    outOfHoursAr: s.outOfHoursAr ?? '',
     handoffEn: s.handoffEn ?? '',
     handoffAr: s.handoffAr ?? '',
     roundRobin: s.roundRobin,
   }
-  hours.value = days.map((d) => {
-    const day = s.officeHours.find((h) => h.day === d)
-    return { day: d, on: !!day?.open, open: day?.open ?? '09:00', close: day?.close ?? '17:00' }
-  })
   areas.value = s.areaRules.map((r) => ({ ...r }))
 }
 
@@ -66,18 +54,12 @@ async function saveSettings() {
   errorKey.value = null
   fieldErrors.value = {}
   try {
-    const officeHours: OfficeDay[] = hours.value.some((h) => h.on)
-      ? hours.value.map((h) => ({ day: h.day, open: h.on ? h.open : null, close: h.on ? h.close : null }))
-      : []
     const f = form.value
     showSettings(
       await updateSettings({
         greeting: f.greeting || null,
         signoff: f.signoff || null,
         assistantName: f.assistantName || null,
-        officeHours,
-        outOfHoursEn: f.outOfHoursEn || null,
-        outOfHoursAr: f.outOfHoursAr || null,
         handoffEn: f.handoffEn || null,
         handoffAr: f.handoffAr || null,
         areaRules: areas.value.filter((a) => a.area.trim() && a.userId) as AreaRule[],
@@ -129,19 +111,6 @@ onMounted(async () => {
           <p v-if="fieldErrors.signoff" class="error">{{ t(fieldErrors.signoff) }}</p>
         </div>
 
-        <h3>{{ t('assistant.settings.hours.title') }} <InfoTip :text="t('assistant.settings.hours.hint')" /></h3>
-        <div v-for="h in hours" :key="h.day" class="day">
-          <label class="check">
-            <input v-model="h.on" type="checkbox" :data-test="`hours-${h.day}`" />
-            <span>{{ t(`assistant.settings.hours.days.${h.day}`) }}</span>
-          </label>
-          <template v-if="h.on">
-            <input v-model="h.open" type="time" class="input time" dir="ltr" :aria-label="t('assistant.settings.hours.open')" />
-            <input v-model="h.close" type="time" class="input time" dir="ltr" :aria-label="t('assistant.settings.hours.close')" />
-          </template>
-        </div>
-        <p v-if="fieldErrors.officeHours" class="error">{{ t(fieldErrors.officeHours) }}</p>
-
         <h3>{{ t('assistant.settings.messages.title') }} <InfoTip :text="t('assistant.settings.messages.hint')" /></h3>
         <div class="field">
           <label for="s-hand-en">{{ t('assistant.settings.messages.handoffEn') }}</label>
@@ -150,14 +119,6 @@ onMounted(async () => {
         <div class="field">
           <label for="s-hand-ar">{{ t('assistant.settings.messages.handoffAr') }}</label>
           <textarea id="s-hand-ar" v-model="form.handoffAr" class="input" rows="2" dir="auto" />
-        </div>
-        <div class="field">
-          <label for="s-out-en">{{ t('assistant.settings.messages.closedEn') }}</label>
-          <textarea id="s-out-en" v-model="form.outOfHoursEn" class="input" rows="2" dir="auto" />
-        </div>
-        <div class="field">
-          <label for="s-out-ar">{{ t('assistant.settings.messages.closedAr') }}</label>
-          <textarea id="s-out-ar" v-model="form.outOfHoursAr" class="input" rows="2" dir="auto" />
         </div>
 
         <template v-if="EXTRA_ROUTING">
@@ -218,24 +179,11 @@ onMounted(async () => {
   gap: 8px;
 }
 
-.day,
 .rule {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-.day .check {
-  min-inline-size: 130px;
-}
-
-.time {
-  inline-size: 120px;
-}
-
-.code {
-  inline-size: 110px;
 }
 
 .rule select {

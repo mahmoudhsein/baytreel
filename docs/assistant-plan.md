@@ -68,7 +68,7 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 
 ### Step 5. Assistant settings (built)
 - **For:** admin.
-- **Screens:** *Assistant setup*: greeting and sign-off, office hours and out-of-hours line, which areas or types to cover, and who gets which leads (by area, by listing owner from the REF, or take turns).
+- **Screens:** *Assistant setup*: greeting and sign-off, which areas or types to cover, and who gets which leads (by area, by listing owner from the REF, or take turns).
 - **Needs from the agency:** these choices, one short conversation.
 
 ### Step 3b. WhatsApp (built; needs the agency's Meta setup before it works)
@@ -135,4 +135,4 @@ send, not delivery: delivery receipts are not read yet.
 Template `agent_lead_alert` (language `en`, category Utility), body:
 `BaytReel: {{1}} needs a follow-up from you. Chat with them: {{2}}. They are looking for: {{3}}. Listing: {{4}}. Reason: {{5}}.`
 
-**No reply-language or automatic-list setting:** replies are always in the lead's language and the matching list is always sent on its own (the two settings were removed; their columns stay until a migration drops them).
+**No reply-language, automatic-list or office-hours setting:** replies are always in the lead's language and the matching list is always sent on its own (these settings were removed, and one handoff text is always used; their columns stay until a migration drops them).
