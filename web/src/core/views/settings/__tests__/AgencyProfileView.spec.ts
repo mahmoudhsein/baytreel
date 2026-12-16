@@ -82,12 +82,11 @@ describe('AgencyProfileView', () => {
     expect((wrapper.find('[data-test=color]').element as HTMLInputElement).value).toBe('#1d3b2f')
   })
 
-  it('saves the edited profile, leaving out empty phones', async () => {
+  it('saves the edited profile, without touching the office phones', async () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
     const wrapper = await mountView()
 
-    await wrapper.find('[data-test=add-phone]').trigger('click')
     await wrapper.find('[data-test=whatsapp]').setValue('+96171111111')
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, whatsAppNumber: '+96171111111' }))
     await wrapper.find('form').trigger('submit')
@@ -98,7 +97,8 @@ describe('AgencyProfileView', () => {
     expect(init!.method).toBe('PUT')
     const body = JSON.parse(init!.body as string)
     expect(body.whatsAppNumber).toBe('+96171111111')
-    expect(body.officePhones).toEqual(['+9611000000'])
+    expect(body).not.toHaveProperty('officePhones')
+    expect(wrapper.find('[data-test=outdated-info]').exists()).toBe(true)
     expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
   })
 

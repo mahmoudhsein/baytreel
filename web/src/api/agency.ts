@@ -23,8 +23,8 @@ export interface AgencyProfile {
   displayNameAr: string | null
   primaryColor: string | null
   website: string | null
-  /** E.164 numbers. */
-  officePhones: string[] | null
+  /** E.164 numbers; no longer edited on the profile page (an update that leaves it out keeps them). */
+  officePhones?: string[] | null
   whatsAppNumber: string | null
   addressLine: string | null
   /** Listings listed longer ago than this many months get a "still available?" check; 0 turns it off. */

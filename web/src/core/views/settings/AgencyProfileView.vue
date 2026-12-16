@@ -19,7 +19,6 @@ const fieldsByTab: Record<Tab, string[]> = {
     'displayNameEn',
     'displayNameAr',
     'primaryColor',
-    'officePhones',
     'whatsAppNumber',
     'website',
     'addressLine',
@@ -27,7 +26,6 @@ const fieldsByTab: Record<Tab, string[]> = {
   ],
   agents: ['agents', 'alertPhone'],
 }
-const MAX_PHONES = 5
 const DEFAULT_OUTDATED_MONTHS = 6
 
 const active = ref<Tab>('details')
@@ -41,7 +39,6 @@ const form = reactive({
   displayNameEn: '',
   displayNameAr: '',
   primaryColor: '',
-  officePhones: [''] as string[],
   whatsAppNumber: '',
   website: '',
   addressLine: '',
@@ -60,7 +57,6 @@ function fill(profile: AgencyProfile) {
   form.displayNameEn = profile.displayNameEn ?? ''
   form.displayNameAr = profile.displayNameAr ?? ''
   form.primaryColor = profile.primaryColor ?? ''
-  form.officePhones = profile.officePhones?.length ? [...profile.officePhones] : ['']
   form.whatsAppNumber = profile.whatsAppNumber ?? ''
   form.website = profile.website ?? ''
   form.addressLine = profile.addressLine ?? ''
@@ -95,7 +91,6 @@ async function save() {
         displayNameEn: orNull(form.displayNameEn),
         displayNameAr: orNull(form.displayNameAr),
         primaryColor: orNull(form.primaryColor),
-        officePhones: form.officePhones.map((p) => p.trim()).filter(Boolean),
         whatsAppNumber: orNull(form.whatsAppNumber),
         website: orNull(form.website),
         addressLine: orNull(form.addressLine),
@@ -151,7 +146,7 @@ async function save() {
     <form v-else class="stack" novalidate data-test="profile-form" @submit.prevent="save">
       <fieldset class="card stack" :disabled="readOnly">
         <template v-if="active === 'details'">
-          <div class="form-grid">
+          <div class="form-grid details-row">
             <div class="field">
               <label for="name-en">{{ t('settings.profile.nameEn') }}</label>
               <input
@@ -181,69 +176,22 @@ async function save() {
                 {{ t(fieldErrors.displayNameAr) }}
               </p>
             </div>
-          </div>
-          <div class="field">
-            <label for="color">{{ t('settings.profile.color') }}</label>
-            <div class="row">
+            <div class="field color-field">
+              <label for="color">{{ t('settings.profile.color') }}</label>
               <input
+                id="color"
                 :value="colorValid ? form.primaryColor : '#0c4a6e'"
                 type="color"
                 class="swatch"
                 :aria-label="t('settings.profile.colorPicker')"
-                @input="form.primaryColor = ($event.target as HTMLInputElement).value"
-              />
-              <input
-                id="color"
-                v-model="form.primaryColor"
-                class="input hex"
-                dir="ltr"
-                maxlength="7"
-                placeholder="#1d3b2f"
                 :aria-invalid="!!fieldErrors.primaryColor"
                 data-test="color"
+                @input="form.primaryColor = ($event.target as HTMLInputElement).value"
               />
+              <p v-if="fieldErrors.primaryColor" class="error-text">
+                {{ t(fieldErrors.primaryColor) }}
+              </p>
             </div>
-            <p class="hint">{{ t('settings.profile.colorHint') }}</p>
-            <p v-if="fieldErrors.primaryColor" class="error-text">
-              {{ t(fieldErrors.primaryColor) }}
-            </p>
-          </div>
-          <div class="field">
-            <label for="phone-0">{{ t('settings.profile.officePhones') }}</label>
-            <div v-for="(_, i) in form.officePhones" :key="i" class="row">
-              <input
-                :id="`phone-${i}`"
-                v-model="form.officePhones[i]"
-                class="input"
-                type="tel"
-                dir="ltr"
-                :aria-label="i ? t('settings.profile.officePhoneN', { n: i + 1 }) : undefined"
-                :aria-invalid="!!fieldErrors.officePhones"
-                :data-test="`phone-${i}`"
-              />
-              <button
-                v-if="form.officePhones.length > 1"
-                type="button"
-                class="btn btn-ghost btn-small"
-                @click="form.officePhones.splice(i, 1)"
-              >
-                {{ t('settings.profile.remove') }}
-              </button>
-            </div>
-            <div>
-              <button
-                v-if="form.officePhones.length < MAX_PHONES"
-                type="button"
-                class="btn btn-small"
-                data-test="add-phone"
-                @click="form.officePhones.push('')"
-              >
-                <AppIcon name="plus" small />{{ t('settings.profile.addPhone') }}
-              </button>
-            </div>
-            <p v-if="fieldErrors.officePhones" class="error-text">
-              {{ t(fieldErrors.officePhones) }}
-            </p>
           </div>
           <div class="form-grid">
             <div class="field">
@@ -257,7 +205,6 @@ async function save() {
                 :aria-invalid="!!fieldErrors.whatsAppNumber"
                 data-test="whatsapp"
               />
-              <p class="hint">{{ t('settings.profile.whatsAppHint') }}</p>
               <p v-if="fieldErrors.whatsAppNumber" class="error-text" data-test="whatsapp-error">
                 {{ t(fieldErrors.whatsAppNumber) }}
               </p>
@@ -286,32 +233,42 @@ async function save() {
               maxlength="200"
               :aria-invalid="!!fieldErrors.addressLine"
             />
-            <p class="hint">{{ t('settings.profile.addressHint') }}</p>
             <p v-if="fieldErrors.addressLine" class="error-text">
               {{ t(fieldErrors.addressLine) }}
             </p>
           </div>
           <div class="field">
-            <label class="check">
-              <input v-model="form.outdatedCheck" type="checkbox" data-test="outdated-check" />
-              {{ t('settings.profile.outdatedCheck') }}
-            </label>
-            <div v-if="form.outdatedCheck" class="row">
-              <label for="outdated-months">{{ t('settings.profile.outdatedAfter') }}</label>
-              <input
-                id="outdated-months"
-                v-model.number="form.outdatedMonths"
-                class="input months num"
-                type="number"
-                min="1"
-                max="60"
-                inputmode="numeric"
-                :aria-invalid="!!fieldErrors.outdatedAfterMonths"
-                data-test="outdated-months"
-              />
-              <span>{{ t('settings.profile.months') }}</span>
+            <div class="row outdated-line">
+              <label class="check">
+                <input v-model="form.outdatedCheck" type="checkbox" data-test="outdated-check" />
+                {{ t('settings.profile.outdatedCheck') }}
+              </label>
+              <template v-if="form.outdatedCheck">
+                <input
+                  id="outdated-months"
+                  v-model.number="form.outdatedMonths"
+                  class="input months num"
+                  type="number"
+                  min="1"
+                  max="60"
+                  inputmode="numeric"
+                  :aria-label="t('settings.profile.months')"
+                  :aria-invalid="!!fieldErrors.outdatedAfterMonths"
+                  data-test="outdated-months"
+                />
+                <span>{{ t('settings.profile.months') }}</span>
+              </template>
+              <span
+                class="info"
+                role="img"
+                tabindex="0"
+                :title="t('settings.profile.outdatedHint')"
+                :aria-label="t('settings.profile.outdatedHint')"
+                data-test="outdated-info"
+              >
+                <AppIcon name="info" small />
+              </span>
             </div>
-            <p class="hint">{{ t('settings.profile.outdatedHint') }}</p>
             <p v-if="fieldErrors.outdatedAfterMonths" class="error-text" data-test="outdated-error">
               {{ t(fieldErrors.outdatedAfterMonths) }}
             </p>
@@ -393,8 +350,25 @@ fieldset {
   background: var(--card);
 }
 
-.hex {
-  max-inline-size: 10rem;
+.details-row {
+  grid-template-columns: 1fr 1fr auto;
+}
+
+@media (max-width: 600px) {
+  .details-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.outdated-line {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.info {
+  display: inline-grid;
+  color: var(--muted, inherit);
+  cursor: help;
 }
 
 .check {

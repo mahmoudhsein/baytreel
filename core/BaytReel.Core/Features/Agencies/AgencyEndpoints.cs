@@ -126,15 +126,19 @@ public static partial class AgencyEndpoints
             errors["website"] = [ValidationCodes.Unsupported];
         }
 
-        var phones = new List<string>();
-        foreach (var phone in request.OfficePhones ?? [])
+        // The profile page no longer edits office phones (the WhatsApp number is the contact); left out: kept as it is.
+        if (request.OfficePhones is not null)
         {
-            if (PhoneNumberNormalizer.TryNormalize(phone, region, out var e164)) phones.Add(e164);
-            else errors["officePhones"] = [ValidationCodes.InvalidPhone];
-        }
+            var phones = new List<string>();
+            foreach (var phone in request.OfficePhones)
+            {
+                if (PhoneNumberNormalizer.TryNormalize(phone, region, out var e164)) phones.Add(e164);
+                else errors["officePhones"] = [ValidationCodes.InvalidPhone];
+            }
 
-        if (phones.Count > 5) errors["officePhones"] = [ValidationCodes.TooMany];
-        profile.OfficePhones = phones.Distinct().ToList();
+            if (phones.Count > 5) errors["officePhones"] = [ValidationCodes.TooMany];
+            profile.OfficePhones = phones.Distinct().ToList();
+        }
 
         profile.WhatsAppNumber = null;
         if (!string.IsNullOrWhiteSpace(request.WhatsAppNumber))
