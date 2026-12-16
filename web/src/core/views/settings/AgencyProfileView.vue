@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getAgencyProfile, updateAgencyProfile, type AgencyProfile } from '@/api/agency'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
@@ -51,6 +51,15 @@ const active = ref<Tab>('profile')
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
+/** The "saved" snackbar stays up for a moment, then goes. */
+const SNACKBAR_MS = 2500
+let snackbarTimer: ReturnType<typeof setTimeout> | undefined
+function showSaved() {
+  saved.value = true
+  clearTimeout(snackbarTimer)
+  snackbarTimer = setTimeout(() => (saved.value = false), SNACKBAR_MS)
+}
+onBeforeUnmount(() => clearTimeout(snackbarTimer))
 const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
@@ -132,7 +141,7 @@ async function save() {
           .map((a) => ({ code: a.code.trim(), name: a.name.trim() || null, phone: a.phone.trim() })),
       }),
     )
-    saved.value = true
+    showSaved()
     // The menu shows the agency's name from its profile: pick up a new one.
     void agencyStore.load(auth.currentAgency?.id ?? null)
   } catch (error) {
@@ -355,9 +364,6 @@ async function save() {
       </fieldset>
 
       <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
-      <p v-if="saved" class="banner banner-ok" role="status" data-test="saved">
-        <AppIcon name="check" />{{ t('settings.profile.saved') }}
-      </p>
       <div v-if="!readOnly" class="action-bar" data-test="action-bar">
         <span class="muted small" :class="{ pending: dirty }" data-test="unsaved">
           {{ dirty ? t('settings.profile.unsaved') : '' }}
@@ -370,6 +376,12 @@ async function save() {
         </button>
       </div>
     </form>
+
+    <Transition name="snack">
+      <p v-if="saved" class="snackbar" role="status" data-test="saved">
+        <AppIcon name="check" />{{ t('settings.profile.saved') }}
+      </p>
+    </Transition>
   </section>
 </template>
 
@@ -386,7 +398,7 @@ bdi.code {
 .identity-grid {
   display: grid;
   gap: 14px;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
   align-items: start;
 }
 
@@ -418,8 +430,13 @@ bdi.code {
   inline-size: 6.5rem;
 }
 
+.colour-field .row {
+  flex-wrap: nowrap;
+}
+
 .hex {
-  inline-size: 7.5rem;
+  flex: 1;
+  min-inline-size: 0;
   color: var(--ink);
 }
 
@@ -451,6 +468,38 @@ fieldset {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--card);
+}
+
+.snackbar {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  inline-size: fit-content;
+  max-inline-size: calc(100% - 32px);
+  margin-inline: auto;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--card);
+  font-weight: 600;
+  box-shadow: 0 8px 24px #0f1b2d33;
+}
+
+.snack-enter-active,
+.snack-leave-active {
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+
+.snack-enter-from,
+.snack-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
 }
 
 .action-bar {

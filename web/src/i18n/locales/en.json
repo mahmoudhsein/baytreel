@@ -396,7 +396,7 @@
   },
   "settings": {
     "profile": {
-      "title": "Agency profile",
+      "title": "Settings",
       "tabs": {
         "profile": "Agency profile",
         "recipients": "Lead recipients"
