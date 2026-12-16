@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -238,8 +239,7 @@ onMounted(async () => {
       </form>
 
       <form v-if="canWhatsApp" class="card form" data-test="lead-whatsapp" @submit.prevent="sendOnWhatsApp">
-        <h3>{{ t('assistant.lead.whatsapp.title') }}</h3>
-        <p class="muted small">{{ t('assistant.lead.whatsapp.hint') }}</p>
+        <h3>{{ t('assistant.lead.whatsapp.title') }} <InfoTip :text="t('assistant.lead.whatsapp.hint')" /></h3>
         <p v-if="lead.optedOut" class="error" data-test="lead-wa-opted-out">{{ t('assistant.lead.whatsapp.optedOut') }}</p>
         <p v-else-if="!windowOpen" class="error" data-test="lead-wa-closed">{{ t('assistant.lead.whatsapp.closed') }}</p>
         <template v-else>

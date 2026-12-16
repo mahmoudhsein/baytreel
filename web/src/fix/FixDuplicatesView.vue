@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -152,7 +153,7 @@ const reasons = (group: DuplicateGroup) =>
   <div class="stack">
     <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
     <div class="card intro">
-      <p class="muted small">{{ t('fix.duplicates.intro') }}</p>
+      <InfoTip :text="t('fix.duplicates.intro')" />
       <RouterLink v-if="onlyKey" :to="{ name: 'fix-duplicates' }" class="btn">
         {{ t('fix.duplicates.all') }}
       </RouterLink>
@@ -343,7 +344,7 @@ const reasons = (group: DuplicateGroup) =>
             <button
               v-if="hasNext"
               type="button"
-              class="btn btn-primary"
+              class="btn"
               data-test="next"
               @click="next"
             >

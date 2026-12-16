@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getVerification, type LiveCheck, type VerificationList } from '@/api/fix'
@@ -60,7 +61,7 @@ const approved = (field: string | null, value: string | null) =>
 <template>
   <div class="stack">
     <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.queue.title')" />
-    <p class="hint">{{ t('fix.live.hint') }}</p>
+    <InfoTip :text="t('fix.live.hint')" />
 
     <LiveCard
       v-if="data && data.summary.exported > 0"

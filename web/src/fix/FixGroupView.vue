@@ -300,7 +300,7 @@ const n = (value: number) => formatNumber(value, locale.value)
               @decided="onDecided"
               @undone="onUndone"
             />
-            <p v-if="!auth.canReview" class="hint">{{ t('fix.review.readOnly') }}</p>
+            <p v-if="!auth.canReview" class="status-note">{{ t('fix.review.readOnly') }}</p>
           </section>
         </div>
 
@@ -334,7 +334,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             <button
               v-if="!bulkOpen"
               type="button"
-              class="btn"
+              class="btn btn-primary"
               data-test="approve-remaining"
               @click="askBulk"
             >

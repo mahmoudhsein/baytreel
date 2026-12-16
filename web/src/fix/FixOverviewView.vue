@@ -157,7 +157,7 @@ async function refresh() {
           <button
             v-if="tab === 'sure' && auth.canReview && approvableCount > 0 && !confirming"
             type="button"
-            class="btn"
+            class="btn btn-primary"
             :disabled="bulkBusy"
             data-test="approve-all-sure"
             @click="confirming = true"

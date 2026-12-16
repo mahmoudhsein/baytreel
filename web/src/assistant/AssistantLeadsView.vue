@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -104,7 +105,7 @@ onMounted(async () => {
         <div class="field">
           <label for="lead-message">{{ t('assistant.leads.firstMessage') }}</label>
           <textarea id="lead-message" v-model="form.message" class="input" rows="4" dir="auto" data-test="lead-message" />
-          <p class="muted small">{{ t('assistant.leads.firstMessageHint') }}</p>
+          <InfoTip :text="t('assistant.leads.firstMessageHint')" />
           <p v-if="fieldErrors.message" class="error">{{ t(fieldErrors.message) }}</p>
         </div>
         <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-save">

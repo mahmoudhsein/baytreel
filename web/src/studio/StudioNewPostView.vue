@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -112,7 +113,7 @@ onMounted(async () => {
           </span>
           <span class="info">
             <span class="name"><AppIcon :name="shapes[f].icon" small />{{ t(`studio.post.format.${f}`) }}</span>
-            <span class="muted small hint">{{ t(`studio.social.formatHint.${f}`) }}</span>
+            <InfoTip :text="t(`studio.social.formatHint.${f}`)" />
             <bdi class="ratio" dir="ltr">{{ shapes[f].label }}</bdi>
           </span>
         </label>

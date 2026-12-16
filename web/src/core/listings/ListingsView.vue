@@ -124,7 +124,7 @@ const hasNext = computed(
         type="search"
         dir="auto"
         autocomplete="off"
-        :placeholder="t('listings.searchPlaceholder')"
+        :aria-label="t('listings.search')"
         data-test="search"
         @input="onSearchInput"
       />

@@ -195,7 +195,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           <span class="spacer">{{ t('fix.review.allDone') }}</span>
           <button
             type="button"
-            class="btn btn-primary"
+            class="btn"
             :disabled="findingNext"
             data-test="next-listing"
             @click="next"

@@ -269,7 +269,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           <AppIcon name="share" small />{{ t('studio.post.share') }}
         </button>
         <p v-if="shareMessage" class="muted small" role="status" data-test="post-share-message">{{ t(`studio.post.share_${shareMessage}`) }}</p>
-        <p v-else-if="coverUrl" class="muted small">{{ t('studio.post.shareHint') }}</p>
+        <InfoTip v-else-if="coverUrl" :text="t('studio.post.shareHint')" />
         <template v-if="studioFeatures.reels">
           <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
             <AppIcon name="image" small />{{ t('studio.post.reel') }}

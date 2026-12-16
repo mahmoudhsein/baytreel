@@ -132,4 +132,42 @@ describe('button roles', () => {
     expect(mainCss).toMatch(/\.tab\[aria-selected='true'\],\s*\.chip\[aria-pressed='true'\]\s*\{[^}]*var\(--ink\)/)
     expect(rule('.chips')).toContain('gap')
   })
+
+  it('shows no hint text and no placeholders: explanations go in an InfoTip', () => {
+    const problems: string[] = []
+    for (const { path, template } of files) {
+      for (const [, attrs = ''] of template.matchAll(/<(?:input|textarea|select)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/g)) {
+        if (/(?<![\w-])(:?)placeholder=/.test(attrs)) problems.push(`${path}: an input has a placeholder`)
+      }
+      for (const [, attrs = ''] of template.matchAll(/<(?:p|span|small|div)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/g)) {
+        if (/class="[^"]*\b(hint|help|helper)\b/.test(attrs)) {
+          problems.push(`${path}: hint text on screen (${attrs.trim().slice(0, 60)}): use InfoTip`)
+        }
+      }
+    }
+    for (const { path, template } of files) {
+      for (const [, key = ''] of template.matchAll(/<p\b[^>]*>\s*\{\{\s*t\('([^']*(?:Hint|hint|intro))'/g)) {
+        problems.push(`${path}: <p> shows ${key} on screen: use InfoTip`)
+      }
+    }
+    expect(problems).toEqual([])
+  })
+
+  it('names buttons by role: Approve/Save/Send are primary, Delete/Remove danger, Next/Back plain', () => {
+    const problems: string[] = []
+    for (const { path, template } of files) {
+      for (const [, attrs = '', body = ''] of template.matchAll(/<button\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/button>/g)) {
+        const key = body.match(/t\('([^']+)'/)?.[1] ?? ''
+        const last = key.split('.').pop() ?? ''
+        const classes = attrs
+        const primary = /btn-primary/.test(classes)
+        const danger = /btn-danger/.test(classes)
+        if (/^(next|previous|back|cancel|edit|undo|skip|copy|download)$/.test(last) && (primary || danger))
+          problems.push(`${path}: ${key} must be a plain btn`)
+        if (/^(delete|remove|reject|discard)$/.test(last) && !danger) problems.push(`${path}: ${key} must be btn-danger`)
+        if (/^(save|approve|send|confirm)$/.test(last) && !primary) problems.push(`${path}: ${key} must be btn-primary`)
+      }
+    }
+    expect(problems).toEqual([])
+  })
 })
