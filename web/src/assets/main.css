@@ -279,6 +279,7 @@ textarea.input.code {
  *   .btn-link     text links on the sign-in page only
  *   .icon-btn     icon-only
  * One size, weight, radius and shadow for every button; roles differ only in colour.
+ * The height is fixed and the width follows the label: a button never stretches in a column or grid.
  * Never restyle a button in a component's own CSS (layout margins only).
  */
 .btn {
@@ -286,10 +287,15 @@ textarea.input.code {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 40px;
-  padding: 8px 16px;
+  flex: none;
+  box-sizing: border-box;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  block-size: 40px;
+  padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
+  line-height: 1.2;
   background: var(--card);
   color: var(--ink);
   font-size: 14px;
@@ -368,7 +374,7 @@ textarea.input.code {
   color: var(--ok);
 }
 
-/* Tabs and filter chips share one look: white pills, the chosen one filled dark. */
+/* Tabs and filter chips share one look (.tab, .chip): white pills, the chosen one filled dark. */
 
 .tabs {
   display: flex;
@@ -376,7 +382,9 @@ textarea.input.code {
   gap: 6px;
 }
 
-.tab {
+.tab,
+.chip {
+  min-block-size: 36px;
   padding: 6px 15px;
   border: 1px solid transparent;
   border-radius: 99px;
@@ -386,7 +394,8 @@ textarea.input.code {
   white-space: nowrap;
 }
 
-.tab[aria-selected='true'] {
+.tab[aria-selected='true'],
+.chip[aria-pressed='true'] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--bg);
@@ -679,29 +688,12 @@ textarea.input.code {
   color: var(--amber);
 }
 
-/* Filter chips */
+/* Filter chips: same look as .tab (black when chosen); rules above. */
 
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.chip {
-  padding: 6px 15px;
-  border: 1px solid transparent;
-  border-radius: 99px;
-  background: var(--card);
-  color: var(--ink);
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-.chip[aria-pressed='true'] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--bg);
-  font-weight: 500;
 }
 
 /* Printing (the Fix report): only the page itself, on white. */

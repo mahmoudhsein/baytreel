@@ -318,11 +318,6 @@ onMounted(async () => {
 }
 
 .actions,
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 
 .badge.warn {
   background: var(--amber-tint, #fdf0d5);
@@ -387,23 +382,7 @@ onMounted(async () => {
   margin: 0;
 }
 
-.chip {
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface, #fff);
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
 
-.chip.on {
-  border-color: var(--sea);
-  background: var(--sea-tint);
-  color: var(--sea);
-  font-weight: 600;
-}
 
 .small {
   font-size: 13px;
