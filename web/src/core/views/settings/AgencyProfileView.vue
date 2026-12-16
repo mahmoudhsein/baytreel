@@ -365,7 +365,7 @@ async function save() {
         <span class="muted small" :class="{ pending: dirty }" data-test="unsaved">
           {{ dirty ? t('settings.profile.unsaved') : '' }}
         </span>
-        <button type="button" class="btn btn-ghost" :disabled="!dirty || saving" data-test="cancel" @click="cancel">
+        <button type="button" class="btn" :disabled="!dirty || saving" data-test="cancel" @click="cancel">
           {{ t('settings.profile.cancel') }}
         </button>
         <button class="btn btn-primary" type="submit" :disabled="!dirty || saving" data-test="save">

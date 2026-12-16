@@ -53,6 +53,7 @@ public class AssistantSettings : ITenantOwned
     public bool AutoReply { get; set; }
 
     /// <summary>Agent code in the REF (the <c>agent</c> group of the REF pattern) to the team member, JSON object.</summary>
+    /// <summary>Retired (agents are the consultants on the agency profile); nothing reads or writes it. The column stays until a migration drops it.</summary>
     public string AgentCodesJson { get; set; } = "{}";
 
     public string AreaRulesJson { get; set; } = "[]";

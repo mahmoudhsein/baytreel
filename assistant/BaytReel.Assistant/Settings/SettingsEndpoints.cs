@@ -16,7 +16,6 @@ namespace BaytReel.Assistant.Settings;
 
 /// <param name="ReplyLanguage">"auto", "ar" or "en".</param>
 /// <param name="OfficeHours">One entry per weekday (mon..sun); a day left out, or with no times, is closed. Empty means always open.</param>
-/// <param name="AgentCodes">Agent code in the REF to the team member (user id).</param>
 public sealed record SettingsResponse(
     string? Greeting,
     string? Signoff,
@@ -27,7 +26,6 @@ public sealed record SettingsResponse(
     string? HandoffEn,
     string? HandoffAr,
     bool AutoReply,
-    IReadOnlyDictionary<string, Guid> AgentCodes,
     IReadOnlyList<AreaRule> AreaRules,
     bool RoundRobin,
     string? AssistantName = null);
@@ -43,7 +41,6 @@ public sealed record UpdateSettingsRequest(
     string? HandoffEn,
     string? HandoffAr,
     bool? AutoReply,
-    IReadOnlyDictionary<string, Guid>? AgentCodes,
     IReadOnlyList<AreaRule>? AreaRules,
     bool? RoundRobin,
     string? AssistantName = null);
@@ -66,7 +63,7 @@ public static class SettingsEndpoints
 
     private static SettingsResponse ToResponse(AssistantSettings s) => new(
         s.Greeting, s.Signoff, s.ReplyLanguage, SettingsStore.OfficeHours(s), s.OutOfHoursEn, s.OutOfHoursAr, s.HandoffEn, s.HandoffAr,
-        s.AutoReply, SettingsStore.AgentCodes(s), SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
+        s.AutoReply, SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
 
     private static async Task<Results<Ok<SettingsResponse>, ValidationProblem>> Update(
         UpdateSettingsRequest request, AssistantDbContext assistant, CoreDbContext core, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
@@ -116,19 +113,6 @@ public static class SettingsEndpoints
 
         // Only people on this agency's team can be given leads.
         var team = await core.Memberships.AsNoTracking().Select(m => m.UserId).ToListAsync(cancellationToken);
-        var codes = new Dictionary<string, Guid>();
-        foreach (var (code, user) in request.AgentCodes ?? new Dictionary<string, Guid>())
-        {
-            var key = code.Trim().ToUpperInvariant();
-            if (key.Length is 0 or > 20 || !team.Contains(user) || codes.Count >= MaxRules)
-            {
-                errors["agentCodes"] = [ValidationCodes.NotAllowed];
-                break;
-            }
-
-            codes[key] = user;
-        }
-
         var areas = new List<AreaRule>();
         foreach (var rule in request.AreaRules ?? [])
         {
@@ -165,7 +149,6 @@ public static class SettingsEndpoints
         settings.HandoffEn = handEn;
         settings.HandoffAr = handAr;
         settings.AutoReply = request.AutoReply ?? false;
-        settings.AgentCodesJson = JsonSerializer.Serialize(codes, JsonDefaults.Options);
         settings.AreaRulesJson = JsonSerializer.Serialize(areas, JsonDefaults.Options);
         settings.RoundRobin = request.RoundRobin ?? false;
         settings.UpdatedAt = time.GetUtcNow();

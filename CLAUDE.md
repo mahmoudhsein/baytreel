@@ -162,7 +162,7 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
   together; every finding is shown as its label text plus a short plain reason, with one of two actions,
   **Fix** (a suggested value exists) or **Check** (a person looks; no pre-filled guess). No badge, filter or
   text on a staff screen says "AI" or "rules", or shows `kind`/`source`. The review home groups issues in three
-  tabs by how sure BaytReel is (Sure fixes, Likely fixes, Needs checking; `reviewTab`), which never names the engine;
+  tabs by how sure BaytReel is (Sure, Likely, Check; `reviewTab`), which never names the engine;
   a group needing a choice between listings (duplicates) opens a side-by-side view, never an approve-all. The AI never raises a finding for a
   listing field a rule already covered, ignores 1-2% differences, gives no size when a terrace, garden or
   basement is named, and skips spelling variants the site itself uses. When the AI keeps raising the same

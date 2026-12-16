@@ -26,18 +26,6 @@ public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
         var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
         var team = await core.Memberships.AsNoTracking().Select(m => m.UserId).ToListAsync(cancellationToken);
 
-        var codes = SettingsStore.AgentCodes(settings);
-        if (codes.Count > 0)
-        {
-            foreach (var reference in References(requestText).Append(shownRef).OfType<string>())
-            {
-                if (AgentRef.CodeOf(reference, codes.Keys) is { } code && codes.TryGetValue(code, out var user) && team.Contains(user))
-                {
-                    return user;
-                }
-            }
-        }
-
         if (ExtraRouting && wants?.Area is { Length: > 0 } area)
         {
             var rule = SettingsStore.AreaRules(settings).FirstOrDefault(r =>

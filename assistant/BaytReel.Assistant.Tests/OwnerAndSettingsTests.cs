@@ -88,12 +88,10 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
             autoReply = true,
             roundRobin = true,
             officeHours = new[] { new { day = "mon", open = "09:00", close = "17:00" } },
-            agentCodes = new Dictionary<string, Guid> { ["ab"] = me },
             areaRules = new[] { new { area = "Achrafieh", userId = me } },
         }));
 
         Assert.Equal(("Hello!", "ar", true, true), (saved.Greeting, saved.ReplyLanguage, saved.AutoReply, saved.RoundRobin));
-        Assert.Equal(me, saved.AgentCodes["AB"]);
         Assert.Equal("auto", (await ReadAsync<SettingsResponse>(await two.Owner.GetAsync("/api/assistant/settings"))).ReplyLanguage);
         await using var scope = _factory.Services.CreateAsyncScope();
         await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
@@ -107,7 +105,7 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
 
         Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "fr" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { officeHours = new[] { new { day = "mon", open = "18:00", close = "09:00" } } })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { agentCodes = new Dictionary<string, Guid> { ["AB"] = Guid.NewGuid() } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { areaRules = new[] { new { area = "Achrafieh", userId = Guid.NewGuid() } } })).StatusCode);
     }
 
     [Fact]
