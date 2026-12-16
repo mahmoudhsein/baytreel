@@ -39,8 +39,8 @@ public class AgencyProfile : ITenantOwned
     public string? AddressLine { get; set; }
 
     /// <summary>
-    /// Regular expression a REF must match, with an optional named group <c>agent</c> that identifies
-    /// the listing's agent (e.g. <c>^(?&lt;agent&gt;[A-Z]{2})\d{4,6}$</c>). Empty when REFs carry no meaning.
+    /// Retired: agents are now found by the codes on the Agents tab (<see cref="AgentRef"/>). The column stays until a
+    /// migration drops it; nothing reads or writes it.
     /// </summary>
     public string? RefPattern { get; set; }
 

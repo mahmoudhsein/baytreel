@@ -53,8 +53,8 @@ public static class FixSeed
         return (listing, title.Id, outdated.Id);
     }
 
-    /// <summary>Sets the agency's REF pattern (e.g. one with an <c>agent</c> group).</summary>
-    public static async Task SetRefPatternAsync(this BaytReelApiFactory factory, Guid agencyId, string pattern)
+    /// <summary>Lists agents (by code) on the agency's profile, so REFs starting with a code belong to that agent.</summary>
+    public static async Task SetAgentCodesAsync(this BaytReelApiFactory factory, Guid agencyId, params string[] codes)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
@@ -66,7 +66,7 @@ public static class FixSeed
             db.AgencyProfiles.Add(profile);
         }
 
-        profile.RefPattern = pattern;
+        profile.SetAgents(codes.Select(c => new AgentContact(c, null, "+96170000000")));
         await db.SaveChangesAsync();
     }
 }

@@ -131,12 +131,12 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData(@"^(?<agent>[A-Z]{2})\d{3,}$", "CD143282", "CD")]
-    [InlineData(@"^(?<agent>[A-Z]{2})\d{3,}$", "nope", null)]
-    [InlineData(@"^[A-Z]{2}\d{3,}$", "CD143282", null)]
-    [InlineData(null, "CD143282", null)]
-    public void TheAgentCode_ComesFromTheRefPattern(string? pattern, string reference, string? expected) =>
-        Assert.Equal(expected, LeadRouter.AgentCode(pattern, reference));
+    [InlineData("CD143282", "CD")]
+    [InlineData("cd-1432", "CD")]
+    [InlineData("CDX1432", null)]
+    [InlineData("AB12345", null)]
+    public void TheAgentCode_IsTheStartOfTheRef_WhenTheAgentIsListed(string reference, string? expected) =>
+        Assert.Equal(expected, BaytReel.Core.Features.Agencies.AgentRef.CodeOf(reference, ["CD", "RH"]));
 
     [Fact]
     public void ExtraRouting_IsOffForNow_SoOnlyTheRefAgentGetsALead() => Assert.False(LeadRouter.ExtraRouting);

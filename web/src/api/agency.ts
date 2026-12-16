@@ -27,7 +27,6 @@ export interface AgencyProfile {
   officePhones: string[] | null
   whatsAppNumber: string | null
   addressLine: string | null
-  refPattern: string | null
   /** Listings listed longer ago than this many months get a "still available?" check; 0 turns it off. */
   outdatedAfterMonths?: number
   /** Agents told on their own WhatsApp when a lead on their REF needs a person (agents never sign in). */

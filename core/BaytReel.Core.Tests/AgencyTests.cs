@@ -70,7 +70,6 @@ public class AgencyTests(ApiFixture fixture)
             website = "https://example.com",
             officePhones = new[] { "01 123 456" },
             whatsAppNumber = "71 123 456",
-            refPattern = @"^(?<agent>[A-Z]{2})\d{4,6}$",
         });
 
         response.EnsureSuccessStatusCode();
@@ -95,8 +94,6 @@ public class AgencyTests(ApiFixture fixture)
     [InlineData("primaryColor", "red", ValidationCodes.Unsupported)]
     [InlineData("website", "javascript:alert(1)", ValidationCodes.Unsupported)]
     [InlineData("whatsAppNumber", "123", ValidationCodes.InvalidPhone)]
-    [InlineData("refPattern", "([A-Z]", ValidationCodes.Unsupported)]
-    [InlineData("refPattern", "(?<owner>[A-Z]+)", ValidationCodes.Unsupported)]
     public async Task UpdateProfile_RejectsBadValues(string field, string value, string code)
     {
         var agency = await _factory.CreateAgencyAsync();

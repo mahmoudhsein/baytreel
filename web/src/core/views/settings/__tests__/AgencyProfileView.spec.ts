@@ -22,7 +22,6 @@ const profile = {
   officePhones: ['+9611000000'],
   whatsAppNumber: '+96170000000',
   addressLine: 'Achrafieh',
-  refPattern: null,
 }
 
 function me(role: MemberRole, extra: Partial<Me> = {}): Me {
@@ -88,7 +87,6 @@ describe('AgencyProfileView', () => {
     fetchMock.mockResolvedValueOnce(json(200, profile))
     const wrapper = await mountView()
 
-    await wrapper.find('[data-test=tab-contacts]').trigger('click')
     await wrapper.find('[data-test=add-phone]').trigger('click')
     await wrapper.find('[data-test=whatsapp]').setValue('+96171111111')
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, whatsAppNumber: '+96171111111' }))
@@ -128,27 +126,11 @@ describe('AgencyProfileView', () => {
     expect(body.alertPhone).toBe('01 234567')
   })
 
-  it('tries the REF pattern on a sample REF, naming the agent part', async () => {
-    signIn(me('staff'))
-    fetchMock.mockResolvedValueOnce(json(200, profile))
-    const wrapper = await mountView()
-
-    await wrapper.find('[data-test=tab-rules]').trigger('click')
-    await wrapper.find('#ref-pattern').setValue('^(?<agent>[A-Z]{2})\\d{4,6}$')
-    await wrapper.find('[data-test=ref-sample]').setValue('RK12345')
-    expect(wrapper.find('[data-test=ref-result]').text()).toBe('Matches. Agent: RK')
-    await wrapper.find('[data-test=ref-sample]').setValue('12345')
-    expect(wrapper.find('[data-test=ref-result]').text()).toBe("Doesn't match.")
-    await wrapper.find('#ref-pattern').setValue('([A-Z')
-    expect(wrapper.find('[data-test=ref-result]').text()).toBe('This is not a valid pattern.')
-  })
-
   it('sets how old a listing is before it is checked, or turns the check off', async () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, outdatedAfterMonths: 6 }))
     const wrapper = await mountView()
 
-    await wrapper.find('[data-test=tab-rules]').trigger('click')
     expect((wrapper.find('[data-test=outdated-months]').element as HTMLInputElement).value).toBe(
       '6',
     )
@@ -181,7 +163,7 @@ describe('AgencyProfileView', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.find('[data-test=tab-contacts]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=tab-details]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-test=whatsapp-error]').text()).toBe('Enter a valid phone number.')
     expect(wrapper.find('[data-test=saved]').exists()).toBe(false)
   })
