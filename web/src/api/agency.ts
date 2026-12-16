@@ -23,17 +23,14 @@ export interface AgencyProfile {
   displayNameAr: string | null
   primaryColor: string | null
   website: string | null
-  /** E.164 numbers. */
-  officePhones: string[] | null
+  /** E.164 numbers; no longer edited on the profile page (an update that leaves it out keeps them). */
+  officePhones?: string[] | null
   whatsAppNumber: string | null
   addressLine: string | null
   /** Listings listed longer ago than this many months get a "still available?" check; 0 turns it off. */
   outdatedAfterMonths?: number
   /** Agents told on their own WhatsApp when a lead on their REF needs a person (agents never sign in). */
   agents?: AgentContact[]
-  /** The office number told when the REF names no listed agent. */
-  alertPhone?: string | null
-  alertPhoneOptedOut?: boolean
 }
 
 export interface AgentContact {

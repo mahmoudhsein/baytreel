@@ -20,6 +20,8 @@ export interface LeadSummary {
   due?: boolean
   /** Waiting for follow-up for more than a day. */
   stale?: boolean
+  /** Needs a person but its REF named no listed agent: staff pick one. */
+  needsAgent?: boolean
 }
 
 export interface LeadsOverview {
@@ -128,6 +130,9 @@ export const updateLead = (
 ) => putJson<Lead>(`/api/assistant/leads/${id}`, body)
 export const addLeadMessage = (id: string, side: MessageSide, text: string) =>
   postJson<Lead>(`/api/assistant/leads/${id}/messages`, { side, text })
+/** Staff pick the agent for a lead whose REF named none; the agent is alerted on WhatsApp. */
+export const assignLeadAgent = (id: string, code: string) =>
+  postJson<Lead>(`/api/assistant/leads/${id}/agent`, { code })
 export const setLeadStatus = (id: string, status: LeadStatus) =>
   postJson<Lead>(`/api/assistant/leads/${id}/status`, { status })
 

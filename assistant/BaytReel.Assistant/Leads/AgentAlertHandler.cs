@@ -16,8 +16,8 @@ public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, s
 
 /// <summary>
 /// Tells the agent on the lead's REF, on their own WhatsApp number, that a lead needs them (docs/assistant-plan.md, agent alerts).
-/// Agents never sign in, and they are outside the 24-hour window, so it is an approved template. Falls back to the agency's
-/// office number, else the lead just waits in the shared list. Sent once per lead; an agent who replied STOP is not messaged.
+/// Agents never sign in, and they are outside the 24-hour window, so it is an approved template. With no agent on the REF the lead waits
+/// in the list as unassigned until staff pick an agent (<c>POST /api/assistant/leads/{id}/agent</c>). Sent once per lead; an agent who replied STOP is not messaged.
 /// Only what the agent needs goes out: the lead's first name or number, a chat link, a few words of the request and the REF.
 /// </summary>
 public sealed partial class AgentAlertHandler(AssistantDbContext assistant, CoreDbContext core, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
@@ -43,10 +43,6 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         if (agent is not null)
         {
             (to, name, optedOut) = (agent.Phone, agent.Name ?? agent.Code, agent.OptedOut);
-        }
-        else if (!string.IsNullOrWhiteSpace(profile.AlertPhone))
-        {
-            (to, name, optedOut) = (profile.AlertPhone, "office", profile.AlertPhoneOptedOut);
         }
         else
         {

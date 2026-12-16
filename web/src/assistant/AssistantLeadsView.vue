@@ -179,6 +179,7 @@ onMounted(async () => {
                 <template v-if="l.followUpOn">{{ t('assistant.lead.followUpShort', { date: l.followUpOn }) }}</template>
               </span>
             </span>
+            <span v-if="l.needsAgent" class="badge warn" data-test="lead-unassigned">{{ t('assistant.lead.unassigned') }}</span>
             <span class="badge" :class="l.status">{{ t(`assistant.status.${l.status}`) }}</span>
           </RouterLink>
         </li>

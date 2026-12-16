@@ -4,6 +4,7 @@ using BaytReel.Assistant.Settings;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
 using BaytReel.Core.Search;
@@ -33,6 +34,7 @@ public sealed record SetLeadStatusRequest(LeadStatus? Status);
 /// <param name="Mine">The signed-in person follows this lead up.</param>
 /// <param name="Due">Open, and its follow-up day is today or has passed.</param>
 /// <param name="Stale">Waiting for follow-up for more than a day.</param>
+/// <param name="NeedsAgent">The lead needs a person but its REF named no listed agent, so staff pick one.</param>
 public sealed record LeadSummary(
     Guid Id,
     int Number,
@@ -45,7 +47,8 @@ public sealed record LeadSummary(
     DateOnly? FollowUpOn,
     bool Mine,
     bool Due,
-    bool Stale);
+    bool Stale,
+    bool NeedsAgent = false);
 
 /// <summary>One person on the agency's team, for choosing who follows a lead up.</summary>
 public sealed record TeamMember(Guid UserId, string Name);
@@ -92,6 +95,8 @@ public sealed record LeadResponse(
 
 public sealed record SendWhatsAppRequest(string? Text);
 
+public sealed record AssignAgentRequest(string? Code);
+
 public static class LeadErrorCodes
 {
     /// <summary>A closed lead takes no new messages; reopen it first.</summary>
@@ -120,6 +125,9 @@ public static class LeadEndpoints
 
     private const int PreviewLength = 120;
 
+    /// <summary>The alert status of a lead that needed a person but whose REF named no listed agent.</summary>
+    private const string NoAgent = "no_agent";
+
     public static IEndpointRouteBuilder MapLeadEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/assistant/leads").WithTags("Assistant").RequireAgency().RequireProduct(Product.Assistant);
@@ -132,6 +140,7 @@ public static class LeadEndpoints
         group.MapPost("/{id:guid}/send", SendWhatsApp).RequireAgency(MemberRole.Staff).WithName("AssistantSendWhatsApp");
         group.MapPost("/{id:guid}/draft-copied", DraftCopied).RequireAgency(MemberRole.Staff).WithName("AssistantLeadDraftCopied");
         group.MapPost("/{id:guid}/search", Search).RequireAgency(MemberRole.Staff).WithName("AssistantSearchLead");
+        group.MapPost("/{id:guid}/agent", AssignAgent).RequireAgency(MemberRole.Staff).WithName("AssistantAssignLeadAgent");
         group.MapPost("/{id:guid}/status", SetStatus).RequireAgency(MemberRole.Staff).WithName("AssistantSetLeadStatus");
         return app;
     }
@@ -176,7 +185,8 @@ public static class LeadEndpoints
             l.FollowUpOn,
             l.OwnerUserId is not null && l.OwnerUserId == me,
             l.Status != LeadStatus.Closed && l.FollowUpOn <= day,
-            l.Status == LeadStatus.Waiting && l.LastActivityAt < now.AddDays(-1))).ToList();
+            l.Status == LeadStatus.Waiting && l.LastActivityAt < now.AddDays(-1),
+            l.AgentAlertStatus == NoAgent && l.Status != LeadStatus.Closed)).ToList();
         // Counted over every lead, not just the newest page.
         var open = assistant.Leads.AsNoTracking().Where(l => l.Status != LeadStatus.Closed);
         var todayCounts = new TodayCounts(
@@ -538,6 +548,58 @@ public static class LeadEndpoints
             await transaction.CommitAsync(cancellationToken);
         }
 
+        return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
+    }
+
+    /// <summary>
+    /// Staff pick the agent for a lead whose REF named none (or change it): the agent is told on WhatsApp like any other
+    /// (job <c>assistant.agent_alert</c>), and the lead shows as alerted to that agent while the message goes out.
+    /// </summary>
+    private static async Task<Results<Ok<LeadResponse>, ValidationProblem, ProblemHttpResult>> AssignAgent(
+        Guid id,
+        AssignAgentRequest request,
+        AssistantDbContext assistant,
+        CoreDbContext core,
+        IPropertySearchService search,
+        IJobQueue jobs,
+        AuditLog audit,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var lead = await assistant.Leads.SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
+        if (lead is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var agent = (profile?.Agents() ?? []).FirstOrDefault(a => string.Equals(a.Code, request.Code?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (agent is null)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["code"] = [ValidationCodes.NotAllowed] });
+        }
+
+        var now = time.GetUtcNow();
+        var wants = lead.WantsJson is null ? null : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
+        lead.HandedOff = true;
+        lead.HandOffReason ??= "staff";
+        lead.Status = lead.Status == LeadStatus.Closed ? LeadStatus.Closed : LeadStatus.Waiting;
+        lead.AgentAlertStatus = "pending";
+        lead.AgentAlertName = AgentAlertHandler.One(agent.Name ?? agent.Code, 60);
+        lead.AgentAlertAt = now;
+        lead.UpdatedAt = now;
+        await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))
+        {
+            await assistant.SaveChangesAsync(cancellationToken);
+            audit.Record(core, "assistant.lead_agent_assigned", "lead", lead.Id.ToString(), after: new { Agent = agent.Code });
+            await core.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        await jobs.EnqueueAsync(
+            new AgentAlert(lead.Id, lead.HandOffReason is "visit" or "person" or "negotiation" ? lead.HandOffReason : "other", agent.Code, null, AgentAlertHandler.Describe(wants)),
+            new EnqueueOptions { IdempotencyKey = $"assistant-agent-alert:{lead.Id:N}:{agent.Code.ToUpperInvariant()}:{now.UtcTicks}", Priority = JobPriority.Interactive },
+            cancellationToken);
         return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
     }
 

@@ -188,7 +188,7 @@ public static class SocialPostEndpoints
         var draft = await studio.Drafts.AsNoTracking().SingleAsync(d => d.Id == post.DraftId, cancellationToken);
         var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == draft.Id && p.Status == PhotoStatus.Ready).ToListAsync(cancellationToken);
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        var contact = profile?.OfficePhones.FirstOrDefault() ?? profile?.WhatsAppNumber;
+        var contact = profile?.WhatsAppNumber ?? profile?.OfficePhones.FirstOrDefault();
         var plan = ReelPlanner.Plan(draft, photos, post.CoverPhotoId, contact);
         var byId = photos.ToDictionary(p => p.Id);
         return TypedResults.Ok(new ReelResponse(

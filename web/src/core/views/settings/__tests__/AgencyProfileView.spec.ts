@@ -82,12 +82,11 @@ describe('AgencyProfileView', () => {
     expect((wrapper.find('[data-test=color]').element as HTMLInputElement).value).toBe('#1d3b2f')
   })
 
-  it('saves the edited profile, leaving out empty phones', async () => {
+  it('saves the edited profile, without touching the office phones', async () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
     const wrapper = await mountView()
 
-    await wrapper.find('[data-test=add-phone]').trigger('click')
     await wrapper.find('[data-test=whatsapp]').setValue('+96171111111')
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, whatsAppNumber: '+96171111111' }))
     await wrapper.find('form').trigger('submit')
@@ -98,11 +97,12 @@ describe('AgencyProfileView', () => {
     expect(init!.method).toBe('PUT')
     const body = JSON.parse(init!.body as string)
     expect(body.whatsAppNumber).toBe('+96171111111')
-    expect(body.officePhones).toEqual(['+9611000000'])
+    expect(body).not.toHaveProperty('officePhones')
+    expect(wrapper.find('[data-test=outdated-info]').exists()).toBe(true)
     expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
   })
 
-  it('lists the agents with their phone in the Agents tab, and keeps the office phone', async () => {
+  it('lists the agents with their phone in the Agents tab', async () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222', optedOut: true }] }))
     const wrapper = await mountView()
@@ -113,7 +113,7 @@ describe('AgencyProfileView', () => {
     const inputs = wrapper.findAll('[data-test=agent-row]')[1]!.findAll('input')
     await inputs[0]!.setValue('CD')
     await inputs[2]!.setValue('03 555666')
-    await wrapper.find('#alert-phone').setValue('01 234567')
+    expect(wrapper.find('#alert-phone').exists()).toBe(false)
     fetchMock.mockResolvedValueOnce(json(200, profile))
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -123,7 +123,7 @@ describe('AgencyProfileView', () => {
       { code: 'AB', name: 'Ali', phone: '+9613111222' },
       { code: 'CD', name: null, phone: '03 555666' },
     ])
-    expect(body.alertPhone).toBe('01 234567')
+    expect(body).not.toHaveProperty('alertPhone')
   })
 
   it('sets how old a listing is before it is checked, or turns the check off', async () => {

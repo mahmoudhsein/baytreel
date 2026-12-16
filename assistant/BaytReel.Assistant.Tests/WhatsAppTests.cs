@@ -1362,22 +1362,34 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task WithNoListedAgent_TheOfficeNumberIsAlerted_OrTheLeadJustWaits()
+    public async Task WithNoListedAgent_TheLeadWaitsUnassigned_UntilStaffPickAnAgent()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var other = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
+        (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "+9613111222" }], "+9613222333")).EnsureSuccessStatusCode();
         var lead = await HandedOffLeadAsync(agency, phoneId, "wamid.aa2", "96103555721");
 
         var channel = new FakeChannel();
         await RunAlertAsync(agency, lead.Id, null, channel);
-        Assert.Empty(channel.Templates);
+        Assert.Empty(channel.Templates); // not even a saved office number is alerted any more
         Assert.Equal("no_agent", (await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertStatus);
+        var overview = await agency.Owner.GetFromJsonAsync<LeadsOverview>("/api/assistant/leads", JsonDefaults.Options);
+        Assert.True(overview!.Items.Single(i => i.Id == lead.Id).NeedsAgent);
 
-        (await SetAgentsAsync(agency, [], "+9613222333")).EnsureSuccessStatusCode();
-        await RunAlertAsync(agency, lead.Id, null, channel);
-        Assert.Equal("+9613222333", Assert.Single(channel.Templates).To);
-        Assert.Equal(("sent", "office"), ((await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertStatus, (await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertName));
+        await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "ZZ" })).AssertValidationErrorAsync("code", ValidationCodes.NotAllowed);
+        await (await other.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "AB" })).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+
+        var assigned = await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "ab" }))
+            .Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options);
+        Assert.Equal(("pending", "Ali"), (assigned!.AgentAlertStatus, assigned.AgentAlertName));
+        overview = await agency.Owner.GetFromJsonAsync<LeadsOverview>("/api/assistant/leads", JsonDefaults.Options);
+        Assert.False(overview!.Items.Single(i => i.Id == lead.Id).NeedsAgent);
+
+        await RunAlertAsync(agency, lead.Id, "AB", channel);
+        Assert.Equal("+9613111222", Assert.Single(channel.Templates).To);
+        Assert.Equal(("sent", "Ali"), ((await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertStatus, (await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertName));
     }
 
     [Fact]
