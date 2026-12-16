@@ -74,6 +74,54 @@ describe('Assistant leads', () => {
   })
 })
 
+describe('Assistant add lead errors', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const empty = { counts: { new: 0, waiting: 0, closed: 0 }, items: [] }
+
+  async function openForm() {
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    await wrapper.find('[data-test="leads-new"]').trigger('click')
+    return wrapper
+  }
+
+  it('refuses a malformed phone before calling the API and says why next to the field', async () => {
+    respond(empty)
+    const wrapper = await openForm()
+    const calls = vi.mocked(fetch).mock.calls.length
+    await wrapper.find('#lead-phone').setValue('abc')
+    await wrapper.find('[data-test="lead-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test="lead-phone-error"]').text()).toBe('Enter a valid phone number.')
+    expect(vi.mocked(fetch).mock.calls.length).toBe(calls)
+  })
+
+  it('shows the API phone error next to the field', async () => {
+    respond(empty)
+    const wrapper = await openForm()
+    respond({ status: 400, errors: { phone: ['invalid_phone'] } }, 400)
+    await wrapper.find('#lead-phone').setValue('+961 99')
+    await wrapper.find('#lead-phone').setValue('1234567')
+    await wrapper.find('[data-test="lead-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test="lead-phone-error"]').text()).toBe('Enter a valid phone number.')
+  })
+
+  it('shows a message in the form for any other API failure', async () => {
+    respond(empty)
+    const wrapper = await openForm()
+    respond({}, 500)
+    await wrapper.find('[data-test="lead-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test="lead-form-error"]').exists()).toBe(true)
+  })
+})
+
 describe('Assistant Today box', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

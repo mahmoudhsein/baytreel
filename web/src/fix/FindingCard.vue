@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { decide, undoDecision, type DecisionAction, type Proposal } from '@/api/fix'
 import type { Finding } from '@/api/listings'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import { formatDateTime } from '@/core/format'
@@ -92,8 +92,7 @@ async function send(action: DecisionAction, extra: { value?: string } = {}) {
     mode.value = 'idle'
     emit('decided', proposal)
   } catch (error) {
-    fieldErrors.value = fieldErrorKeys(error)
-    if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+    applyApiError(error, fieldErrors, errorKey)
   } finally {
     busy.value = false
   }

@@ -17,7 +17,7 @@ import {
   type SourceKind,
 } from '@/api/admin'
 import AppIcon from '@/core/components/AppIcon.vue'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, fieldErrorKeys, applyApiError } from '@/api/errors'
 import { formatDateTime, formatNumber } from '@/core/format'
 import { syncReasonText } from './syncReasons'
 
@@ -250,8 +250,7 @@ async function submit() {
     form.file = null
     await load()
   } catch (error) {
-    formErrors.value = fieldErrorKeys(error)
-    if (Object.keys(formErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+    applyApiError(error, formErrors, errorKey)
   } finally {
     saving.value = false
   }

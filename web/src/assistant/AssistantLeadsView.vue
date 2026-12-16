@@ -9,7 +9,7 @@ import {
   type LeadStatus,
   type LeadsOverview,
 } from '@/api/assistant'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
@@ -21,6 +21,7 @@ const router = useRouter()
 const overview = ref<LeadsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
+const formErrorKey = ref<string | null>(null)
 const filter = ref<LeadStatus | null>(null)
 
 const adding = ref(false)
@@ -45,16 +46,28 @@ function toggle(status: LeadStatus) {
   filter.value = filter.value === status ? null : status
 }
 
+/** A phone is optional; when typed it needs 7 to 15 digits (the API does the exact check). */
+function phoneLooksValid(value: string): boolean {
+  const v = value.trim()
+  if (!v) return true
+  if (!/^\+?[\d\s().-]+$/.test(v)) return false
+  const digits = v.replace(/\D/g, '').length
+  return digits >= 7 && digits <= 15
+}
+
 async function save() {
-  busy.value = true
-  errorKey.value = null
+  formErrorKey.value = null
   fieldErrors.value = {}
+  if (!phoneLooksValid(form.value.phone)) {
+    fieldErrors.value = { phone: 'validation.invalid_phone' }
+    return
+  }
+  busy.value = true
   try {
     const lead = await createLead({ ...form.value })
     await router.push({ name: 'assistant-lead', params: { id: lead.id } })
   } catch (e) {
-    fieldErrors.value = fieldErrorKeys(e)
-    if (!Object.keys(fieldErrors.value).length) errorKey.value = errorMessageKey(e)
+    applyApiError(e, fieldErrors, formErrorKey, ['name', 'phone', 'message'])
   } finally {
     busy.value = false
   }
@@ -73,7 +86,7 @@ onMounted(async () => {
 
 <template>
   <section class="leads">
-    <p v-if="errorKey" class="error" role="alert" data-test="leads-error">{{ t(errorKey) }}</p>
+    <p v-if="errorKey" class="error-text" role="alert" data-test="leads-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
       <div class="top">
@@ -86,12 +99,12 @@ onMounted(async () => {
         <div class="field">
           <label for="lead-name">{{ t('assistant.lead.name') }}</label>
           <input id="lead-name" v-model="form.name" class="input" autocomplete="off" />
-          <p v-if="fieldErrors.name" class="error">{{ t(fieldErrors.name) }}</p>
+          <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
         </div>
         <div class="field">
           <label for="lead-phone">{{ t('assistant.lead.phone') }}</label>
           <input id="lead-phone" v-model="form.phone" class="input" dir="ltr" inputmode="tel" autocomplete="off" />
-          <p v-if="fieldErrors.phone" class="error" data-test="lead-phone-error">{{ t(fieldErrors.phone) }}</p>
+          <p v-if="fieldErrors.phone" class="error-text" data-test="lead-phone-error">{{ t(fieldErrors.phone) }}</p>
         </div>
         <div class="field">
           <label for="lead-channel">{{ t('assistant.lead.channel') }}</label>
@@ -105,8 +118,9 @@ onMounted(async () => {
           <label for="lead-message">{{ t('assistant.leads.firstMessage') }}</label>
           <textarea id="lead-message" v-model="form.message" class="input" rows="4" dir="auto" data-test="lead-message" />
           <p class="muted small">{{ t('assistant.leads.firstMessageHint') }}</p>
-          <p v-if="fieldErrors.message" class="error">{{ t(fieldErrors.message) }}</p>
+          <p v-if="fieldErrors.message" class="error-text">{{ t(fieldErrors.message) }}</p>
         </div>
+        <p v-if="formErrorKey" class="error-text" role="alert" data-test="lead-form-error">{{ t(formErrorKey) }}</p>
         <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-save">
           {{ t('assistant.leads.save') }}
         </button>

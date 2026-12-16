@@ -18,7 +18,7 @@ import {
   type TeamMember,
 } from '@/api/assistant'
 import { getAgencyProfile, type AgentContact } from '@/api/agency'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import BackLink from '@/core/components/BackLink.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
 import LeadMatches from './LeadMatches.vue'
@@ -103,8 +103,7 @@ async function run(action: () => Promise<Lead>, after?: () => void) {
     show(await action())
     after?.()
   } catch (e) {
-    fieldErrors.value = fieldErrorKeys(e)
-    if (!Object.keys(fieldErrors.value).length) errorKey.value = errorMessageKey(e)
+    applyApiError(e, fieldErrors, errorKey)
   } finally {
     busy.value = false
   }
@@ -162,7 +161,7 @@ onMounted(async () => {
 <template>
   <section class="lead">
     <BackLink :to="{ name: 'assistant-leads' }" :label="t('assistant.leads.title')" />
-    <p v-if="errorKey" class="error" role="alert" data-test="lead-error">{{ t(errorKey) }}</p>
+    <p v-if="errorKey" class="error-text" role="alert" data-test="lead-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="lead">
       <div class="head">
@@ -206,7 +205,7 @@ onMounted(async () => {
             {{ t(m.automated ? 'assistant.side.automated' : `assistant.side.${m.side}`) }} · {{ formatDateTime(m.createdAt, locale) }}
             <template v-if="m.transcribed"> · {{ t('assistant.lead.voiceNote') }}</template>
           </span>
-          <span v-if="m.sendError" class="error small" data-test="message-send-error">
+          <span v-if="m.sendError" class="error-text small" data-test="message-send-error">
             {{ t(`assistant.lead.sendError.${m.sendError}`, t('assistant.lead.sendError.other')) }}
           </span>
           <span class="said" dir="auto">{{ m.text }}</span>
@@ -231,7 +230,7 @@ onMounted(async () => {
           </button>
         </div>
         <textarea v-model="text" class="input" rows="4" dir="auto" :aria-label="t('assistant.lead.messageLabel')" data-test="lead-text" />
-        <p v-if="fieldErrors.text" class="error">{{ t(fieldErrors.text) }}</p>
+        <p v-if="fieldErrors.text" class="error-text">{{ t(fieldErrors.text) }}</p>
         <button type="submit" class="btn btn-primary" :disabled="busy || !text.trim()" data-test="lead-send">
           {{ t('assistant.lead.add.save') }}
         </button>
@@ -240,11 +239,11 @@ onMounted(async () => {
       <form v-if="canWhatsApp" class="card form" data-test="lead-whatsapp" @submit.prevent="sendOnWhatsApp">
         <h3>{{ t('assistant.lead.whatsapp.title') }}</h3>
         <p class="muted small">{{ t('assistant.lead.whatsapp.hint') }}</p>
-        <p v-if="lead.optedOut" class="error" data-test="lead-wa-opted-out">{{ t('assistant.lead.whatsapp.optedOut') }}</p>
-        <p v-else-if="!windowOpen" class="error" data-test="lead-wa-closed">{{ t('assistant.lead.whatsapp.closed') }}</p>
+        <p v-if="lead.optedOut" class="error-text" data-test="lead-wa-opted-out">{{ t('assistant.lead.whatsapp.optedOut') }}</p>
+        <p v-else-if="!windowOpen" class="error-text" data-test="lead-wa-closed">{{ t('assistant.lead.whatsapp.closed') }}</p>
         <template v-else>
           <textarea v-model="waText" class="input" rows="4" dir="auto" :aria-label="t('assistant.lead.messageLabel')" data-test="lead-wa-text" />
-          <p v-if="fieldErrors.text" class="error">{{ t(fieldErrors.text) }}</p>
+          <p v-if="fieldErrors.text" class="error-text">{{ t(fieldErrors.text) }}</p>
           <div class="actions">
             <button type="submit" class="btn btn-primary" :disabled="busy || !waText.trim()" data-test="lead-wa-send">
               {{ t('assistant.lead.whatsapp.send') }}
@@ -263,12 +262,12 @@ onMounted(async () => {
         <div class="field">
           <label for="d-name">{{ t('assistant.lead.name') }}</label>
           <input id="d-name" v-model="details.name" class="input" autocomplete="off" />
-          <p v-if="fieldErrors.name" class="error">{{ t(fieldErrors.name) }}</p>
+          <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
         </div>
         <div class="field">
           <label for="d-phone">{{ t('assistant.lead.phone') }}</label>
           <input id="d-phone" v-model="details.phone" class="input" dir="ltr" inputmode="tel" autocomplete="off" />
-          <p v-if="fieldErrors.phone" class="error">{{ t(fieldErrors.phone) }}</p>
+          <p v-if="fieldErrors.phone" class="error-text">{{ t(fieldErrors.phone) }}</p>
         </div>
         <div class="field">
           <label for="d-channel">{{ t('assistant.lead.channel') }}</label>
@@ -282,7 +281,7 @@ onMounted(async () => {
             <option value="">{{ t('assistant.lead.noOwner') }}</option>
             <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
           </select>
-          <p v-if="fieldErrors.ownerUserId" class="error">{{ t(fieldErrors.ownerUserId) }}</p>
+          <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
         </div>
         <div class="field">
           <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
@@ -291,7 +290,7 @@ onMounted(async () => {
         <div class="field">
           <label for="d-note">{{ t('assistant.lead.note') }}</label>
           <textarea id="d-note" v-model="details.note" class="input" rows="3" dir="auto" />
-          <p v-if="fieldErrors.note" class="error">{{ t(fieldErrors.note) }}</p>
+          <p v-if="fieldErrors.note" class="error-text">{{ t(fieldErrors.note) }}</p>
         </div>
         <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-details-save">{{ t('assistant.lead.saveDetails') }}</button>
         <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>

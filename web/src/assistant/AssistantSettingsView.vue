@@ -10,7 +10,7 @@ import {
   type AssistantSettings,
   type TeamMember,
 } from '@/api/assistant'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 
 /** Assistant settings (docs/assistant-plan.md, step 5): how BaytReel words its replies, who gets leads. */
 const { t } = useI18n()
@@ -61,8 +61,7 @@ async function saveSettings() {
     )
     saved.value = true
   } catch (e) {
-    fieldErrors.value = fieldErrorKeys(e)
-    if (!Object.keys(fieldErrors.value).length) errorKey.value = errorMessageKey(e)
+    applyApiError(e, fieldErrors, errorKey)
   } finally {
     busy.value = false
   }
@@ -85,7 +84,7 @@ onMounted(async () => {
 
 <template>
   <section class="settings">
-    <p v-if="errorKey" class="error" role="alert" data-test="settings-error">{{ t(errorKey) }}</p>
+    <p v-if="errorKey" class="error-text" role="alert" data-test="settings-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else>
       <p v-if="whatsAppConnected !== null" data-test="wa-status">
@@ -97,12 +96,12 @@ onMounted(async () => {
         <div class="field">
           <label for="s-name">{{ t('assistant.settings.replies.assistantName') }}</label>
           <input id="s-name" v-model="form.assistantName" class="input" dir="auto" maxlength="40" :placeholder="t('assistant.settings.replies.assistantNameExample')" data-test="settings-assistant-name" />
-          <p v-if="fieldErrors.assistantName" class="error">{{ t(fieldErrors.assistantName) }}</p>
+          <p v-if="fieldErrors.assistantName" class="error-text">{{ t(fieldErrors.assistantName) }}</p>
         </div>
         <div class="field">
           <label for="s-greeting">{{ t('assistant.settings.replies.greeting') }}</label>
           <input id="s-greeting" v-model="form.greeting" class="input" dir="auto" :placeholder="t('assistant.settings.replies.greetingExample')" data-test="settings-greeting" />
-          <p v-if="fieldErrors.greeting" class="error">{{ t(fieldErrors.greeting) }}</p>
+          <p v-if="fieldErrors.greeting" class="error-text">{{ t(fieldErrors.greeting) }}</p>
         </div>
 
         <template v-if="EXTRA_ROUTING">
@@ -117,7 +116,7 @@ onMounted(async () => {
         <button type="button" class="btn btn-primary" data-test="add-area" @click="areas.push({ area: '', userId: team[0]?.userId ?? '' })">
           {{ t('assistant.settings.routing.addArea') }}
         </button>
-        <p v-if="fieldErrors.areaRules" class="error">{{ t(fieldErrors.areaRules) }}</p>
+        <p v-if="fieldErrors.areaRules" class="error-text">{{ t(fieldErrors.areaRules) }}</p>
 
         <label class="check">
           <input v-model="form.roundRobin" type="checkbox" />

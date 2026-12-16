@@ -38,6 +38,7 @@
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",
+    "validation_failed": "Some details are not valid. Check the form and try again.",
     "network_error": "Can't reach BaytReel. Check your connection.",
     "not_found": "Not found.",
     "otp_too_soon": "A code was just sent. Wait a moment before asking for another.",
