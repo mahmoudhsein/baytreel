@@ -16,9 +16,6 @@ namespace BaytReel.Assistant.Settings;
 
 public sealed record SettingsResponse(
     string? Greeting,
-    string? Signoff,
-    string? HandoffEn,
-    string? HandoffAr,
     IReadOnlyList<AreaRule> AreaRules,
     bool RoundRobin,
     string? AssistantName = null);
@@ -26,9 +23,6 @@ public sealed record SettingsResponse(
 /// <summary>The whole settings; anything left out is cleared, so send them all.</summary>
 public sealed record UpdateSettingsRequest(
     string? Greeting,
-    string? Signoff,
-    string? HandoffEn,
-    string? HandoffAr,
     IReadOnlyList<AreaRule>? AreaRules,
     bool? RoundRobin,
     string? AssistantName = null);
@@ -50,7 +44,7 @@ public static class SettingsEndpoints
         TypedResults.Ok(ToResponse(await SettingsStore.GetAsync(assistant, cancellationToken)));
 
     private static SettingsResponse ToResponse(AssistantSettings s) => new(
-        s.Greeting, s.Signoff, s.HandoffEn, s.HandoffAr,
+        s.Greeting,
         SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
 
     private static async Task<Results<Ok<SettingsResponse>, ValidationProblem>> Update(
@@ -69,10 +63,7 @@ public static class SettingsEndpoints
         }
 
         var greeting = Line("greeting", request.Greeting, AssistantSettingsConfiguration.LineMaxLength);
-        var signoff = Line("signoff", request.Signoff, AssistantSettingsConfiguration.LineMaxLength);
         var name = Line("assistantName", request.AssistantName, AssistantSettingsConfiguration.NameMaxLength);
-        var handEn = Line("handoffEn", request.HandoffEn, AssistantSettingsConfiguration.MessageMaxLength);
-        var handAr = Line("handoffAr", request.HandoffAr, AssistantSettingsConfiguration.MessageMaxLength);
 
         // Only people on this agency's team can be given leads.
         var team = await core.Memberships.AsNoTracking().Select(m => m.UserId).ToListAsync(cancellationToken);
@@ -103,10 +94,7 @@ public static class SettingsEndpoints
 
         var before = new { settings.RoundRobin };
         settings.Greeting = greeting;
-        settings.Signoff = signoff;
         settings.AssistantName = name;
-        settings.HandoffEn = handEn;
-        settings.HandoffAr = handAr;
         settings.AreaRulesJson = JsonSerializer.Serialize(areas, JsonDefaults.Options);
         settings.RoundRobin = request.RoundRobin ?? false;
         settings.UpdatedAt = time.GetUtcNow();

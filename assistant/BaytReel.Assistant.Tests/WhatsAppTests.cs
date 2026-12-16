@@ -1217,19 +1217,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task TheAgencysOwnHandoffWording_StillWinsForADirectRequest()
-    {
-        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
-        var phoneId = PhoneId();
-        await ConnectAsync(agency, phoneId);
-        (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { handoffEn = "Noted, Rami will call you." })).EnsureSuccessStatusCode();
-
-        var (_, messages) = await AskAsync(agency, phoneId, "wamid.hn3", "96103555720", "can I visit it?", Understood("visit"), "ok");
-
-        Assert.Equal("Noted, Rami will call you.", messages.Single(m => m.Side == MessageSide.Team).Text);
-    }
-
-    [Fact]
     public async Task Sending_FailsInsideNoWindow_AndSucceedsInside()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);

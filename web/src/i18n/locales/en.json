@@ -1331,17 +1331,10 @@
       "save": "Save",
       "saved": "Saved.",
       "replies": {
-        "title": "Replies",
-        "greeting": "Greeting (optional)",
-        "signoff": "Sign-off (optional)",
-        "assistantName": "Name",
-        "assistantNameHint": "What the Assistant calls itself when a lead asks. Leave empty to use \"Nour\"."
-      },
-      "messages": {
-        "title": "Notices to leads",
-        "hint": "Leave empty to use BaytReel's standard wording.",
-        "handoffEn": "Reply when a lead asks for a visit or a person (English, optional)",
-        "handoffAr": "Reply when a lead asks for a visit or a person (Arabic, optional)"
+        "greeting": "Welcome message (optional)",
+        "assistantName": "Name (optional)",
+        "assistantNameExample": "Nour",
+        "greetingExample": "Hello! Tell me what kind of property you are looking for."
       },
       "routing": {
         "title": "Who follows up",
