@@ -166,12 +166,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             return (lead, messages);
         });
 
-    private async Task SetAutoReplyAsync(TestAgency agency, bool on)
-    {
-        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "auto", autoReply = on, officeHours = Array.Empty<object>() });
-        response.EnsureSuccessStatusCode();
-    }
-
     [Fact]
     public async Task Connecting_StoresSecretsEncrypted_NeverReturnsThem_AndAuditsWithoutThem()
     {
@@ -302,7 +296,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         var body = Payload(phoneId, "wamid.a", "96103555111", "3ayez shi2a bel Achrafieh");
 
         await ReceiveAsync(agency, body);
@@ -327,26 +320,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task AutoReplyOff_MeansTheLeadWaitsForStaff_WithNothingSent()
-    {
-        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
-        var phoneId = PhoneId();
-        await ConnectAsync(agency, phoneId);
-
-        await ReceiveAsync(agency, Payload(phoneId, "wamid.b", "96103555222", "hello"));
-
-        var (lead, messages) = await ReadLeadAsync(agency, "+9613555222");
-        Assert.Equal((LeadStatus.Waiting, false), (lead.Status, lead.AutoReplyPending));
-        Assert.Single(messages);
-    }
-
-    [Fact]
     public async Task TheAutomaticList_IsSent_WhenTheRequestIsASearch()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await ReceiveAsync(agency, Payload(phoneId, "wamid.c", "96103555333", "apartment for sale in Achrafieh"));
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555333");
         _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "search", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null }));
@@ -367,7 +345,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await InScopeAsync(agency.Id, async sp =>
         {
             var db = sp.GetRequiredService<CoreDbContext>();
@@ -427,7 +404,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await ReceiveAsync(agency, Payload(phoneId, "wamid.g1", "96103555777", "hi"));
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555777");
         _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "greeting", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }));
@@ -473,7 +449,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.d1", "96103555701", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
             new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
         Assert.NotNull(first.Lead.WantsJson);
@@ -506,7 +481,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await ReceiveAsync(agency, Payload(phoneId, "wamid.o1", "96103555702", "STOP"));
         var stopped = (await LeadsOfAsync(agency, "+9613555702")).Single();
         Assert.True(stopped.OptedOut);
@@ -524,7 +498,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.l1", "96103555703", "apartment to buy in Achrafieh",
             new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = (long?)null, bedrooms = (int?)null });
         Assert.NotNull(first.Lead.WantsJson);
@@ -555,7 +528,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         var first = await AskAsync(agency, phoneId, "wamid.s1", "96103555704", "apartment to buy in Achrafieh, 3 bedrooms up to 500k",
             new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Achrafieh", maxPrice = 500_000L, bedrooms = 3 });
         Assert.NotNull(first.Lead.WantsJson);
@@ -592,7 +564,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.a1", "96103555705", "apartment to rent in dbieh",
             new { intent = "search", language = "english", dealType = "rent", category = "Apartment", area = "Dbayeh", areaAlternative = "Dibbiyeh", maxPrice = (long?)null, bedrooms = (int?)null });
@@ -623,7 +594,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.h1", "96103555881", "please stop messaging me", Understood("optout"));
 
@@ -647,7 +617,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.i1", "96103555882", "hi", Understood("greeting"));
         Assert.Single(messages, m => m.Side == MessageSide.Team);
@@ -666,7 +635,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await InScopeAsync(agency.Id, async sp =>
         {
             var db = sp.GetRequiredService<CoreDbContext>();
@@ -714,7 +682,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await ReceiveAsync(agency, Payload(phoneId, "wamid.d", "96103555444", "can I visit it tomorrow?"));
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555444");
         _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "visit", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }));
@@ -734,7 +701,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await ReceiveAsync(agency, Payload(phoneId, "wamid.e1", "96103555555", "STOP"));
         Assert.True((await ReadLeadAsync(agency, "+9613555555")).Lead.OptedOut);
         Assert.Equal(LeadSearchState.None, (await ReadLeadAsync(agency, "+9613555555")).Lead.SearchState);
@@ -750,7 +716,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         await ReceiveAsync(agency, Payload(phoneId, "wamid.f", "96103555666", null, "image"));
 
@@ -792,7 +757,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         var channel = new FakeChannel { Media = new InboundMedia([1, 2, 3], "audio/ogg") };
 
         await ReceiveVoiceAsync(agency, phoneId, "wamid.v1", "96103555887", channel, new FakeSpeech("bde she2a lal ajar b dbaye"));
@@ -809,7 +773,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         await ReceiveVoiceAsync(agency, phoneId, "wamid.v2", "96103555888", new FakeChannel { Media = new InboundMedia([1], "audio/ogg") }, new FakeSpeech(null));
         await ReceiveVoiceAsync(agency, phoneId, "wamid.v3", "96103555889", new FakeChannel(), new FakeSpeech("never used"));
@@ -829,7 +792,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await ReceiveAsync(agency, Payload(phoneId, "wamid.g1", "96103555777", null, "image"));
 
         // BaytReel's own hand-over doesn't silence the chat: a later message is searched again.
@@ -860,7 +822,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await AskAsync(agency, phoneId, "wamid.m1", "96103555886", "can I visit tomorrow?", Understood("visit"), "ok");
 
         // A normal question afterwards is answered.
@@ -878,7 +839,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.k1", "96103555884", "badde zour el she2a bokra", Understood("visit", "arabic"), "ok");
 
@@ -892,7 +852,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await AskAsync(agency, phoneId, "wamid.l1", "96103555885", "house for rent in Kfarmelki", Understood("search", area: "Kfarmelki"));
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.l2", "96103555885", "tayeb bisayda?", Understood("chat", "arabic"));
@@ -907,7 +866,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await InScopeAsync(agency.Id, async sp =>
         {
             var db = sp.GetRequiredService<CoreDbContext>();
@@ -947,7 +905,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (_, messages) = await AskAsync(agency, phoneId, "wamid.n1", "96103555707", "I want a house in saida", Wants("search", category: "House", area: "Saida"));
 
@@ -966,7 +923,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (_, messages) = await AskAsync(agency, phoneId, "wamid.n2", "96103555708", "house for rent in saida, 3 bedrooms, 1000",
             Wants("search", "rent", "House", "Saida", 1000, 3));
@@ -997,7 +953,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         var from = $"961035{Random.Shared.Next(10000, 99999)}";
 
         var (_, messages) = await AskAsync(agency, phoneId, $"wamid.g{from}", from, hello, Understood("greeting", language));
@@ -1013,7 +968,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (_, first) = await AskAsync(agency, phoneId, "wamid.g1", "96103555709", "hi", Understood("greeting"));
         Assert.StartsWith("Welcome!", first.Single(m => m.Side == MessageSide.Team).Text);
@@ -1028,7 +982,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.b1", "96103555710", "are you a real person or a bot?", Understood("identity"));
 
@@ -1044,7 +997,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         var (first, firstMessages) = await AskAsync(agency, phoneId, "wamid.ns0", "96103555711", "hi", Understood("greeting"));
         Assert.False(firstMessages.Single(m => m.Side == MessageSide.Lead).NewSession);
         await CloseAsync(agency, first.Id);
@@ -1087,7 +1039,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
     private async Task SetAssistantNameAsync(TestAgency agency, string? name)
     {
-        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "auto", autoReply = true, officeHours = Array.Empty<object>(), assistantName = name });
+        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { assistantName = name });
         response.EnsureSuccessStatusCode();
     }
 
@@ -1161,7 +1113,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await SeedZalkaAsync(agency, "MX1");
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.mx1", "96103555714", "apartment for sale in Zalka under 300k",
@@ -1181,7 +1132,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await SeedZalkaAsync(agency, "MX2");
 
         var (_, messages) = await AskAsync(agency, phoneId, "wamid.mx2", "96103555715", "2 bedroom apartment for sale in Zalka under 300k",
@@ -1209,7 +1159,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.bt1", "96103555716", Batroun, Wants("search", "rent", null, "Batroun", 800, 3, "arabic"));
 
@@ -1225,7 +1174,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
         await InScopeAsync(agency.Id, async sp =>
         {
             var db = sp.GetRequiredService<CoreDbContext>();
@@ -1255,7 +1203,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        await SetAutoReplyAsync(agency, true);
 
         // Something unclear: flagged for staff, and the lead is told nothing.
         var (other, otherMessages) = await AskAsync(agency, phoneId, "wamid.hn1", "96103555718", "I have a complaint about my last rental", Understood("other"), "ok");
@@ -1275,7 +1222,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
         await ConnectAsync(agency, phoneId);
-        (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "auto", autoReply = true, officeHours = Array.Empty<object>(), handoffEn = "Noted, Rami will call you." })).EnsureSuccessStatusCode();
+        (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { handoffEn = "Noted, Rami will call you." })).EnsureSuccessStatusCode();
 
         var (_, messages) = await AskAsync(agency, phoneId, "wamid.hn3", "96103555720", "can I visit it?", Understood("visit"), "ok");
 

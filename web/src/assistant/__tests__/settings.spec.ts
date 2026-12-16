@@ -7,13 +7,8 @@ import AssistantSettingsView from '../AssistantSettingsView.vue'
 const settings = {
   greeting: null,
   signoff: null,
-  replyLanguage: 'auto',
-  officeHours: [],
-  outOfHoursEn: null,
-  outOfHoursAr: null,
   handoffEn: null,
   handoffAr: null,
-  autoReply: false,
   areaRules: [],
   roundRobin: false,
 }
@@ -58,23 +53,18 @@ describe('Assistant settings', () => {
     expect(calls.some((c) => c.url.includes('/whatsapp'))).toBe(false)
   })
 
-  it('sends office hours only for the days switched on, and nothing when none is', async () => {
+  it('has no office hours and sends none', async () => {
     const calls = serve()
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
+    expect(wrapper.find('[data-test="hours-mon"]').exists()).toBe(false)
     await wrapper.find('[data-test="settings-form"]').trigger('submit')
     await flushPromises()
-    const first = calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/settings'))[0]
-    expect(JSON.parse(first!.body!).officeHours).toEqual([])
-    await wrapper.find('[data-test="hours-mon"]').setValue(true)
-    await wrapper.find('[data-test="settings-auto"]').setValue(true)
-    await wrapper.find('[data-test="settings-form"]').trigger('submit')
-    await flushPromises()
-    const second = calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/settings'))[1]
-    const body = JSON.parse(second!.body!)
-    expect(body.autoReply).toBe(true)
-    expect(body.officeHours).toHaveLength(7)
-    expect(body.officeHours[0]).toEqual({ day: 'mon', open: '09:00', close: '17:00' })
-    expect(body.officeHours[1]).toEqual({ day: 'tue', open: null, close: null })
+    const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/settings'))
+    const body = JSON.parse(put!.body!)
+    expect(body).not.toHaveProperty('officeHours')
+    expect(body).not.toHaveProperty('outOfHoursEn')
+    expect(body).not.toHaveProperty('autoReply')
+    expect(body).not.toHaveProperty('replyLanguage')
   })
 })

@@ -14,18 +14,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Assistant.Settings;
 
-/// <param name="ReplyLanguage">"auto", "ar" or "en".</param>
-/// <param name="OfficeHours">One entry per weekday (mon..sun); a day left out, or with no times, is closed. Empty means always open.</param>
 public sealed record SettingsResponse(
     string? Greeting,
     string? Signoff,
-    string ReplyLanguage,
-    IReadOnlyList<OfficeDay> OfficeHours,
-    string? OutOfHoursEn,
-    string? OutOfHoursAr,
     string? HandoffEn,
     string? HandoffAr,
-    bool AutoReply,
     IReadOnlyList<AreaRule> AreaRules,
     bool RoundRobin,
     string? AssistantName = null);
@@ -34,13 +27,8 @@ public sealed record SettingsResponse(
 public sealed record UpdateSettingsRequest(
     string? Greeting,
     string? Signoff,
-    string? ReplyLanguage,
-    IReadOnlyList<OfficeDay>? OfficeHours,
-    string? OutOfHoursEn,
-    string? OutOfHoursAr,
     string? HandoffEn,
     string? HandoffAr,
-    bool? AutoReply,
     IReadOnlyList<AreaRule>? AreaRules,
     bool? RoundRobin,
     string? AssistantName = null);
@@ -62,8 +50,8 @@ public static class SettingsEndpoints
         TypedResults.Ok(ToResponse(await SettingsStore.GetAsync(assistant, cancellationToken)));
 
     private static SettingsResponse ToResponse(AssistantSettings s) => new(
-        s.Greeting, s.Signoff, s.ReplyLanguage, SettingsStore.OfficeHours(s), s.OutOfHoursEn, s.OutOfHoursAr, s.HandoffEn, s.HandoffAr,
-        s.AutoReply, SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
+        s.Greeting, s.Signoff, s.HandoffEn, s.HandoffAr,
+        SettingsStore.AreaRules(s), s.RoundRobin, s.AssistantName);
 
     private static async Task<Results<Ok<SettingsResponse>, ValidationProblem>> Update(
         UpdateSettingsRequest request, AssistantDbContext assistant, CoreDbContext core, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
@@ -83,33 +71,8 @@ public static class SettingsEndpoints
         var greeting = Line("greeting", request.Greeting, AssistantSettingsConfiguration.LineMaxLength);
         var signoff = Line("signoff", request.Signoff, AssistantSettingsConfiguration.LineMaxLength);
         var name = Line("assistantName", request.AssistantName, AssistantSettingsConfiguration.NameMaxLength);
-        var outEn = Line("outOfHoursEn", request.OutOfHoursEn, AssistantSettingsConfiguration.MessageMaxLength);
-        var outAr = Line("outOfHoursAr", request.OutOfHoursAr, AssistantSettingsConfiguration.MessageMaxLength);
         var handEn = Line("handoffEn", request.HandoffEn, AssistantSettingsConfiguration.MessageMaxLength);
         var handAr = Line("handoffAr", request.HandoffAr, AssistantSettingsConfiguration.MessageMaxLength);
-
-        var language = request.ReplyLanguage ?? "auto";
-        if (language is not ("auto" or "ar" or "en"))
-        {
-            errors["replyLanguage"] = [ValidationCodes.Unsupported];
-        }
-
-        var hours = new List<OfficeDay>();
-        foreach (var day in request.OfficeHours ?? [])
-        {
-            var valid = SettingsStore.Days.Contains(day.Day)
-                && !hours.Any(h => h.Day == day.Day)
-                && (day.Open is null) == (day.Close is null)
-                && (day.Open is null
-                    || (TimeOnly.TryParseExact(day.Open, "HH:mm", out var open) && TimeOnly.TryParseExact(day.Close, "HH:mm", out var close) && open < close));
-            if (!valid)
-            {
-                errors["officeHours"] = [ValidationCodes.Unsupported];
-                break;
-            }
-
-            hours.Add(day);
-        }
 
         // Only people on this agency's team can be given leads.
         var team = await core.Memberships.AsNoTracking().Select(m => m.UserId).ToListAsync(cancellationToken);
@@ -138,17 +101,12 @@ public static class SettingsEndpoints
             assistant.Settings.Add(settings);
         }
 
-        var before = new { settings.AutoReply, settings.RoundRobin };
+        var before = new { settings.RoundRobin };
         settings.Greeting = greeting;
         settings.Signoff = signoff;
         settings.AssistantName = name;
-        settings.ReplyLanguage = language;
-        settings.OfficeHoursJson = JsonSerializer.Serialize(hours, JsonDefaults.Options);
-        settings.OutOfHoursEn = outEn;
-        settings.OutOfHoursAr = outAr;
         settings.HandoffEn = handEn;
         settings.HandoffAr = handAr;
-        settings.AutoReply = request.AutoReply ?? false;
         settings.AreaRulesJson = JsonSerializer.Serialize(areas, JsonDefaults.Options);
         settings.RoundRobin = request.RoundRobin ?? false;
         settings.UpdatedAt = time.GetUtcNow();
@@ -156,7 +114,7 @@ public static class SettingsEndpoints
         {
             await assistant.SaveChangesAsync(cancellationToken);
             audit.Record(core, "assistant.settings_updated", "assistant_settings", settings.AgencyId.ToString(),
-                before: before, after: new { settings.AutoReply, settings.RoundRobin });
+                before: before, after: new { settings.RoundRobin });
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

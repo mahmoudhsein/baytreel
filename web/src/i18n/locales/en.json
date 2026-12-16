@@ -1262,7 +1262,6 @@
         "handed_off_staff": "The Assistant is silent: your team replied on this chat and took it over.",
         "search_failed": "The Assistant stopped: the search failed. Try the search again.",
         "search_budget": "The Assistant stopped: this month's AI budget is used up.",
-        "auto_reply_off": "The Assistant is not answering: the automatic list is switched off in Assistant settings.",
         "window_closed": "The Assistant can't write first: more than 24 hours since the lead last wrote."
       },
       "optedOut": "Asked to stop messages",
@@ -1334,44 +1333,21 @@
       "stale": "Overdue"
     },
     "settings": {
-      "title": "Assistant settings",
+      "title": "Settings",
       "save": "Save",
       "saved": "Saved.",
       "replies": {
         "title": "Replies",
-        "auto": "Send the matching list automatically on WhatsApp",
-        "autoHint": "Visit requests, questions about a person, and anything unclear go to your team with a short notice.",
-        "language": "Language of replies",
-        "langAuto": "Same language as the lead",
-        "langAr": "Always Arabic",
-        "langEn": "Always English",
         "greeting": "Greeting (optional)",
         "signoff": "Sign-off (optional)",
-        "assistantName": "Assistant name",
+        "assistantName": "Name",
         "assistantNameHint": "What the Assistant calls itself when a lead asks. Leave empty to use \"Nour\"."
-      },
-      "hours": {
-        "title": "Office hours",
-        "hint": "Outside these hours the lead is told the office is closed. Leave every day off to always count as open.",
-        "open": "Opens",
-        "close": "Closes",
-        "days": {
-          "mon": "Monday",
-          "tue": "Tuesday",
-          "wed": "Wednesday",
-          "thu": "Thursday",
-          "fri": "Friday",
-          "sat": "Saturday",
-          "sun": "Sunday"
-        }
       },
       "messages": {
         "title": "Notices to leads",
         "hint": "Leave empty to use BaytReel's standard wording.",
         "handoffEn": "Reply when a lead asks for a visit or a person (English, optional)",
-        "handoffAr": "Reply when a lead asks for a visit or a person (Arabic, optional)",
-        "closedEn": "Office closed (English)",
-        "closedAr": "Office closed (Arabic)"
+        "handoffAr": "Reply when a lead asks for a visit or a person (Arabic, optional)"
       },
       "routing": {
         "title": "Who follows up",

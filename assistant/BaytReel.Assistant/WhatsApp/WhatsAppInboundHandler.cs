@@ -208,7 +208,6 @@ public sealed class WhatsAppInboundHandler(
         var newSession = false;
         var lead = await assistant.Leads.Where(l => l.Phone == phone && l.Channel == LeadChannel.Whatsapp)
             .OrderByDescending(l => l.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
         if (lead is null || lead.Status == LeadStatus.Closed)
         {
             // A closed lead is finished (the deal is done or lost): the same number writing again is a new request, so it
@@ -282,7 +281,7 @@ public sealed class WhatsAppInboundHandler(
         {
             // Not a hand-over: ask for text, once per voice note, and leave the lead for staff to see.
             lead.Status = LeadStatus.Waiting;
-            if (settings.AutoReply && AutoReplies.MayAnswer(lead))
+            if (AutoReplies.MayAnswer(lead))
             {
                 reply = autoReplies.AddList(lead, AutoReplies.VoiceFailed);
             }
@@ -295,12 +294,8 @@ public sealed class WhatsAppInboundHandler(
         {
             lead.SearchState = LeadSearchState.Searching;
             lead.SearchError = null;
-            lead.AutoReplyPending = settings.AutoReply;
+            lead.AutoReplyPending = true;
             search = true;
-            if (!settings.AutoReply)
-            {
-                lead.Status = LeadStatus.Waiting;
-            }
         }
 
         try

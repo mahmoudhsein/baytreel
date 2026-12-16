@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using BaytReel.Assistant.Data;
-using BaytReel.Assistant.Settings;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Channels;
 using BaytReel.Core.Common;
@@ -37,7 +36,6 @@ public sealed record WhatsAppStatus(
     string? VerifyToken,
     DateTimeOffset? WebhookVerifiedAt,
     DateTimeOffset? LastInboundAt,
-    bool AutoReply,
     DateTimeOffset? LastWebhookAt = null,
     string? LastWebhookResult = null);
 
@@ -87,12 +85,11 @@ public static class WhatsAppEndpoints
     private static async Task<WhatsAppStatus> StatusAsync(HttpContext http, AssistantDbContext assistant, WhatsAppOptions options, CancellationToken cancellationToken)
     {
         var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        var autoReply = (await SettingsStore.GetAsync(assistant, cancellationToken)).AutoReply;
         return account is null
-            ? new WhatsAppStatus(false, null, null, null, null, null, null, autoReply)
+            ? new WhatsAppStatus(false, null, null, null, null, null, null)
             : new WhatsAppStatus(
                 true, account.PhoneNumberId, account.BusinessAccountId, WebhookUrl(http, options, account.WebhookKey), account.VerifyToken,
-                account.WebhookVerifiedAt, account.LastInboundAt, autoReply, account.LastWebhookAt, account.LastWebhookResult);
+                account.WebhookVerifiedAt, account.LastInboundAt, account.LastWebhookAt, account.LastWebhookResult);
     }
 
     private static async Task<Results<Ok<WhatsAppStatus>, ProblemHttpResult>> Status(

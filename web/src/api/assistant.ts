@@ -96,7 +96,7 @@ export interface Lead {
   optedOut?: boolean
   /** The earlier lead of the same number, closed before this one began; null for a first lead. */
   previousLeadId?: string | null
-  /** Why the Assistant is not answering on its own (opted_out, send_failed, handed_off_visit, search_failed, auto_reply_off...); null while it is. */
+  /** Why the Assistant is not answering on its own (opted_out, send_failed, handed_off_visit, search_failed...); null while it is. */
   stoppedReason?: string | null
   /** The WhatsApp alert to the agent: when, how it went (sent, no_agent, agent_opted_out, not_connected, failed) and who. */
   agentAlertAt?: string | null
@@ -162,12 +162,6 @@ export const markDraftCopied = (id: string) => postEmpty(`/api/assistant/leads/$
 export const sendWhatsApp = (id: string, text: string) =>
   postJson<Lead>(`/api/assistant/leads/${id}/send`, { text })
 
-export interface OfficeDay {
-  day: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
-  open: string | null
-  close: string | null
-}
-
 export interface AreaRule {
   area: string
   userId: string
@@ -176,13 +170,8 @@ export interface AreaRule {
 export interface AssistantSettings {
   greeting: string | null
   signoff: string | null
-  replyLanguage: 'auto' | 'ar' | 'en'
-  officeHours: OfficeDay[]
-  outOfHoursEn: string | null
-  outOfHoursAr: string | null
   handoffEn: string | null
   handoffAr: string | null
-  autoReply: boolean
   areaRules: AreaRule[]
   roundRobin: boolean
   /** What the Assistant calls itself when a lead asks its name; empty means the default (Nour). */
@@ -201,7 +190,6 @@ export interface WhatsAppStatus {
   verifyToken: string | null
   webhookVerifiedAt: string | null
   lastInboundAt: string | null
-  autoReply: boolean
   /** When Meta last called the webhook, and how it ended (accepted, bad_signature). */
   lastWebhookAt: string | null
   lastWebhookResult: string | null

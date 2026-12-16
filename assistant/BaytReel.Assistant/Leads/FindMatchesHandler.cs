@@ -124,7 +124,7 @@ public sealed class FindMatchesHandler(
                 LeadMessage? closing = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                     closing = autoReplies.AddClosing(lead, arabic);
                 }
 
@@ -148,7 +148,7 @@ public sealed class FindMatchesHandler(
 
             if (intent == "optout")
             {
-                var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                 var confirmation = lead.AutoReplyPending ? autoReplies.OptOut(lead, arabic) : null;
                 if (confirmation is null)
                 {
@@ -171,7 +171,7 @@ public sealed class FindMatchesHandler(
                 && !await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team && m.CreatedAt > message.CreatedAt, cancellationToken))
             {
                 // A new start with a lead we know: the first thing they get says so, before the usual questions or list.
-                var arabicStart = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var arabicStart = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                 var welcome = autoReplies.AddList(lead, arabicStart ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn);
                 await assistant.SaveChangesAsync(cancellationToken);
                 await autoReplies.EnqueueSendAsync(welcome, cancellationToken);
@@ -180,7 +180,7 @@ public sealed class FindMatchesHandler(
             if (unsureArea is not null && intent == "search")
             {
                 // The word could be two different places: ask which one rather than search the wrong one.
-                var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                 var first = wants.Area;
                 lead.SearchState = LeadSearchState.None;
                 lead.SearchError = null;
@@ -208,7 +208,7 @@ public sealed class FindMatchesHandler(
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                     var ask = (missing, arabic) switch
                     {
                         ("budget", true) => "أكيد! شو ميزانيتك تقريبًا؟",
@@ -238,7 +238,7 @@ public sealed class FindMatchesHandler(
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                     // A new session with a lead we have talked to before says so, instead of the plain welcome.
                     var welcome = message.NewSession
                         ? (arabic ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn)
@@ -274,7 +274,7 @@ public sealed class FindMatchesHandler(
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                     var assistantName = string.IsNullOrWhiteSpace(settings.AssistantName) ? AssistantSettings.DefaultAssistantName : settings.AssistantName.Trim();
                     var agencyName = await core.Agencies.Select(a => a.Name).FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
                     var reply = intent == "name"
@@ -313,7 +313,7 @@ public sealed class FindMatchesHandler(
                     lead.SearchError = null;
                     if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                     {
-                        var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                        var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                         detailMessages = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, arabic), details.PhotoUrls, details.Match.Ref);
                     }
 
@@ -366,7 +366,7 @@ public sealed class FindMatchesHandler(
             {
                 // Nothing fits, even loosened. Fixed wording, never the model: ask for what the lead hasn't said yet (without
                 // repeating what they did say); only when there is nothing left to ask, say the team will check.
-                var arabicReply = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text)));
+                var arabicReply = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
                 var missingFields = NoResultReplies.Missing(wants);
                 var text = missingFields.Count > 0
                     ? NoResultReplies.Ask(missingFields, arabicReply, lead.Number)
@@ -415,7 +415,7 @@ public sealed class FindMatchesHandler(
                 var listed = succeeded && intent == "search" && lead.DraftText is not null;
                 if (listed && found.Count > 0)
                 {
-                    var arabic = settings.ReplyLanguage is "ar" || (settings.ReplyLanguage is not "en" && AutoReplies.IsArabic(message.Text));
+                    var arabic = AutoReplies.IsArabic(message.Text);
                     outbound = autoReplies.AddList(lead, lead.DraftText!);
                     cards = autoReplies.AddCards(lead, found, arabic);
                 }
@@ -469,11 +469,6 @@ public sealed class FindMatchesHandler(
                 data.Add(new AiData("search_note", note));
             }
 
-            if (settings.ReplyLanguage is "ar" or "en")
-            {
-                data.Add(new AiData("preferred_language", settings.ReplyLanguage == "ar" ? "Arabic" : "English"));
-            }
-
             var result = await ai.RunAsync(
                 ReplyTask.Create(),
                 new AiRequest
@@ -491,7 +486,7 @@ public sealed class FindMatchesHandler(
                 text = StripQuestions(text);
                 if (text.Length == 0)
                 {
-                    text = AutoReplies.IsArabic(request) || settings.ReplyLanguage == "ar" ? "تكرم، هيدي الخيارات المناسبة:" : "Here's what I found for you:";
+                    text = AutoReplies.IsArabic(request) ? "تكرم، هيدي الخيارات المناسبة:" : "Here's what I found for you:";
                 }
             }
 
