@@ -27,6 +27,8 @@ const fieldsByTab: Record<Tab, string[]> = {
   recipients: ['agents'],
 }
 const DEFAULT_OUTDATED_MONTHS = 6
+/** Shown (and offered by the picker) while no brand colour is set. */
+const DEFAULT_COLOUR = '#0c4a6e'
 /** Country codes offered next to the WhatsApp number; Lebanon first. */
 const COUNTRY_CODES = ['+961', '+971', '+966', '+974', '+965', '+962', '+20', '+90', '+357', '+44', '+1']
 const DEFAULT_CODE = COUNTRY_CODES[0]!
@@ -173,11 +175,11 @@ async function save() {
 
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <form v-else class="stack" novalidate data-test="profile-form" @submit.prevent="save">
-      <fieldset class="stack form-width" :disabled="readOnly">
+      <fieldset class="stack" :disabled="readOnly">
         <template v-if="active === 'profile'">
           <section class="group stack" data-test="group-identity">
             <h3>{{ t('settings.profile.identity') }}</h3>
-            <div class="form-grid">
+            <div class="identity-grid">
               <div class="field">
                 <label for="name-en">{{ t('settings.profile.nameEn') }}</label>
                 <input
@@ -207,31 +209,31 @@ async function save() {
                   {{ t(fieldErrors.displayNameAr) }}
                 </p>
               </div>
-            </div>
-            <div class="field">
-              <label for="color">{{ t('settings.profile.color') }}</label>
-              <div class="row">
-                <input
-                  :value="colorValid ? form.primaryColor : '#0c4a6e'"
-                  type="color"
-                  class="swatch"
-                  :aria-label="t('settings.profile.colorPicker')"
-                  @input="form.primaryColor = ($event.target as HTMLInputElement).value"
-                />
-                <input
-                  id="color"
-                  v-model="form.primaryColor"
-                  class="input hex"
-                  dir="ltr"
-                  maxlength="7"
-                  placeholder="#1d3b2f"
-                  :aria-invalid="!!fieldErrors.primaryColor"
-                  data-test="color"
-                />
+              <div class="field colour-field">
+                <label for="color">{{ t('settings.profile.color') }}</label>
+                <div class="row">
+                  <input
+                    :value="colorValid ? form.primaryColor : DEFAULT_COLOUR"
+                    type="color"
+                    class="swatch"
+                    :aria-label="t('settings.profile.colorPicker')"
+                    @input="form.primaryColor = ($event.target as HTMLInputElement).value"
+                  />
+                  <input
+                    id="color"
+                    :value="form.primaryColor || DEFAULT_COLOUR"
+                    class="input hex"
+                    dir="ltr"
+                    maxlength="7"
+                    :aria-invalid="!!fieldErrors.primaryColor"
+                    data-test="color"
+                    @input="form.primaryColor = ($event.target as HTMLInputElement).value"
+                  />
+                </div>
+                <p v-if="fieldErrors.primaryColor" class="error-text">
+                  {{ t(fieldErrors.primaryColor) }}
+                </p>
               </div>
-              <p v-if="fieldErrors.primaryColor" class="error-text">
-                {{ t(fieldErrors.primaryColor) }}
-              </p>
             </div>
           </section>
 
@@ -356,7 +358,7 @@ async function save() {
       <p v-if="saved" class="banner banner-ok" role="status" data-test="saved">
         <AppIcon name="check" />{{ t('settings.profile.saved') }}
       </p>
-      <div v-if="!readOnly" class="action-bar form-width" data-test="action-bar">
+      <div v-if="!readOnly" class="action-bar" data-test="action-bar">
         <span class="muted small" :class="{ pending: dirty }" data-test="unsaved">
           {{ dirty ? t('settings.profile.unsaved') : '' }}
         </span>
@@ -381,8 +383,17 @@ bdi.code {
   font-family: ui-monospace, monospace;
 }
 
-.form-width {
-  max-inline-size: 760px;
+.identity-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: start;
+}
+
+@media (max-width: 700px) {
+  .identity-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .group {
@@ -408,11 +419,14 @@ bdi.code {
 }
 
 .hex {
-  max-inline-size: 10rem;
+  inline-size: 7.5rem;
+  color: var(--ink);
 }
 
 fieldset {
   margin: 0;
+  padding: 0;
+  border: 0;
   min-inline-size: 0;
 }
 
@@ -442,6 +456,7 @@ fieldset {
 .action-bar {
   position: sticky;
   inset-block-end: 0;
+  z-index: 4;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -450,6 +465,14 @@ fieldset {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--card);
+  box-shadow: 0 -6px 16px #0f1b2d14;
+}
+
+/* Below the desktop layout the app's bottom tabs are fixed to the screen edge: sit above them. */
+@media (max-width: 819px) {
+  .action-bar {
+    inset-block-end: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .action-bar .muted {
