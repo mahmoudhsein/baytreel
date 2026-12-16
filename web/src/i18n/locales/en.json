@@ -398,8 +398,8 @@
     "profile": {
       "title": "Agency profile",
       "tabs": {
-        "details": "Details",
-        "agents": "Agents"
+        "profile": "Agency profile",
+        "recipients": "Lead recipients"
       },
       "hasErrors": "This tab has errors",
       "nameEn": "Name in English",
@@ -409,11 +409,21 @@
       "whatsApp": "WhatsApp number",
       "website": "Website",
       "address": "Office address",
-      "outdatedCheck": "Confirm listings older than",
       "months": "months",
-      "outdatedHint": "BaytReel Fix asks you to confirm a listing is still available once it has been listed this long. Nothing is removed.",
       "saved": "Profile saved.",
-      "save": "Save",
+      "save": "Save changes",
+      "identity": "Agency identity",
+      "contact": "Contact details",
+      "freshness": "Flag older listings for availability review",
+      "freshnessHint": "Ask office staff to verify whether these properties are still available. Nothing is removed or confirmed automatically.",
+      "flagAfter": "Flag after",
+      "countryCode": "Country code",
+      "whatsAppHint": "The public number clients reach you on. The connection that sends replies and alerts is set up in",
+      "whatsAppConnection": "Assistant settings",
+      "addressExample": "Building, street, area (e.g. Achrafieh, Beirut)",
+      "recipientsHint": "Agents receive the leads whose reference starts with their code, on their own WhatsApp number.",
+      "unsaved": "Unsaved changes",
+      "cancel": "Cancel",
       "agents": {
         "title": "Agent alerts on WhatsApp",
         "code": "Agent code",

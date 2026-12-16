@@ -12,10 +12,10 @@ const auth = useAuthStore()
 const agencyStore = useAgencyStore()
 
 // Voice and templates join with Studio (architecture §4.3a); price rules with Fix.
-const tabs = ['details', 'agents'] as const
+const tabs = ['profile', 'recipients'] as const
 type Tab = (typeof tabs)[number]
 const fieldsByTab: Record<Tab, string[]> = {
-  details: [
+  profile: [
     'displayNameEn',
     'displayNameAr',
     'primaryColor',
@@ -24,11 +24,28 @@ const fieldsByTab: Record<Tab, string[]> = {
     'addressLine',
     'outdatedAfterMonths',
   ],
-  agents: ['agents'],
+  recipients: ['agents'],
 }
 const DEFAULT_OUTDATED_MONTHS = 6
+/** Country codes offered next to the WhatsApp number; Lebanon first. */
+const COUNTRY_CODES = ['+961', '+971', '+966', '+974', '+965', '+962', '+20', '+90', '+357', '+44', '+1']
+const DEFAULT_CODE = COUNTRY_CODES[0]!
 
-const active = ref<Tab>('details')
+/** Splits a stored E.164 number into the country code the page offers and the rest. */
+function splitPhone(e164: string | null | undefined) {
+  const number = (e164 ?? '').trim()
+  const code = [...COUNTRY_CODES].sort((a, b) => b.length - a.length).find((c) => number.startsWith(c))
+  return code ? { code, local: number.slice(code.length) } : { code: DEFAULT_CODE, local: number }
+}
+
+/** What is sent: a number typed with its own + stays as typed, otherwise the chosen code and the number without its leading 0. */
+function joinPhone(code: string, local: string) {
+  const text = local.trim()
+  if (!text) return null
+  return text.startsWith('+') ? text : `${code}${text.replace(/^0+/, '')}`
+}
+
+const active = ref<Tab>('profile')
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
@@ -39,7 +56,8 @@ const form = reactive({
   displayNameEn: '',
   displayNameAr: '',
   primaryColor: '',
-  whatsAppNumber: '',
+  whatsAppCode: DEFAULT_CODE,
+  whatsAppLocal: '',
   website: '',
   addressLine: '',
   outdatedCheck: true,
@@ -55,16 +73,32 @@ function fill(profile: AgencyProfile) {
   form.displayNameEn = profile.displayNameEn ?? ''
   form.displayNameAr = profile.displayNameAr ?? ''
   form.primaryColor = profile.primaryColor ?? ''
-  form.whatsAppNumber = profile.whatsAppNumber ?? ''
+  const wa = splitPhone(profile.whatsAppNumber)
+  form.whatsAppCode = wa.code
+  form.whatsAppLocal = wa.local
   form.website = profile.website ?? ''
   form.addressLine = profile.addressLine ?? ''
   const months = profile.outdatedAfterMonths ?? DEFAULT_OUTDATED_MONTHS
   form.outdatedCheck = months > 0
   form.outdatedMonths = months > 0 ? months : DEFAULT_OUTDATED_MONTHS
   agents.value = (profile.agents ?? []).map((a) => ({ code: a.code, name: a.name ?? '', phone: a.phone, optedOut: !!a.optedOut }))
+  loaded.value = profile
+  baseline.value = snapshot()
 }
 
 const orNull = (value: string) => value.trim() || null
+
+/** What the page held when it was last loaded or saved, to tell unsaved changes and to cancel them. */
+const loaded = ref<AgencyProfile | null>(null)
+const baseline = ref('')
+const snapshot = () => JSON.stringify([form, agents.value])
+const dirty = computed(() => !loading.value && snapshot() !== baseline.value)
+function cancel() {
+  if (loaded.value) fill(loaded.value)
+  fieldErrors.value = {}
+  errorKey.value = null
+  saved.value = false
+}
 
 onMounted(async () => {
   try {
@@ -87,7 +121,7 @@ async function save() {
         displayNameEn: orNull(form.displayNameEn),
         displayNameAr: orNull(form.displayNameAr),
         primaryColor: orNull(form.primaryColor),
-        whatsAppNumber: orNull(form.whatsAppNumber),
+        whatsAppNumber: joinPhone(form.whatsAppCode, form.whatsAppLocal),
         website: orNull(form.website),
         addressLine: orNull(form.addressLine),
         outdatedAfterMonths: form.outdatedCheck ? Number(form.outdatedMonths) : 0,
@@ -139,138 +173,169 @@ async function save() {
 
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <form v-else class="stack" novalidate data-test="profile-form" @submit.prevent="save">
-      <fieldset class="card stack" :disabled="readOnly">
-        <template v-if="active === 'details'">
-          <div class="form-grid details-row">
-            <div class="field">
-              <label for="name-en">{{ t('settings.profile.nameEn') }}</label>
-              <input
-                id="name-en"
-                v-model="form.displayNameEn"
-                class="input"
-                dir="ltr"
-                maxlength="120"
-                :aria-invalid="!!fieldErrors.displayNameEn"
-              />
-              <p v-if="fieldErrors.displayNameEn" class="error-text">
-                {{ t(fieldErrors.displayNameEn) }}
-              </p>
+      <fieldset class="stack form-width" :disabled="readOnly">
+        <template v-if="active === 'profile'">
+          <section class="group stack" data-test="group-identity">
+            <h3>{{ t('settings.profile.identity') }}</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="name-en">{{ t('settings.profile.nameEn') }}</label>
+                <input
+                  id="name-en"
+                  v-model="form.displayNameEn"
+                  class="input"
+                  dir="ltr"
+                  maxlength="120"
+                  :aria-invalid="!!fieldErrors.displayNameEn"
+                />
+                <p v-if="fieldErrors.displayNameEn" class="error-text">
+                  {{ t(fieldErrors.displayNameEn) }}
+                </p>
+              </div>
+              <div class="field">
+                <label for="name-ar">{{ t('settings.profile.nameAr') }}</label>
+                <input
+                  id="name-ar"
+                  v-model="form.displayNameAr"
+                  class="input"
+                  dir="rtl"
+                  lang="ar"
+                  maxlength="120"
+                  :aria-invalid="!!fieldErrors.displayNameAr"
+                />
+                <p v-if="fieldErrors.displayNameAr" class="error-text">
+                  {{ t(fieldErrors.displayNameAr) }}
+                </p>
+              </div>
             </div>
             <div class="field">
-              <label for="name-ar">{{ t('settings.profile.nameAr') }}</label>
-              <input
-                id="name-ar"
-                v-model="form.displayNameAr"
-                class="input"
-                dir="rtl"
-                lang="ar"
-                maxlength="120"
-                :aria-invalid="!!fieldErrors.displayNameAr"
-              />
-              <p v-if="fieldErrors.displayNameAr" class="error-text">
-                {{ t(fieldErrors.displayNameAr) }}
-              </p>
-            </div>
-            <div class="field color-field">
               <label for="color">{{ t('settings.profile.color') }}</label>
-              <input
-                id="color"
-                :value="colorValid ? form.primaryColor : '#0c4a6e'"
-                type="color"
-                class="swatch"
-                :aria-label="t('settings.profile.colorPicker')"
-                :aria-invalid="!!fieldErrors.primaryColor"
-                data-test="color"
-                @input="form.primaryColor = ($event.target as HTMLInputElement).value"
-              />
+              <div class="row">
+                <input
+                  :value="colorValid ? form.primaryColor : '#0c4a6e'"
+                  type="color"
+                  class="swatch"
+                  :aria-label="t('settings.profile.colorPicker')"
+                  @input="form.primaryColor = ($event.target as HTMLInputElement).value"
+                />
+                <input
+                  id="color"
+                  v-model="form.primaryColor"
+                  class="input hex"
+                  dir="ltr"
+                  maxlength="7"
+                  placeholder="#1d3b2f"
+                  :aria-invalid="!!fieldErrors.primaryColor"
+                  data-test="color"
+                />
+              </div>
               <p v-if="fieldErrors.primaryColor" class="error-text">
                 {{ t(fieldErrors.primaryColor) }}
               </p>
             </div>
-          </div>
-          <div class="form-grid">
+          </section>
+
+          <section class="group stack" data-test="group-contact">
+            <h3>{{ t('settings.profile.contact') }}</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="whatsapp">{{ t('settings.profile.whatsApp') }}</label>
+                <div class="row phone-row" dir="ltr">
+                  <select
+                    v-model="form.whatsAppCode"
+                    class="input code-select"
+                    :aria-label="t('settings.profile.countryCode')"
+                    data-test="whatsapp-code"
+                  >
+                    <option v-for="c in COUNTRY_CODES" :key="c" :value="c">{{ c }}</option>
+                  </select>
+                  <input
+                    id="whatsapp"
+                    v-model="form.whatsAppLocal"
+                    class="input"
+                    type="tel"
+                    placeholder="71 123 456"
+                    :aria-invalid="!!fieldErrors.whatsAppNumber"
+                    data-test="whatsapp"
+                  />
+                </div>
+                <p class="hint">
+                  {{ t('settings.profile.whatsAppHint') }}
+                  <RouterLink :to="{ name: 'assistant-settings' }">{{ t('settings.profile.whatsAppConnection') }}</RouterLink>
+                </p>
+                <p v-if="fieldErrors.whatsAppNumber" class="error-text" data-test="whatsapp-error">
+                  {{ t(fieldErrors.whatsAppNumber) }}
+                </p>
+              </div>
+              <div class="field">
+                <label for="website">{{ t('settings.profile.website') }}</label>
+                <input
+                  id="website"
+                  v-model="form.website"
+                  class="input"
+                  type="url"
+                  dir="ltr"
+                  placeholder="https://www.example.com"
+                  :aria-invalid="!!fieldErrors.website"
+                />
+                <p v-if="fieldErrors.website" class="error-text">{{ t(fieldErrors.website) }}</p>
+              </div>
+            </div>
             <div class="field">
-              <label for="whatsapp">{{ t('settings.profile.whatsApp') }}</label>
+              <label for="address">{{ t('settings.profile.address') }}</label>
               <input
-                id="whatsapp"
-                v-model="form.whatsAppNumber"
+                id="address"
+                v-model="form.addressLine"
                 class="input"
-                type="tel"
-                dir="ltr"
-                :aria-invalid="!!fieldErrors.whatsAppNumber"
-                data-test="whatsapp"
+                dir="auto"
+                maxlength="200"
+                :placeholder="t('settings.profile.addressExample')"
+                :aria-invalid="!!fieldErrors.addressLine"
               />
-              <p v-if="fieldErrors.whatsAppNumber" class="error-text" data-test="whatsapp-error">
-                {{ t(fieldErrors.whatsAppNumber) }}
+              <p v-if="fieldErrors.addressLine" class="error-text">
+                {{ t(fieldErrors.addressLine) }}
               </p>
             </div>
-            <div class="field">
-              <label for="website">{{ t('settings.profile.website') }}</label>
+          </section>
+
+          <section class="group stack" data-test="group-freshness">
+            <div class="row between">
+              <div>
+                <h3>{{ t('settings.profile.freshness') }}</h3>
+                <p class="hint">{{ t('settings.profile.freshnessHint') }}</p>
+              </div>
               <input
-                id="website"
-                v-model="form.website"
-                class="input"
-                type="url"
-                dir="ltr"
-                placeholder="https://"
-                :aria-invalid="!!fieldErrors.website"
+                v-model="form.outdatedCheck"
+                type="checkbox"
+                class="switch"
+                role="switch"
+                :aria-label="t('settings.profile.freshness')"
+                data-test="outdated-check"
               />
-              <p v-if="fieldErrors.website" class="error-text">{{ t(fieldErrors.website) }}</p>
             </div>
-          </div>
-          <div class="field">
-            <label for="address">{{ t('settings.profile.address') }}</label>
-            <input
-              id="address"
-              v-model="form.addressLine"
-              class="input"
-              dir="auto"
-              maxlength="200"
-              :aria-invalid="!!fieldErrors.addressLine"
-            />
-            <p v-if="fieldErrors.addressLine" class="error-text">
-              {{ t(fieldErrors.addressLine) }}
-            </p>
-          </div>
-          <div class="field">
-            <div class="row outdated-line">
-              <label class="check">
-                <input v-model="form.outdatedCheck" type="checkbox" data-test="outdated-check" />
-                {{ t('settings.profile.outdatedCheck') }}
-              </label>
-              <template v-if="form.outdatedCheck">
-                <input
-                  id="outdated-months"
-                  v-model.number="form.outdatedMonths"
-                  class="input months num"
-                  type="number"
-                  min="1"
-                  max="60"
-                  inputmode="numeric"
-                  :aria-label="t('settings.profile.months')"
-                  :aria-invalid="!!fieldErrors.outdatedAfterMonths"
-                  data-test="outdated-months"
-                />
-                <span>{{ t('settings.profile.months') }}</span>
-              </template>
-              <span
-                class="info"
-                role="img"
-                tabindex="0"
-                :title="t('settings.profile.outdatedHint')"
-                :aria-label="t('settings.profile.outdatedHint')"
-                data-test="outdated-info"
-              >
-                <AppIcon name="info" small />
-              </span>
+            <div v-if="form.outdatedCheck" class="row">
+              <label for="outdated-months">{{ t('settings.profile.flagAfter') }}</label>
+              <input
+                id="outdated-months"
+                v-model.number="form.outdatedMonths"
+                class="input months num"
+                type="number"
+                min="1"
+                max="60"
+                inputmode="numeric"
+                :aria-invalid="!!fieldErrors.outdatedAfterMonths"
+                data-test="outdated-months"
+              />
+              <span>{{ t('settings.profile.months') }}</span>
             </div>
             <p v-if="fieldErrors.outdatedAfterMonths" class="error-text" data-test="outdated-error">
               {{ t(fieldErrors.outdatedAfterMonths) }}
             </p>
-          </div>
+          </section>
         </template>
 
         <template v-else>
+          <p class="hint">{{ t('settings.profile.recipientsHint') }}</p>
           <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
             <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" :placeholder="t('settings.profile.agents.code')" />
             <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.name')" />
@@ -291,8 +356,14 @@ async function save() {
       <p v-if="saved" class="banner banner-ok" role="status" data-test="saved">
         <AppIcon name="check" />{{ t('settings.profile.saved') }}
       </p>
-      <div v-if="!readOnly" class="row save">
-        <button class="btn btn-primary" type="submit" :disabled="saving" data-test="save">
+      <div v-if="!readOnly" class="action-bar form-width" data-test="action-bar">
+        <span class="muted small" :class="{ pending: dirty }" data-test="unsaved">
+          {{ dirty ? t('settings.profile.unsaved') : '' }}
+        </span>
+        <button type="button" class="btn btn-ghost" :disabled="!dirty || saving" data-test="cancel" @click="cancel">
+          {{ t('settings.profile.cancel') }}
+        </button>
+        <button class="btn btn-primary" type="submit" :disabled="!dirty || saving" data-test="save">
           {{ t('settings.profile.save') }}
         </button>
       </div>
@@ -308,6 +379,36 @@ async function save() {
 
 bdi.code {
   font-family: ui-monospace, monospace;
+}
+
+.form-width {
+  max-inline-size: 760px;
+}
+
+.group {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.group h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.between {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.phone-row .code-select {
+  flex: none;
+  inline-size: 6.5rem;
+}
+
+.hex {
+  max-inline-size: 10rem;
 }
 
 fieldset {
@@ -338,25 +439,26 @@ fieldset {
   background: var(--card);
 }
 
-.details-row {
-  grid-template-columns: 1fr 1fr auto;
-}
-
-@media (max-width: 600px) {
-  .details-row {
-    grid-template-columns: 1fr;
-  }
-}
-
-.outdated-line {
-  flex-wrap: wrap;
+.action-bar {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  gap: 8px;
   align-items: center;
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
 }
 
-.info {
-  display: inline-grid;
-  color: var(--muted, inherit);
-  cursor: help;
+.action-bar .muted {
+  margin-inline-end: auto;
+}
+
+.action-bar .pending {
+  color: var(--amber, inherit);
+  font-weight: 600;
 }
 
 .check {
