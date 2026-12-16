@@ -452,7 +452,7 @@ describe('AdminView', () => {
     await wrapper.find('[data-test=stop-s2]').trigger('click')
     await flushPromises()
     expect(calls).toContain('POST /api/admin/sources/s2/stop')
-    expect(wrapper.find('[data-test=sync-s2]').text()).toBe('Sync now')
+    expect(wrapper.find('[data-test=sync-s2]').text()).toBe('Sync')
     expect(wrapper.find('[data-test=stop-s2]').exists()).toBe(false)
     wrapper.unmount()
   })

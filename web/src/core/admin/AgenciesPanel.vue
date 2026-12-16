@@ -271,7 +271,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                   :data-test="`support-${agency.id}`"
                   @click="openSupport(agency)"
                 >
-                  <AppIcon name="eye" small />{{ t('admin.impersonation.start') }}
+                  <AppIcon name="eye" small />{{ t('admin.impersonation.open') }}
                 </button>
                 <button
                   type="button"

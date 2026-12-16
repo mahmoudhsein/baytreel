@@ -140,6 +140,28 @@ describe('AgencyProfileView', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).whatsAppNumber).toBe('+97150 123 4567')
   })
 
+  it('confirms a save with a snackbar that goes after a few seconds, on any tab', async () => {
+    vi.useFakeTimers()
+    try {
+      signIn(me('staff'))
+      fetchMock.mockResolvedValueOnce(json(200, profile))
+      const wrapper = await mountView()
+      await wrapper.find('#name-en').setValue('Changed')
+      fetchMock.mockResolvedValueOnce(json(200, { ...profile, displayNameEn: 'Changed' }))
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      await wrapper.find('[data-test=tab-recipients]').trigger('click')
+      expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
+      expect(wrapper.find('[data-test=profile-form] [data-test=saved]').exists()).toBe(false)
+
+      vi.advanceTimersByTime(3000)
+      await flushPromises()
+      expect(wrapper.find('[data-test=saved]').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows the colour in use as real text, even before one is chosen', async () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, primaryColor: null }))

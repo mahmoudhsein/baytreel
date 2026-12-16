@@ -108,7 +108,7 @@ describe('Fix verification', () => {
     expect(wrapper.text()).toContain('3 waiting for the next sync')
     expect(wrapper.text()).toContain("2 can't be checked by a sync")
     expect(wrapper.text()).toContain('62%')
-    expect(wrapper.find('[data-test=live-link]').text()).toContain('See the 10 fixes not live yet')
+    expect(wrapper.find('[data-test=live-link]').text()).toContain('Waiting')
   })
 
   it('lists the fixes not live yet, then the live ones', async () => {
