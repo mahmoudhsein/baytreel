@@ -24,7 +24,7 @@ const fieldsByTab: Record<Tab, string[]> = {
     'addressLine',
     'outdatedAfterMonths',
   ],
-  agents: ['agents', 'alertPhone'],
+  agents: ['agents'],
 }
 const DEFAULT_OUTDATED_MONTHS = 6
 
@@ -44,8 +44,6 @@ const form = reactive({
   addressLine: '',
   outdatedCheck: true,
   outdatedMonths: DEFAULT_OUTDATED_MONTHS,
-  alertPhone: '',
-  alertPhoneOptedOut: false,
 })
 const agents = ref<{ code: string; name: string; phone: string; optedOut: boolean }[]>([])
 
@@ -64,8 +62,6 @@ function fill(profile: AgencyProfile) {
   form.outdatedCheck = months > 0
   form.outdatedMonths = months > 0 ? months : DEFAULT_OUTDATED_MONTHS
   agents.value = (profile.agents ?? []).map((a) => ({ code: a.code, name: a.name ?? '', phone: a.phone, optedOut: !!a.optedOut }))
-  form.alertPhone = profile.alertPhone ?? ''
-  form.alertPhoneOptedOut = !!profile.alertPhoneOptedOut
 }
 
 const orNull = (value: string) => value.trim() || null
@@ -98,7 +94,6 @@ async function save() {
         agents: agents.value
           .filter((a) => a.code.trim() || a.phone.trim())
           .map((a) => ({ code: a.code.trim(), name: a.name.trim() || null, phone: a.phone.trim() })),
-        alertPhone: orNull(form.alertPhone),
       }),
     )
     saved.value = true

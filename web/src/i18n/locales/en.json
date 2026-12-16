@@ -1236,6 +1236,9 @@
       "followUpShort": "Follow up {date}",
       "voiceNote": "Voice note (transcribed)",
       "handedOff": "Handled by the team",
+      "unassigned": "Unassigned",
+      "chooseAgent": "Choose an agent",
+      "assign": "Assign",
       "previousLead": "Earlier lead from this number (closed)",
       "newSession": "New session started · {date}",
       "stopped": {
@@ -1271,7 +1274,8 @@
       },
       "alert": {
         "sent": "Agent {name} was alerted on WhatsApp at {time}.",
-        "no_agent": "No agent phone is set for this REF, so nobody was alerted. The lead waits in the shared list.",
+        "no_agent": "No agent was found for this lead, so nobody was alerted. Choose an agent below.",
+        "pending": "Alerting agent {name}…",
         "agent_opted_out": "Agent {name} stopped alerts, so nobody was alerted.",
         "not_connected": "WhatsApp is not connected, so the agent could not be alerted.",
         "failed": "The alert to agent {name} could not be sent."

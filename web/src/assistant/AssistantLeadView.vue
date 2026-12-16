@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   addLeadMessage,
+  assignLeadAgent,
   getLead,
   getTeam,
   searchLead,
@@ -16,6 +17,7 @@ import {
   type MessageSide,
   type TeamMember,
 } from '@/api/assistant'
+import { getAgencyProfile, type AgentContact } from '@/api/agency'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import BackLink from '@/core/components/BackLink.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
@@ -45,6 +47,9 @@ const details = ref({
 })
 const team = ref<TeamMember[]>([])
 const waText = ref('')
+/** The agents listed on the agency profile, and the one staff pick for a lead whose REF named none. */
+const agents = ref<AgentContact[]>([])
+const pickedAgent = ref('')
 
 /** Staff may answer on WhatsApp only while the 24-hour window is open and the lead has not opted out. */
 const canWhatsApp = computed(() => {
@@ -119,6 +124,7 @@ const saveDetails = () =>
   )
 const sendOnWhatsApp = () => run(() => sendWhatsApp(id, waText.value), () => (waText.value = ''))
 const setStatus = (status: LeadStatus) => run(() => setLeadStatus(id, status))
+const assignAgent = () => run(() => assignLeadAgent(id, pickedAgent.value), () => (pickedAgent.value = ''))
 const retry = () => run(() => searchLead(id))
 
 /** While BaytReel is reading the request, look again every couple of seconds. */
@@ -143,6 +149,7 @@ onBeforeUnmount(() => clearTimeout(poll))
 onMounted(async () => {
   try {
     team.value = await getTeam().catch(() => [])
+    agents.value = (await getAgencyProfile().catch(() => null))?.agents ?? []
     show(await getLead(id))
   } catch (e) {
     errorKey.value = errorMessageKey(e)
@@ -171,6 +178,15 @@ onMounted(async () => {
       <p v-if="lead.agentAlertStatus" class="muted" data-test="lead-agent-alert">
         {{ t(`assistant.lead.alert.${lead.agentAlertStatus}`, { name: lead.agentAlertName ?? '', time: alertTime }) }}
       </p>
+      <div v-if="lead.agentAlertStatus === 'no_agent' && agents.length" class="row" data-test="assign-agent">
+        <select v-model="pickedAgent" class="input" :aria-label="t('assistant.lead.chooseAgent')" data-test="assign-select">
+          <option value="" disabled>{{ t('assistant.lead.chooseAgent') }}</option>
+          <option v-for="a in agents" :key="a.code" :value="a.code">{{ a.name || a.code }}</option>
+        </select>
+        <button type="button" class="btn btn-primary" :disabled="busy || !pickedAgent" data-test="assign-btn" @click="assignAgent">
+          {{ t('assistant.lead.assign') }}
+        </button>
+      </div>
       <div class="actions">
         <button v-if="lead.status !== 'waiting'" type="button" class="btn" :disabled="busy" data-test="lead-waiting" @click="setStatus('waiting')">
           {{ t(lead.status === 'closed' ? 'assistant.lead.reopen' : 'assistant.lead.markWaiting') }}

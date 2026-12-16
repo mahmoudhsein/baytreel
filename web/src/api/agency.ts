@@ -31,9 +31,6 @@ export interface AgencyProfile {
   outdatedAfterMonths?: number
   /** Agents told on their own WhatsApp when a lead on their REF needs a person (agents never sign in). */
   agents?: AgentContact[]
-  /** The office number told when the REF names no listed agent. */
-  alertPhone?: string | null
-  alertPhoneOptedOut?: boolean
 }
 
 export interface AgentContact {
