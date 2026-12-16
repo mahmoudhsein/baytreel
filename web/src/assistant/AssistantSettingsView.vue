@@ -45,7 +45,6 @@ const form = ref({
   roundRobin: false,
 })
 const hours = ref<{ day: OfficeDay['day']; on: boolean; open: string; close: string }[]>([])
-const codes = ref<{ code: string; userId: string }[]>([])
 // For now leads go only to the agent whose code is in the REF. Set to true to show area rules and "share the rest evenly"
 // again (their saved values are kept and still sent on save; the API has a matching flag, LeadRouter.ExtraRouting).
 const EXTRA_ROUTING = false
@@ -68,7 +67,6 @@ function showSettings(s: AssistantSettings) {
     const day = s.officeHours.find((h) => h.day === d)
     return { day: d, on: !!day?.open, open: day?.open ?? '09:00', close: day?.close ?? '17:00' }
   })
-  codes.value = Object.entries(s.agentCodes).map(([code, userId]) => ({ code, userId }))
   areas.value = s.areaRules.map((r) => ({ ...r }))
 }
 
@@ -94,9 +92,6 @@ async function saveSettings() {
         handoffEn: f.handoffEn || null,
         handoffAr: f.handoffAr || null,
         autoReply: f.autoReply,
-        agentCodes: Object.fromEntries(
-          codes.value.filter((c) => c.code.trim() && c.userId).map((c) => [c.code.trim(), c.userId]),
-        ),
         areaRules: areas.value.filter((a) => a.area.trim() && a.userId) as AreaRule[],
         roundRobin: f.roundRobin,
       }),
@@ -354,21 +349,8 @@ onMounted(async () => {
           <textarea id="s-out-ar" v-model="form.outOfHoursAr" class="input" rows="2" dir="auto" />
         </div>
 
-        <h3>{{ t('assistant.settings.routing.title') }}</h3>
-        <p class="muted small">{{ t('assistant.settings.routing.hint') }}</p>
-        <div v-for="(c, i) in codes" :key="`c${i}`" class="rule">
-          <input v-model="c.code" class="input code" dir="ltr" :aria-label="t('assistant.settings.routing.code')" :placeholder="t('assistant.settings.routing.code')" />
-          <select v-model="c.userId" class="input" :aria-label="t('assistant.settings.routing.person')">
-            <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
-          </select>
-          <button type="button" class="btn" @click="codes.splice(i, 1)">{{ t('assistant.settings.routing.remove') }}</button>
-        </div>
-        <button type="button" class="btn" data-test="add-code" @click="codes.push({ code: '', userId: team[0]?.userId ?? '' })">
-          {{ t('assistant.settings.routing.addCode') }}
-        </button>
-        <p v-if="fieldErrors.agentCodes" class="error">{{ t(fieldErrors.agentCodes) }}</p>
-
         <template v-if="EXTRA_ROUTING">
+        <h3>{{ t('assistant.settings.routing.title') }}</h3>
         <div v-for="(a, i) in areas" :key="`a${i}`" class="rule">
           <input v-model="a.area" class="input" dir="auto" :aria-label="t('assistant.settings.routing.area')" :placeholder="t('assistant.settings.routing.area')" />
           <select v-model="a.userId" class="input" :aria-label="t('assistant.settings.routing.person')">

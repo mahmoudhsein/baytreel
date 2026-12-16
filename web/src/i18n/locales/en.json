@@ -1401,14 +1401,11 @@
       },
       "routing": {
         "title": "Who follows up",
-        "hint": "A lead goes to the agent whose code is in the REF. With no agent code, it waits in the shared list.",
-        "code": "Agent code",
         "area": "Area",
-        "person": "Person",
         "remove": "Remove",
-        "addCode": "Add",
         "addArea": "Add",
-        "roundRobin": "Share the rest evenly"
+        "roundRobin": "Share the rest evenly",
+        "person": "Person"
       }
     }
   }

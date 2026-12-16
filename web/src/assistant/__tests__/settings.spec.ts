@@ -14,7 +14,6 @@ const settings = {
   handoffEn: null,
   handoffAr: null,
   autoReply: false,
-  agentCodes: {},
   areaRules: [],
   roundRobin: false,
 }
@@ -73,11 +72,12 @@ describe('Assistant settings', () => {
     expect(wrapper.find('[data-test="wa-step-verified"]').text()).toContain('○')
   })
 
-  it('shows only agent codes under "Who follows up"; area rules and sharing the rest are hidden for now', async () => {
+  it('has no "Who follows up" agent codes, and area rules and sharing the rest are hidden for now', async () => {
     serve(disconnected)
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
-    expect(wrapper.find('[data-test="add-code"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="add-code"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Who follows up')
     expect(wrapper.find('[data-test="add-area"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Share the rest evenly')
   })

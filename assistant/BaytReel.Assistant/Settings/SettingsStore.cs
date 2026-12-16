@@ -17,9 +17,6 @@ public static class SettingsStore
     public static IReadOnlyList<OfficeDay> OfficeHours(AssistantSettings settings) =>
         JsonSerializer.Deserialize<List<OfficeDay>>(settings.OfficeHoursJson, JsonDefaults.Options) ?? [];
 
-    public static IReadOnlyDictionary<string, Guid> AgentCodes(AssistantSettings settings) =>
-        JsonSerializer.Deserialize<Dictionary<string, Guid>>(settings.AgentCodesJson, JsonDefaults.Options) ?? [];
-
     public static IReadOnlyList<AreaRule> AreaRules(AssistantSettings settings) =>
         JsonSerializer.Deserialize<List<AreaRule>>(settings.AreaRulesJson, JsonDefaults.Options) ?? [];
 
