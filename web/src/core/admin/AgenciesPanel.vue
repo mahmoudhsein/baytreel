@@ -17,6 +17,7 @@ import { useAuthStore } from '@/core/stores/auth'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
 import FixEngagementPanel from '@/fix/admin/FixEngagementPanel.vue'
+import WhatsAppPanel from '@/assistant/admin/WhatsAppPanel.vue'
 import AgencyUsersPanel from './AgencyUsersPanel.vue'
 
 const { t, locale } = useI18n()
@@ -56,6 +57,19 @@ const fixAgency = computed(() => agencies.value.find((a) => a.id === fixFor.valu
 
 function openFix(agency: AdminAgency) {
   fixFor.value = fixFor.value === agency.id ? null : agency.id
+  waFor.value = null
+  usersFor.value = null
+  supportFor.value = null
+  deletingId.value = null
+}
+
+/** The agency whose WhatsApp (Meta) setup is open below the table. */
+const waFor = ref<string | null>(null)
+const waAgency = computed(() => agencies.value.find((a) => a.id === waFor.value) ?? null)
+
+function openWhatsApp(agency: AdminAgency) {
+  waFor.value = waFor.value === agency.id ? null : agency.id
+  fixFor.value = null
   usersFor.value = null
   supportFor.value = null
   deletingId.value = null
@@ -68,6 +82,7 @@ const usersAgency = computed(() => agencies.value.find((a) => a.id === usersFor.
 function openUsers(agency: AdminAgency) {
   usersFor.value = usersFor.value === agency.id ? null : agency.id
   fixFor.value = null
+  waFor.value = null
   supportFor.value = null
   deletingId.value = null
 }
@@ -264,6 +279,16 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                   <AppIcon name="check" small />{{ t('fix.engagement.open') }}
                 </button>
                 <button
+                  v-if="agency.products.includes('assistant')"
+                  type="button"
+                  class="btn btn-small"
+                  :aria-expanded="waFor === agency.id"
+                  :data-test="`wa-${agency.id}`"
+                  @click="openWhatsApp(agency)"
+                >
+                  <AppIcon name="phone" small />{{ t('admin.agencies.whatsapp') }}
+                </button>
+                <button
                   v-if="agency.status === 'active'"
                   type="button"
                   class="btn btn-small"
@@ -304,6 +329,13 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
       :agency-id="fixAgency.id"
       :agency-name="fixAgency.name"
       @close="fixFor = null"
+    />
+
+    <WhatsAppPanel
+      v-if="waAgency"
+      :agency-id="waAgency.id"
+      :agency-name="waAgency.name"
+      @close="waFor = null"
     />
 
     <form

@@ -17,27 +17,7 @@ const settings = {
   areaRules: [],
   roundRobin: false,
 }
-const disconnected = {
-  connected: false,
-  phoneNumberId: null,
-  businessAccountId: null,
-  webhookUrl: null,
-  verifyToken: null,
-  webhookVerifiedAt: null,
-  lastInboundAt: null,
-  autoReply: false,
-  lastWebhookAt: null,
-  lastWebhookResult: null,
-}
-const connected = {
-  ...disconnected,
-  connected: true,
-  phoneNumberId: '123',
-  webhookUrl: 'https://api.example.com/api/assistant/whatsapp/webhook/abc',
-  verifyToken: 'verify-me',
-}
-
-function serve(whatsapp: unknown) {
+function serve() {
   const calls: { url: string; method: string; body: string | null }[] = []
   vi.stubGlobal(
     'fetch',
@@ -45,11 +25,7 @@ function serve(whatsapp: unknown) {
       const url = String(input)
       const method = init?.method ?? 'GET'
       calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : null })
-      const body = url.includes('/team')
-        ? [{ userId: 'u1', name: 'Rita' }]
-        : url.includes('/whatsapp')
-          ? whatsapp
-          : settings
+      const body = url.includes('/team') ? [{ userId: 'u1', name: 'Rita' }] : settings
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     }),
   )
@@ -63,17 +39,8 @@ describe('Assistant settings', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('shows the callback address and checklist once the number is connected', async () => {
-    serve(connected)
-    const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
-    await flushPromises()
-    expect((wrapper.find('[data-test="wa-url"]').element as HTMLInputElement).value).toContain('/webhook/abc')
-    expect((wrapper.find('[data-test="wa-verify"]').element as HTMLInputElement).value).toBe('verify-me')
-    expect(wrapper.find('[data-test="wa-step-verified"]').text()).toContain('○')
-  })
-
   it('has no "Who follows up" agent codes, and area rules and sharing the rest are hidden for now', async () => {
-    serve(disconnected)
+    serve()
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
     expect(wrapper.find('[data-test="add-code"]').exists()).toBe(false)
@@ -82,28 +49,17 @@ describe('Assistant settings', () => {
     expect(wrapper.text()).not.toContain('Share the rest evenly')
   })
 
-  it('hides the Meta steps until the number is saved', async () => {
-    serve(disconnected)
+  it('has no Meta or WhatsApp connection details for agency staff', async () => {
+    const calls = serve()
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
-    expect(wrapper.find('[data-test="wa-steps"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="wa-disconnect"]').exists()).toBe(false)
-  })
-
-  it('saves the connection with the token and secret typed in', async () => {
-    const calls = serve(connected)
-    const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
-    await flushPromises()
-    await wrapper.find('[data-test="wa-token"]').setValue('tok')
-    await wrapper.find('[data-test="wa-secret"]').setValue('sec')
-    await wrapper.find('[data-test="wa-form"]').trigger('submit')
-    await flushPromises()
-    const put = calls.find((c) => c.method === 'PUT' && c.url.includes('/whatsapp'))
-    expect(JSON.parse(put!.body!)).toMatchObject({ phoneNumberId: '123', accessToken: 'tok', appSecret: 'sec' })
+    expect(wrapper.find('[data-test="wa-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="wa-token"]').exists()).toBe(false)
+    expect(calls.some((c) => c.url.includes('/whatsapp'))).toBe(false)
   })
 
   it('sends office hours only for the days switched on, and nothing when none is', async () => {
-    const calls = serve(disconnected)
+    const calls = serve()
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
     await wrapper.find('[data-test="settings-form"]').trigger('submit')
