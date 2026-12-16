@@ -95,7 +95,7 @@ onMounted(async () => {
           <span class="muted small">{{ t('studio.drafts.inboxLabel') }}</span>
           <bdi dir="ltr" class="address">{{ overview.inboxAddress }}</bdi>
         </span>
-        <button type="button" class="btn btn-small" data-test="drafts-copy" @click="copyAddress">
+        <button type="button" class="btn" data-test="drafts-copy" @click="copyAddress">
           <AppIcon name="copy" small />{{ copied ? t('studio.drafts.copied') : t('studio.drafts.copy') }}
         </button>
       </div>

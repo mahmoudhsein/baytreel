@@ -128,7 +128,7 @@ const showForm = computed(() => !!data.value && (!data.value.current || editing.
   <section class="card stack panel" data-test="fix-engagement">
     <div class="row">
       <h2 class="spacer">{{ t('fix.engagement.adminTitle', { agency: agencyName }) }}</h2>
-      <button type="button" class="btn btn-small" @click="emit('close')">
+      <button type="button" class="btn" @click="emit('close')">
         {{ t('admin.cancel') }}
       </button>
     </div>
@@ -199,25 +199,25 @@ const showForm = computed(() => !!data.value && (!data.value.current || editing.
           <div class="row wrap">
             <button
               type="button"
-              :class="['btn', 'btn-small', confirming === 'close' ? 'btn-primary' : 'btn-danger']"
+              :class="['btn', confirming === 'close' ? 'btn-primary' : 'btn-danger']"
               :disabled="busy"
               data-test="engagement-confirm-finish"
               @click="finish(confirming === 'cancel')"
             >
               {{ confirming === 'close' ? t('fix.engagement.close') : t('fix.engagement.cancel') }}
             </button>
-            <button type="button" class="btn btn-small" @click="confirming = null">
+            <button type="button" class="btn" @click="confirming = null">
               {{ t('admin.cancel') }}
             </button>
           </div>
         </div>
         <div v-else class="row wrap">
-          <button type="button" class="btn btn-small" data-test="engagement-edit" @click="editing = true">
+          <button type="button" class="btn" data-test="engagement-edit" @click="editing = true">
             {{ t('fix.engagement.edit') }}
           </button>
           <button
             type="button"
-            class="btn btn-small btn-primary"
+            class="btn btn-primary"
             data-test="engagement-close"
             @click="confirming = 'close'"
           >
@@ -225,7 +225,7 @@ const showForm = computed(() => !!data.value && (!data.value.current || editing.
           </button>
           <button
             type="button"
-            class="btn btn-small btn-ghost"
+            class="btn btn-ghost"
             data-test="engagement-cancel"
             @click="confirming = 'cancel'"
           >

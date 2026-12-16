@@ -57,7 +57,7 @@ async function stop(id: string) {
       <button
         v-if="auth.impersonation && !compact"
         type="button"
-        class="btn btn-ghost btn-small end"
+        class="btn btn-ghost end"
         :disabled="stoppingId === auth.impersonation.id"
         :aria-label="t('admin.impersonation.endNamed', { agency: auth.impersonation.agencyName })"
         :data-test="`end-support-view-${auth.impersonation.agencyId}`"
@@ -81,7 +81,7 @@ async function stop(id: string) {
             </button>
             <button
               type="button"
-              class="btn btn-ghost btn-small end"
+              class="btn btn-ghost end"
               :disabled="stoppingId === view.id"
               :aria-label="t('admin.impersonation.endNamed', { agency: view.agencyName })"
               :data-test="`end-support-view-${view.agencyId}`"

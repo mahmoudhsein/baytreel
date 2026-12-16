@@ -75,7 +75,7 @@ async function remove(id: string) {
           <button
             v-if="c.canDelete && auth.canReview"
             type="button"
-            class="btn btn-small btn-danger"
+            class="btn btn-danger"
             :disabled="busy"
             data-test="delete-comment"
             @click="remove(c.id)"

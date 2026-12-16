@@ -142,9 +142,9 @@ onBeforeUnmount(clearVideo)
                     </select>
                   </label>
                   <span class="grow"></span>
-                  <button type="button" class="btn btn-small" :disabled="busy || i === 0" :aria-label="t('studio.reel.up')" data-test="reel-up" @click="move(i, -1)">↑</button>
-                  <button type="button" class="btn btn-small" :disabled="busy || i === frames.length - 1" :aria-label="t('studio.reel.down')" data-test="reel-down" @click="move(i, 1)">↓</button>
-                  <button type="button" class="btn btn-small" :disabled="busy || frames.length <= 1" :aria-label="t('studio.reel.remove')" data-test="reel-remove" @click="remove(i)">×</button>
+                  <button type="button" class="btn" :disabled="busy || i === 0" :aria-label="t('studio.reel.up')" data-test="reel-up" @click="move(i, -1)">↑</button>
+                  <button type="button" class="btn" :disabled="busy || i === frames.length - 1" :aria-label="t('studio.reel.down')" data-test="reel-down" @click="move(i, 1)">↓</button>
+                  <button type="button" class="btn" :disabled="busy || frames.length <= 1" :aria-label="t('studio.reel.remove')" data-test="reel-remove" @click="remove(i)">×</button>
                 </div>
               </div>
             </li>

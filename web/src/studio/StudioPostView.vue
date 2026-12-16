@@ -461,37 +461,6 @@ onBeforeUnmount(() => clearTimeout(timer))
   margin-inline-start: auto;
 }
 
-.icon-btn {
-  display: grid;
-  place-items: center;
-  inline-size: 36px;
-  block-size: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--soft);
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.icon-btn:hover:not(:disabled),
-.icon-btn:focus-visible {
-  background: var(--sea-tint);
-  color: var(--sea);
-}
-
-.icon-btn.done {
-  color: var(--ok);
-}
-
-.icon-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .caption.short {
   min-block-size: 7rem;
 }

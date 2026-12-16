@@ -49,7 +49,7 @@ async function stop() {
     </select>
     <button
       type="button"
-      class="btn btn-small"
+      class="btn"
       :disabled="stopping"
       data-test="stop-impersonation"
       @click="stop"
@@ -74,10 +74,6 @@ async function stop() {
   background: #9a6200;
   color: #fff;
   font-size: 14px;
-}
-
-.support-bar .btn {
-  color: var(--ink);
 }
 
 .switch {

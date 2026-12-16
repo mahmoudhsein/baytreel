@@ -13,7 +13,7 @@ const { t } = useI18n()
   <section class="stack" :class="{ bare: !auth.isAuthenticated }">
     <h1 v-if="!auth.isAuthenticated">{{ t('notFound.title') }}</h1>
     <EmptyState icon="search" :text="t('notFound.body')">
-      <RouterLink :to="{ name: 'home' }" class="btn btn-small">{{ t('notFound.home') }}</RouterLink>
+      <RouterLink :to="{ name: 'home' }" class="btn">{{ t('notFound.home') }}</RouterLink>
     </EmptyState>
   </section>
 </template>

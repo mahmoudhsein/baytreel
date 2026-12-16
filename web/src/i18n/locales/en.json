@@ -196,7 +196,7 @@
       "suspended": "Suspended",
       "create": "New agency",
       "products": "Products",
-      "createButton": "Create",
+      "createButton": "Save",
       "created": "{name} was created. Give its people this code to create their accounts:",
       "add": "Add",
       "delete": "Delete",
@@ -230,7 +230,7 @@
       },
       "create": "New source",
       "agency": "Agency",
-      "createButton": "Add",
+      "createButton": "Save",
       "created": "Website added. Press Sync now: BaytReel works out how to read the site and reads its listings.",
       "kind": "Kind",
       "kinds": {
@@ -428,7 +428,7 @@
         "code": "Agent code",
         "name": "Name (optional)",
         "phone": "Phone",
-        "add": "Add",
+        "add": "Save",
         "remove": "Remove",
         "optedOut": "Stopped alerts"
       }
@@ -636,7 +636,7 @@
       "empty": "New listings that agents send by email or note will show up here, ready for you to check and approve.",
       "emptyFiltered": "Nothing here at the moment.",
       "loadFailed": "We couldn't load the drafts.",
-      "new": "New",
+      "new": "Add",
       "open": "Open",
       "delete": "Delete",
       "deleteTitle": "Delete this draft?",
@@ -1212,10 +1212,10 @@
   "assistant": {
     "leads": {
       "title": "Leads",
-      "new": "New",
+      "new": "Add",
       "empty": "No leads yet. Add one when someone gets in touch.",
       "firstMessage": "What the lead asked for",
-      "save": "Add",
+      "save": "Save",
       "firstMessageHint": "Type or paste it, in Arabic, Arabizi or English. BaytReel finds matching properties for you."
     },
     "lead": {
@@ -1236,7 +1236,7 @@
       "add": {
         "lead": "Lead",
         "team": "Team",
-        "save": "Add"
+        "save": "Save"
       },
       "owner": "Follows this lead up",
       "noOwner": "Nobody yet",
@@ -1340,7 +1340,7 @@
         "title": "Who follows up",
         "area": "Area",
         "remove": "Remove",
-        "addArea": "Add",
+        "addArea": "Save",
         "roundRobin": "Share the rest evenly",
         "person": "Person"
       }

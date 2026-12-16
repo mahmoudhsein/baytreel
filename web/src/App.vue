@@ -228,7 +228,7 @@ async function signOut() {
         </RouterLink>
         <button
           type="button"
-          class="btn btn-ghost btn-small collapse"
+          class="btn btn-ghost collapse"
           :aria-label="collapsed ? t('nav.expand') : t('nav.collapse')"
           :title="collapsed ? t('nav.expand') : t('nav.collapse')"
           :aria-expanded="!collapsed"
@@ -343,7 +343,7 @@ async function signOut() {
           <LanguageSwitch class="label" />
           <button
             type="button"
-            class="btn btn-ghost btn-small"
+            class="btn btn-ghost"
             :title="collapsed ? t('nav.signOut') : undefined"
             data-test="sign-out"
             @click="signOut"

@@ -17,7 +17,20 @@ describe('button roles', () => {
 
   it('uses only the shared button classes', () => {
     for (const { path, template } of files) {
-      expect(template, `${path} uses btn-ok: use btn-primary`).not.toMatch(/\bbtn-ok\b/)
+      for (const old of ['btn-ok', 'btn-small', 'btn-block']) {
+        expect(template, `${path} uses ${old}: every button has one size`).not.toMatch(new RegExp(`\\b${old}\\b`))
+      }
+    }
+  })
+
+  it('has no one-off button classes', () => {
+    const allowed = new Set(['btn', 'btn-primary', 'btn-danger', 'btn-ghost', 'btn-link'])
+    for (const { path, template } of files) {
+      for (const [, tag] of template.matchAll(/<(?:button|RouterLink|a)\b[^>]*?class="([^"]*)"/g)) {
+        for (const name of (tag ?? '').split(/\s+/).filter((n) => n.startsWith('btn'))) {
+          expect(allowed.has(name), `${path}: unknown button class ${name}`).toBe(true)
+        }
+      }
     }
   })
 
@@ -29,8 +42,15 @@ describe('button roles', () => {
   })
 
   it('does not restyle buttons in component CSS', () => {
+    const layoutOnly = /^(margin|align-self|justify-self|order|flex-basis|grid-column|grid-row|inset|position)/
     for (const { path, style } of files) {
-      expect(style, `${path} restyles .btn`).not.toMatch(/(^|\n)\s*\.btn(-primary|-danger)?\s*[{,:]/)
+      for (const [, selector = '', body = ''] of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/(\bbutton\b|\.btn\b|\.icon-btn\b)/.test(selector) || /\.arrow\s*$/.test(selector.trim())) continue
+        for (const declaration of body.split(';').map((d) => d.trim()).filter(Boolean)) {
+          const property = declaration.split(':')[0]?.trim() ?? ''
+          expect(layoutOnly.test(property), `${path}: ${selector.trim()} sets ${property}`).toBe(true)
+        }
+      }
     }
   })
 })

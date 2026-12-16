@@ -96,7 +96,7 @@ async function retry(job: AdminJob) {
             <td>
               <button
                 type="button"
-                class="btn btn-small"
+                class="btn"
                 :data-test="`retry-${job.id}`"
                 @click="retry(job)"
               >

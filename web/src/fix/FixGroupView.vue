@@ -241,7 +241,7 @@ const n = (value: number) => formatNumber(value, locale.value)
         "
         data-test="group-done"
       >
-        <RouterLink :to="{ name: 'fix-queue' }" class="btn btn-small">{{
+        <RouterLink :to="{ name: 'fix-queue' }" class="btn">{{
           t('fix.group.back')
         }}</RouterLink>
       </EmptyState>
@@ -278,7 +278,7 @@ const n = (value: number) => formatNumber(value, locale.value)
               <a
                 v-if="siteUrl"
                 :href="siteUrl"
-                class="btn btn-small"
+                class="btn"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-test="view-on-site"
@@ -308,7 +308,7 @@ const n = (value: number) => formatNumber(value, locale.value)
           <div class="row nav">
             <button
               type="button"
-              class="btn btn-small"
+              class="btn"
               :disabled="index === 0"
               :aria-label="t('fix.group.previous')"
               data-test="previous"
@@ -318,7 +318,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             </button>
             <button
               type="button"
-              class="btn btn-small"
+              class="btn"
               :disabled="exhausted && index >= findings.length - 1"
               :aria-label="t('fix.group.next')"
               data-test="next"
@@ -326,7 +326,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             >
               <AppIcon name="arrow" small flip />
             </button>
-            <RouterLink :to="{ name: 'fix-queue' }" class="btn btn-small" data-test="pause">
+            <RouterLink :to="{ name: 'fix-queue' }" class="btn" data-test="pause">
               {{ t('fix.group.pause') }}
             </RouterLink>
           </div>
@@ -334,7 +334,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             <button
               v-if="!bulkOpen"
               type="button"
-              class="btn btn-small"
+              class="btn"
               data-test="approve-remaining"
               @click="askBulk"
             >
@@ -346,14 +346,14 @@ const n = (value: number) => formatNumber(value, locale.value)
               }}</span>
               <button
                 type="button"
-                class="btn btn-small btn-primary"
+                class="btn btn-primary"
                 :disabled="bulkBusy"
                 data-test="confirm-yes"
                 @click="approveRemaining"
               >
                 {{ t('fix.group.confirmYes', { n: n(bulk?.count ?? 0) }) }}
               </button>
-              <button type="button" class="btn btn-small" @click="bulkOpen = false">
+              <button type="button" class="btn" @click="bulkOpen = false">
                 {{ t('admin.cancel') }}
               </button>
             </div>

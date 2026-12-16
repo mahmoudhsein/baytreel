@@ -173,7 +173,7 @@ const hasNext = computed(
         <span v-if="range" class="spacer" data-test="range">{{ t('listings.range', range) }}</span>
         <button
           type="button"
-          class="btn btn-small"
+          class="btn"
           :disabled="page <= 1"
           data-test="prev"
           @click="go({ page: page - 1 })"
@@ -182,7 +182,7 @@ const hasNext = computed(
         </button>
         <button
           type="button"
-          class="btn btn-small"
+          class="btn"
           :disabled="!hasNext"
           data-test="next"
           @click="go({ page: page + 1 })"

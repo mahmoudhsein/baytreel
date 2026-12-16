@@ -153,7 +153,7 @@ const reasons = (group: DuplicateGroup) =>
     <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
     <div class="card intro">
       <p class="muted small">{{ t('fix.duplicates.intro') }}</p>
-      <RouterLink v-if="onlyKey" :to="{ name: 'fix-duplicates' }" class="btn btn-small">
+      <RouterLink v-if="onlyKey" :to="{ name: 'fix-duplicates' }" class="btn">
         {{ t('fix.duplicates.all') }}
       </RouterLink>
     </div>
@@ -179,7 +179,7 @@ const reasons = (group: DuplicateGroup) =>
         <span class="spacer"></span>
         <button
           type="button"
-          class="btn btn-small"
+          class="btn"
           :disabled="index === 0"
           data-test="previous"
           @click="previous"
@@ -188,7 +188,7 @@ const reasons = (group: DuplicateGroup) =>
         </button>
         <button
           type="button"
-          class="btn btn-small"
+          class="btn"
           :disabled="!hasNext"
           data-test="skip"
           @click="next"
@@ -284,7 +284,7 @@ const reasons = (group: DuplicateGroup) =>
                 auth.canReview && current.status === 'open' && picked[current.key] !== listing.id
               "
               type="button"
-              class="btn btn-small"
+              class="btn"
               :disabled="busy === current.key"
               :data-test="`keep-${listing.id}`"
               @click="pick(current, listing)"
@@ -303,7 +303,7 @@ const reasons = (group: DuplicateGroup) =>
             <button
               v-if="auth.canReview"
               type="button"
-              class="btn btn-small"
+              class="btn"
               :disabled="busy === current.key"
               data-test="not-duplicates"
               @click="notDuplicates(current)"
@@ -313,7 +313,7 @@ const reasons = (group: DuplicateGroup) =>
             <button
               v-if="auth.canReview"
               type="button"
-              class="btn btn-small btn-primary"
+              class="btn btn-primary"
               :disabled="busy === current.key || !picked[current.key]"
               data-test="save-next"
               @click="save(current)"
@@ -333,7 +333,7 @@ const reasons = (group: DuplicateGroup) =>
             <button
               v-else-if="auth.canReview"
               type="button"
-              class="btn btn-small"
+              class="btn"
               :disabled="busy === current.key"
               data-test="undo"
               @click="undo(current)"
@@ -343,7 +343,7 @@ const reasons = (group: DuplicateGroup) =>
             <button
               v-if="hasNext"
               type="button"
-              class="btn btn-small btn-primary"
+              class="btn btn-primary"
               data-test="next"
               @click="next"
             >
