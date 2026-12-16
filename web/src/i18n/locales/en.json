@@ -1343,6 +1343,10 @@
         "addArea": "Save",
         "roundRobin": "Share the rest evenly",
         "person": "Person"
+      },
+      "whatsapp": {
+        "connected": "WhatsApp connected",
+        "notConnected": "WhatsApp not connected"
       }
     },
     "admin": {
@@ -1361,14 +1365,33 @@
         "stepMessage": "First message received",
         "lastCall": "Last call from Meta",
         "noCall": "No call from Meta has reached BaytReel yet",
-        "check": "Check",
-        "checkSubscribed": "The business account is subscribed to the app",
-        "checkNumber": "Meta knows the phone number",
         "result": {
           "accepted": "Accepted",
           "bad_signature": "Refused: the app secret does not match"
         },
-        "saved": "Saved"
+        "saved": "Saved",
+        "testConnection": "Test connection",
+        "test": {
+          "token": "Access token",
+          "number": "Phone number ID",
+          "webhook": "Webhook",
+          "pass": "Passed",
+          "fail": "Failed",
+          "skipped": "Not tested"
+        },
+        "reason": {
+          "meta_unreachable": "Meta could not be reached. Try again in a minute.",
+          "token_expired": "The access token has expired. Paste a new one and save.",
+          "token_invalid": "Meta does not accept the access token. Paste a new one and save.",
+          "number_not_found": "Meta does not know this phone number ID. Check it and save.",
+          "number_no_access": "The access token is not allowed to use this number. Give the system user access to the number in Meta.",
+          "number_failed": "Meta could not read this number.",
+          "no_business_account": "No WhatsApp Business account ID is saved.",
+          "not_subscribed": "The business account is not subscribed to the app, so Meta sends nothing.",
+          "not_verified": "Meta has not confirmed the callback URL yet. Add it in Meta with the verify token.",
+          "bad_signature": "Meta calls the webhook but the app secret does not match. Save the right app secret.",
+          "not_receiving": "Nothing has reached BaytReel from Meta yet. Send a message to the number from a phone."
+        }
       }
     }
   }

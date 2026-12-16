@@ -81,4 +81,52 @@ describe('Admin WhatsApp panel', () => {
     expect(put!.url).toBe('/api/admin/agencies/ag1/whatsapp')
     expect(JSON.parse(put!.body!)).toMatchObject({ phoneNumberId: '123', accessToken: 'tok', appSecret: 'sec' })
   })
+
+  it('tests the connection and shows pass or fail with a plain reason for the token, the number and the webhook', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        calls.push(`${init?.method ?? 'GET'} ${String(input)}`)
+        const body = String(input).endsWith('/check')
+          ? {
+              token: { status: 'fail', reason: 'token_expired', detail: null },
+              number: { status: 'skipped', reason: null, detail: null },
+              webhook: { status: 'skipped', reason: null, detail: null },
+              numberName: null,
+            }
+          : connected
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      }),
+    )
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.find('[data-test="wa-check"]').trigger('click')
+    await flushPromises()
+    expect(calls).toContain('POST /api/admin/agencies/ag1/whatsapp/check')
+    expect(wrapper.find('[data-test="wa-check"]').text()).toBe('Test connection')
+    const token = wrapper.find('[data-test="wa-check-token"]')
+    expect(token.attributes('data-status')).toBe('fail')
+    expect(token.text()).toContain('Failed')
+    expect(token.text()).toContain('The access token has expired')
+    expect(wrapper.find('[data-test="wa-check-number"]').text()).toContain('Not tested')
+    expect(wrapper.find('[data-test="wa-check-webhook"]').attributes('data-status')).toBe('skipped')
+  })
+
+  it('shows a passed test with the number as Meta knows it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input) => {
+        const pass = { status: 'pass', reason: null, detail: null }
+        const body = String(input).endsWith('/check') ? { token: pass, number: pass, webhook: pass, numberName: '+961 3 555 111' } : connected
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      }),
+    )
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.find('[data-test="wa-check"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="wa-check-webhook"]').text()).toContain('Passed')
+    expect(wrapper.find('[data-test="wa-check-number"]').text()).toContain('+961 3 555 111')
+  })
 })

@@ -17,7 +17,7 @@ function serve() {
       const url = String(input)
       const method = init?.method ?? 'GET'
       calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : null })
-      const body = url.includes('/team') ? [{ userId: 'u1', name: 'Rita' }] : settings
+      const body = url.includes('/whatsapp/status') ? { connected: true } : url.includes('/team') ? [{ userId: 'u1', name: 'Rita' }] : settings
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     }),
   )
@@ -47,7 +47,15 @@ describe('Assistant settings', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="wa-form"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="wa-token"]').exists()).toBe(false)
-    expect(calls.some((c) => c.url.includes('/whatsapp'))).toBe(false)
+    // Only the simple status is read; never the admin connection.
+    expect(calls.filter((c) => c.url.includes('/whatsapp')).map((c) => c.url)).toEqual(['/api/assistant/whatsapp/status'])
+  })
+
+  it('tells staff only whether WhatsApp is connected', async () => {
+    serve()
+    const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="wa-status"]').text()).toBe('WhatsApp connected')
   })
 
   it('has no office hours and sends none', async () => {

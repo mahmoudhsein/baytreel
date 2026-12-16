@@ -183,14 +183,23 @@ export interface WhatsAppStatus {
   lastWebhookResult: string | null
 }
 
-/** What Meta answered when asked about the connection. */
-export interface WhatsAppCheck {
-  subscribed: boolean | null
-  subscribeError: string | null
-  numberOk: boolean | null
-  numberName: string | null
-  numberError: string | null
+/** One line of the connection test; `reason` is a code the panel translates, `detail` is Meta's own words. */
+export interface WhatsAppCheckItem {
+  status: 'pass' | 'fail' | 'skipped'
+  reason: string | null
+  detail: string | null
 }
+
+/** The connection test: the access token, the phone number ID and the webhook, each on its own. */
+export interface WhatsAppCheck {
+  token: WhatsAppCheckItem
+  number: WhatsAppCheckItem
+  webhook: WhatsAppCheckItem
+  numberName: string | null
+}
+
+/** What agency staff see: WhatsApp works or it does not. */
+export const getWhatsAppStatus = () => getJson<{ connected: boolean }>('/api/assistant/whatsapp/status')
 
 const adminWhatsApp = (agencyId: string) => `/api/admin/agencies/${agencyId}/whatsapp`
 

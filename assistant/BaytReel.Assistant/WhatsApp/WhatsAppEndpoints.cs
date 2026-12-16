@@ -39,6 +39,9 @@ public sealed record WhatsAppStatus(
     DateTimeOffset? LastWebhookAt = null,
     string? LastWebhookResult = null);
 
+/// <summary>What agency staff see: WhatsApp is connected (saved and confirmed by Meta) or not.</summary>
+public sealed record StaffWhatsAppStatus(bool Connected);
+
 /// <summary>The details from Meta. A token or secret left out keeps the saved one (needed the first time).</summary>
 public sealed record ConnectWhatsAppRequest(string? PhoneNumberId, string? BusinessAccountId, string? AccessToken, string? AppSecret);
 
@@ -71,6 +74,9 @@ public static class WhatsAppEndpoints
         admin.MapPut("", Connect).WithName("AdminConnectWhatsApp");
         admin.MapPost("/check", Check).WithName("AdminCheckWhatsApp");
         admin.MapDelete("", Disconnect).WithName("AdminDisconnectWhatsApp");
+        // Agency staff only learn whether WhatsApp works: no ids, tokens or reasons.
+        var staff = app.MapGroup("/api/assistant/whatsapp").WithTags("Assistant").RequireAgency().RequireProduct(Product.Assistant);
+        staff.MapGet("/status", StaffStatus).WithName("AssistantWhatsAppStatus");
         group.MapGet("/webhook/{key}", Verify).AllowAnonymous().WithName("AssistantWhatsAppVerify");
         group.MapPost("/webhook/{key}", Receive).AllowAnonymous().WithName("AssistantWhatsAppReceive");
         return app;
@@ -90,6 +96,12 @@ public static class WhatsAppEndpoints
             : new WhatsAppStatus(
                 true, account.PhoneNumberId, account.BusinessAccountId, WebhookUrl(http, options, account.WebhookKey), account.VerifyToken,
                 account.WebhookVerifiedAt, account.LastInboundAt, account.LastWebhookAt, account.LastWebhookResult);
+    }
+
+    private static async Task<Ok<StaffWhatsAppStatus>> StaffStatus(AssistantDbContext assistant, CancellationToken cancellationToken)
+    {
+        var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return TypedResults.Ok(new StaffWhatsAppStatus(account?.WebhookVerifiedAt is not null));
     }
 
     private static async Task<Results<Ok<WhatsAppStatus>, ProblemHttpResult>> Status(
@@ -223,7 +235,7 @@ public static class WhatsAppEndpoints
         return TypedResults.Ok(await StatusAsync(http, assistant, options.Value, cancellationToken));
     }
 
-    /// <summary>Asks Meta (with the saved token) whether the number is known and the business account is subscribed to the app.</summary>
+    /// <summary>The connection test: asks Meta (with the saved token) about the token, the number and the app subscription, and judges the webhook.</summary>
     private static async Task<Results<Ok<WhatsAppCheck>, NotFound, ProblemHttpResult>> Check(
         Guid agencyId, AdminAgencyScope scope, AssistantDbContext assistant, SecretProtector secrets, WhatsAppSubscription subscription, CancellationToken cancellationToken)
     {
@@ -239,7 +251,11 @@ public static class WhatsAppEndpoints
         }
 
         return TypedResults.Ok(await subscription.CheckAsync(
-            account.BusinessAccountId, account.PhoneNumberId, secrets.Unprotect(account.AccessTokenProtected), cancellationToken));
+            account.BusinessAccountId,
+            account.PhoneNumberId,
+            secrets.Unprotect(account.AccessTokenProtected),
+            new WebhookState(account.WebhookVerifiedAt, account.LastWebhookAt, account.LastWebhookResult),
+            cancellationToken));
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> Disconnect(
