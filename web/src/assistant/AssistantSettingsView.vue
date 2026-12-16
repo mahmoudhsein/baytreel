@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import {
   getSettings,
   getTeam,
+  getWhatsAppStatus,
   updateSettings,
   type AreaRule,
   type AssistantSettings,
@@ -17,6 +18,8 @@ const { t } = useI18n()
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const team = ref<TeamMember[]>([])
+// Staff only learn whether WhatsApp works; the Meta details are a platform admin's.
+const whatsAppConnected = ref<boolean | null>(null)
 
 // Replies and routing.
 const busy = ref(false)
@@ -70,6 +73,8 @@ onMounted(async () => {
     const [s, members] = await Promise.all([getSettings(), getTeam()])
     team.value = members
     showSettings(s)
+    // The status is secondary: if it cannot be read, the page simply shows no status.
+    whatsAppConnected.value = await getWhatsAppStatus().then((w) => w.connected, () => null)
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -83,6 +88,11 @@ onMounted(async () => {
     <p v-if="errorKey" class="error" role="alert" data-test="settings-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else>
+      <p v-if="whatsAppConnected !== null" data-test="wa-status">
+        <span class="badge" :class="whatsAppConnected ? 'badge-ok' : 'badge-amber'">
+          {{ t(whatsAppConnected ? 'assistant.settings.whatsapp.connected' : 'assistant.settings.whatsapp.notConnected') }}
+        </span>
+      </p>
       <form class="card form" data-test="settings-form" @submit.prevent="saveSettings">
         <div class="field">
           <label for="s-name">{{ t('assistant.settings.replies.assistantName') }}</label>

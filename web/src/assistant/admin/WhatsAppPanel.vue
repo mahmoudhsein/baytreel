@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   checkWhatsApp,
@@ -28,6 +28,16 @@ const saved = ref(false)
 const errorKey = ref<string | null>(null)
 const errors = ref<Record<string, string>>({})
 const check = ref<WhatsAppCheck | null>(null)
+const marks = { pass: '✓', fail: '✗', skipped: '○' } as const
+const checkItems = computed(() =>
+  check.value
+    ? ([
+        { key: 'token', value: check.value.token },
+        { key: 'number', value: check.value.number },
+        { key: 'webhook', value: check.value.webhook },
+      ] as const)
+    : [],
+)
 
 function show(s: WhatsAppStatus) {
   wa.value = s
@@ -150,14 +160,13 @@ const disconnect = () =>
           <template v-else>{{ t('assistant.admin.whatsapp.noCall') }}</template>
         </p>
         <ul v-if="check" class="checklist" data-test="wa-check-result">
-          <li data-test="wa-check-subscribed">
-            {{ check.subscribed ? '✓' : '✗' }} {{ t('assistant.admin.whatsapp.checkSubscribed') }}
-            <bdi v-if="check.subscribeError" class="muted small" dir="ltr">{{ check.subscribeError }}</bdi>
-          </li>
-          <li data-test="wa-check-number">
-            {{ check.numberOk ? '✓' : '✗' }} {{ t('assistant.admin.whatsapp.checkNumber') }}
-            <bdi v-if="check.numberName" class="muted small" dir="ltr">{{ check.numberName }}</bdi>
-            <bdi v-if="check.numberError" class="muted small" dir="ltr">{{ check.numberError }}</bdi>
+          <li v-for="item in checkItems" :key="item.key" :data-test="`wa-check-${item.key}`" :data-status="item.value.status">
+            <span aria-hidden="true">{{ marks[item.value.status] }}</span>
+            {{ t(`assistant.admin.whatsapp.test.${item.key}`) }}:
+            <strong>{{ t(`assistant.admin.whatsapp.test.${item.value.status}`) }}</strong>
+            <template v-if="item.value.reason"> · {{ t(`assistant.admin.whatsapp.reason.${item.value.reason}`) }}</template>
+            <bdi v-if="item.key === 'number' && check.numberName" class="muted small" dir="ltr">{{ check.numberName }}</bdi>
+            <bdi v-if="item.value.detail" class="muted small" dir="ltr">{{ item.value.detail }}</bdi>
           </li>
         </ul>
       </div>
@@ -169,7 +178,7 @@ const disconnect = () =>
         {{ t('assistant.admin.whatsapp.save') }}
       </button>
       <button v-if="wa.connected" type="button" class="btn" :disabled="busy" data-test="wa-check" @click="runCheck">
-        {{ t('assistant.admin.whatsapp.check') }}
+        {{ t('assistant.admin.whatsapp.testConnection') }}
       </button>
       <button v-if="wa.connected" type="button" class="btn" :disabled="busy" data-test="wa-disconnect" @click="disconnect">
         {{ t('assistant.admin.whatsapp.disconnect') }}
