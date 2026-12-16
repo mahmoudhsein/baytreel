@@ -501,7 +501,7 @@ public sealed class FindMatchesHandler(
             }
             else
             {
-                // The agency's own greeting and sign-off go around the checked text; the model never writes them.
+                // The agency's own welcome message goes before the checked text; the model never writes them.
                 var wrapped = await WrapAsync(lead, text, settings, cancellationToken);
                 lead.DraftText = wrapped.Length <= LeadConfiguration.DraftMaxLength ? wrapped : text;
             }
@@ -523,13 +523,13 @@ public sealed class FindMatchesHandler(
     }
 
     /// <summary>
-    /// The agency's greeting and sign-off go around the first reply only; later replies are just the answer, as in a chat
+    /// The agency's welcome message goes before the first reply only; later replies are just the answer, as in a chat
     /// with a person.
     /// </summary>
     private async Task<string> WrapAsync(Lead lead, string text, AssistantSettings settings, CancellationToken cancellationToken)
     {
         var spoken = await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team, cancellationToken);
-        return spoken ? text : string.Join("\n", new[] { settings.Greeting, text, settings.Signoff }.Where(line => !string.IsNullOrWhiteSpace(line)));
+        return spoken ? text : string.Join("\n", new[] { settings.Greeting, text }.Where(line => !string.IsNullOrWhiteSpace(line)));
     }
 
     /// <summary>The text without any sentence that asks something (ends with ? or ؟).</summary>

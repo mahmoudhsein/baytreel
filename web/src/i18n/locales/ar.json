@@ -1331,11 +1331,10 @@
       "save": "حفظ",
       "saved": "تم الحفظ.",
       "replies": {
-        "title": "الردود",
-        "greeting": "التحية (اختياري)",
-        "signoff": "الخاتمة (اختياري)",
-        "assistantName": "الاسم",
-        "assistantNameHint": "الاسم الذي يعرّف به المساعد نفسه عندما يسأله العميل. اتركه فارغًا لاستخدام \"Nour\"."
+        "greeting": "رسالة الترحيب (اختياري)",
+        "assistantName": "الاسم (اختياري)",
+        "assistantNameExample": "نور",
+        "greetingExample": "مرحبًا! أخبرني ما نوع العقار الذي تبحث عنه."
       },
       "messages": {
         "title": "إشعارات للعملاء",

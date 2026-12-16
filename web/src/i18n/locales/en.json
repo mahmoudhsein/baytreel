@@ -1331,11 +1331,10 @@
       "save": "Save",
       "saved": "Saved.",
       "replies": {
-        "title": "Replies",
-        "greeting": "Greeting (optional)",
-        "signoff": "Sign-off (optional)",
-        "assistantName": "Name",
-        "assistantNameHint": "What the Assistant calls itself when a lead asks. Leave empty to use \"Nour\"."
+        "greeting": "Welcome message (optional)",
+        "assistantName": "Name (optional)",
+        "assistantNameExample": "Nour",
+        "greetingExample": "Hello! Tell me what kind of property you are looking for."
       },
       "messages": {
         "title": "Notices to leads",

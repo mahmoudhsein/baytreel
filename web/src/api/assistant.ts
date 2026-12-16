@@ -160,7 +160,6 @@ export interface AreaRule {
 
 export interface AssistantSettings {
   greeting: string | null
-  signoff: string | null
   handoffEn: string | null
   handoffAr: string | null
   areaRules: AreaRule[]

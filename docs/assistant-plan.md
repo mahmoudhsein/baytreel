@@ -68,7 +68,7 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 
 ### Step 5. Assistant settings (built)
 - **For:** admin.
-- **Screens:** *Assistant setup*: greeting and sign-off, which areas or types to cover, and who gets which leads (by area, by listing owner from the REF, or take turns).
+- **Screens:** *Assistant setup*: name and welcome message, which areas or types to cover, and who gets which leads (by area, by listing owner from the REF, or take turns).
 - **Needs from the agency:** these choices, one short conversation.
 
 ### Step 3b. WhatsApp (built; needs the agency's Meta setup before it works)

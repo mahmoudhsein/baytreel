@@ -83,7 +83,6 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
         var saved = await ReadAsync<SettingsResponse>(await one.Owner.PutAsJsonAsync("/api/assistant/settings", new
         {
             greeting = "Hello!",
-            signoff = "— Team",
             roundRobin = true,
             areaRules = new[] { new { area = "Achrafieh", userId = me } },
         }));

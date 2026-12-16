@@ -15,10 +15,10 @@ public class AssistantSettings : ITenantOwned
 {
     public Guid AgencyId { get; set; }
 
-    /// <summary>A line before every drafted reply ("Hello,"); staff-written, never changed by the model.</summary>
+    /// <summary>The welcome message: a line before the first drafted reply ("Hello,"); staff-written, never changed by the model.</summary>
     public string? Greeting { get; set; }
 
-    /// <summary>A line after every drafted reply ("Best regards, Demo Realty").</summary>
+    /// <summary>Retired (the sign-off was removed); nothing reads or writes it. The column stays until a migration drops it.</summary>
     public string? Signoff { get; set; }
 
     /// <summary>What the Assistant calls itself when a lead asks its name; <see cref="DefaultAssistantName"/> when empty.</summary>

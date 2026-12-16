@@ -6,7 +6,6 @@ import AssistantSettingsView from '../AssistantSettingsView.vue'
 
 const settings = {
   greeting: null,
-  signoff: null,
   handoffEn: null,
   handoffAr: null,
   areaRules: [],
@@ -66,5 +65,15 @@ describe('Assistant settings', () => {
     expect(body).not.toHaveProperty('outOfHoursEn')
     expect(body).not.toHaveProperty('autoReply')
     expect(body).not.toHaveProperty('replyLanguage')
+  })
+
+  it('shows only a name and a welcome message, with an example inside each box', async () => {
+    serve()
+    const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Replies')
+    expect(wrapper.find('#s-signoff').exists()).toBe(false)
+    expect(wrapper.find('[data-test="settings-assistant-name"]').attributes('placeholder')).toBe('Nour')
+    expect(wrapper.find('[data-test="settings-greeting"]').attributes('placeholder')).toContain('Hello!')
   })
 })
