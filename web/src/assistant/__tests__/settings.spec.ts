@@ -6,8 +6,6 @@ import AssistantSettingsView from '../AssistantSettingsView.vue'
 
 const settings = {
   greeting: null,
-  handoffEn: null,
-  handoffAr: null,
   areaRules: [],
   roundRobin: false,
 }
@@ -73,6 +71,7 @@ describe('Assistant settings', () => {
     await flushPromises()
     expect(wrapper.text()).not.toContain('Replies')
     expect(wrapper.find('#s-signoff').exists()).toBe(false)
+    expect(wrapper.find('#s-hand-en').exists()).toBe(false)
     expect(wrapper.find('[data-test="settings-assistant-name"]').attributes('placeholder')).toBe('Nour')
     expect(wrapper.find('[data-test="settings-greeting"]').attributes('placeholder')).toContain('Hello!')
   })

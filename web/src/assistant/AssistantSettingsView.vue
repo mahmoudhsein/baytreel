@@ -10,7 +10,6 @@ import {
   type TeamMember,
 } from '@/api/assistant'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
-import InfoTip from '@/core/components/InfoTip.vue'
 
 /** Assistant settings (docs/assistant-plan.md, step 5): how BaytReel words its replies, who gets leads. */
 const { t } = useI18n()
@@ -26,8 +25,6 @@ const fieldErrors = ref<Record<string, string>>({})
 const form = ref({
   greeting: '',
   assistantName: '',
-  handoffEn: '',
-  handoffAr: '',
   roundRobin: false,
 })
 // For now leads go only to the agent whose code is in the REF. Set to true to show area rules and "share the rest evenly"
@@ -39,8 +36,6 @@ function showSettings(s: AssistantSettings) {
   form.value = {
     greeting: s.greeting ?? '',
     assistantName: s.assistantName ?? '',
-    handoffEn: s.handoffEn ?? '',
-    handoffAr: s.handoffAr ?? '',
     roundRobin: s.roundRobin,
   }
   areas.value = s.areaRules.map((r) => ({ ...r }))
@@ -57,8 +52,6 @@ async function saveSettings() {
       await updateSettings({
         greeting: f.greeting || null,
         assistantName: f.assistantName || null,
-        handoffEn: f.handoffEn || null,
-        handoffAr: f.handoffAr || null,
         areaRules: areas.value.filter((a) => a.area.trim() && a.userId) as AreaRule[],
         roundRobin: f.roundRobin,
       }),
@@ -100,16 +93,6 @@ onMounted(async () => {
           <label for="s-greeting">{{ t('assistant.settings.replies.greeting') }}</label>
           <input id="s-greeting" v-model="form.greeting" class="input" dir="auto" :placeholder="t('assistant.settings.replies.greetingExample')" data-test="settings-greeting" />
           <p v-if="fieldErrors.greeting" class="error">{{ t(fieldErrors.greeting) }}</p>
-        </div>
-
-        <h3>{{ t('assistant.settings.messages.title') }} <InfoTip :text="t('assistant.settings.messages.hint')" /></h3>
-        <div class="field">
-          <label for="s-hand-en">{{ t('assistant.settings.messages.handoffEn') }}</label>
-          <textarea id="s-hand-en" v-model="form.handoffEn" class="input" rows="2" dir="auto" />
-        </div>
-        <div class="field">
-          <label for="s-hand-ar">{{ t('assistant.settings.messages.handoffAr') }}</label>
-          <textarea id="s-hand-ar" v-model="form.handoffAr" class="input" rows="2" dir="auto" />
         </div>
 
         <template v-if="EXTRA_ROUTING">

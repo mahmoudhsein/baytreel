@@ -1336,12 +1336,6 @@
         "assistantNameExample": "Nour",
         "greetingExample": "Hello! Tell me what kind of property you are looking for."
       },
-      "messages": {
-        "title": "Notices to leads",
-        "hint": "Leave empty to use BaytReel's standard wording.",
-        "handoffEn": "Reply when a lead asks for a visit or a person (English, optional)",
-        "handoffAr": "Reply when a lead asks for a visit or a person (Arabic, optional)"
-      },
       "routing": {
         "title": "Who follows up",
         "area": "Area",

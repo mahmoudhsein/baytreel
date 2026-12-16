@@ -94,15 +94,13 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             return null;
         }
 
-        var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
         var arabic = arabicReply ?? IsArabic(requestText);
         if (reason is not ("visit" or "person" or "negotiation"))
         {
             return null;
         }
 
-        var custom = arabic ? settings.HandoffAr : settings.HandoffEn;
-        var text = custom ?? (reason == "visit" ? (arabic ? VisitAr : VisitEn) : (arabic ? PersonAr : PersonEn));
+        var text = reason == "visit" ? (arabic ? VisitAr : VisitEn) : (arabic ? PersonAr : PersonEn);
         return Add(lead, text);
     }
 

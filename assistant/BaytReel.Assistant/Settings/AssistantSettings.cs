@@ -41,7 +41,7 @@ public class AssistantSettings : ITenantOwned
 
     public string? OutOfHoursAr { get; set; }
 
-    /// <summary>Told to a lead when a person takes over (a visit, a question BaytReel doesn't answer); BaytReel's own wording when empty.</summary>
+    /// <summary>Retired (the handoff wording is always BaytReel's own); nothing reads or writes it. The column stays until a migration drops it.</summary>
     public string? HandoffEn { get; set; }
 
     public string? HandoffAr { get; set; }

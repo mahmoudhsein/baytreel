@@ -160,8 +160,6 @@ export interface AreaRule {
 
 export interface AssistantSettings {
   greeting: string | null
-  handoffEn: string | null
-  handoffAr: string | null
   areaRules: AreaRule[]
   roundRobin: boolean
   /** What the Assistant calls itself when a lead asks its name; empty means the default (Nour). */
