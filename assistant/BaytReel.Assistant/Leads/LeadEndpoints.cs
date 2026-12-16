@@ -665,11 +665,6 @@ public static class LeadEndpoints
             return lead.SearchError == "budget_exceeded" ? "search_budget" : "search_failed";
         }
 
-        if (!messages.Any(m => m.Automated) && !(await SettingsStore.GetAsync(assistant, cancellationToken)).AutoReply)
-        {
-            return "auto_reply_off";
-        }
-
         return null;
     }
 

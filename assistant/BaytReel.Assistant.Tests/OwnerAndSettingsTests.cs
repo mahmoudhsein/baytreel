@@ -77,22 +77,21 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
         var one = await _factory.CreateAgencyAsync(Product.Assistant);
         var two = await _factory.CreateAgencyAsync(Product.Assistant);
         var me = await MeAsync(one);
-        var defaults = await ReadAsync<SettingsResponse>(await one.Owner.GetAsync("/api/assistant/settings"));
-        Assert.Equal(("auto", false), (defaults.ReplyLanguage, defaults.AutoReply));
+        var raw = await one.Owner.GetStringAsync("/api/assistant/settings");
+        Assert.DoesNotContain("replyLanguage", raw);
+        Assert.DoesNotContain("autoReply", raw);
 
         var saved = await ReadAsync<SettingsResponse>(await one.Owner.PutAsJsonAsync("/api/assistant/settings", new
         {
             greeting = "Hello!",
             signoff = "— Team",
-            replyLanguage = "ar",
-            autoReply = true,
             roundRobin = true,
             officeHours = new[] { new { day = "mon", open = "09:00", close = "17:00" } },
             areaRules = new[] { new { area = "Achrafieh", userId = me } },
         }));
 
-        Assert.Equal(("Hello!", "ar", true, true), (saved.Greeting, saved.ReplyLanguage, saved.AutoReply, saved.RoundRobin));
-        Assert.Equal("auto", (await ReadAsync<SettingsResponse>(await two.Owner.GetAsync("/api/assistant/settings"))).ReplyLanguage);
+        Assert.Equal(("Hello!", true), (saved.Greeting, saved.RoundRobin));
+        Assert.Null((await ReadAsync<SettingsResponse>(await two.Owner.GetAsync("/api/assistant/settings"))).Greeting);
         await using var scope = _factory.Services.CreateAsyncScope();
         await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
         Assert.Contains("assistant.settings_updated", await db.AuditLog.Where(a => a.AgencyId == one.Id).Select(a => a.Action).ToListAsync());
@@ -103,7 +102,6 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { replyLanguage = "fr" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { officeHours = new[] { new { day = "mon", open = "18:00", close = "09:00" } } })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PutAsJsonAsync("/api/assistant/settings", new { areaRules = new[] { new { area = "Achrafieh", userId = Guid.NewGuid() } } })).StatusCode);
     }

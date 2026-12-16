@@ -1262,7 +1262,6 @@
         "handed_off_staff": "The Assistant is silent: your team replied on this chat and took it over.",
         "search_failed": "The Assistant stopped: the search failed. Try the search again.",
         "search_budget": "The Assistant stopped: this month's AI budget is used up.",
-        "auto_reply_off": "The Assistant is not answering: the automatic list is switched off in Assistant settings.",
         "window_closed": "The Assistant can't write first: more than 24 hours since the lead last wrote."
       },
       "optedOut": "Asked to stop messages",
@@ -1339,12 +1338,6 @@
       "saved": "Saved.",
       "replies": {
         "title": "Replies",
-        "auto": "Send the matching list automatically on WhatsApp",
-        "autoHint": "Visit requests, questions about a person, and anything unclear go to your team with a short notice.",
-        "language": "Language of replies",
-        "langAuto": "Same language as the lead",
-        "langAr": "Always Arabic",
-        "langEn": "Always English",
         "greeting": "Greeting (optional)",
         "signoff": "Sign-off (optional)",
         "assistantName": "Assistant name",

@@ -30,7 +30,7 @@ public class AssistantSettings : ITenantOwned
     /// <summary>A short, neutral first name (no brand word in it).</summary>
     public const string DefaultAssistantName = "Nour";
 
-    /// <summary>"auto" (the lead's language), "ar" or "en".</summary>
+    /// <summary>Retired: replies are always in the lead's language and the matching list is always sent on its own. Nothing reads or writes it; the column stays until a migration drops it.</summary>
     public string ReplyLanguage { get; set; } = "auto";
 
     /// <summary>The week as <see cref="OfficeDay"/>s, JSON; empty means no hours are set (always open).</summary>
@@ -49,7 +49,7 @@ public class AssistantSettings : ITenantOwned
 
     public string? HandoffAr { get; set; }
 
-    /// <summary>On WhatsApp, answer a lead's first request on its own with the matching list. Off until the admin turns it on.</summary>
+    /// <summary>Retired (see <see cref="ReplyLanguage"/>); nothing reads or writes it. The column stays until a migration drops it.</summary>
     public bool AutoReply { get; set; }
 
     /// <summary>Agent code in the REF (the <c>agent</c> group of the REF pattern) to the team member, JSON object.</summary>

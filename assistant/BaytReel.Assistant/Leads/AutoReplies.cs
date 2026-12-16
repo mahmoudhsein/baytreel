@@ -95,12 +95,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         }
 
         var settings = await SettingsStore.GetAsync(assistant, cancellationToken);
-        var arabic = settings.ReplyLanguage switch
-        {
-            "ar" => true,
-            "en" => false,
-            _ => arabicReply ?? IsArabic(requestText),
-        };
+        var arabic = arabicReply ?? IsArabic(requestText);
         if (reason is not ("visit" or "person" or "negotiation"))
         {
             return null;

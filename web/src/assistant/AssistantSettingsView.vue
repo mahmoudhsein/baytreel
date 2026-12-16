@@ -29,8 +29,6 @@ const form = ref({
   greeting: '',
   signoff: '',
   assistantName: '',
-  replyLanguage: 'auto' as AssistantSettings['replyLanguage'],
-  autoReply: false,
   outOfHoursEn: '',
   outOfHoursAr: '',
   handoffEn: '',
@@ -48,8 +46,6 @@ function showSettings(s: AssistantSettings) {
     greeting: s.greeting ?? '',
     signoff: s.signoff ?? '',
     assistantName: s.assistantName ?? '',
-    replyLanguage: s.replyLanguage,
-    autoReply: s.autoReply,
     outOfHoursEn: s.outOfHoursEn ?? '',
     outOfHoursAr: s.outOfHoursAr ?? '',
     handoffEn: s.handoffEn ?? '',
@@ -78,13 +74,11 @@ async function saveSettings() {
         greeting: f.greeting || null,
         signoff: f.signoff || null,
         assistantName: f.assistantName || null,
-        replyLanguage: f.replyLanguage,
         officeHours,
         outOfHoursEn: f.outOfHoursEn || null,
         outOfHoursAr: f.outOfHoursAr || null,
         handoffEn: f.handoffEn || null,
         handoffAr: f.handoffAr || null,
-        autoReply: f.autoReply,
         areaRules: areas.value.filter((a) => a.area.trim() && a.userId) as AreaRule[],
         roundRobin: f.roundRobin,
       }),
@@ -118,19 +112,6 @@ onMounted(async () => {
     <template v-else>
       <form class="card form" data-test="settings-form" @submit.prevent="saveSettings">
         <h3>{{ t('assistant.settings.replies.title') }}</h3>
-        <label class="check">
-          <input v-model="form.autoReply" type="checkbox" data-test="settings-auto" />
-          <span>{{ t('assistant.settings.replies.auto') }}</span>
-        </label>
-        <p class="muted small">{{ t('assistant.settings.replies.autoHint') }}</p>
-        <div class="field">
-          <label for="s-lang">{{ t('assistant.settings.replies.language') }}</label>
-          <select id="s-lang" v-model="form.replyLanguage" class="input">
-            <option value="auto">{{ t('assistant.settings.replies.langAuto') }}</option>
-            <option value="ar">{{ t('assistant.settings.replies.langAr') }}</option>
-            <option value="en">{{ t('assistant.settings.replies.langEn') }}</option>
-          </select>
-        </div>
         <div class="field">
           <label for="s-name">{{ t('assistant.settings.replies.assistantName') }}</label>
           <input id="s-name" v-model="form.assistantName" class="input" dir="auto" maxlength="40" placeholder="Nour" data-test="settings-assistant-name" />
