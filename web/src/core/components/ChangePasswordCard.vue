@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { changePassword } from '@/api/auth'
@@ -88,7 +89,7 @@ async function save() {
           autocomplete="new-password"
           data-test="new-password"
         />
-        <p class="hint">{{ t('signUp.passwordHint') }}</p>
+        <InfoTip :text="t('signUp.passwordHint')" />
         <p v-if="fieldErrors.newPassword" class="error-text small">
           {{ t(fieldErrors.newPassword) }}
         </p>

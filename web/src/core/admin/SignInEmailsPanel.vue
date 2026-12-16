@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { listUsersWithoutEmail, setUserEmail, type UserWithoutEmail } from '@/api/admin'
@@ -58,7 +59,7 @@ async function save(user: UserWithoutEmail) {
   >
     <div>
       <h2 class="title">{{ t('admin.signInEmails.title') }}</h2>
-      <p class="hint">{{ t('admin.signInEmails.hint') }}</p>
+      <InfoTip :text="t('admin.signInEmails.hint')" />
     </div>
     <p v-if="loadErrorKey" class="banner banner-bad" role="alert">{{ t(loadErrorKey) }}</p>
     <p v-if="savedCount > 0" class="banner banner-ok" role="status">
@@ -92,7 +93,7 @@ async function save(user: UserWithoutEmail) {
           <label class="visually-hidden" :for="`email-${user.id}`">{{
             t('admin.signInEmails.email')
           }}</label>
-          <input
+          <input :aria-label="t('admin.signInEmails.email')"
             :id="`email-${user.id}`"
             v-model="emails[user.id]"
             class="input"
@@ -100,7 +101,7 @@ async function save(user: UserWithoutEmail) {
             dir="ltr"
             autocapitalize="none"
             spellcheck="false"
-            :placeholder="t('admin.signInEmails.email')"
+           
             :aria-invalid="!!errors[user.id]"
             data-test="email"
           />

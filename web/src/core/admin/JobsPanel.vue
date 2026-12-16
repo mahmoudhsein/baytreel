@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -56,9 +57,7 @@ async function retry(job: AdminJob) {
           {{ t(`admin.jobs.${option}`) }}
         </button>
       </div>
-      <p class="hint">
-        {{ t(status === 'dead' ? 'admin.jobs.deadHint' : 'admin.jobs.failedHint') }}
-      </p>
+      <InfoTip :text="t(status === 'dead' ? 'admin.jobs.deadHint' : 'admin.jobs.failedHint')" />
     </div>
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>

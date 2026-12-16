@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { markDraftCopied, type LeadSearch, type PropertyMatch } from '@/api/assistant'
@@ -103,7 +104,7 @@ function price(m: PropertyMatch): string {
         <label for="reply-text">{{ t('assistant.search.reply') }}</label>
         <template v-if="search.draft.text !== null">
           <textarea id="reply-text" v-model="reply" class="input" rows="6" dir="auto" data-test="reply-text" />
-          <p class="muted small">{{ t('assistant.search.replyHint') }}</p>
+          <InfoTip :text="t('assistant.search.replyHint')" />
           <div class="actions">
             <button type="button" class="btn btn-primary" :disabled="!reply.trim()" data-test="reply-copy" @click="copyReply">
               {{ copied ? t('assistant.search.copied') : t('assistant.search.copy') }}

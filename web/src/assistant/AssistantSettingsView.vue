@@ -96,19 +96,19 @@ onMounted(async () => {
       <form class="card form" data-test="settings-form" @submit.prevent="saveSettings">
         <div class="field">
           <label for="s-name">{{ t('assistant.settings.replies.assistantName') }}</label>
-          <input id="s-name" v-model="form.assistantName" class="input" dir="auto" maxlength="40" :placeholder="t('assistant.settings.replies.assistantNameExample')" data-test="settings-assistant-name" />
+          <input id="s-name" v-model="form.assistantName" class="input" dir="auto" maxlength="40" data-test="settings-assistant-name" />
           <p v-if="fieldErrors.assistantName" class="error">{{ t(fieldErrors.assistantName) }}</p>
         </div>
         <div class="field">
           <label for="s-greeting">{{ t('assistant.settings.replies.greeting') }}</label>
-          <input id="s-greeting" v-model="form.greeting" class="input" dir="auto" :placeholder="t('assistant.settings.replies.greetingExample')" data-test="settings-greeting" />
+          <input id="s-greeting" v-model="form.greeting" class="input" dir="auto" data-test="settings-greeting" />
           <p v-if="fieldErrors.greeting" class="error">{{ t(fieldErrors.greeting) }}</p>
         </div>
 
         <template v-if="EXTRA_ROUTING">
         <h3>{{ t('assistant.settings.routing.title') }}</h3>
         <div v-for="(a, i) in areas" :key="`a${i}`" class="rule">
-          <input v-model="a.area" class="input" dir="auto" :aria-label="t('assistant.settings.routing.area')" :placeholder="t('assistant.settings.routing.area')" />
+          <input v-model="a.area" class="input" dir="auto" :aria-label="t('assistant.settings.routing.area')" />
           <select v-model="a.userId" class="input" :aria-label="t('assistant.settings.routing.person')">
             <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
           </select>

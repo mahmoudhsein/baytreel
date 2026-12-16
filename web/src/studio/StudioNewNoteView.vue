@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -165,7 +166,7 @@ async function submit() {
         class="input"
         rows="6"
         maxlength="4000"
-        :placeholder="t('studio.note.placeholder')"
+       
         :aria-invalid="noteErrorKey ? 'true' : undefined"
         data-test="note-input"
       ></textarea>
@@ -193,14 +194,14 @@ async function submit() {
       <div v-if="voice" class="voice" data-test="voice-ready">
         <audio :src="voice.url" controls></audio>
         <span class="notice">{{ t('studio.note.voiceReady') }}</span>
-        <button type="button" class="btn" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
+        <button type="button" class="btn btn-danger" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
       </div>
       <label v-if="studioFeatures.audioUpload" class="choose">
-        <span class="hint">{{ t('studio.note.chooseAudio') }}</span>
+        <InfoTip :text="t('studio.note.chooseAudio')" />
         <input type="file" accept="audio/*" class="input" data-test="voice-input" @change="chooseAudio" />
       </label>
       <p v-if="voiceErrorKey" class="error-text" role="alert" data-test="voice-error">{{ t(voiceErrorKey) }}</p>
-      <p class="hint">{{ t('studio.note.voiceHint') }}</p>
+      <InfoTip :text="t('studio.note.voiceHint')" />
     </div>
     <div class="field">
       <label for="photos">{{ t('studio.note.photos') }}</label>
@@ -215,7 +216,7 @@ async function submit() {
         </li>
       </ul>
       <input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple class="input" data-test="note-photo-input" @change="addFiles" />
-      <p class="hint">{{ t('studio.note.photosHint') }}</p>
+      <InfoTip :text="t('studio.note.photosHint')" />
     </div>
     <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
     <button type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">

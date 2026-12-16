@@ -92,7 +92,7 @@ async function remove(id: string) {
         class="input"
         maxlength="1000"
         dir="auto"
-        :placeholder="t('fix.comments.placeholder')"
+       
         :aria-label="t('fix.comments.placeholder')"
         data-test="comment-input"
       />
