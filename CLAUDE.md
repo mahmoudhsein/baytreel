@@ -131,6 +131,7 @@ Data/Migrations`). Shared build settings (net10.0, nullable, warnings as errors)
 - The session lives in the `auth` store (`src/core/stores/auth.ts`); routes declare `requiresAuth`,
   `requiresAdmin` or `guestOnly` and `src/router/guard.ts` decides. Non-admins see "not found" on
   `/admin`, as the API answers 404.
+- No explanatory or labelling text on screen: no hints under fields, no description paragraphs, no placeholders used as help. Field labels, headings and error messages are fine. When an explanation is really needed, put it in an info icon with a tooltip (`InfoTip`, `src/core/components/InfoTip.vue`), never as visible text.
 - Phone numbers and codes are shown left-to-right (`dir="ltr"` / `<bdi>`) even in Arabic.
 - Look and feel follow the product design (`/mnt/project-files/product-design`, design system tab): tokens and shared classes live in `src/assets/main.css` (sand `--bg`, sea `--sea`, coral, amber, green; Readex Pro), icons in `AppIcon.vue`. The app shell (`App.vue`) is phone first: top bar and bottom tabs below 820px, sidebar above. Routes set `meta.titleKey` for the top bar and `meta.bare` for pages without the shell.
 

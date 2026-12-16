@@ -6,6 +6,7 @@ import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
 import { useAgencyStore } from '@/core/stores/agency'
 import AppIcon from '@/core/components/AppIcon.vue'
+import InfoTip from '@/core/components/InfoTip.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -250,7 +251,10 @@ async function save() {
             <h3>{{ t('settings.profile.contact') }}</h3>
             <div class="form-grid">
               <div class="field">
-                <label for="whatsapp">{{ t('settings.profile.whatsApp') }}</label>
+                <label for="whatsapp"
+                  >{{ t('settings.profile.whatsApp') }}
+                  <InfoTip :text="t('settings.profile.whatsAppHint')"
+                /></label>
                 <div class="row phone-row" dir="ltr">
                   <select
                     v-model="form.whatsAppCode"
@@ -265,15 +269,10 @@ async function save() {
                     v-model="form.whatsAppLocal"
                     class="input"
                     type="tel"
-                    placeholder="71 123 456"
                     :aria-invalid="!!fieldErrors.whatsAppNumber"
                     data-test="whatsapp"
                   />
                 </div>
-                <p class="hint">
-                  {{ t('settings.profile.whatsAppHint') }}
-                  <RouterLink :to="{ name: 'assistant-settings' }">{{ t('settings.profile.whatsAppConnection') }}</RouterLink>
-                </p>
                 <p v-if="fieldErrors.whatsAppNumber" class="error-text" data-test="whatsapp-error">
                   {{ t(fieldErrors.whatsAppNumber) }}
                 </p>
@@ -286,7 +285,7 @@ async function save() {
                   class="input"
                   type="url"
                   dir="ltr"
-                  placeholder="https://www.example.com"
+                  placeholder="https://"
                   :aria-invalid="!!fieldErrors.website"
                 />
                 <p v-if="fieldErrors.website" class="error-text">{{ t(fieldErrors.website) }}</p>
@@ -300,7 +299,6 @@ async function save() {
                 class="input"
                 dir="auto"
                 maxlength="200"
-                :placeholder="t('settings.profile.addressExample')"
                 :aria-invalid="!!fieldErrors.addressLine"
               />
               <p v-if="fieldErrors.addressLine" class="error-text">
@@ -312,8 +310,10 @@ async function save() {
           <section class="group stack" data-test="group-freshness">
             <div class="row between">
               <div>
-                <h3>{{ t('settings.profile.freshness') }}</h3>
-                <p class="hint">{{ t('settings.profile.freshnessHint') }}</p>
+                <h3>
+                  {{ t('settings.profile.freshness') }}
+                  <InfoTip :text="t('settings.profile.freshnessHint')" />
+                </h3>
               </div>
               <input
                 v-model="form.outdatedCheck"
@@ -346,7 +346,6 @@ async function save() {
         </template>
 
         <template v-else>
-          <p class="hint">{{ t('settings.profile.recipientsHint') }}</p>
           <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
             <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" :placeholder="t('settings.profile.agents.code')" />
             <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.name')" />
@@ -358,6 +357,7 @@ async function save() {
             <button type="button" class="btn btn-small" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">
               <AppIcon name="plus" small />{{ t('settings.profile.agents.add') }}
             </button>
+            <InfoTip :text="t('settings.profile.recipientsHint')" />
           </div>
           <p v-if="fieldErrors.agents" class="error-text">{{ t(fieldErrors.agents) }}</p>
         </template>
