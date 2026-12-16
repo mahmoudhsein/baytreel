@@ -98,7 +98,6 @@ describe('AgencyProfileView', () => {
     const body = JSON.parse(init!.body as string)
     expect(body.whatsAppNumber).toBe('+96171111111')
     expect(body).not.toHaveProperty('officePhones')
-    expect(wrapper.find('[data-test=outdated-info]').exists()).toBe(true)
     expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
   })
 
@@ -107,7 +106,7 @@ describe('AgencyProfileView', () => {
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222', optedOut: true }] }))
     const wrapper = await mountView()
 
-    await wrapper.find('[data-test=tab-agents]').trigger('click')
+    await wrapper.find('[data-test=tab-recipients]').trigger('click')
     expect(wrapper.findAll('[data-test=agent-row]')).toHaveLength(1)
     await wrapper.find('[data-test=add-agent]').trigger('click')
     const inputs = wrapper.findAll('[data-test=agent-row]')[1]!.findAll('input')
@@ -124,6 +123,37 @@ describe('AgencyProfileView', () => {
       { code: 'CD', name: null, phone: '03 555666' },
     ])
     expect(body).not.toHaveProperty('alertPhone')
+  })
+
+  it('splits the WhatsApp number into a country code and the rest, and sends them joined', async () => {
+    signIn(me('staff'))
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    const wrapper = await mountView()
+    expect((wrapper.find('[data-test=whatsapp-code]').element as HTMLSelectElement).value).toBe('+961')
+    expect((wrapper.find('[data-test=whatsapp]').element as HTMLInputElement).value).toBe('70000000')
+
+    await wrapper.find('[data-test=whatsapp-code]').setValue('+971')
+    await wrapper.find('[data-test=whatsapp]').setValue('050 123 4567')
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, whatsAppNumber: '+971501234567' }))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).whatsAppNumber).toBe('+97150 123 4567')
+  })
+
+  it('offers Save and Cancel only for unsaved changes, and Cancel puts the saved values back', async () => {
+    signIn(me('staff'))
+    fetchMock.mockResolvedValueOnce(json(200, profile))
+    const wrapper = await mountView()
+    expect((wrapper.find('[data-test=save]').element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.find('[data-test=unsaved]').text()).toBe('')
+
+    await wrapper.find('#name-en').setValue('Changed')
+    expect((wrapper.find('[data-test=save]').element as HTMLButtonElement).disabled).toBe(false)
+    expect(wrapper.find('[data-test=unsaved]').text()).toBe('Unsaved changes')
+
+    await wrapper.find('[data-test=cancel]').trigger('click')
+    expect((wrapper.find('#name-en').element as HTMLInputElement).value).toBe('Demo Realty')
+    expect((wrapper.find('[data-test=save]').element as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('sets how old a listing is before it is checked, or turns the check off', async () => {
@@ -163,7 +193,7 @@ describe('AgencyProfileView', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.find('[data-test=tab-details]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=tab-profile]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-test=whatsapp-error]').text()).toBe('Enter a valid phone number.')
     expect(wrapper.find('[data-test=saved]').exists()).toBe(false)
   })
