@@ -11,7 +11,7 @@ import {
   type VerifyOtpResponse,
 } from '@/api/auth'
 import { ApiError } from '@/api/client'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
 import { SUPPORTED_LOCALES, setLocale } from '@/i18n'
 
@@ -71,8 +71,7 @@ function go(next: Step) {
 }
 
 function showError(error: unknown) {
-  fieldErrors.value = fieldErrorKeys(error)
-  if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+  applyApiError(error, fieldErrors, errorKey)
 }
 
 /** Signed in: everyone goes where they were heading, into their own agency. */

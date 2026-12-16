@@ -71,7 +71,7 @@ function price(m: PropertyMatch): string {
       {{ t('assistant.search.searching') }}
     </p>
     <template v-else-if="search.state === 'failed'">
-      <p class="error" role="alert" data-test="search-failed">{{ t(errorKey) }}</p>
+      <p class="error-text" role="alert" data-test="search-failed">{{ t(errorKey) }}</p>
       <button type="button" class="btn" :disabled="busy" data-test="search-retry" @click="$emit('retry')">
         {{ t('assistant.search.retry') }}
       </button>

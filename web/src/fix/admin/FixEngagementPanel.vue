@@ -10,7 +10,7 @@ import {
   type AdminFix,
   type EngagementInput,
 } from '@/api/fix'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime, formatNumber, formatUsd } from '@/core/format'
 import EngagementStages from '../EngagementStages.vue'
@@ -87,8 +87,7 @@ async function run(action: () => Promise<AdminFix>) {
     confirming.value = null
     resetForm()
   } catch (error) {
-    fieldErrors.value = fieldErrorKeys(error)
-    if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+    applyApiError(error, fieldErrors, errorKey)
   } finally {
     busy.value = false
   }

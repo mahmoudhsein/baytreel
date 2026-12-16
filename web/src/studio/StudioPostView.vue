@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getPost, rewritePost, updatePost, type Post, type PostFormat } from '@/api/studio'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
@@ -76,8 +76,7 @@ async function run<T>(work: () => Promise<T>): Promise<T | undefined> {
   try {
     return await work()
   } catch (e) {
-    fieldErrors.value = fieldErrorKeys(e)
-    if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(e)
+    applyApiError(e, fieldErrors, errorKey)
     return undefined
   } finally {
     busy.value = false

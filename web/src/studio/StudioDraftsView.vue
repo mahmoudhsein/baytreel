@@ -81,7 +81,7 @@ onMounted(async () => {
 
 <template>
   <section class="drafts">
-    <p v-if="errorKey" class="error" role="alert" data-test="drafts-error">{{ t(errorKey) }}</p>
+    <p v-if="errorKey" class="error-text" role="alert" data-test="drafts-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
       <div class="top">

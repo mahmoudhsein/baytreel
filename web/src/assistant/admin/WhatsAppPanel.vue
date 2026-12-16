@@ -9,7 +9,7 @@ import {
   type WhatsAppCheck,
   type WhatsAppStatus,
 } from '@/api/assistant'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import { formatDateTime } from '@/core/format'
 
 /**
@@ -72,8 +72,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action()
   } catch (e) {
-    errors.value = fieldErrorKeys(e)
-    if (!Object.keys(errors.value).length) errorKey.value = errorMessageKey(e)
+    applyApiError(e, errors, errorKey)
   } finally {
     busy.value = false
   }
@@ -115,22 +114,22 @@ const disconnect = () =>
         <div class="field">
           <label for="wa-phone">{{ t('assistant.admin.whatsapp.phoneNumberId') }}</label>
           <input id="wa-phone" v-model="form.phoneNumberId" class="input" dir="ltr" inputmode="numeric" autocomplete="off" data-test="wa-phone-id" />
-          <p v-if="errors.phoneNumberId" class="error">{{ t(errors.phoneNumberId) }}</p>
+          <p v-if="errors.phoneNumberId" class="error-text">{{ t(errors.phoneNumberId) }}</p>
         </div>
         <div class="field">
           <label for="wa-waba">{{ t('assistant.admin.whatsapp.businessAccountId') }}</label>
           <input id="wa-waba" v-model="form.businessAccountId" class="input" dir="ltr" inputmode="numeric" autocomplete="off" />
-          <p v-if="errors.businessAccountId" class="error">{{ t(errors.businessAccountId) }}</p>
+          <p v-if="errors.businessAccountId" class="error-text">{{ t(errors.businessAccountId) }}</p>
         </div>
         <div class="field">
           <label for="wa-token">{{ t('assistant.admin.whatsapp.accessToken') }}</label>
           <input id="wa-token" v-model="form.accessToken" class="input" type="password" dir="ltr" autocomplete="off" data-test="wa-token" />
-          <p v-if="errors.accessToken" class="error">{{ t(errors.accessToken) }}</p>
+          <p v-if="errors.accessToken" class="error-text">{{ t(errors.accessToken) }}</p>
         </div>
         <div class="field">
           <label for="wa-secret">{{ t('assistant.admin.whatsapp.appSecret') }}</label>
           <input id="wa-secret" v-model="form.appSecret" class="input" type="password" dir="ltr" autocomplete="off" data-test="wa-secret" />
-          <p v-if="errors.appSecret" class="error">{{ t(errors.appSecret) }}</p>
+          <p v-if="errors.appSecret" class="error-text">{{ t(errors.appSecret) }}</p>
         </div>
       </form>
 

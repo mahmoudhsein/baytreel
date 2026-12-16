@@ -13,7 +13,7 @@ import {
   type AdminAgency,
   type Product,
 } from '@/api/admin'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, fieldErrorKeys, applyApiError } from '@/api/errors'
 import { useAuthStore } from '@/core/stores/auth'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
@@ -181,8 +181,7 @@ async function submit() {
     creating.value = false
     await load()
   } catch (error) {
-    formErrors.value = fieldErrorKeys(error)
-    if (Object.keys(formErrors.value).length === 0) errorKey.value = errorMessageKey(error)
+    applyApiError(error, formErrors, errorKey)
   } finally {
     saving.value = false
   }

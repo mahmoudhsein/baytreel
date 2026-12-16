@@ -51,7 +51,7 @@ onMounted(async () => {
 
 <template>
   <section class="social">
-    <p v-if="errorKey" class="error" role="alert" data-test="social-error">{{ t(errorKey) }}</p>
+    <p v-if="errorKey" class="error-text" role="alert" data-test="social-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
       <h2>{{ t('studio.social.makeFor') }}</h2>

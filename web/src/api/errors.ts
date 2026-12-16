@@ -21,3 +21,21 @@ export function fieldErrorKeys(error: unknown): Record<string, string> {
   }
   return keys
 }
+
+/**
+ * The one way a form shows a failed request: field errors go next to their fields, anything else
+ * (and any field error the form has no place for, when `known` lists the fields it shows) becomes
+ * the form-level message, so a failure is never silent.
+ */
+export function applyApiError(
+  error: unknown,
+  fieldErrors: { value: Record<string, string> },
+  errorKey: { value: string | null },
+  known?: readonly string[],
+): void {
+  const fields = fieldErrorKeys(error)
+  fieldErrors.value = fields
+  const names = Object.keys(fields)
+  const unplaced = known ? names.some((n) => !known.includes(n)) : false
+  errorKey.value = names.length === 0 ? errorMessageKey(error) : unplaced ? 'errors.validation_failed' : null
+}

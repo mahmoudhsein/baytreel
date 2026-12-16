@@ -13,7 +13,7 @@ import {
   type Draft,
   type DraftEdit,
 } from '@/api/studio'
-import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 
 /**
@@ -141,8 +141,7 @@ async function run<T>(work: () => Promise<T>): Promise<T | undefined> {
   try {
     return await work()
   } catch (e) {
-    fieldErrors.value = fieldErrorKeys(e)
-    if (Object.keys(fieldErrors.value).length === 0) errorKey.value = errorMessageKey(e)
+    applyApiError(e, fieldErrors, errorKey)
     return undefined
   } finally {
     busy.value = false
