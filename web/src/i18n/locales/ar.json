@@ -204,7 +204,8 @@
       "deleteWarning": "ستُحذف الوكالة وكل ما تملكه: المصادر والإعلانات والملاحظات ووصول الأعضاء والمهام والملفات. يبقى سجل التدقيق. لا يمكن التراجع عن ذلك.",
       "deleteConfirm": "اكتب «{name}» للتأكيد",
       "deleteButton": "حذف",
-      "deleted": "حُذفت {name}."
+      "deleted": "حُذفت {name}.",
+      "whatsapp": "واتساب"
     },
     "sources": {
       "empty": "لا مصادر بعد.",
@@ -1336,33 +1337,6 @@
       "title": "إعدادات المساعد",
       "save": "حفظ",
       "saved": "تم الحفظ.",
-      "whatsapp": {
-        "title": "رقم واتساب",
-        "hint": "اربط رقم واتساب للأعمال الخاص بوكالتك (Meta Cloud API). يرد BaytReel فقط على من يكتب لكم أولًا.",
-        "phoneNumberId": "معرّف رقم الهاتف (Phone number ID)",
-        "businessAccountId": "معرّف حساب واتساب للأعمال",
-        "accessToken": "رمز الوصول",
-        "appSecret": "سر التطبيق (App secret)",
-        "keepSaved": "محفوظ. اتركه فارغًا للإبقاء عليه.",
-        "save": "حفظ",
-        "disconnect": "فصل الربط",
-        "pasteIntoMeta": "في إعدادات واتساب لدى Meta، الصق القيمتين التاليتين واشترك في حقل messages:",
-        "callbackUrl": "رابط الاستدعاء (Callback URL)",
-        "verifyToken": "رمز التحقق (Verify token)",
-        "stepSaved": "تم حفظ بيانات الرقم",
-        "stepVerified": "أكّدت Meta رابط الاستدعاء",
-        "stepMessage": "وصلت أول رسالة",
-        "stepAuto": "تفعيل القائمة التلقائية (أدناه)",
-        "lastCall": "آخر استدعاء من Meta",
-        "noCall": "لم يصل أي استدعاء من Meta إلى BaytReel بعد",
-        "check": "فحص",
-        "checkSubscribed": "حساب الأعمال مشترك في التطبيق",
-        "checkNumber": "تعرف Meta رقم الهاتف",
-        "result": {
-          "accepted": "تم القبول",
-          "bad_signature": "تم الرفض: سرّ التطبيق غير مطابق"
-        }
-      },
       "replies": {
         "title": "الردود",
         "auto": "إرسال قائمة العقارات المناسبة تلقائيًا عبر واتساب",
@@ -1406,6 +1380,32 @@
         "addArea": "إضافة",
         "roundRobin": "توزيع الباقي بالتساوي",
         "person": "الشخص"
+      }
+    },
+    "admin": {
+      "whatsapp": {
+        "title": "واتساب لـ {agency}",
+        "phoneNumberId": "معرّف رقم الهاتف (Phone number ID)",
+        "businessAccountId": "معرّف حساب واتساب للأعمال",
+        "accessToken": "رمز الوصول",
+        "appSecret": "سر التطبيق (App secret)",
+        "save": "حفظ",
+        "disconnect": "فصل الربط",
+        "callbackUrl": "رابط الاستدعاء (Callback URL)",
+        "verifyToken": "رمز التحقق (Verify token)",
+        "stepSaved": "تم حفظ بيانات الرقم",
+        "stepVerified": "أكّدت Meta رابط الاستدعاء",
+        "stepMessage": "وصلت أول رسالة",
+        "lastCall": "آخر استدعاء من Meta",
+        "noCall": "لم يصل أي استدعاء من Meta إلى BaytReel بعد",
+        "check": "فحص",
+        "checkSubscribed": "حساب الأعمال مشترك في التطبيق",
+        "checkNumber": "تعرف Meta رقم الهاتف",
+        "result": {
+          "accepted": "تم القبول",
+          "bad_signature": "تم الرفض: سرّ التطبيق غير مطابق"
+        },
+        "saved": "تم الحفظ"
       }
     }
   }

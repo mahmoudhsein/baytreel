@@ -92,9 +92,12 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
     private static string PhoneId() => Random.Shared.NextInt64(100_000_000_000, 999_999_999_999).ToString();
 
-    private static async Task<WhatsAppStatus> ConnectAsync(TestAgency agency, string phoneId)
+    private static string AdminPath(TestAgency agency) => $"/api/admin/agencies/{agency.Id}/whatsapp";
+
+    private async Task<WhatsAppStatus> ConnectAsync(TestAgency agency, string phoneId)
     {
-        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/whatsapp", new { phoneNumberId = phoneId, businessAccountId = "1234567890", accessToken = Token, appSecret = Secret });
+        var admin = await _factory.AdminClientAsync();
+        var response = await admin.PutAsJsonAsync(AdminPath(agency), new { phoneNumberId = phoneId, businessAccountId = "1234567890", accessToken = Token, appSecret = Secret });
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<WhatsAppStatus>(JsonDefaults.Options))!;
     }
@@ -178,7 +181,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.True(status.Connected);
         Assert.Contains("/api/assistant/whatsapp/webhook/", status.WebhookUrl);
         Assert.False(string.IsNullOrEmpty(status.VerifyToken));
-        var raw = await agency.Owner.GetStringAsync("/api/assistant/whatsapp");
+        var raw = await (await _factory.AdminClientAsync()).GetStringAsync(AdminPath(agency));
         Assert.DoesNotContain(Token, raw);
         Assert.DoesNotContain(Secret, raw);
 
@@ -202,7 +205,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
 
-        var response = await agency.Owner.PutAsJsonAsync("/api/assistant/whatsapp", new { phoneNumberId = PhoneId() });
+        var response = await (await _factory.AdminClientAsync()).PutAsJsonAsync(AdminPath(agency), new { phoneNumberId = PhoneId() });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -220,7 +223,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         Assert.Equal(HttpStatusCode.Forbidden, bad.StatusCode);
         Assert.Equal("abc", await good.Content.ReadAsStringAsync());
-        var after = await agency.Owner.GetFromJsonAsync<WhatsAppStatus>("/api/assistant/whatsapp", JsonDefaults.Options);
+        var after = await (await _factory.AdminClientAsync()).GetFromJsonAsync<WhatsAppStatus>(AdminPath(agency), JsonDefaults.Options);
         Assert.NotNull(after!.WebhookVerifiedAt);
     }
 
@@ -247,7 +250,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var status = await ConnectAsync(agency, PhoneId());
-        (await agency.Owner.DeleteAsync("/api/assistant/whatsapp")).EnsureSuccessStatusCode();
+        (await (await _factory.AdminClientAsync()).DeleteAsync(AdminPath(agency))).EnsureSuccessStatusCode();
         var body = Payload("1", "wamid.x", "96103123456", "hello");
 
         var response = await PostWebhookAsync(_factory.CreateClient(), status, body, Sign(body));
@@ -262,9 +265,35 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var two = await _factory.CreateAgencyAsync(Product.Assistant);
         await ConnectAsync(one, PhoneId());
 
-        var seenByTwo = await two.Owner.GetFromJsonAsync<WhatsAppStatus>("/api/assistant/whatsapp", JsonDefaults.Options);
+        var seenByTwo = await (await _factory.AdminClientAsync()).GetFromJsonAsync<WhatsAppStatus>(AdminPath(two), JsonDefaults.Options);
 
         Assert.False(seenByTwo!.Connected);
+    }
+
+    [Fact]
+    public async Task AgencyStaff_CannotReadOrChangeTheMetaConnection()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, PhoneId());
+        var staffPaths = new[] { "/api/assistant/whatsapp", AdminPath(agency) };
+
+        foreach (var path in staffPaths)
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.PutAsJsonAsync(path, new { phoneNumberId = PhoneId(), accessToken = Token, appSecret = Secret })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.DeleteAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.PostAsJsonAsync($"{path}/check", new { })).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task TheMetaConnection_OfAnAgencyWithoutAssistant_Answers404()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+
+        var response = await (await _factory.AdminClientAsync()).GetAsync(AdminPath(agency));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]

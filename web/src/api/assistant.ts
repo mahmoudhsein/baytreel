@@ -216,13 +216,14 @@ export interface WhatsAppCheck {
   numberError: string | null
 }
 
-export const checkWhatsApp = () => postJson<WhatsAppCheck>('/api/assistant/whatsapp/check', {})
-export const getWhatsApp = () => getJson<WhatsAppStatus>('/api/assistant/whatsapp')
+const adminWhatsApp = (agencyId: string) => `/api/admin/agencies/${agencyId}/whatsapp`
+
+/** Platform admin only: the Meta connection of one agency. */
+export const checkWhatsApp = (agencyId: string) => postJson<WhatsAppCheck>(`${adminWhatsApp(agencyId)}/check`, {})
+export const getWhatsApp = (agencyId: string) => getJson<WhatsAppStatus>(adminWhatsApp(agencyId))
 /** A token or secret left empty keeps the saved one. */
-export const connectWhatsApp = (body: {
-  phoneNumberId: string
-  businessAccountId: string
-  accessToken: string
-  appSecret: string
-}) => putJson<WhatsAppStatus>('/api/assistant/whatsapp', body)
-export const disconnectWhatsApp = () => deleteJson('/api/assistant/whatsapp')
+export const connectWhatsApp = (
+  agencyId: string,
+  body: { phoneNumberId: string; businessAccountId: string; accessToken: string; appSecret: string },
+) => putJson<WhatsAppStatus>(adminWhatsApp(agencyId), body)
+export const disconnectWhatsApp = (agencyId: string) => deleteJson(adminWhatsApp(agencyId))

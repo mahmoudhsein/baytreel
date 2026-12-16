@@ -6,6 +6,7 @@ using BaytReel.Core.Audit;
 using BaytReel.Core.Channels;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
 using BaytReel.Core.Security;
@@ -53,7 +54,7 @@ public static class WhatsAppErrorCodes
 }
 
 /// <summary>
-/// An agency's own WhatsApp number, connected by hand (docs/assistant-plan.md, step 6), and the webhook Meta calls for
+/// An agency's own WhatsApp number, connected by hand by a platform admin (docs/assistant-plan.md, step 6), and the webhook Meta calls for
 /// every message to it. The webhook checks Meta's signature, files the payload in the agency's storage, queues a job and
 /// answers at once: nothing slow happens while Meta waits.
 /// </summary>
@@ -66,11 +67,12 @@ public static class WhatsAppEndpoints
     public static IEndpointRouteBuilder MapWhatsAppEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/assistant/whatsapp").WithTags("Assistant");
-        var staff = group.MapGroup("").RequireAgency().RequireProduct(Product.Assistant);
-        staff.MapGet("", Status).WithName("AssistantWhatsApp");
-        staff.MapPut("", Connect).RequireAgency(MemberRole.Staff).WithName("AssistantConnectWhatsApp");
-        staff.MapPost("/check", Check).RequireAgency(MemberRole.Staff).WithName("AssistantCheckWhatsApp");
-        staff.MapDelete("", Disconnect).RequireAgency(MemberRole.Staff).WithName("AssistantDisconnectWhatsApp");
+        // The Meta connection is a platform-admin matter: agency staff never see or change it.
+        var admin = app.MapGroup("/api/admin/agencies/{agencyId:guid}/whatsapp").WithTags("Admin").RequirePlatformAdmin();
+        admin.MapGet("", Status).WithName("AdminWhatsApp");
+        admin.MapPut("", Connect).WithName("AdminConnectWhatsApp");
+        admin.MapPost("/check", Check).WithName("AdminCheckWhatsApp");
+        admin.MapDelete("", Disconnect).WithName("AdminDisconnectWhatsApp");
         group.MapGet("/webhook/{key}", Verify).AllowAnonymous().WithName("AssistantWhatsAppVerify");
         group.MapPost("/webhook/{key}", Receive).AllowAnonymous().WithName("AssistantWhatsAppReceive");
         return app;
@@ -93,11 +95,20 @@ public static class WhatsAppEndpoints
                 account.WebhookVerifiedAt, account.LastInboundAt, autoReply, account.LastWebhookAt, account.LastWebhookResult);
     }
 
-    private static async Task<Ok<WhatsAppStatus>> Status(
-        HttpContext http, AssistantDbContext assistant, IOptions<WhatsAppOptions> options, CancellationToken cancellationToken) =>
-        TypedResults.Ok(await StatusAsync(http, assistant, options.Value, cancellationToken));
+    private static async Task<Results<Ok<WhatsAppStatus>, ProblemHttpResult>> Status(
+        Guid agencyId, AdminAgencyScope scope, HttpContext http, AssistantDbContext assistant, IOptions<WhatsAppOptions> options, CancellationToken cancellationToken)
+    {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
 
-    private static async Task<Results<Ok<WhatsAppStatus>, ValidationProblem>> Connect(
+        return TypedResults.Ok(await StatusAsync(http, assistant, options.Value, cancellationToken));
+    }
+
+    private static async Task<Results<Ok<WhatsAppStatus>, ValidationProblem, ProblemHttpResult>> Connect(
+        Guid agencyId,
+        AdminAgencyScope scope,
         ConnectWhatsAppRequest request,
         HttpContext http,
         AssistantDbContext assistant,
@@ -109,6 +120,11 @@ public static class WhatsAppEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
         var errors = new Dictionary<string, string[]>();
         var phoneNumberId = request.PhoneNumberId?.Trim() ?? string.Empty;
         if (phoneNumberId.Length is 0 or > 40 || !phoneNumberId.All(char.IsDigit))
@@ -196,7 +212,7 @@ public static class WhatsAppEndpoints
             await assistant.SaveChangesAsync(cancellationToken);
             // Never the token or the secret in the audit log.
             audit.Record(core, created ? "assistant.whatsapp_connected" : "assistant.whatsapp_updated", "whatsapp_account", account.AgencyId.ToString(),
-                after: new { account.PhoneNumberId, TokenChanged = token is not null, SecretChanged = secret is not null });
+                after: new { account.PhoneNumberId, TokenChanged = token is not null, SecretChanged = secret is not null }, byPlatformAdmin: true);
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -211,9 +227,14 @@ public static class WhatsAppEndpoints
     }
 
     /// <summary>Asks Meta (with the saved token) whether the number is known and the business account is subscribed to the app.</summary>
-    private static async Task<Results<Ok<WhatsAppCheck>, NotFound>> Check(
-        AssistantDbContext assistant, SecretProtector secrets, WhatsAppSubscription subscription, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<WhatsAppCheck>, NotFound, ProblemHttpResult>> Check(
+        Guid agencyId, AdminAgencyScope scope, AssistantDbContext assistant, SecretProtector secrets, WhatsAppSubscription subscription, CancellationToken cancellationToken)
     {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
         var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (account is null)
         {
@@ -224,9 +245,14 @@ public static class WhatsAppEndpoints
             account.BusinessAccountId, account.PhoneNumberId, secrets.Unprotect(account.AccessTokenProtected), cancellationToken));
     }
 
-    private static async Task<NoContent> Disconnect(
-        AssistantDbContext assistant, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
+    private static async Task<Results<NoContent, ProblemHttpResult>> Disconnect(
+        Guid agencyId, AdminAgencyScope scope, AssistantDbContext assistant, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
     {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
         var account = await assistant.WhatsAppAccounts.SingleOrDefaultAsync(cancellationToken);
         if (account is null)
         {
@@ -238,7 +264,7 @@ public static class WhatsAppEndpoints
         core.ChannelRoutes.RemoveRange(routes);
         await using var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken);
         await assistant.SaveChangesAsync(cancellationToken);
-        audit.Record(core, "assistant.whatsapp_disconnected", "whatsapp_account", account.AgencyId.ToString());
+        audit.Record(core, "assistant.whatsapp_disconnected", "whatsapp_account", account.AgencyId.ToString(), byPlatformAdmin: true);
         await core.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return TypedResults.NoContent();

@@ -204,7 +204,8 @@
       "deleteWarning": "This deletes the agency and everything it owns: sources, listings, findings, members' access, jobs and files. The audit log is kept. This can't be undone.",
       "deleteConfirm": "Type “{name}” to confirm",
       "deleteButton": "Delete",
-      "deleted": "{name} was deleted."
+      "deleted": "{name} was deleted.",
+      "whatsapp": "WhatsApp"
     },
     "sources": {
       "empty": "No sources yet.",
@@ -1336,33 +1337,6 @@
       "title": "Assistant settings",
       "save": "Save",
       "saved": "Saved.",
-      "whatsapp": {
-        "title": "WhatsApp number",
-        "hint": "Connect your agency's own WhatsApp Business number (Meta Cloud API). BaytReel only answers people who write to you first.",
-        "phoneNumberId": "Phone number ID",
-        "businessAccountId": "WhatsApp Business account ID",
-        "accessToken": "Access token",
-        "appSecret": "App secret",
-        "keepSaved": "Saved. Leave empty to keep it.",
-        "save": "Save",
-        "disconnect": "Disconnect",
-        "pasteIntoMeta": "In Meta's WhatsApp configuration, paste these two values and subscribe to the messages field:",
-        "callbackUrl": "Callback URL",
-        "verifyToken": "Verify token",
-        "stepSaved": "Number details saved",
-        "stepVerified": "Meta confirmed the callback URL",
-        "stepMessage": "First message received",
-        "stepAuto": "Automatic list switched on (below)",
-        "lastCall": "Last call from Meta",
-        "noCall": "No call from Meta has reached BaytReel yet",
-        "check": "Check",
-        "checkSubscribed": "The business account is subscribed to the app",
-        "checkNumber": "Meta knows the phone number",
-        "result": {
-          "accepted": "Accepted",
-          "bad_signature": "Refused: the app secret does not match"
-        }
-      },
       "replies": {
         "title": "Replies",
         "auto": "Send the matching list automatically on WhatsApp",
@@ -1406,6 +1380,32 @@
         "addArea": "Add",
         "roundRobin": "Share the rest evenly",
         "person": "Person"
+      }
+    },
+    "admin": {
+      "whatsapp": {
+        "title": "WhatsApp for {agency}",
+        "phoneNumberId": "Phone number ID",
+        "businessAccountId": "WhatsApp Business account ID",
+        "accessToken": "Access token",
+        "appSecret": "App secret",
+        "save": "Save",
+        "disconnect": "Disconnect",
+        "callbackUrl": "Callback URL",
+        "verifyToken": "Verify token",
+        "stepSaved": "Number details saved",
+        "stepVerified": "Meta confirmed the callback URL",
+        "stepMessage": "First message received",
+        "lastCall": "Last call from Meta",
+        "noCall": "No call from Meta has reached BaytReel yet",
+        "check": "Check",
+        "checkSubscribed": "The business account is subscribed to the app",
+        "checkNumber": "Meta knows the phone number",
+        "result": {
+          "accepted": "Accepted",
+          "bad_signature": "Refused: the app secret does not match"
+        },
+        "saved": "Saved"
       }
     }
   }

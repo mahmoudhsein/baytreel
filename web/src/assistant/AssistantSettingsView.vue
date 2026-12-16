@@ -2,25 +2,18 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  checkWhatsApp,
-  connectWhatsApp,
-  disconnectWhatsApp,
   getSettings,
   getTeam,
-  getWhatsApp,
   updateSettings,
   type AreaRule,
   type AssistantSettings,
   type OfficeDay,
   type TeamMember,
-  type WhatsAppCheck,
-  type WhatsAppStatus,
 } from '@/api/assistant'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
-import { formatDateTime } from '@/core/format'
 
-/** Assistant settings (docs/assistant-plan.md, steps 5 and 6): how BaytReel words its replies, when the office is open, who gets leads, and the WhatsApp number. */
-const { t, locale } = useI18n()
+/** Assistant settings (docs/assistant-plan.md, step 5): how BaytReel words its replies, when the office is open, who gets leads. */
+const { t } = useI18n()
 
 const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 
@@ -105,73 +98,11 @@ async function saveSettings() {
   }
 }
 
-// The WhatsApp number.
-const wa = ref<WhatsAppStatus | null>(null)
-const waForm = ref({ phoneNumberId: '', businessAccountId: '', accessToken: '', appSecret: '' })
-const waBusy = ref(false)
-const waErrors = ref<Record<string, string>>({})
-const waSaved = ref(false)
-
-function showWhatsApp(s: WhatsAppStatus) {
-  wa.value = s
-  waForm.value = {
-    phoneNumberId: s.phoneNumberId ?? '',
-    businessAccountId: s.businessAccountId ?? '',
-    accessToken: '',
-    appSecret: '',
-  }
-}
-
-async function saveWhatsApp() {
-  waBusy.value = true
-  waSaved.value = false
-  errorKey.value = null
-  waErrors.value = {}
-  try {
-    showWhatsApp(await connectWhatsApp({ ...waForm.value }))
-    waSaved.value = true
-  } catch (e) {
-    waErrors.value = fieldErrorKeys(e)
-    if (!Object.keys(waErrors.value).length) errorKey.value = errorMessageKey(e)
-  } finally {
-    waBusy.value = false
-  }
-}
-
-const waCheck = ref<WhatsAppCheck | null>(null)
-
-async function runWhatsAppCheck() {
-  waBusy.value = true
-  errorKey.value = null
-  try {
-    waCheck.value = await checkWhatsApp()
-    showWhatsApp(await getWhatsApp())
-  } catch (e) {
-    errorKey.value = errorMessageKey(e)
-  } finally {
-    waBusy.value = false
-  }
-}
-
-async function removeWhatsApp() {
-  waBusy.value = true
-  errorKey.value = null
-  try {
-    await disconnectWhatsApp()
-    showWhatsApp(await getWhatsApp())
-  } catch (e) {
-    errorKey.value = errorMessageKey(e)
-  } finally {
-    waBusy.value = false
-  }
-}
-
 onMounted(async () => {
   try {
-    const [s, members, status] = await Promise.all([getSettings(), getTeam(), getWhatsApp()])
+    const [s, members] = await Promise.all([getSettings(), getTeam()])
     team.value = members
     showSettings(s)
-    showWhatsApp(status)
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -184,106 +115,7 @@ onMounted(async () => {
   <section class="settings">
     <p v-if="errorKey" class="error" role="alert" data-test="settings-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
-    <template v-else-if="wa">
-      <form class="card form" data-test="wa-form" @submit.prevent="saveWhatsApp">
-        <h3>{{ t('assistant.settings.whatsapp.title') }}</h3>
-        <p class="muted small">{{ t('assistant.settings.whatsapp.hint') }}</p>
-        <div class="field">
-          <label for="wa-phone">{{ t('assistant.settings.whatsapp.phoneNumberId') }}</label>
-          <input id="wa-phone" v-model="waForm.phoneNumberId" class="input" dir="ltr" inputmode="numeric" autocomplete="off" data-test="wa-phone-id" />
-          <p v-if="waErrors.phoneNumberId" class="error">{{ t(waErrors.phoneNumberId) }}</p>
-        </div>
-        <div class="field">
-          <label for="wa-waba">{{ t('assistant.settings.whatsapp.businessAccountId') }}</label>
-          <input id="wa-waba" v-model="waForm.businessAccountId" class="input" dir="ltr" inputmode="numeric" autocomplete="off" />
-          <p v-if="waErrors.businessAccountId" class="error">{{ t(waErrors.businessAccountId) }}</p>
-        </div>
-        <div class="field">
-          <label for="wa-token">{{ t('assistant.settings.whatsapp.accessToken') }}</label>
-          <input
-            id="wa-token"
-            v-model="waForm.accessToken"
-            class="input"
-            type="password"
-            dir="ltr"
-            autocomplete="off"
-            :placeholder="wa.connected ? t('assistant.settings.whatsapp.keepSaved') : ''"
-            data-test="wa-token"
-          />
-          <p v-if="waErrors.accessToken" class="error">{{ t(waErrors.accessToken) }}</p>
-        </div>
-        <div class="field">
-          <label for="wa-secret">{{ t('assistant.settings.whatsapp.appSecret') }}</label>
-          <input
-            id="wa-secret"
-            v-model="waForm.appSecret"
-            class="input"
-            type="password"
-            dir="ltr"
-            autocomplete="off"
-            :placeholder="wa.connected ? t('assistant.settings.whatsapp.keepSaved') : ''"
-            data-test="wa-secret"
-          />
-          <p v-if="waErrors.appSecret" class="error">{{ t(waErrors.appSecret) }}</p>
-        </div>
-        <div class="actions">
-          <button type="submit" class="btn btn-primary" :disabled="waBusy" data-test="wa-save">
-            {{ t('assistant.settings.whatsapp.save') }}
-          </button>
-          <button v-if="wa.connected" type="button" class="btn" :disabled="waBusy" data-test="wa-disconnect" @click="removeWhatsApp">
-            {{ t('assistant.settings.whatsapp.disconnect') }}
-          </button>
-        </div>
-        <p v-if="waSaved" class="muted" role="status">{{ t('assistant.settings.saved') }}</p>
-
-        <div v-if="wa.connected" class="steps" data-test="wa-steps">
-          <p class="muted small">{{ t('assistant.settings.whatsapp.pasteIntoMeta') }}</p>
-          <div class="field">
-            <label>{{ t('assistant.settings.whatsapp.callbackUrl') }}</label>
-            <input class="input" dir="ltr" readonly :value="wa.webhookUrl ?? ''" data-test="wa-url" />
-          </div>
-          <div class="field">
-            <label>{{ t('assistant.settings.whatsapp.verifyToken') }}</label>
-            <input class="input" dir="ltr" readonly :value="wa.verifyToken ?? ''" data-test="wa-verify" />
-          </div>
-          <ul class="checklist">
-            <li>✓ {{ t('assistant.settings.whatsapp.stepSaved') }}</li>
-            <li data-test="wa-step-verified">
-              {{ wa.webhookVerifiedAt ? '✓' : '○' }} {{ t('assistant.settings.whatsapp.stepVerified') }}
-            </li>
-            <li data-test="wa-step-message">
-              {{ wa.lastInboundAt ? '✓' : '○' }} {{ t('assistant.settings.whatsapp.stepMessage') }}
-              <span v-if="wa.lastInboundAt" class="muted small">{{ formatDateTime(wa.lastInboundAt, locale) }}</span>
-            </li>
-            <li data-test="wa-step-auto">{{ wa.autoReply ? '✓' : '○' }} {{ t('assistant.settings.whatsapp.stepAuto') }}</li>
-          </ul>
-          <div data-test="wa-diagnostics">
-            <p class="small">
-              <strong>{{ t('assistant.settings.whatsapp.lastCall') }}:</strong>
-              <template v-if="wa.lastWebhookAt">
-                {{ formatDateTime(wa.lastWebhookAt, locale) }} ·
-                {{ t(`assistant.settings.whatsapp.result.${wa.lastWebhookResult}`) }}
-              </template>
-              <template v-else>{{ t('assistant.settings.whatsapp.noCall') }}</template>
-            </p>
-            <button type="button" class="btn" :disabled="waBusy" data-test="wa-check" @click="runWhatsAppCheck">
-              {{ t('assistant.settings.whatsapp.check') }}
-            </button>
-            <ul v-if="waCheck" class="checklist" data-test="wa-check-result">
-              <li data-test="wa-check-subscribed">
-                {{ waCheck.subscribed ? '✓' : '✗' }} {{ t('assistant.settings.whatsapp.checkSubscribed') }}
-                <bdi v-if="waCheck.subscribeError" class="muted small" dir="ltr">{{ waCheck.subscribeError }}</bdi>
-              </li>
-              <li data-test="wa-check-number">
-                {{ waCheck.numberOk ? '✓' : '✗' }} {{ t('assistant.settings.whatsapp.checkNumber') }}
-                <bdi v-if="waCheck.numberName" class="muted small" dir="ltr">{{ waCheck.numberName }}</bdi>
-                <bdi v-if="waCheck.numberError" class="muted small" dir="ltr">{{ waCheck.numberError }}</bdi>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </form>
-
+    <template v-else>
       <form class="card form" data-test="settings-form" @submit.prevent="saveSettings">
         <h3>{{ t('assistant.settings.replies.title') }}</h3>
         <label class="check">
