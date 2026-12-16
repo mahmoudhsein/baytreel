@@ -11,6 +11,7 @@ import {
   type TeamMember,
 } from '@/api/assistant'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
+import InfoTip from '@/core/components/InfoTip.vue'
 
 /** Assistant settings (docs/assistant-plan.md, step 5): how BaytReel words its replies, when the office is open, who gets leads. */
 const { t } = useI18n()
@@ -113,9 +114,8 @@ onMounted(async () => {
       <form class="card form" data-test="settings-form" @submit.prevent="saveSettings">
         <h3>{{ t('assistant.settings.replies.title') }}</h3>
         <div class="field">
-          <label for="s-name">{{ t('assistant.settings.replies.assistantName') }}</label>
+          <label for="s-name">{{ t('assistant.settings.replies.assistantName') }} <InfoTip :text="t('assistant.settings.replies.assistantNameHint')" /></label>
           <input id="s-name" v-model="form.assistantName" class="input" dir="auto" maxlength="40" placeholder="Nour" data-test="settings-assistant-name" />
-          <p class="muted small">{{ t('assistant.settings.replies.assistantNameHint') }}</p>
           <p v-if="fieldErrors.assistantName" class="error">{{ t(fieldErrors.assistantName) }}</p>
         </div>
         <div class="field">
@@ -129,8 +129,7 @@ onMounted(async () => {
           <p v-if="fieldErrors.signoff" class="error">{{ t(fieldErrors.signoff) }}</p>
         </div>
 
-        <h3>{{ t('assistant.settings.hours.title') }}</h3>
-        <p class="muted small">{{ t('assistant.settings.hours.hint') }}</p>
+        <h3>{{ t('assistant.settings.hours.title') }} <InfoTip :text="t('assistant.settings.hours.hint')" /></h3>
         <div v-for="h in hours" :key="h.day" class="day">
           <label class="check">
             <input v-model="h.on" type="checkbox" :data-test="`hours-${h.day}`" />
@@ -143,8 +142,7 @@ onMounted(async () => {
         </div>
         <p v-if="fieldErrors.officeHours" class="error">{{ t(fieldErrors.officeHours) }}</p>
 
-        <h3>{{ t('assistant.settings.messages.title') }}</h3>
-        <p class="muted small">{{ t('assistant.settings.messages.hint') }}</p>
+        <h3>{{ t('assistant.settings.messages.title') }} <InfoTip :text="t('assistant.settings.messages.hint')" /></h3>
         <div class="field">
           <label for="s-hand-en">{{ t('assistant.settings.messages.handoffEn') }}</label>
           <textarea id="s-hand-en" v-model="form.handoffEn" class="input" rows="2" dir="auto" />
