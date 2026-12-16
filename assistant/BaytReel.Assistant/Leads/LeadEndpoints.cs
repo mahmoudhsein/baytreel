@@ -31,9 +31,6 @@ public sealed record SetLeadStatusRequest(LeadStatus? Status);
 
 /// <param name="LastMessage">The start of the latest message, for the list.</param>
 /// <param name="OwnerName">Who follows the lead up.</param>
-/// <param name="Mine">The signed-in person follows this lead up.</param>
-/// <param name="Due">Open, and its follow-up day is today or has passed.</param>
-/// <param name="Stale">Waiting for follow-up for more than a day.</param>
 /// <param name="NeedsAgent">The lead needs a person but its REF named no listed agent, so staff pick one.</param>
 public sealed record LeadSummary(
     Guid Id,
@@ -45,19 +42,14 @@ public sealed record LeadSummary(
     DateTimeOffset LastActivityAt,
     string? OwnerName,
     DateOnly? FollowUpOn,
-    bool Mine,
-    bool Due,
-    bool Stale,
     bool NeedsAgent = false);
 
 /// <summary>One person on the agency's team, for choosing who follows a lead up.</summary>
 public sealed record TeamMember(Guid UserId, string Name);
 
-public sealed record TodayCounts(int Due, int Stale, int Mine);
-
 public sealed record LeadCounts(int New, int Waiting, int Closed);
 
-public sealed record LeadsOverview(LeadCounts Counts, TodayCounts Today, IReadOnlyList<LeadSummary> Items);
+public sealed record LeadsOverview(LeadCounts Counts, IReadOnlyList<LeadSummary> Items);
 
 /// <param name="Automated">BaytReel sent it on its own.</param>
 /// <param name="SendError">Why a WhatsApp message could not be sent; null otherwise.</param>
@@ -154,17 +146,8 @@ public static class LeadEndpoints
             .Select(m => new TeamMember(m.UserId, m.DisplayName ?? m.User?.Name ?? m.User?.Email?.Split('@')[0] ?? string.Empty))
             .OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
-    /// <param name="today">The reader's own calendar day (yyyy-mm-dd), so "due today" follows their clock; UTC when left out.</param>
-    private static async Task<Results<Ok<LeadsOverview>, ValidationProblem>> List(
-        AssistantDbContext assistant, CoreDbContext core, ITenantContext tenant, TimeProvider time, string? today, CancellationToken cancellationToken)
+    private static async Task<Ok<LeadsOverview>> List(AssistantDbContext assistant, CoreDbContext core, CancellationToken cancellationToken)
     {
-        var now = time.GetUtcNow();
-        var day = DateOnly.FromDateTime(now.UtcDateTime);
-        if (today is not null && !DateOnly.TryParseExact(today, "yyyy-MM-dd", out day))
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["today"] = [ValidationCodes.Unsupported] });
-        }
-
         var leads = await assistant.Leads.AsNoTracking()
             .OrderByDescending(l => l.LastActivityAt).ThenByDescending(l => l.Id)
             .Take(ListLimit).ToListAsync(cancellationToken);
@@ -178,22 +161,12 @@ public static class LeadEndpoints
             .GroupBy(m => m.LeadId).ToDictionary(g => g.Key, g => g.First().Text);
 
         var team = (await TeamAsync(core, cancellationToken)).ToDictionary(m => m.UserId, m => m.Name);
-        var me = tenant.UserId;
         var items = leads.Select(l => new LeadSummary(
             l.Id, l.Number, l.Name, l.Channel, l.Status, latest.TryGetValue(l.Id, out var text) ? Preview(text) : null, l.LastActivityAt,
             l.OwnerUserId is { } owner && team.TryGetValue(owner, out var ownerName) ? ownerName : null,
             l.FollowUpOn,
-            l.OwnerUserId is not null && l.OwnerUserId == me,
-            l.Status != LeadStatus.Closed && l.FollowUpOn <= day,
-            l.Status == LeadStatus.Waiting && l.LastActivityAt < now.AddDays(-1),
             l.AgentAlertStatus == NoAgent && l.Status != LeadStatus.Closed)).ToList();
-        // Counted over every lead, not just the newest page.
-        var open = assistant.Leads.AsNoTracking().Where(l => l.Status != LeadStatus.Closed);
-        var todayCounts = new TodayCounts(
-            await open.CountAsync(l => l.FollowUpOn <= day, cancellationToken),
-            await assistant.Leads.AsNoTracking().CountAsync(l => l.Status == LeadStatus.Waiting && l.LastActivityAt < now.AddDays(-1), cancellationToken),
-            await open.CountAsync(l => l.OwnerUserId == me, cancellationToken));
-        return TypedResults.Ok(new LeadsOverview(new LeadCounts(Count(LeadStatus.New), Count(LeadStatus.Waiting), Count(LeadStatus.Closed)), todayCounts, items));
+        return TypedResults.Ok(new LeadsOverview(new LeadCounts(Count(LeadStatus.New), Count(LeadStatus.Waiting), Count(LeadStatus.Closed)), items));
     }
 
     private static async Task<Results<Ok<LeadResponse>, ValidationProblem>> Create(

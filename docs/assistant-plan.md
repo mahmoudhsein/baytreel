@@ -62,7 +62,7 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 
 ### Step 4. Follow-up and who owns the lead (built)
 - **For:** admin, HR (to see the team's load), call center.
-- **Screens:** an **Owner** (a team member, picked from a list, not an agent assignment) and a **Follow up on** date on each lead; list filters *Mine*, *Waiting*, *Closed*; a short *Today* box on the Assistant page ("3 leads waiting more than a day").
+- **Screens:** an **Owner** (a team member, picked from a list, not an agent assignment) and a **Follow up on** date on each lead; list filters *New*, *Waiting*, *Closed* (no Mine, Due or Overdue chips).
 - **Needs from the agency:** the team already has accounts. Optionally, agent names to write in "an agent will call you".
 - **Done when:** no lead is forgotten and the admin can see what is open.
 
