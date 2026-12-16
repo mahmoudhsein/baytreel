@@ -270,6 +270,17 @@ textarea.input.code {
 
 /* Buttons */
 
+/*
+ * Buttons: one look per role, used the same on every page.
+ *   .btn-primary  the action that completes something: Save, Add, New, Create, Send, Approve, Confirm
+ *   .btn          everything else: Cancel, Back, Edit, Undo, Skip, Copy, Download, Previous, Next
+ *   .btn-danger   destructive: Delete, Remove, Reject, Discard
+ *   .btn-ghost    quiet chrome only (menu collapse, sign out, language switch)
+ *   .btn-link     text links on the sign-in page only
+ *   .btn-small    row and card actions; buttons that sit side by side share one size
+ *   .icon-btn     icon-only
+ * Never restyle a button in a component's own CSS.
+ */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -305,17 +316,6 @@ textarea.input.code {
 }
 
 .btn-primary:hover:not(:disabled) {
-  border-color: var(--sea-hover);
-  background: var(--sea-hover);
-}
-
-.btn-ok {
-  border-color: var(--sea-strong);
-  background: var(--sea-strong);
-  color: var(--on-sea);
-}
-
-.btn-ok:hover:not(:disabled) {
   border-color: var(--sea-hover);
   background: var(--sea-hover);
 }

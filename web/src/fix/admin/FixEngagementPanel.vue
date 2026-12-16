@@ -128,7 +128,7 @@ const showForm = computed(() => !!data.value && (!data.value.current || editing.
   <section class="card stack panel" data-test="fix-engagement">
     <div class="row">
       <h2 class="spacer">{{ t('fix.engagement.adminTitle', { agency: agencyName }) }}</h2>
-      <button type="button" class="btn btn-small btn-ghost" @click="emit('close')">
+      <button type="button" class="btn btn-small" @click="emit('close')">
         {{ t('admin.cancel') }}
       </button>
     </div>
@@ -199,14 +199,14 @@ const showForm = computed(() => !!data.value && (!data.value.current || editing.
           <div class="row wrap">
             <button
               type="button"
-              :class="['btn', 'btn-small', confirming === 'close' ? 'btn-ok' : 'btn-danger']"
+              :class="['btn', 'btn-small', confirming === 'close' ? 'btn-primary' : 'btn-danger']"
               :disabled="busy"
               data-test="engagement-confirm-finish"
               @click="finish(confirming === 'cancel')"
             >
               {{ confirming === 'close' ? t('fix.engagement.close') : t('fix.engagement.cancel') }}
             </button>
-            <button type="button" class="btn btn-small btn-ghost" @click="confirming = null">
+            <button type="button" class="btn btn-small" @click="confirming = null">
               {{ t('admin.cancel') }}
             </button>
           </div>
@@ -217,7 +217,7 @@ const showForm = computed(() => !!data.value && (!data.value.current || editing.
           </button>
           <button
             type="button"
-            class="btn btn-small btn-ok"
+            class="btn btn-small btn-primary"
             data-test="engagement-close"
             @click="confirming = 'close'"
           >

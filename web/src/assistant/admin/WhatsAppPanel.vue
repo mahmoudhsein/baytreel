@@ -94,7 +94,7 @@ const disconnect = () =>
     <div class="card stack">
       <div class="row">
         <h2 class="spacer">{{ t('assistant.admin.whatsapp.title', { agency: agencyName }) }}</h2>
-        <button type="button" class="btn btn-small btn-ghost" @click="emit('close')">
+        <button type="button" class="btn btn-small" @click="emit('close')">
           {{ t('admin.cancel') }}
         </button>
       </div>

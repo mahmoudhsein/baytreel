@@ -129,7 +129,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <button
         v-if="skipped"
         type="button"
-        class="btn-link small"
+        class="btn btn-small"
         :data-test="`unskip-${group.checkCode}`"
         @click="emit('unskip')"
       >
@@ -138,7 +138,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <button
         v-else
         type="button"
-        class="btn-link small"
+        class="btn btn-small"
         :data-test="`skip-${group.checkCode}`"
         @click="emit('skip')"
       >

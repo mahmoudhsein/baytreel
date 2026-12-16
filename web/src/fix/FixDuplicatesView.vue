@@ -179,7 +179,7 @@ const reasons = (group: DuplicateGroup) =>
         <span class="spacer"></span>
         <button
           type="button"
-          class="btn btn-small btn-ghost"
+          class="btn btn-small"
           :disabled="index === 0"
           data-test="previous"
           @click="previous"
@@ -188,7 +188,7 @@ const reasons = (group: DuplicateGroup) =>
         </button>
         <button
           type="button"
-          class="btn btn-small btn-ghost"
+          class="btn btn-small"
           :disabled="!hasNext"
           data-test="skip"
           @click="next"
@@ -303,7 +303,7 @@ const reasons = (group: DuplicateGroup) =>
             <button
               v-if="auth.canReview"
               type="button"
-              class="btn btn-small btn-ghost"
+              class="btn btn-small"
               :disabled="busy === current.key"
               data-test="not-duplicates"
               @click="notDuplicates(current)"
@@ -333,7 +333,7 @@ const reasons = (group: DuplicateGroup) =>
             <button
               v-else-if="auth.canReview"
               type="button"
-              class="btn btn-small btn-ghost"
+              class="btn btn-small"
               :disabled="busy === current.key"
               data-test="undo"
               @click="undo(current)"

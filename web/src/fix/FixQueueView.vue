@@ -309,7 +309,7 @@ function clearFilters() {
       }}</span>
       <button
         type="button"
-        class="btn btn-small btn-ghost"
+        class="btn btn-small"
         :disabled="bulkBusy"
         data-test="bulk-undo"
         @click="undoLastBulk"
@@ -334,7 +334,7 @@ function clearFilters() {
           }}</span>
           <button
             type="button"
-            class="btn btn-small btn-ok"
+            class="btn btn-small btn-primary"
             :disabled="bulkBusy"
             data-test="bulk-confirm"
             @click="runBulk"
@@ -343,14 +343,14 @@ function clearFilters() {
               t('fix.queue.bulk.confirmYes', { n: formatNumber(bulkCount, locale) })
             }}
           </button>
-          <button type="button" class="btn btn-small btn-ghost" @click="confirming = false">
+          <button type="button" class="btn btn-small" @click="confirming = false">
             {{ t('admin.cancel') }}
           </button>
         </template>
         <button
           v-else
           type="button"
-          class="btn btn-small btn-ok"
+          class="btn btn-small btn-primary"
           :disabled="bulkBusy"
           data-test="bulk-approve"
           @click="confirming = true"
