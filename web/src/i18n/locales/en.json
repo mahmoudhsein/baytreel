@@ -864,7 +864,7 @@
         "undo": "Undo",
         "undone": "Bulk approval undone."
       },
-      "duplicatesLink": "Possible duplicates: {n} to compare",
+      "duplicatesLink": "Duplicates",
       "agent": {
         "label": "Agent",
         "all": "All agents",
