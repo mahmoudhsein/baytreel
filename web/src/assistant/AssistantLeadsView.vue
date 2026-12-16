@@ -22,15 +22,6 @@ const overview = ref<LeadsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const filter = ref<LeadStatus | null>(null)
-type TodayFilter = 'mine' | 'due' | 'stale'
-const todayFilter = ref<TodayFilter | null>(null)
-
-/** The reader's own calendar day, so "due today" follows their clock. */
-function localDay(): string {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
 
 const adding = ref(false)
 const busy = ref(false)
@@ -45,23 +36,10 @@ const filters = computed(() => {
     { status: 'closed' as const, count: c?.closed ?? 0 },
   ]
 })
-const todayChips = computed(() => {
-  const c = overview.value?.today
-  return [
-    { key: 'mine' as const, count: c?.mine ?? 0 },
-    { key: 'due' as const, count: c?.due ?? 0 },
-    { key: 'stale' as const, count: c?.stale ?? 0 },
-  ]
-})
 const items = computed(() =>
   (overview.value?.items ?? [])
-    .filter((l) => (filter.value ? l.status === filter.value : l.status !== 'closed'))
-    .filter((l) => !todayFilter.value || (l.status !== 'closed' && !!l[todayFilter.value])),
+    .filter((l) => (filter.value ? l.status === filter.value : l.status !== 'closed')),
 )
-
-function toggleToday(key: TodayFilter) {
-  todayFilter.value = todayFilter.value === key ? null : key
-}
 
 function toggle(status: LeadStatus) {
   filter.value = filter.value === status ? null : status
@@ -84,7 +62,7 @@ async function save() {
 
 onMounted(async () => {
   try {
-    overview.value = await getLeads(localDay())
+    overview.value = await getLeads()
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -146,21 +124,6 @@ onMounted(async () => {
           @click="toggle(f.status)"
         >
           {{ t(`assistant.status.${f.status}`) }} <bdi>{{ formatNumber(f.count, locale) }}</bdi>
-        </button>
-      </div>
-
-      <div class="chips today" role="group" :aria-label="t('assistant.today.title')" data-test="leads-today">
-        <button
-          v-for="c in todayChips"
-          :key="c.key"
-          type="button"
-          class="chip"
-          :class="{ on: todayFilter === c.key }"
-          :aria-pressed="todayFilter === c.key"
-          :data-test="`leads-today-${c.key}`"
-          @click="toggleToday(c.key)"
-        >
-          {{ t(`assistant.today.${c.key}`) }} <bdi>{{ formatNumber(c.count, locale) }}</bdi>
         </button>
       </div>
 

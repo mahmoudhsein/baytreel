@@ -39,7 +39,7 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task ALead_GetsItsCreatorAsOwner_AndAFollowUpDay_AndTheTodayBoxCountsIt()
+    public async Task ALead_GetsItsCreatorAsOwner_AndAFollowUpDay_AndTheListHasNoTodayBox()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var me = await MeAsync(agency);
@@ -50,12 +50,11 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
             $"/api/assistant/leads/{lead.Id}", new { name = "Nadine", ownerUserId = me, followUpOn = "2026-01-10" }));
         Assert.Equal(new DateOnly(2026, 1, 10), updated.FollowUpOn);
 
-        var overview = await ReadAsync<LeadsOverview>(await agency.Owner.GetAsync("/api/assistant/leads?today=2026-01-10"));
-        Assert.Equal(new TodayCounts(1, 0, 1), overview.Today);
-        Assert.Equal((true, true), (overview.Items.Single().Mine, overview.Items.Single().Due));
-        var before = await ReadAsync<LeadsOverview>(await agency.Owner.GetAsync("/api/assistant/leads?today=2026-01-09"));
-        Assert.Equal(0, before.Today.Due);
-        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.GetAsync("/api/assistant/leads?today=tomorrow")).StatusCode);
+        var raw = await agency.Owner.GetStringAsync("/api/assistant/leads");
+        Assert.DoesNotContain("\"today\"", raw);
+        Assert.DoesNotContain("\"mine\"", raw);
+        Assert.DoesNotContain("\"due\"", raw);
+        Assert.DoesNotContain("\"stale\"", raw);
     }
 
     [Fact]

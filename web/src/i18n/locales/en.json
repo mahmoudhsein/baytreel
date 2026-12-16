@@ -1326,12 +1326,6 @@
       "again": "Search",
       "draftFailed": "BaytReel couldn't write a reply this time. You can write one yourself, or search again."
     },
-    "today": {
-      "title": "Today",
-      "mine": "Mine",
-      "due": "Due",
-      "stale": "Overdue"
-    },
     "settings": {
       "title": "Settings",
       "save": "Save",

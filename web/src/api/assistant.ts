@@ -14,19 +14,12 @@ export interface LeadSummary {
   lastActivityAt: string
   ownerName?: string | null
   followUpOn?: string | null
-  /** The signed-in person follows this lead up. */
-  mine?: boolean
-  /** Open, and its follow-up day is today or has passed. */
-  due?: boolean
-  /** Waiting for follow-up for more than a day. */
-  stale?: boolean
   /** Needs a person but its REF named no listed agent: staff pick one. */
   needsAgent?: boolean
 }
 
 export interface LeadsOverview {
   counts: { new: number; waiting: number; closed: number }
-  today?: { due: number; stale: number; mine: number }
   items: LeadSummary[]
 }
 
@@ -106,9 +99,7 @@ export interface Lead {
   windowClosesAt?: string | null
 }
 
-/** `today` is the reader's own calendar day (yyyy-mm-dd), so "due today" follows their clock. */
-export const getLeads = (today?: string) =>
-  getJson<LeadsOverview>(`/api/assistant/leads${today ? `?today=${today}` : ''}`)
+export const getLeads = () => getJson<LeadsOverview>('/api/assistant/leads')
 export const getTeam = () => getJson<TeamMember[]>('/api/assistant/team')
 export const getLead = (id: string) => getJson<Lead>(`/api/assistant/leads/${id}`)
 export const createLead = (body: {
