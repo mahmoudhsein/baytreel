@@ -12,18 +12,25 @@ const auth = useAuthStore()
 const agencyStore = useAgencyStore()
 
 // Voice and templates join with Studio (architecture §4.3a); price rules with Fix.
-const tabs = ['brand', 'contacts', 'agents', 'rules'] as const
+const tabs = ['details', 'agents'] as const
 type Tab = (typeof tabs)[number]
 const fieldsByTab: Record<Tab, string[]> = {
-  brand: ['displayNameEn', 'displayNameAr', 'primaryColor'],
-  contacts: ['officePhones', 'whatsAppNumber', 'website', 'addressLine'],
+  details: [
+    'displayNameEn',
+    'displayNameAr',
+    'primaryColor',
+    'officePhones',
+    'whatsAppNumber',
+    'website',
+    'addressLine',
+    'outdatedAfterMonths',
+  ],
   agents: ['agents', 'alertPhone'],
-  rules: ['refPattern', 'outdatedAfterMonths'],
 }
 const MAX_PHONES = 5
 const DEFAULT_OUTDATED_MONTHS = 6
 
-const active = ref<Tab>('brand')
+const active = ref<Tab>('details')
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
@@ -38,7 +45,6 @@ const form = reactive({
   whatsAppNumber: '',
   website: '',
   addressLine: '',
-  refPattern: '',
   outdatedCheck: true,
   outdatedMonths: DEFAULT_OUTDATED_MONTHS,
   alertPhone: '',
@@ -58,7 +64,6 @@ function fill(profile: AgencyProfile) {
   form.whatsAppNumber = profile.whatsAppNumber ?? ''
   form.website = profile.website ?? ''
   form.addressLine = profile.addressLine ?? ''
-  form.refPattern = profile.refPattern ?? ''
   const months = profile.outdatedAfterMonths ?? DEFAULT_OUTDATED_MONTHS
   form.outdatedCheck = months > 0
   form.outdatedMonths = months > 0 ? months : DEFAULT_OUTDATED_MONTHS
@@ -68,26 +73,6 @@ function fill(profile: AgencyProfile) {
 }
 
 const orNull = (value: string) => value.trim() || null
-
-/**
- * A REF to try the pattern on, so nobody has to read regular expressions to know it works. The
- * browser's patterns read named groups the same way as the server's, (?<agent>…).
- */
-const refSample = ref('')
-const refTest = computed(() => {
-  const sample = refSample.value.trim()
-  const pattern = form.refPattern.trim()
-  if (!sample || !pattern) return null
-  let regex: RegExp
-  try {
-    regex = new RegExp(pattern)
-  } catch {
-    return { kind: 'invalid' as const }
-  }
-  const match = regex.exec(sample)
-  if (!match) return { kind: 'no' as const }
-  return { kind: 'yes' as const, agent: match.groups?.agent ?? null }
-})
 
 onMounted(async () => {
   try {
@@ -114,7 +99,6 @@ async function save() {
         whatsAppNumber: orNull(form.whatsAppNumber),
         website: orNull(form.website),
         addressLine: orNull(form.addressLine),
-        refPattern: orNull(form.refPattern),
         outdatedAfterMonths: form.outdatedCheck ? Number(form.outdatedMonths) : 0,
         agents: agents.value
           .filter((a) => a.code.trim() || a.phone.trim())
@@ -166,7 +150,7 @@ async function save() {
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <form v-else class="stack" novalidate data-test="profile-form" @submit.prevent="save">
       <fieldset class="card stack" :disabled="readOnly">
-        <template v-if="active === 'brand'">
+        <template v-if="active === 'details'">
           <div class="form-grid">
             <div class="field">
               <label for="name-en">{{ t('settings.profile.nameEn') }}</label>
@@ -224,32 +208,6 @@ async function save() {
               {{ t(fieldErrors.primaryColor) }}
             </p>
           </div>
-        </template>
-
-        <template v-else-if="active === 'agents'">
-          <p class="hint">{{ t('settings.profile.agents.hint') }}</p>
-          <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
-            <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" :placeholder="t('settings.profile.agents.code')" />
-            <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.name')" />
-            <input v-model="a.phone" class="input" type="tel" dir="ltr" :aria-label="t('settings.profile.agents.phone')" :placeholder="t('settings.profile.agents.phone')" />
-            <span v-if="a.optedOut" class="hint">{{ t('settings.profile.agents.optedOut') }}</span>
-            <button type="button" class="btn btn-ghost btn-small" @click="agents.splice(i, 1)">{{ t('settings.profile.agents.remove') }}</button>
-          </div>
-          <div>
-            <button type="button" class="btn btn-small" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">
-              <AppIcon name="plus" small />{{ t('settings.profile.agents.add') }}
-            </button>
-          </div>
-          <p v-if="fieldErrors.agents" class="error-text">{{ t(fieldErrors.agents) }}</p>
-          <div class="field">
-            <label for="alert-phone">{{ t('settings.profile.agents.officePhone') }}</label>
-            <input id="alert-phone" v-model="form.alertPhone" class="input" type="tel" dir="ltr" :aria-invalid="!!fieldErrors.alertPhone" />
-            <span v-if="form.alertPhoneOptedOut" class="hint">{{ t('settings.profile.agents.optedOut') }}</span>
-            <p v-if="fieldErrors.alertPhone" class="error-text">{{ t(fieldErrors.alertPhone) }}</p>
-          </div>
-        </template>
-
-        <template v-else-if="active === 'contacts'">
           <div class="field">
             <label for="phone-0">{{ t('settings.profile.officePhones') }}</label>
             <div v-for="(_, i) in form.officePhones" :key="i" class="row">
@@ -333,55 +291,6 @@ async function save() {
               {{ t(fieldErrors.addressLine) }}
             </p>
           </div>
-        </template>
-
-        <template v-else>
-          <div class="field">
-            <label for="ref-pattern">{{ t('settings.profile.refPattern') }}</label>
-            <input
-              id="ref-pattern"
-              v-model="form.refPattern"
-              class="input code"
-              dir="ltr"
-              spellcheck="false"
-              placeholder="^(?<agent>[A-Z]{2})\d{4,6}$"
-              :aria-invalid="!!fieldErrors.refPattern"
-            />
-            <p class="hint">{{ t('settings.profile.refPatternHint') }}</p>
-            <p class="hint">
-              {{ t('settings.profile.refPatternExample') }}
-              <bdi dir="ltr" class="code">^(?&lt;agent&gt;[A-Z]{2})\d{4,6}$</bdi>
-            </p>
-            <p v-if="fieldErrors.refPattern" class="error-text">
-              {{ t('settings.profile.refPatternInvalid') }}
-            </p>
-            <div class="row wrap ref-try">
-              <label for="ref-sample" class="small">{{ t('settings.profile.refTry') }}</label>
-              <input
-                id="ref-sample"
-                v-model="refSample"
-                class="input ref-sample"
-                dir="ltr"
-                spellcheck="false"
-                placeholder="AB12345"
-                data-test="ref-sample"
-              />
-              <span
-                v-if="refTest"
-                :class="['small', refTest.kind === 'yes' ? 'ok-text' : 'error-text']"
-                data-test="ref-result"
-                >{{
-                  refTest.kind === 'yes'
-                    ? refTest.agent
-                      ? t('settings.profile.refMatchAgent', { agent: refTest.agent })
-                      : t('settings.profile.refMatch')
-                    : refTest.kind === 'no'
-                      ? t('settings.profile.refNoMatch')
-                      : t('settings.profile.refPatternInvalid')
-                }}</span
-              >
-            </div>
-          </div>
           <div class="field">
             <label class="check">
               <input v-model="form.outdatedCheck" type="checkbox" data-test="outdated-check" />
@@ -408,6 +317,29 @@ async function save() {
             </p>
           </div>
         </template>
+
+        <template v-else>
+          <p class="hint">{{ t('settings.profile.agents.hint') }}</p>
+          <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
+            <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" :placeholder="t('settings.profile.agents.code')" />
+            <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.name')" />
+            <input v-model="a.phone" class="input" type="tel" dir="ltr" :aria-label="t('settings.profile.agents.phone')" :placeholder="t('settings.profile.agents.phone')" />
+            <span v-if="a.optedOut" class="hint">{{ t('settings.profile.agents.optedOut') }}</span>
+            <button type="button" class="btn btn-ghost btn-small" @click="agents.splice(i, 1)">{{ t('settings.profile.agents.remove') }}</button>
+          </div>
+          <div>
+            <button type="button" class="btn btn-small" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">
+              <AppIcon name="plus" small />{{ t('settings.profile.agents.add') }}
+            </button>
+          </div>
+          <p v-if="fieldErrors.agents" class="error-text">{{ t(fieldErrors.agents) }}</p>
+          <div class="field">
+            <label for="alert-phone">{{ t('settings.profile.agents.officePhone') }}</label>
+            <input id="alert-phone" v-model="form.alertPhone" class="input" type="tel" dir="ltr" :aria-invalid="!!fieldErrors.alertPhone" />
+            <span v-if="form.alertPhoneOptedOut" class="hint">{{ t('settings.profile.agents.optedOut') }}</span>
+            <p v-if="fieldErrors.alertPhone" class="error-text">{{ t(fieldErrors.alertPhone) }}</p>
+          </div>
+        </template>
       </fieldset>
 
       <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
@@ -424,15 +356,6 @@ async function save() {
 </template>
 
 <style scoped>
-.ref-try {
-  gap: 8px;
-}
-
-.ref-sample {
-  inline-size: 12rem;
-  font-family: ui-monospace, monospace;
-}
-
 .ok-text {
   color: var(--ok);
   font-weight: 600;

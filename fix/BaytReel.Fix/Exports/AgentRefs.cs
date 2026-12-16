@@ -1,66 +1,37 @@
-using System.Text.RegularExpressions;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Agencies;
 using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Fix.Exports;
 
 /// <summary>
-/// Reads the agent out of a REF with the agency's REF pattern (its optional <c>agent</c> group, architecture §4.2),
-/// for per-agent exports and the review queue's agent filter. Nothing agency-specific in code: no pattern, no agents.
+/// Reads the agent out of a REF with the agent codes the agency listed on its profile's Agents tab (a REF such as
+/// CD143282 belongs to agent CD), for per-agent exports and the review queue's agent filter.
+/// Nothing agency-specific in code: no agents listed, no agent split.
 /// </summary>
 public sealed class AgentRefs
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(50);
+    private readonly IReadOnlyList<string> _codes;
 
-    private readonly Regex? _pattern;
+    private AgentRefs(IReadOnlyList<string> codes) => _codes = codes;
 
-    private AgentRefs(Regex? pattern) => _pattern = pattern;
+    public static readonly AgentRefs None = new([]);
 
-    public static readonly AgentRefs None = new(null);
-
-    /// <summary>Whether the pattern has an <c>agent</c> group.</summary>
-    public bool NamesAgents => _pattern is not null;
+    /// <summary>Whether the agency has listed any agents.</summary>
+    public bool NamesAgents => _codes.Count > 0;
 
     public static async Task<AgentRefs> ForAgencyAsync(CoreDbContext core, CancellationToken cancellationToken)
     {
-        var pattern = await core.AgencyProfiles.AsNoTracking().Select(p => p.RefPattern).FirstOrDefaultAsync(cancellationToken);
-        return From(pattern);
+        var profile = await core.AgencyProfiles.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+        return From(profile?.Agents().Select(a => a.Code) ?? []);
     }
 
-    public static AgentRefs From(string? pattern)
+    public static AgentRefs From(IEnumerable<string> codes)
     {
-        if (string.IsNullOrWhiteSpace(pattern))
-        {
-            return None;
-        }
-
-        try
-        {
-            var regex = new Regex(pattern, RegexOptions.CultureInvariant, Timeout);
-            return regex.GetGroupNames().Contains("agent") ? new AgentRefs(regex) : None;
-        }
-        catch (ArgumentException)
-        {
-            return None;
-        }
+        var list = codes.Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
+        return list.Count == 0 ? None : new AgentRefs(list);
     }
 
-    /// <summary>The agent part of a REF ("CD" in CD143282), uppercase; null when the REF doesn't match or names none.</summary>
-    public string? AgentOf(string? reference)
-    {
-        if (_pattern is null || string.IsNullOrEmpty(reference))
-        {
-            return null;
-        }
-
-        try
-        {
-            var group = _pattern.Match(reference).Groups["agent"];
-            return group.Success && group.Value.Length > 0 ? group.Value.ToUpperInvariant() : null;
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return null;
-        }
-    }
+    /// <summary>The agent part of a REF ("CD" in CD143282), uppercase; null when the REF starts with no listed agent's code.</summary>
+    public string? AgentOf(string? reference) => AgentRef.CodeOf(reference, _codes);
 }

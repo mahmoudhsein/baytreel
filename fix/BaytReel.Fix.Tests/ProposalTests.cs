@@ -48,14 +48,14 @@ public sealed class ProposalTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task Queue_FiltersByTheAgentInTheRef_WhenThePatternNamesOne()
+    public async Task Queue_FiltersByTheAgentInTheRef_WhenAgentsAreListed()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         await (await agency.Owner.GetAsync("/api/fix/queue?agent=CD")).AssertValidationErrorAsync("agent", ValidationCodes.NotAllowed);
-        var noPattern = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue", JsonDefaults.Options);
-        Assert.Empty(noPattern!.Agents!);
+        var noAgents = await agency.Owner.GetFromJsonAsync<QueuePage>("/api/fix/queue", JsonDefaults.Options);
+        Assert.Empty(noAgents!.Agents!);
 
-        await _factory.SetRefPatternAsync(agency.Id, @"^(?<agent>[A-Z]{2})\d{4}$");
+        await _factory.SetAgentCodesAsync(agency.Id, "CD", "RH");
         var (cd, _, _) = await _factory.SeedFixAsync(agency.Id, "CD3001");
         var (rh1, _, _) = await _factory.SeedFixAsync(agency.Id, "RH3002");
         var (rh2, _, _) = await _factory.SeedFixAsync(agency.Id, "RH3003");

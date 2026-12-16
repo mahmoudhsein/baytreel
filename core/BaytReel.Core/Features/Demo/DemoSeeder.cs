@@ -83,7 +83,6 @@ public sealed partial class DemoSeeder(
             DisplayNameEn = settings.AgencyName,
             DisplayNameAr = "سيدار كوست العقارية (تجريبي)",
             AddressLine = "Fictional demo agency",
-            RefPattern = @"^CS\d{4}$",
             UpdatedAt = now,
         });
         db.Memberships.Add(new Membership

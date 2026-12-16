@@ -398,10 +398,8 @@
     "profile": {
       "title": "Agency profile",
       "tabs": {
-        "brand": "Brand",
-        "contacts": "Contacts",
-        "agents": "Agents",
-        "rules": "Listing settings"
+        "details": "Details",
+        "agents": "Agents"
       },
       "hasErrors": "This tab has errors",
       "nameEn": "Name in English",
@@ -418,23 +416,15 @@
       "website": "Website",
       "address": "Office address",
       "addressHint": "Shown on documents; the area is enough.",
-      "refPattern": "REF pattern",
-      "refPatternHint": "Optional. Tells BaytReel how your listing references are written, as a regular expression. If the REF starts with the agent's initials, name that part agent, as in the example below.",
-      "refPatternInvalid": "This is not a valid pattern.",
       "outdatedCheck": "Ask to confirm old listings are still available",
       "outdatedAfter": "Listed more than",
       "months": "months ago",
       "outdatedHint": "BaytReel Fix asks you to confirm a listing is still available once it has been listed this long. Nothing is removed.",
       "saved": "Profile saved.",
       "save": "Save",
-      "refPatternExample": "Example for REFs like AB12345:",
-      "refTry": "Try a REF",
-      "refMatch": "Matches.",
-      "refMatchAgent": "Matches. Agent: {agent}",
-      "refNoMatch": "Doesn't match.",
       "agents": {
         "title": "Agent alerts on WhatsApp",
-        "hint": "Agents don't sign in. When a lead needs a person, the agent on the REF gets a WhatsApp message on their own phone with the lead's chat link. Add each agent's code (as in the REF) and phone. An agent can send STOP to the agency's WhatsApp number to pause alerts and START to resume.",
+        "hint": "Agents don't sign in. When a lead needs a person, the agent whose code starts the REF (CD in CD143282) gets a WhatsApp message on their own phone with the lead's chat link. Add each agent's code and phone. An agent can send STOP to the agency's WhatsApp number to pause alerts and START to resume.",
         "code": "Agent code",
         "name": "Name (optional)",
         "phone": "Phone",

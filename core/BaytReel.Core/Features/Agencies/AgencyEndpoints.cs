@@ -30,7 +30,6 @@ public sealed record AgencyProfileDto(
     IReadOnlyList<string>? OfficePhones,
     string? WhatsAppNumber,
     string? AddressLine,
-    string? RefPattern,
     int? OutdatedAfterMonths = null,
     IReadOnlyList<AgentContact>? Agents = null,
     string? AlertPhone = null,
@@ -38,7 +37,7 @@ public sealed record AgencyProfileDto(
 {
     public static AgencyProfileDto From(AgencyProfile p) => new(
         p.DisplayNameEn, p.DisplayNameAr, p.PrimaryColor, p.Website,
-        p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.RefPattern, p.OutdatedAfterMonths,
+        p.OfficePhones, p.WhatsAppNumber, p.AddressLine, p.OutdatedAfterMonths,
         p.Agents(), p.AlertPhone, p.AlertPhoneOptedOut);
 }
 
@@ -144,12 +143,6 @@ public static partial class AgencyEndpoints
             else errors["whatsAppNumber"] = [ValidationCodes.InvalidPhone];
         }
 
-        profile.RefPattern = Text("refPattern", request.RefPattern, 200);
-        if (profile.RefPattern is not null && !RefPatterns.IsValid(profile.RefPattern))
-        {
-            errors["refPattern"] = [ValidationCodes.Unsupported];
-        }
-
         // Left out (an older client): kept as it is. 0 turns the check off.
         if (request.OutdatedAfterMonths is { } months)
         {
@@ -216,19 +209,32 @@ public static partial class AgencyEndpoints
     private static partial Regex HexColor();
 }
 
-/// <summary>Checks an agency's REF pattern: a .NET regex that compiles and has at most an optional "agent" group.</summary>
-public static class RefPatterns
+/// <summary>Finds which agent a REF belongs to: the agent's code is the start of the REF (CD in CD143282).</summary>
+public static class AgentRef
 {
-    public static bool IsValid(string pattern)
+    /// <summary>
+    /// The longest listed code the REF starts with, uppercase, when what follows it is a digit, a dash or nothing
+    /// (so "CD" matches CD143282 and CD-1432 but not CDX1432); null when no code fits.
+    /// </summary>
+    public static string? CodeOf(string? reference, IEnumerable<string> codes)
     {
-        try
+        var text = reference?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(text))
         {
-            var regex = new Regex(pattern, RegexOptions.None, TimeSpan.FromMilliseconds(50));
-            return regex.GetGroupNames().All(g => g is "0" or "agent");
+            return null;
         }
-        catch (ArgumentException)
+
+        string? best = null;
+        foreach (var code in codes)
         {
-            return false;
+            var candidate = code.Trim().ToUpperInvariant();
+            if (candidate.Length > (best?.Length ?? 0) && text.StartsWith(candidate, StringComparison.Ordinal)
+                && (text.Length == candidate.Length || char.IsDigit(text[candidate.Length]) || text[candidate.Length] == '-'))
+            {
+                best = candidate;
+            }
         }
+
+        return best;
     }
 }

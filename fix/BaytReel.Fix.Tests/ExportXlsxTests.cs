@@ -72,7 +72,7 @@ public sealed class ExportXlsxTests(ApiFixture fixture)
     public async Task AnExportByAgent_IsAZipWithOneFilePerAgent()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
-        await _factory.SetRefPatternAsync(agency.Id, @"^(?<agent>[A-Z]{2})\d{4}$");
+        await _factory.SetAgentCodesAsync(agency.Id, "CD", "RH");
         foreach (var reference in new[] { "CD1001", "RH1002", "RH1003", "x-9" })
         {
             var (_, title, _) = await _factory.SeedFixAsync(agency.Id, reference);

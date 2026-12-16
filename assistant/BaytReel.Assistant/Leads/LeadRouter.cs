@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Settings;
 using BaytReel.Core.Data;
+using BaytReel.Core.Features.Agencies;
 using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Assistant.Leads;
@@ -28,10 +29,9 @@ public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
         var codes = SettingsStore.AgentCodes(settings);
         if (codes.Count > 0)
         {
-            var pattern = await core.AgencyProfiles.AsNoTracking().Select(p => p.RefPattern).SingleOrDefaultAsync(cancellationToken);
             foreach (var reference in References(requestText).Append(shownRef).OfType<string>())
             {
-                if (AgentCode(pattern, reference) is { } code && codes.TryGetValue(code, out var user) && team.Contains(user))
+                if (AgentRef.CodeOf(reference, codes.Keys) is { } code && codes.TryGetValue(code, out var user) && team.Contains(user))
                 {
                     return user;
                 }
@@ -67,35 +67,15 @@ public sealed class LeadRouter(AssistantDbContext assistant, CoreDbContext core)
         var references = References(requestText).Append(shownRef?.Replace("-", string.Empty).ToUpperInvariant()).OfType<string>().ToList();
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var listed = (profile?.Agents() ?? []).Select(a => a.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var pattern = listed.Count == 0 ? null : profile?.RefPattern;
         foreach (var reference in references)
         {
-            if (AgentCode(pattern, reference) is { } code && listed.Contains(code))
+            if (AgentRef.CodeOf(reference, listed) is { } code && listed.Contains(code))
             {
                 return (code.ToUpperInvariant(), reference);
             }
         }
 
         return (null, references.FirstOrDefault());
-    }
-
-    /// <summary>The agent code in a REF, by the agency's REF pattern (its <c>agent</c> group); null when the pattern has none or the REF doesn't fit.</summary>
-    public static string? AgentCode(string? pattern, string reference)
-    {
-        if (string.IsNullOrWhiteSpace(pattern))
-        {
-            return null;
-        }
-
-        try
-        {
-            var match = Regex.Match(reference.Trim().ToUpperInvariant(), pattern, RegexOptions.None, TimeSpan.FromMilliseconds(250));
-            return match.Success && match.Groups["agent"] is { Success: true } group ? group.Value.ToUpperInvariant() : null;
-        }
-        catch (Exception e) when (e is RegexMatchTimeoutException or ArgumentException)
-        {
-            return null;
-        }
     }
 
     /// <summary>Words in the text that look like REFs (letters then digits), uppercased.</summary>

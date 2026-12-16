@@ -254,10 +254,10 @@ flowchart LR
   stored on a membership: it is only a platform admin's read-only support view. If an agency later
   asks for a manager who approves, that role comes back as a second stored role, decided then.
 - **Agent** profile per membership: display name, WhatsApp number for handoffs, areas they cover,
-  and optionally the REF prefix(es) that identify their listings. Each agency sets a **REF pattern**
-  in its settings (for example "two letters then digits, letters = agent") or none; when set, Fix
-  can split exports per agent and Assistant can route by listing owner (§7.4). Agencies whose REFs
-  carry no meaning simply leave it empty.
+  and optionally the REF prefix(es) that identify their listings. The agency lists its agents with a **code** on the profile's
+  Agents tab; a REF that starts with an agent's code (CD in CD143282) belongs to that agent (there is no
+  REF pattern setting since Dec 16). Fix can split exports per agent and Assistant can route by listing
+  owner (§7.4). Agencies whose REFs carry no meaning list no agents.
 - **People join with the code; only the platform admin manages users.** The agency side has no team
   page and no "Add member". The admin's users panel on /admin (`/api/admin/agencies/{id}/users`:
   GET, PUT `{id}` to rename, DELETE `{id}` to remove and free the place, POST `{id}/password`)
@@ -297,11 +297,11 @@ being rediscovered by the AI every time (no RAG system; plain settings and templ
 - Voice: tone (formal / friendly), preferred terms and words to avoid, default languages per
   channel, emoji yes/no, standard disclaimer and commission wording.
 - Contacts: office phones, WhatsApp link, address line, website, social accounts.
-- Templates: social post templates, document templates (§6.3), REF pattern (§4.2).
+- Templates: social post templates, document templates (§6.3), agent codes (§4.2).
 - Rules: price thresholds and other per-agency check settings (§4.8).
 
 Prompts receive the relevant part of the profile (cached as part of the system prompt). Phase 0
-creates the table with brand, contacts and REF pattern; Studio fills in voice and templates.
+creates the table with details (names, colour, contacts) and agents; Studio fills in voice and templates.
 
 ### 4.4 Listings (catalog items)
 
@@ -792,7 +792,7 @@ website or CRM; the output is an export the agency applies, which the next night
    new value). Findings without one (for example "description and fields disagree, check which is
    right") become review items with a free-text or field edit.
 4. **Review screen** (team-shared):
-   - Queue filtered by severity, check type, area, agent (when the agency's REF pattern identifies agents), status.
+   - Queue filtered by severity, check type, area, agent (when the agency has listed agents), status.
    - Per listing: original (as published, with link) beside the proposed version, findings listed
      with explanations, as in the listing-audit demo.
    - Per proposal: **approve**, **edit then approve**, **reject** (with optional reason). An edit of
@@ -808,7 +808,7 @@ website or CRM; the output is an export the agency applies, which the next night
    - Live updates for everyone reviewing (simple polling first; SignalR later if needed).
 5. **Export.** Approved fixes as XLSX/CSV: one row per listing with REF, link, field, old value, new
    value, reason; a separate sheet for listings to remove and duplicate groups. Optionally a
-   per-agent export (when the REF pattern identifies agents) so each agent fixes their own listings.
+   per-agent export (when the agency has listed agents) so each agent fixes their own listings.
    The export page lists what the next export will carry (`GET /api/fix/exports/pending`) before
    anyone presses Export, since exported decisions are final.
    *Built in Phase 1 (`fix/BaytReel.Fix`, web `src/fix`):* the queue (`GET /api/fix/queue`, open
@@ -830,9 +830,9 @@ website or CRM; the output is an export the agency applies, which the next night
    *Comments built Dec 7* (`fix.comments`, `GET/POST /api/fix/listings/{id}/comments`,
    `DELETE /api/fix/comments/{id}`): team notes under a listing's findings; everyone in the agency
    writes and deletes; adding and deleting are audited with the text.
-   *Agent filter since Dec 7:* when the REF pattern has an `agent` group, `GET /api/fix/queue` tags
+   *Agent filter since Dec 7:* when the agency has listed agents, `GET /api/fix/queue` tags
    each listing with its agent, lists the agents with their listing counts (`agents`, unaffected by
-   the agent filter itself) and takes `agent=<code>` or `agent=_none`; without such a pattern the
+   the agent filter itself) and takes `agent=<code>` or `agent=_none`; without listed agents the
    filter fails validation (`not_allowed`). The agent is read with the pattern in memory, since SQL
    can't run it.
    *Presence since Dec 7* (`fix.review_presence`, `POST /api/fix/listings/{id}/presence`): the review
@@ -864,7 +864,7 @@ website or CRM; the output is an export the agency applies, which the next night
    `byAgent`. XLSX (`Xlsx`, a small writer of inline-text cells, so nothing is ever a formula) has a
    bold frozen heading row, a right-to-left sheet in Arabic, and a "Take down" sheet for removals
    (REF, link, "keep instead" with the kept duplicate's REF, who decided, when). `byAgent` is allowed
-   only when the agency's REF pattern has an `agent` group (`AgentRefs`; otherwise `byAgent`
+   only when the agency has listed agents on its profile (a REF starting with an agent's code belongs to that agent) (`AgentRefs`; otherwise `byAgent`
    fails validation with `not_allowed`) and writes a zip with one file per agent plus one for REFs
    without an agent. The export list shows each export's format and how many of its fixes are live now.
 6. **Verification.** After export, each nightly sync compares the live listing with the approved
@@ -1029,7 +1029,7 @@ stop all automated messages.
 - Triggers: lead asks for a person, wants a visit or call, asks about price negotiation or
   paperwork, sends something the bot cannot handle, or a configured number of turns without a match.
 - Routing rules, each optional and ordered per agency: the agent who owns the listing being
-  discussed (only when the agency's REF pattern identifies agents, §4.2), the agent covering the
+  discussed (only when the agency has listed agents, §4.2), the agent covering the
   lead's area, round-robin among on-duty agents. An agency with no rules set sends every handoff to
   a shared queue.
 - The agent is notified with a summary (what the lead wants, listings shown) and a link to the
