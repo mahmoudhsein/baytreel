@@ -181,7 +181,7 @@ async function remove(user: AgencyUser) {
   <section class="card stack panel" data-test="agency-users">
     <div class="row">
       <h2 class="spacer">{{ t('admin.users.title', { agency: agencyName }) }}</h2>
-      <button type="button" class="btn btn-small btn-ghost" @click="emit('close')">
+      <button type="button" class="btn btn-small" @click="emit('close')">
         {{ t('admin.cancel') }}
       </button>
     </div>
@@ -203,7 +203,7 @@ async function remove(user: AgencyUser) {
           <button
             v-if="!confirmingCode"
             type="button"
-            class="btn btn-small btn-ghost"
+            class="btn btn-small"
             data-test="new-code"
             @click="confirmingCode = true"
           >
@@ -222,7 +222,7 @@ async function remove(user: AgencyUser) {
           >
             {{ t('admin.users.newCode') }}
           </button>
-          <button type="button" class="btn btn-small btn-ghost" @click="confirmingCode = false">
+          <button type="button" class="btn btn-small" @click="confirmingCode = false">
             {{ t('admin.cancel') }}
           </button>
         </div>
@@ -253,7 +253,7 @@ async function remove(user: AgencyUser) {
               >
                 {{ t('admin.users.save') }}
               </button>
-              <button type="button" class="btn btn-small btn-ghost" @click="stopRename">
+              <button type="button" class="btn btn-small" @click="stopRename">
                 {{ t('admin.cancel') }}
               </button>
             </div>
@@ -266,7 +266,7 @@ async function remove(user: AgencyUser) {
             <div class="row wrap actions">
               <button
                 type="button"
-                class="btn btn-small btn-ghost"
+                class="btn btn-small"
                 :data-test="`rename-${user.id}`"
                 @click="startRename(user)"
               >
@@ -274,7 +274,7 @@ async function remove(user: AgencyUser) {
               </button>
               <button
                 type="button"
-                class="btn btn-small btn-ghost"
+                class="btn btn-small"
                 :data-test="`reset-${user.id}`"
                 @click="resettingId = user.id"
               >
@@ -283,7 +283,7 @@ async function remove(user: AgencyUser) {
               <button
                 v-if="removingId !== user.id"
                 type="button"
-                class="btn btn-small btn-ghost"
+                class="btn btn-small btn-danger"
                 :data-test="`remove-${user.id}`"
                 @click="removingId = user.id"
               >
@@ -302,7 +302,7 @@ async function remove(user: AgencyUser) {
             >
               {{ t('admin.users.resetPassword') }}
             </button>
-            <button type="button" class="btn btn-small btn-ghost" @click="resettingId = null">
+            <button type="button" class="btn btn-small" @click="resettingId = null">
               {{ t('admin.cancel') }}
             </button>
           </div>
@@ -330,7 +330,7 @@ async function remove(user: AgencyUser) {
             >
               {{ t('admin.users.remove') }}
             </button>
-            <button type="button" class="btn btn-small btn-ghost" @click="removingId = null">
+            <button type="button" class="btn btn-small" @click="removingId = null">
               {{ t('admin.cancel') }}
             </button>
           </div>
@@ -357,7 +357,7 @@ async function remove(user: AgencyUser) {
             />
             <button
               type="submit"
-              class="btn btn-small"
+              class="btn btn-small btn-primary"
               :disabled="savingLimit"
               data-test="user-limit-save"
             >

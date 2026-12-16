@@ -178,7 +178,7 @@ async function refresh() {
           <div class="row wrap actions">
             <button
               type="button"
-              class="btn btn-small btn-ok"
+              class="btn btn-small btn-primary"
               :disabled="bulkBusy"
               data-test="confirm-yes"
               @click="approveAllSure"
@@ -187,7 +187,7 @@ async function refresh() {
                 t('fix.overview.confirmYes', { n: formatNumber(approvableCount, locale) })
               }}
             </button>
-            <button type="button" class="btn-link small" @click="confirming = false">
+            <button type="button" class="btn btn-small" @click="confirming = false">
               {{ t('admin.cancel') }}
             </button>
           </div>
@@ -200,7 +200,7 @@ async function refresh() {
           }}</span>
           <button
             type="button"
-            class="btn-link small"
+            class="btn btn-small"
             :disabled="bulkBusy"
             data-test="bulk-undo"
             @click="undoLastBulk"

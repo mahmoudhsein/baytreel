@@ -293,7 +293,7 @@ onMounted(async () => {
           <textarea id="d-note" v-model="details.note" class="input" rows="3" dir="auto" />
           <p v-if="fieldErrors.note" class="error">{{ t(fieldErrors.note) }}</p>
         </div>
-        <button type="submit" class="btn" :disabled="busy" data-test="lead-details-save">{{ t('assistant.lead.saveDetails') }}</button>
+        <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-details-save">{{ t('assistant.lead.saveDetails') }}</button>
         <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
       </form>
     </template>

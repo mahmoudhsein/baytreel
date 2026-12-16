@@ -101,7 +101,7 @@ async function undo(item: RecentDecision) {
         <button
           v-if="canUndo(item)"
           type="button"
-          class="btn-link small"
+          class="btn btn-small"
           :disabled="busy === keyOf(item)"
           :data-test="`undo-${keyOf(item)}`"
           @click="undo(item)"

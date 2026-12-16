@@ -188,9 +188,9 @@ onMounted(async () => {
           <select v-model="a.userId" class="input" :aria-label="t('assistant.settings.routing.person')">
             <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
           </select>
-          <button type="button" class="btn" @click="areas.splice(i, 1)">{{ t('assistant.settings.routing.remove') }}</button>
+          <button type="button" class="btn btn-danger" @click="areas.splice(i, 1)">{{ t('assistant.settings.routing.remove') }}</button>
         </div>
-        <button type="button" class="btn" data-test="add-area" @click="areas.push({ area: '', userId: team[0]?.userId ?? '' })">
+        <button type="button" class="btn btn-primary" data-test="add-area" @click="areas.push({ area: '', userId: team[0]?.userId ?? '' })">
           {{ t('assistant.settings.routing.addArea') }}
         </button>
         <p v-if="fieldErrors.areaRules" class="error">{{ t(fieldErrors.areaRules) }}</p>
