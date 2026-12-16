@@ -102,9 +102,9 @@ describe('AgencyProfileView', () => {
     expect(wrapper.find('[data-test=saved]').exists()).toBe(true)
   })
 
-  it('lists the agents with their phone in the Agents tab, and keeps the office phone', async () => {
+  it('lists the agents with their phone in the Agents tab, and keeps a stored office alert number', async () => {
     signIn(me('staff'))
-    fetchMock.mockResolvedValueOnce(json(200, { ...profile, agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222', optedOut: true }] }))
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, alertPhone: '+9611234567', agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222', optedOut: true }] }))
     const wrapper = await mountView()
 
     await wrapper.find('[data-test=tab-agents]').trigger('click')
@@ -113,7 +113,7 @@ describe('AgencyProfileView', () => {
     const inputs = wrapper.findAll('[data-test=agent-row]')[1]!.findAll('input')
     await inputs[0]!.setValue('CD')
     await inputs[2]!.setValue('03 555666')
-    await wrapper.find('#alert-phone').setValue('01 234567')
+    expect(wrapper.find('#alert-phone').exists()).toBe(false)
     fetchMock.mockResolvedValueOnce(json(200, profile))
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -123,7 +123,7 @@ describe('AgencyProfileView', () => {
       { code: 'AB', name: 'Ali', phone: '+9613111222' },
       { code: 'CD', name: null, phone: '03 555666' },
     ])
-    expect(body.alertPhone).toBe('01 234567')
+    expect(body.alertPhone).toBe('+9611234567')
   })
 
   it('sets how old a listing is before it is checked, or turns the check off', async () => {

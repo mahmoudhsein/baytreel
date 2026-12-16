@@ -276,7 +276,6 @@ async function save() {
         </template>
 
         <template v-else>
-          <p class="hint">{{ t('settings.profile.agents.hint') }}</p>
           <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
             <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" :placeholder="t('settings.profile.agents.code')" />
             <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.name')" />
@@ -290,12 +289,6 @@ async function save() {
             </button>
           </div>
           <p v-if="fieldErrors.agents" class="error-text">{{ t(fieldErrors.agents) }}</p>
-          <div class="field">
-            <label for="alert-phone">{{ t('settings.profile.agents.officePhone') }}</label>
-            <input id="alert-phone" v-model="form.alertPhone" class="input" type="tel" dir="ltr" :aria-invalid="!!fieldErrors.alertPhone" />
-            <span v-if="form.alertPhoneOptedOut" class="hint">{{ t('settings.profile.agents.optedOut') }}</span>
-            <p v-if="fieldErrors.alertPhone" class="error-text">{{ t(fieldErrors.alertPhone) }}</p>
-          </div>
         </template>
       </fieldset>
 

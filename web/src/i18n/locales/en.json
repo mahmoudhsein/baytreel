@@ -416,13 +416,11 @@
       "save": "Save",
       "agents": {
         "title": "Agent alerts on WhatsApp",
-        "hint": "Agents don't sign in. When a lead needs a person, the agent whose code starts the REF (CD in CD143282) gets a WhatsApp message on their own phone with the lead's chat link. Add each agent's code and phone. An agent can send STOP to the agency's WhatsApp number to pause alerts and START to resume.",
         "code": "Agent code",
         "name": "Name (optional)",
         "phone": "Phone",
-        "add": "Add an agent",
+        "add": "Add",
         "remove": "Remove",
-        "officePhone": "Office phone (used when the REF names no agent)",
         "optedOut": "Stopped alerts"
       }
     }
