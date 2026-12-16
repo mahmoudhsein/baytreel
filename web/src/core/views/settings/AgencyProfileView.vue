@@ -507,11 +507,8 @@ fieldset {
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  box-shadow: 0 -6px 16px #0f1b2d14;
+  padding: 12px 0;
+  background: var(--bg);
 }
 
 /* Below the desktop layout the app's bottom tabs are fixed to the screen edge: sit above them. */
