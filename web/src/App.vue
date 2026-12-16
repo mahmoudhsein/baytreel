@@ -674,7 +674,13 @@ async function signOut() {
     flex-direction: column;
     gap: 12px;
     block-size: 100vh;
-    overflow: auto;
+    /* A classic scrollbar appears only when the groups are open tall enough: reserve its room (thin, dark) so
+       opening or closing a group never changes the menu's inner width. */
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-color: var(--navy-hover) transparent;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
     padding: 22px 14px;
     border-start-end-radius: 26px;
     border-end-end-radius: 26px;
