@@ -550,7 +550,7 @@ describe('Fix review', () => {
     ).toContain('Someone needs to look')
     expect(wrapper.find('[data-test=check-hint]').exists()).toBe(false)
     expect(wrapper.find('[data-test=follow-up]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=still-ok]').text()).toBe('Mark as OK')
+    expect(wrapper.find('[data-test=still-ok]').text()).toBe('OK')
     expect(wrapper.find('[data-test=tab-check]').text()).toBe('Needs checking')
     expect(wrapper.text()).not.toMatch(/\bAI\b|\brule\b|Likely/i)
   })
@@ -1136,7 +1136,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=review-near_duplicate]').attributes('href')).toBe(
       '/fix/duplicates',
     )
-    expect(wrapper.find('[data-test=review-near_duplicate]').text()).toContain('side by side')
+    expect(wrapper.find('[data-test=review-near_duplicate]').text()).toContain('Compare')
   })
 
   it('approves all sure fixes at once, sending each count and kind, and undoes', async () => {

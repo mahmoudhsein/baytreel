@@ -251,10 +251,7 @@ async function save() {
             <h3>{{ t('settings.profile.contact') }}</h3>
             <div class="form-grid">
               <div class="field">
-                <label for="whatsapp"
-                  >{{ t('settings.profile.whatsApp') }}
-                  <InfoTip :text="t('settings.profile.whatsAppHint')"
-                /></label>
+                <label for="whatsapp">{{ t('settings.profile.whatsApp') }}</label>
                 <div class="row phone-row" dir="ltr">
                   <select
                     v-model="form.whatsAppCode"
