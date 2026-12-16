@@ -64,7 +64,7 @@ const n = (value: number) => formatNumber(value, locale.value)
     <RouterLink
       v-if="!hideLink"
       :to="{ name: 'fix-live' }"
-      class="btn btn-small"
+      class="btn"
       data-test="live-link"
     >
       {{

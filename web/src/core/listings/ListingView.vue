@@ -136,7 +136,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           <RouterLink
             v-if="findings.length && agencyStore.has('fix')"
             :to="{ name: 'fix-review', params: { id: listing.id } }"
-            class="btn btn-primary btn-block"
+            class="btn btn-primary"
             data-test="review-in-fix"
             >{{ t('listings.reviewInFix') }}</RouterLink
           >
@@ -145,7 +145,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
         <a
           v-if="websiteUrl"
           :href="websiteUrl"
-          class="btn btn-small btn-block"
+          class="btn"
           target="_blank"
           rel="noopener noreferrer"
           data-test="view-on-site"

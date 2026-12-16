@@ -228,7 +228,7 @@ const statusBadge = (status: string) =>
           <button
             v-if="item.status === 'ready'"
             type="button"
-            class="btn btn-small"
+            class="btn"
             :disabled="downloading === item.id"
             data-test="download"
             @click="download(item.id)"

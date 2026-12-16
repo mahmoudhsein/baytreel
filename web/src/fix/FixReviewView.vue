@@ -146,7 +146,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           <a
             v-if="websiteUrl"
             :href="websiteUrl"
-            class="btn btn-small"
+            class="btn"
             target="_blank"
             rel="noopener noreferrer"
             data-test="view-on-site"
@@ -195,7 +195,7 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
           <span class="spacer">{{ t('fix.review.allDone') }}</span>
           <button
             type="button"
-            class="btn btn-small btn-primary"
+            class="btn btn-primary"
             :disabled="findingNext"
             data-test="next-listing"
             @click="next"

@@ -121,7 +121,7 @@ onMounted(async () => {
       <p v-if="errorKey" class="error-text" role="alert" data-test="new-error">{{ t(errorKey) }}</p>
       <button
         type="button"
-        class="btn btn-primary btn-block"
+        class="btn btn-primary"
         :disabled="busy || formats.length === 0"
         data-test="new-generate"
         @click="generate"

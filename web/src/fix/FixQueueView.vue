@@ -229,7 +229,7 @@ function clearFilters() {
       <RouterLink
         v-if="duplicateCount > 0"
         :to="{ name: 'fix-duplicates' }"
-        class="btn btn-small duplicates"
+        class="btn duplicates"
         data-test="duplicates-link"
       >
         <AppIcon name="users" small />{{
@@ -238,7 +238,7 @@ function clearFilters() {
       </RouterLink>
       <RouterLink
         :to="{ name: 'fix-exports' }"
-        :class="['btn', 'btn-small', { export: duplicateCount === 0 }]"
+        :class="['btn', { export: duplicateCount === 0 }]"
         data-test="exports-link"
       >
         <AppIcon name="download" small />{{ t('fix.exports.open') }}
@@ -309,7 +309,7 @@ function clearFilters() {
       }}</span>
       <button
         type="button"
-        class="btn btn-small"
+        class="btn"
         :disabled="bulkBusy"
         data-test="bulk-undo"
         @click="undoLastBulk"
@@ -334,7 +334,7 @@ function clearFilters() {
           }}</span>
           <button
             type="button"
-            class="btn btn-small btn-primary"
+            class="btn btn-primary"
             :disabled="bulkBusy"
             data-test="bulk-confirm"
             @click="runBulk"
@@ -343,14 +343,14 @@ function clearFilters() {
               t('fix.queue.bulk.confirmYes', { n: formatNumber(bulkCount, locale) })
             }}
           </button>
-          <button type="button" class="btn btn-small" @click="confirming = false">
+          <button type="button" class="btn" @click="confirming = false">
             {{ t('admin.cancel') }}
           </button>
         </template>
         <button
           v-else
           type="button"
-          class="btn btn-small btn-primary"
+          class="btn btn-primary"
           :disabled="bulkBusy"
           data-test="bulk-approve"
           @click="confirming = true"
@@ -371,7 +371,7 @@ function clearFilters() {
       :text="filtered ? t('fix.queue.emptyFiltered') : t('fix.queue.empty')"
       data-test="empty"
     >
-      <button v-if="filtered" type="button" class="btn btn-small" @click="clearFilters">
+      <button v-if="filtered" type="button" class="btn" @click="clearFilters">
         {{ t('fix.queue.clearFilters') }}
       </button>
     </EmptyState>
@@ -408,7 +408,7 @@ function clearFilters() {
       <span v-if="reviewingText" class="reviewing" data-test="reviewing">{{ reviewingText }}</span>
       <button
         type="button"
-        class="btn btn-small"
+        class="btn"
         :disabled="page <= 1 || loading"
         data-test="prev"
         @click="page--"
@@ -417,7 +417,7 @@ function clearFilters() {
       </button>
       <button
         type="button"
-        class="btn btn-small"
+        class="btn"
         :disabled="page >= pages || loading"
         data-test="next"
         @click="page++"

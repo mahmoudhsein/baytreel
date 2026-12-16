@@ -277,22 +277,22 @@ textarea.input.code {
  *   .btn-danger   destructive: Delete, Remove, Reject, Discard
  *   .btn-ghost    quiet chrome only (menu collapse, sign out, language switch)
  *   .btn-link     text links on the sign-in page only
- *   .btn-small    row and card actions; buttons that sit side by side share one size
  *   .icon-btn     icon-only
- * Never restyle a button in a component's own CSS.
+ * One size, weight, radius and shadow for every button; roles differ only in colour.
+ * Never restyle a button in a component's own CSS (layout margins only).
  */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 44px;
-  padding: 9px 18px;
+  min-height: 40px;
+  padding: 8px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--card);
   color: var(--ink);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   text-decoration: none;
@@ -311,8 +311,6 @@ textarea.input.code {
   border-color: var(--sea-strong);
   background: var(--sea-strong);
   color: var(--on-sea);
-  font-weight: 600;
-  box-shadow: 0 4px 12px #0a7d623a;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -328,16 +326,6 @@ textarea.input.code {
 .btn-ghost {
   border-color: transparent;
   background: transparent;
-}
-
-.btn-small {
-  min-height: 34px;
-  padding: 5px 10px;
-  font-size: 14px;
-}
-
-.btn-block {
-  width: 100%;
 }
 
 .btn:disabled {
@@ -374,6 +362,10 @@ textarea.input.code {
   border-radius: 50%;
   background: var(--card);
   color: var(--ink);
+}
+
+.icon-btn.done {
+  color: var(--ok);
 }
 
 /* Tabs and filter chips share one look: white pills, the chosen one filled dark. */

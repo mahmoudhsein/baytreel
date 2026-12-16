@@ -238,7 +238,7 @@ const decidedLine = computed(() => {
     <div v-if="isDuplicate" class="row wrap actions">
       <RouterLink
         :to="{ name: 'fix-duplicates', query: { group: finding.params?.group } }"
-        class="btn btn-small"
+        class="btn"
         data-test="open-duplicates"
       >
         {{ t('fix.review.openDuplicates') }}
@@ -248,7 +248,7 @@ const decidedLine = computed(() => {
       <template v-if="proposal">
         <button
           type="button"
-          class="btn btn-small"
+          class="btn"
           :disabled="busy"
           data-test="undo"
           @click="undo"
@@ -259,21 +259,21 @@ const decidedLine = computed(() => {
       <template v-else-if="mode === 'edit'">
         <button
           type="button"
-          class="btn btn-small btn-primary"
+          class="btn btn-primary"
           :disabled="busy"
           data-test="save-edit"
           @click="send('edit', { value })"
         >
           <AppIcon name="check" small />{{ t('fix.review.saveApprove') }}
         </button>
-        <button type="button" class="btn btn-small" @click="mode = 'idle'">
+        <button type="button" class="btn" @click="mode = 'idle'">
           {{ t('admin.cancel') }}
         </button>
       </template>
       <template v-else-if="isVerify">
         <button
           type="button"
-          class="btn btn-small btn-primary"
+          class="btn btn-primary"
           :disabled="busy"
           data-test="still-ok"
           @click="send('reject')"
@@ -283,7 +283,7 @@ const decidedLine = computed(() => {
         <button
           v-if="canEdit"
           type="button"
-          class="btn btn-small"
+          class="btn"
           :disabled="busy"
           data-test="edit"
           @click="startEdit"
@@ -294,7 +294,7 @@ const decidedLine = computed(() => {
       <template v-else>
         <button
           type="button"
-          class="btn btn-small btn-primary"
+          class="btn btn-primary"
           :disabled="busy"
           data-test="approve"
           @click="send('approve')"
@@ -304,7 +304,7 @@ const decidedLine = computed(() => {
         <button
           v-if="canEdit"
           type="button"
-          class="btn btn-small"
+          class="btn"
           :disabled="busy"
           data-test="edit"
           @click="startEdit"
@@ -313,7 +313,7 @@ const decidedLine = computed(() => {
         </button>
         <button
           type="button"
-          class="btn btn-small btn-danger"
+          class="btn btn-danger"
           :disabled="busy"
           data-test="reject"
           @click="send('reject')"

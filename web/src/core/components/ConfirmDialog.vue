@@ -53,7 +53,7 @@ function cancel() {
         <button ref="cancelButton" type="button" class="btn" :disabled="busy" data-test="confirm-cancel" @click="cancel">
           {{ cancelLabel }}
         </button>
-        <button type="button" class="btn danger" :disabled="busy" data-test="confirm-yes" @click="emit('confirm')">
+        <button type="button" class="btn btn-danger" :disabled="busy" data-test="confirm-yes" @click="emit('confirm')">
           {{ confirmLabel }}
         </button>
       </div>
@@ -132,19 +132,5 @@ p {
     flex-direction: row;
     justify-content: stretch;
   }
-
-  .actions .btn {
-    flex: 1;
-  }
-}
-
-.danger {
-  border-color: var(--coral);
-  background: var(--coral);
-  color: #fff;
-}
-
-.danger:hover:not(:disabled) {
-  filter: brightness(0.92);
 }
 </style>

@@ -193,7 +193,7 @@ async function submit() {
       <div v-if="voice" class="voice" data-test="voice-ready">
         <audio :src="voice.url" controls></audio>
         <span class="notice">{{ t('studio.note.voiceReady') }}</span>
-        <button type="button" class="btn btn-small" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
+        <button type="button" class="btn" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
       </div>
       <label v-if="studioFeatures.audioUpload" class="choose">
         <span class="hint">{{ t('studio.note.chooseAudio') }}</span>
@@ -218,7 +218,7 @@ async function submit() {
       <p class="hint">{{ t('studio.note.photosHint') }}</p>
     </div>
     <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
-    <button type="submit" class="btn btn-primary btn-block" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
+    <button type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
       <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
     </button>
   </form>

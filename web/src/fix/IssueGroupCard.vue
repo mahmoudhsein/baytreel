@@ -129,7 +129,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <button
         v-if="skipped"
         type="button"
-        class="btn btn-small"
+        class="btn"
         :data-test="`unskip-${group.checkCode}`"
         @click="emit('unskip')"
       >
@@ -138,7 +138,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <button
         v-else
         type="button"
-        class="btn btn-small"
+        class="btn"
         :data-test="`skip-${group.checkCode}`"
         @click="emit('skip')"
       >
@@ -146,7 +146,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       </button>
       <RouterLink
         :to="reviewTarget"
-        class="btn btn-small btn-primary"
+        class="btn btn-primary"
         :data-test="`review-${group.checkCode}`"
       >
         {{ reviewLabel }}<AppIcon name="arrow" small class="arrow" />

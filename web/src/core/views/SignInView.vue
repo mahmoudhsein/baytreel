@@ -253,7 +253,7 @@ watch(code, (value) => {
             <p class="hint">{{ t('signIn.forgot') }}</p>
           </div>
           <button
-            class="btn btn-primary btn-block"
+            class="btn btn-primary"
             type="submit"
             :disabled="busy"
             data-test="submit"
@@ -349,7 +349,7 @@ watch(code, (value) => {
             <p v-if="fieldErrors.password" class="error-text">{{ t(fieldErrors.password) }}</p>
           </div>
           <button
-            class="btn btn-primary btn-block"
+            class="btn btn-primary"
             type="submit"
             :disabled="busy"
             data-test="create"
@@ -388,7 +388,7 @@ watch(code, (value) => {
             />
             <p v-if="fieldErrors.email" class="error-text">{{ t(fieldErrors.email) }}</p>
           </div>
-          <button class="btn btn-primary btn-block" type="submit" :disabled="busy" data-test="send">
+          <button class="btn btn-primary" type="submit" :disabled="busy" data-test="send">
             {{ t('signIn.sendCode') }}
           </button>
         </form>
@@ -422,7 +422,7 @@ watch(code, (value) => {
             />
           </div>
           <button
-            class="btn btn-primary btn-block"
+            class="btn btn-primary"
             type="submit"
             :disabled="busy || code.length !== 6"
             data-test="verify"
@@ -459,7 +459,7 @@ watch(code, (value) => {
           v-for="lang in SUPPORTED_LOCALES"
           :key="lang"
           type="button"
-          class="btn btn-ghost btn-small"
+          class="btn btn-ghost"
           :lang="lang"
           :aria-pressed="locale === lang"
           @click="setLocale(lang)"

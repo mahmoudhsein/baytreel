@@ -371,7 +371,7 @@ async function submit() {
                 <button
                   v-if="row.source.syncing"
                   type="button"
-                  class="btn btn-small"
+                  class="btn"
                   :disabled="stoppingId === row.source.id"
                   :data-test="`stop-${row.source.id}`"
                   @click="stop(row)"
@@ -381,7 +381,7 @@ async function submit() {
                 <button
                   v-else
                   type="button"
-                  class="btn btn-small"
+                  class="btn"
                   :data-test="`sync-${row.source.id}`"
                   :disabled="needsFile(row) || isSyncing(row)"
                   :title="needsFile(row) ? t('admin.sources.syncNeedsFile') : undefined"
@@ -393,7 +393,7 @@ async function submit() {
                 </button>
                 <button
                   type="button"
-                  class="btn btn-small"
+                  class="btn"
                   :aria-expanded="editingId === row.source.id"
                   :data-test="`edit-${row.source.id}`"
                   @click="openEdit(row)"
@@ -402,7 +402,7 @@ async function submit() {
                 </button>
                 <button
                   type="button"
-                  class="btn btn-small btn-danger"
+                  class="btn btn-danger"
                   :disabled="isSyncing(row)"
                   :aria-expanded="deletingId === row.source.id"
                   :data-test="`delete-${row.source.id}`"

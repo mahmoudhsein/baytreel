@@ -348,7 +348,7 @@ async function save() {
             <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.name')" />
             <input v-model="a.phone" class="input" type="tel" dir="ltr" :aria-label="t('settings.profile.agents.phone')" :placeholder="t('settings.profile.agents.phone')" />
             <span v-if="a.optedOut" class="hint">{{ t('settings.profile.agents.optedOut') }}</span>
-            <button type="button" class="btn btn-small btn-danger" @click="agents.splice(i, 1)">{{ t('settings.profile.agents.remove') }}</button>
+            <button type="button" class="btn btn-danger" @click="agents.splice(i, 1)">{{ t('settings.profile.agents.remove') }}</button>
           </div>
           <div>
             <button type="button" class="btn btn-primary" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">

@@ -261,7 +261,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
               <div class="actions">
                 <button
                   type="button"
-                  class="btn btn-small"
+                  class="btn"
                   :aria-expanded="usersFor === agency.id"
                   :data-test="`users-${agency.id}`"
                   @click="openUsers(agency)"
@@ -271,7 +271,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 <button
                   v-if="agency.products.includes('fix')"
                   type="button"
-                  class="btn btn-small"
+                  class="btn"
                   :aria-expanded="fixFor === agency.id"
                   :data-test="`fix-${agency.id}`"
                   @click="openFix(agency)"
@@ -281,7 +281,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 <button
                   v-if="agency.products.includes('assistant')"
                   type="button"
-                  class="btn btn-small"
+                  class="btn"
                   :aria-expanded="waFor === agency.id"
                   :data-test="`wa-${agency.id}`"
                   @click="openWhatsApp(agency)"
@@ -291,7 +291,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 <button
                   v-if="agency.status === 'active'"
                   type="button"
-                  class="btn btn-small"
+                  class="btn"
                   :aria-expanded="supportFor === agency.id"
                   :data-test="`support-${agency.id}`"
                   @click="openSupport(agency)"
@@ -300,7 +300,7 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
                 </button>
                 <button
                   type="button"
-                  class="btn btn-small btn-danger"
+                  class="btn btn-danger"
                   :aria-expanded="deletingId === agency.id"
                   :data-test="`delete-agency-${agency.id}`"
                   @click="openDelete(agency)"

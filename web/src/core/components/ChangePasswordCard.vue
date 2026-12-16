@@ -54,7 +54,7 @@ async function save() {
   <div class="card stack" data-test="change-password">
     <div class="row">
       <strong class="spacer">{{ t('account.password') }}</strong>
-      <button type="button" class="btn btn-small" data-test="change-password-open" @click="toggle">
+      <button type="button" class="btn" data-test="change-password-open" @click="toggle">
         {{ open ? t('admin.cancel') : t('account.changePassword') }}
       </button>
     </div>
