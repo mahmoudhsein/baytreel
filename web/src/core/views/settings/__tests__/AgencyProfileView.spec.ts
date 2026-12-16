@@ -140,6 +140,14 @@ describe('AgencyProfileView', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).whatsAppNumber).toBe('+97150 123 4567')
   })
 
+  it('shows the colour in use as real text, even before one is chosen', async () => {
+    signIn(me('staff'))
+    fetchMock.mockResolvedValueOnce(json(200, { ...profile, primaryColor: null }))
+    const wrapper = await mountView()
+    expect((wrapper.find('[data-test=color]').element as HTMLInputElement).value).toBe('#0c4a6e')
+    expect((wrapper.find('[data-test=save]').element as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('offers Save and Cancel only for unsaved changes, and Cancel puts the saved values back', async () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
