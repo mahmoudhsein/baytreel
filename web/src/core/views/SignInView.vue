@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -220,7 +221,7 @@ watch(code, (value) => {
               inputmode="email"
               autocapitalize="none"
               spellcheck="false"
-              :placeholder="t('signIn.emailPlaceholder')"
+             
               :aria-invalid="!!fieldErrors.email"
               data-test="email"
             />
@@ -249,7 +250,7 @@ watch(code, (value) => {
               </button>
             </div>
             <p v-if="fieldErrors.password" class="error-text">{{ t(fieldErrors.password) }}</p>
-            <p class="hint">{{ t('signIn.forgot') }}</p>
+            <InfoTip :text="t('signIn.forgot')" />
           </div>
           <button
             class="btn btn-primary"
@@ -284,11 +285,11 @@ watch(code, (value) => {
               autocomplete="off"
               autocapitalize="characters"
               spellcheck="false"
-              :placeholder="t('signUp.agencyCodePlaceholder')"
+             
               :aria-invalid="!!fieldErrors.agencyCode"
               data-test="agency-code"
             />
-            <p class="hint">{{ t('signUp.agencyCodeHint') }}</p>
+            <InfoTip :text="t('signUp.agencyCodeHint')" />
             <p v-if="fieldErrors.agencyCode" class="error-text">{{ t(fieldErrors.agencyCode) }}</p>
           </div>
           <div class="field">
@@ -316,7 +317,7 @@ watch(code, (value) => {
               inputmode="email"
               autocapitalize="none"
               spellcheck="false"
-              :placeholder="t('signIn.emailPlaceholder')"
+             
               :aria-invalid="!!fieldErrors.email"
               data-test="new-email"
             />
@@ -344,7 +345,7 @@ watch(code, (value) => {
                 {{ showPassword ? t('signIn.hide') : t('signIn.show') }}
               </button>
             </div>
-            <p class="hint">{{ t('signUp.passwordHint') }}</p>
+            <InfoTip :text="t('signUp.passwordHint')" />
             <p v-if="fieldErrors.password" class="error-text">{{ t(fieldErrors.password) }}</p>
           </div>
           <button
@@ -404,7 +405,7 @@ watch(code, (value) => {
           <p class="muted">
             {{ t('signIn.codeSentTo') }} <bdi dir="ltr">{{ email }}</bdi>
           </p>
-          <p class="hint">{{ t('signIn.codeHint') }}</p>
+          <InfoTip :text="t('signIn.codeHint')" />
         </div>
         <form class="stack" novalidate @submit.prevent="submitCode">
           <div class="field">

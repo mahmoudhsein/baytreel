@@ -73,14 +73,14 @@ describe('Assistant settings', () => {
     expect(body).not.toHaveProperty('replyLanguage')
   })
 
-  it('shows only a name and a welcome message, with an example inside each box', async () => {
+  it('shows only a name and a welcome message, with no placeholder text', async () => {
     serve()
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
     expect(wrapper.text()).not.toContain('Replies')
     expect(wrapper.find('#s-signoff').exists()).toBe(false)
     expect(wrapper.find('#s-hand-en').exists()).toBe(false)
-    expect(wrapper.find('[data-test="settings-assistant-name"]').attributes('placeholder')).toBe('Nour')
-    expect(wrapper.find('[data-test="settings-greeting"]').attributes('placeholder')).toContain('Hello!')
+    expect(wrapper.find('[data-test="settings-assistant-name"]').attributes('placeholder')).toBeUndefined()
+    expect(wrapper.find('[data-test="settings-greeting"]').attributes('placeholder')).toBeUndefined()
   })
 })

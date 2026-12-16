@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -105,7 +106,7 @@ onBeforeUnmount(clearVideo)
       </p>
       <div v-if="frames.length" class="split">
         <div class="card stack">
-          <p class="muted small">{{ t('studio.reel.intro') }}</p>
+          <InfoTip :text="t('studio.reel.intro')" />
           <nav class="tabs" role="tablist">
             <button type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="reel-lang-en" @click="language = 'en'; clearVideo()">{{ t('studio.draft.english') }}</button>
             <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="reel-lang-ar" @click="language = 'ar'; clearVideo()">{{ t('studio.draft.arabic') }}</button>
@@ -166,7 +167,7 @@ onBeforeUnmount(clearVideo)
               <AppIcon name="download" small />{{ t('studio.reel.download') }}
             </button>
           </template>
-          <p class="muted small">{{ t('studio.reel.hint') }}</p>
+          <InfoTip :text="t('studio.reel.hint')" />
         </div>
       </div>
     </template>

@@ -282,7 +282,7 @@ async function save() {
                   class="input"
                   type="url"
                   dir="ltr"
-                  placeholder="https://"
+                 
                   :aria-invalid="!!fieldErrors.website"
                 />
                 <p v-if="fieldErrors.website" class="error-text">{{ t(fieldErrors.website) }}</p>
@@ -344,10 +344,10 @@ async function save() {
 
         <template v-else>
           <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
-            <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" :placeholder="t('settings.profile.agents.code')" />
-            <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.name')" />
-            <input v-model="a.phone" class="input" type="tel" dir="ltr" :aria-label="t('settings.profile.agents.phone')" :placeholder="t('settings.profile.agents.phone')" />
-            <span v-if="a.optedOut" class="hint">{{ t('settings.profile.agents.optedOut') }}</span>
+            <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" />
+            <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" />
+            <input v-model="a.phone" class="input" type="tel" dir="ltr" :aria-label="t('settings.profile.agents.phone')" />
+            <span v-if="a.optedOut" class="status-note">{{ t('settings.profile.agents.optedOut') }}</span>
             <button type="button" class="btn btn-danger" @click="agents.splice(i, 1)">{{ t('settings.profile.agents.remove') }}</button>
           </div>
           <div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -301,36 +302,36 @@ onBeforeUnmount(() => clearTimeout(timer))
                 </div>
                 <div class="field">
                   <label for="category">{{ t('studio.draft.category') }}</label>
-                  <input id="category" v-model="form.category" class="input" :placeholder="t('studio.draft.notInNote')" :class="{ empty: !form.category }" data-test="f-category" />
+                  <input id="category" v-model="form.category" class="input" :class="{ empty: !form.category }" data-test="f-category" />
                 </div>
                 <div class="field">
                   <label for="location">{{ t('studio.draft.location') }}</label>
-                  <input id="location" v-model="form.location" class="input" :placeholder="t('studio.draft.notInNote')" :class="{ empty: !form.location }" data-test="f-location" />
+                  <input id="location" v-model="form.location" class="input" :class="{ empty: !form.location }" data-test="f-location" />
                 </div>
                 <div class="field">
                   <label for="price">{{ t('studio.draft.price') }}</label>
-                  <input id="price" v-model="form.price" class="input" dir="ltr" inputmode="numeric" :placeholder="t('studio.draft.notInNote')" :class="{ empty: !form.price }" :aria-invalid="fieldErrors.priceAmount ? 'true' : undefined" data-test="f-price" />
+                  <input id="price" v-model="form.price" class="input" dir="ltr" inputmode="numeric" :class="{ empty: !form.price }" :aria-invalid="fieldErrors.priceAmount ? 'true' : undefined" data-test="f-price" />
                   <p v-if="fieldErrors.priceAmount" class="error-text">{{ t(fieldErrors.priceAmount) }}</p>
                 </div>
                 <div class="field">
                   <label for="bedrooms">{{ t('studio.draft.bedrooms') }}</label>
-                  <input id="bedrooms" v-model="form.bedrooms" class="input" dir="ltr" inputmode="numeric" :placeholder="t('studio.draft.notInNote')" data-test="f-bedrooms" />
+                  <input id="bedrooms" v-model="form.bedrooms" class="input" dir="ltr" inputmode="numeric" data-test="f-bedrooms" />
                 </div>
                 <div class="field">
                   <label for="bathrooms">{{ t('studio.draft.bathrooms') }}</label>
-                  <input id="bathrooms" v-model="form.bathrooms" class="input" dir="ltr" inputmode="numeric" :placeholder="t('studio.draft.notInNote')" data-test="f-bathrooms" />
+                  <input id="bathrooms" v-model="form.bathrooms" class="input" dir="ltr" inputmode="numeric" data-test="f-bathrooms" />
                 </div>
                 <div class="field">
                   <label for="size">{{ t('studio.draft.size') }}</label>
-                  <input id="size" v-model="form.size" class="input" dir="ltr" inputmode="numeric" :placeholder="t('studio.draft.notInNote')" data-test="f-size" />
+                  <input id="size" v-model="form.size" class="input" dir="ltr" inputmode="numeric" data-test="f-size" />
                 </div>
                 <div class="field">
                   <label for="floor">{{ t('studio.draft.floor') }}</label>
-                  <input id="floor" v-model="form.floor" class="input" dir="ltr" inputmode="numeric" :placeholder="t('studio.draft.notInNote')" data-test="f-floor" />
+                  <input id="floor" v-model="form.floor" class="input" dir="ltr" inputmode="numeric" data-test="f-floor" />
                 </div>
                 <div class="field wide">
                   <label for="payment">{{ t('studio.draft.payment') }}</label>
-                  <input id="payment" v-model="form.payment" class="input" :placeholder="t('studio.draft.notInNote')" data-test="f-payment" />
+                  <input id="payment" v-model="form.payment" class="input" data-test="f-payment" />
                 </div>
               </div>
               <p v-if="fieldErrors.attributes" class="error-text">{{ t(fieldErrors.attributes) }}</p>
@@ -363,7 +364,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
             <p v-if="errorKey" class="error-text" role="alert" data-test="draft-error">{{ t(errorKey) }}</p>
             <p v-if="saved && !errorKey" class="notice" data-test="draft-saved">{{ t('studio.draft.saved') }}</p>
-            <p v-if="approved" class="muted small" data-test="draft-approved-hint">{{ t('studio.draft.approvedHint') }}</p>
+            <InfoTip v-if="approved" data-test="draft-approved-hint" :text="t('studio.draft.approvedHint')" />
             <div v-if="editable" class="actions">
               <button v-if="!approved" type="button" class="btn btn-danger" :disabled="busy" data-test="draft-reject" @click="reject">{{ t('studio.draft.reject') }}</button>
               <span class="grow"></span>

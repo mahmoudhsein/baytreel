@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -447,11 +448,11 @@ async function submit() {
             min="1"
             max="20000"
             inputmode="numeric"
-            :placeholder="t('admin.sources.testLimitAll')"
+           
             :aria-invalid="!!editErrors.testLimit"
             data-test="edit-source-limit"
           />
-          <p class="hint">{{ t('admin.sources.testLimitHint') }}</p>
+          <InfoTip :text="t('admin.sources.testLimitHint')" />
           <p v-if="editErrors.testLimit" class="error-text">{{ t(editErrors.testLimit) }}</p>
         </div>
         <div v-if="editing.source.kind === 'file'" class="field">
@@ -464,7 +465,7 @@ async function submit() {
             data-test="edit-source-file"
             @change="editForm.file = pickedFile($event)"
           />
-          <p class="hint">{{ t('admin.sources.replaceFileHint') }}</p>
+          <InfoTip :text="t('admin.sources.replaceFileHint')" />
         </div>
       </div>
       <div class="row">
@@ -556,7 +557,7 @@ async function submit() {
               class="input"
               dir="ltr"
               inputmode="url"
-              placeholder="https://api.agency.com/listings"
+             
               :aria-invalid="!!formErrors.apiUrl"
               data-test="source-api-url"
             />
@@ -586,7 +587,7 @@ async function submit() {
             class="input"
             dir="ltr"
             inputmode="url"
-            placeholder="https://www.agency.com"
+           
             :aria-invalid="!!formErrors.websiteUrl"
             data-test="source-url"
           />
@@ -615,23 +616,19 @@ async function submit() {
             min="1"
             max="20000"
             inputmode="numeric"
-            :placeholder="t('admin.sources.testLimitAll')"
+           
             :aria-invalid="!!formErrors.testLimit"
             data-test="source-limit"
           />
-          <p class="hint">{{ t('admin.sources.testLimitHint') }}</p>
+          <InfoTip :text="t('admin.sources.testLimitHint')" />
           <p v-if="formErrors.testLimit" class="error-text">{{ t(formErrors.testLimit) }}</p>
         </div>
       </div>
-      <p class="hint">
-        {{
-          form.kind === 'file'
+      <InfoTip :text="form.kind === 'file'
             ? t('admin.sources.fileHint')
             : form.kind === 'api'
               ? t('admin.sources.apiHint')
-              : t('admin.sources.websiteHint')
-        }}
-      </p>
+              : t('admin.sources.websiteHint')" />
       <div class="row">
         <button class="btn btn-primary" type="submit" :disabled="saving || uploadingId !== null">
           {{

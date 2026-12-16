@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -122,7 +123,7 @@ const statusBadge = (status: string) =>
           <strong class="big num">{{ formatNumber(waiting, locale) }}</strong>
           <span class="muted unit">{{ t('fix.exports.fixes', waiting) }}</span>
         </div>
-        <p class="hint">{{ t('fix.exports.hint') }}</p>
+        <InfoTip :text="t('fix.exports.hint')" />
         <details v-if="pending && pending.items.length" class="pending" open data-test="pending">
           <summary class="small">{{ t('fix.exports.pendingTitle') }}</summary>
           <ul class="pending-list small">
@@ -305,10 +306,6 @@ const statusBadge = (status: string) =>
 
 .unit {
   margin-inline-start: 6px;
-}
-
-.hint {
-  margin: 0;
 }
 
 .actions {

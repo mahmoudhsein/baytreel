@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { useRoute } from 'vue-router'
 import ListingThumb from '@/core/listings/ListingThumb.vue'
@@ -243,7 +244,7 @@ function clearFilters() {
       >
         <AppIcon name="download" small />{{ t('fix.exports.open') }}
       </RouterLink>
-      <p class="hint">{{ t('fix.queue.hint') }}</p>
+      <InfoTip :text="t('fix.queue.hint')" />
     </div>
 
     <div class="row wrap filters">
@@ -443,11 +444,6 @@ function clearFilters() {
   flex-wrap: wrap;
   gap: 12px 32px;
   align-items: flex-end;
-}
-
-.summary .hint {
-  flex-basis: 100%;
-  margin: 0;
 }
 
 .big {
