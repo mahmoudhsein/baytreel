@@ -10,7 +10,10 @@ function respond(body: unknown, status = 200) {
     'fetch',
     vi.fn<typeof fetch>(() =>
       Promise.resolve(
-        new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
       ),
     ),
   )
@@ -36,7 +39,8 @@ const lead = (id: string, status: string, name: string | null) => ({
 })
 
 describe('Assistant leads', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await router.push('/assistant')
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
@@ -97,7 +101,9 @@ describe('Assistant add lead errors', () => {
     await wrapper.find('#lead-phone').setValue('abc')
     await wrapper.find('[data-test="lead-form"]').trigger('submit')
     await flushPromises()
-    expect(wrapper.find('[data-test="lead-phone-error"]').text()).toBe('Enter a valid phone number.')
+    expect(wrapper.find('[data-test="lead-phone-error"]').text()).toBe(
+      'Enter a valid phone number.',
+    )
     expect(vi.mocked(fetch).mock.calls.length).toBe(calls)
   })
 
@@ -109,7 +115,9 @@ describe('Assistant add lead errors', () => {
     await wrapper.find('#lead-phone').setValue('1234567')
     await wrapper.find('[data-test="lead-form"]').trigger('submit')
     await flushPromises()
-    expect(wrapper.find('[data-test="lead-phone-error"]').text()).toBe('Enter a valid phone number.')
+    expect(wrapper.find('[data-test="lead-phone-error"]').text()).toBe(
+      'Enter a valid phone number.',
+    )
   })
 
   it('shows a message in the form for any other API failure', async () => {
@@ -146,7 +154,8 @@ describe('Assistant Today box', () => {
 })
 
 describe('Assistant call leads', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await router.push('/assistant')
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
@@ -158,7 +167,38 @@ describe('Assistant call leads', () => {
     await flushPromises()
     await wrapper.find('[data-test="leads-new"]').trigger('click')
     expect(wrapper.find('#lead-channel').exists()).toBe(false)
-    respond({ id: 'x' })
+    const created = {
+      id: 'x',
+      number: 1,
+      name: null,
+      phone: null,
+      channel: 'call',
+      status: 'new',
+      note: null,
+      messages: [],
+      search: {
+        state: 'none',
+        error: null,
+        wants: null,
+        matches: [],
+        draft: { text: null, error: null },
+      },
+      createdAt: '2026-12-12T10:00:00Z',
+      lastActivityAt: '2026-12-12T10:00:00Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input) => {
+        const url = String(input)
+        const data = url.includes('/team') ? [] : url.includes('/agency') ? { agents: [] } : created
+        return Promise.resolve(
+          new Response(JSON.stringify(data), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }),
+    )
     await wrapper.find('#lead-phone').setValue('03123456')
     await wrapper.find('[data-test="lead-message"]').setValue('2 bedroom in Achrafieh')
     await wrapper.find('[data-test="lead-form"]').trigger('submit')
@@ -175,5 +215,88 @@ describe('Assistant call leads', () => {
     const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
     expect(wrapper.find('[data-test="lead-a"] .badge').text()).toBe('Open')
+  })
+})
+
+describe('Assistant conversations layout', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('searches the list by name or message', async () => {
+    await router.push('/assistant')
+    respond({
+      counts: { new: 2, waiting: 0, closed: 0 },
+      items: [
+        lead('a', 'new', 'Nadine'),
+        { ...lead('b', 'new', 'Omar'), lastMessage: 'ابحث عن شقة في الحمرا' },
+      ],
+    })
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    await wrapper.find('[data-test="leads-search"]').setValue('omar')
+    expect(wrapper.find('[data-test="lead-a"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="lead-b"]').exists()).toBe(true)
+  })
+
+  it('opens the chosen lead beside the list', async () => {
+    await router.push('/assistant/leads/a')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input) => {
+        const url = String(input)
+        const body = url.endsWith('/leads')
+          ? { counts: { new: 1, waiting: 0, closed: 0 }, items: [lead('a', 'new', 'Nadine')] }
+          : url.includes('/team')
+            ? []
+            : url.includes('/agency')
+              ? { agents: [] }
+              : {
+                  id: 'a',
+                  number: 1,
+                  name: 'Nadine',
+                  phone: '+9613555111',
+                  channel: 'whatsapp',
+                  status: 'new',
+                  note: null,
+                  messages: [
+                    {
+                      id: 'm1',
+                      side: 'lead',
+                      text: 'badde chi 3 bedroom',
+                      createdAt: '2026-12-12T10:00:00Z',
+                    },
+                  ],
+                  search: {
+                    state: 'done',
+                    error: null,
+                    wants: {
+                      dealType: 'rent',
+                      category: 'Apartment',
+                      area: 'Hamra',
+                      maxPrice: 1500,
+                      bedrooms: 3,
+                    },
+                    matches: [],
+                    draft: { text: null, error: null },
+                  },
+                  createdAt: '2026-12-12T10:00:00Z',
+                  lastActivityAt: '2026-12-12T10:00:00Z',
+                }
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }),
+    )
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="lead-title"]').text()).toBe('Nadine')
+    expect(wrapper.find('[data-test="search-wants"]').text()).toContain('Hamra')
+    expect(wrapper.find('[data-test="assign-agent"]').exists()).toBe(false)
   })
 })

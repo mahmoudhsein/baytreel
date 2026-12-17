@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import {
-  createLead,
-  getLeads,
-  type LeadStatus,
-  type LeadsOverview,
-} from '@/api/assistant'
+import { createLead, getLeads, type LeadStatus, type LeadsOverview } from '@/api/assistant'
 import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
+import AssistantLeadView from './AssistantLeadView.vue'
 
 /** The lead book (docs/assistant-plan.md, step 1): everyone who got in touch, and where each one stands. */
 const { t, locale } = useI18n()
 const router = useRouter()
+const route = useRoute()
+/** The lead open in the middle and side panels; none on the bare list. */
+const openId = computed(() => (typeof route.params.id === 'string' ? route.params.id : null))
+const query = ref('')
 
 const overview = ref<LeadsOverview | null>(null)
 const loading = ref(true)
@@ -37,10 +37,37 @@ const filters = computed(() => {
     { status: 'closed' as const, count: c?.closed ?? 0 },
   ]
 })
-const items = computed(() =>
-  (overview.value?.items ?? [])
-    .filter((l) => (filter.value ? l.status === filter.value : l.status !== 'closed')),
-)
+const items = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return (overview.value?.items ?? [])
+    .filter((l) => (filter.value ? l.status === filter.value : l.status !== 'closed'))
+    .filter(
+      (l) =>
+        !q ||
+        (l.name ?? '').toLowerCase().includes(q) ||
+        (l.lastMessage ?? '').toLowerCase().includes(q) ||
+        String(l.number) === q,
+    )
+})
+
+function initials(name: string | null): string {
+  return (name ?? '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => Array.from(w)[0] ?? '')
+    .join('')
+    .toUpperCase()
+}
+
+/** Reloads the list after a change on the open lead (its status or last message moved). */
+async function refresh() {
+  try {
+    overview.value = await getLeads()
+  } catch {
+    // The open lead reports its own errors; the list keeps what it had.
+  }
+}
 
 function toggle(status: LeadStatus) {
   filter.value = filter.value === status ? null : status
@@ -65,6 +92,9 @@ async function save() {
   busy.value = true
   try {
     const lead = await createLead({ ...form.value, channel: 'call' })
+    adding.value = false
+    form.value = { name: '', phone: '', message: '' }
+    await refresh()
     await router.push({ name: 'assistant-lead', params: { id: lead.id } })
   } catch (e) {
     applyApiError(e, fieldErrors, formErrorKey, ['name', 'phone', 'message'])
@@ -83,23 +113,123 @@ onMounted(async () => {
   }
 })
 </script>
-
 <template>
-  <section class="leads">
+  <section class="shell" :class="{ 'has-lead': openId || adding }">
     <p v-if="errorKey" class="error-text" role="alert" data-test="leads-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
-      <div class="top">
-        <button type="button" class="btn btn-primary" data-test="leads-new" @click="adding = !adding">
-          <AppIcon name="plus" small />{{ t('assistant.leads.new') }}
-        </button>
+      <div class="list-pane card">
+        <div class="list-head">
+          <h2>{{ t('assistant.leads.title') }}</h2>
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-test="leads-new"
+            @click="adding = !adding"
+          >
+            <AppIcon name="plus" small />{{ t('assistant.leads.new') }}
+          </button>
+        </div>
+        <label class="search">
+          <AppIcon name="search" small />
+          <input
+            v-model="query"
+            class="input"
+            type="search"
+            dir="auto"
+            :aria-label="t('assistant.leads.searchLabel')"
+            data-test="leads-search"
+          />
+        </label>
+        <div class="chips" role="group">
+          <button
+            v-for="f in filters"
+            :key="f.status"
+            type="button"
+            class="chip"
+            :class="{ on: filter === f.status }"
+            :aria-pressed="filter === f.status"
+            :data-test="`leads-filter-${f.status}`"
+            @click="toggle(f.status)"
+          >
+            {{ t(`assistant.status.${f.status}`) }} <bdi>{{ formatNumber(f.count, locale) }}</bdi>
+          </button>
+        </div>
+
+        <ul v-if="items.length" class="list" data-test="leads-list">
+          <li v-for="l in items" :key="l.id">
+            <RouterLink
+              :to="{ name: 'assistant-lead', params: { id: l.id } }"
+              class="item"
+              :class="{ open: l.id === openId }"
+              :data-test="`lead-${l.id}`"
+            >
+              <span class="avatar" aria-hidden="true"
+                ><template v-if="initials(l.name)">{{ initials(l.name) }}</template
+                ><AppIcon v-else name="user" small
+              /></span>
+              <span class="text">
+                <span class="row">
+                  <b dir="auto">{{
+                    l.name ??
+                    t('assistant.lead.numbered', { number: formatNumber(l.number, locale) })
+                  }}</b>
+                  <span class="muted small time">{{
+                    formatDateTime(l.lastActivityAt, locale)
+                  }}</span>
+                </span>
+                <span v-if="l.lastMessage" class="preview muted small" dir="auto">{{
+                  l.lastMessage
+                }}</span>
+                <span class="row">
+                  <span
+                    class="badge"
+                    :class="
+                      l.status === 'waiting'
+                        ? 'badge-amber'
+                        : l.status === 'closed'
+                          ? ''
+                          : 'badge-sea'
+                    "
+                    >{{
+                      t(
+                        `assistant.status.${l.channel === 'call' && l.status !== 'closed' ? 'open' : l.status}`,
+                      )
+                    }}</span
+                  >
+                  <span v-if="l.needsAgent" class="badge badge-amber" data-test="lead-unassigned">{{
+                    t('assistant.lead.unassigned')
+                  }}</span>
+                  <span class="muted small">{{ t(`assistant.channel.${l.channel}`) }}</span>
+                </span>
+                <span v-if="l.ownerName || l.followUpOn" class="muted small" data-test="lead-owner">
+                  <template v-if="l.ownerName">{{ l.ownerName }}</template>
+                  <template v-if="l.ownerName && l.followUpOn"> · </template>
+                  <template v-if="l.followUpOn">{{
+                    t('assistant.lead.followUpShort', { date: l.followUpOn })
+                  }}</template>
+                </span>
+              </span>
+            </RouterLink>
+          </li>
+        </ul>
+        <EmptyState v-else icon="user" :text="t('assistant.leads.empty')" data-test="leads-empty" />
       </div>
 
-      <form v-if="adding" class="card form" data-test="lead-form" @submit.prevent="save">
+      <form v-if="adding" class="card form add-pane" data-test="lead-form" @submit.prevent="save">
         <div class="field">
           <label for="lead-phone">{{ t('assistant.lead.phone') }}</label>
-          <input id="lead-phone" v-model="form.phone" class="input" dir="ltr" inputmode="tel" autocomplete="off" />
-          <p v-if="fieldErrors.phone" class="error-text" data-test="lead-phone-error">{{ t(fieldErrors.phone) }}</p>
+          <input
+            id="lead-phone"
+            v-model="form.phone"
+            class="input"
+            dir="ltr"
+            inputmode="tel"
+            autocomplete="off"
+          />
+          <p v-if="fieldErrors.phone" class="error-text" data-test="lead-phone-error">
+            {{ t(fieldErrors.phone) }}
+          </p>
         </div>
         <div class="field">
           <label for="lead-name">{{ t('assistant.lead.name') }}</label>
@@ -107,118 +237,235 @@ onMounted(async () => {
           <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
         </div>
         <div class="field">
-          <label for="lead-message">{{ t('assistant.leads.firstMessage') }}</label>
-          <textarea id="lead-message" v-model="form.message" class="input" rows="4" dir="auto" data-test="lead-message" />
-          <InfoTip :text="t('assistant.leads.firstMessageHint')" />
+          <label for="lead-message"
+            >{{ t('assistant.leads.firstMessage') }}
+            <InfoTip :text="t('assistant.leads.firstMessageHint')"
+          /></label>
+          <textarea
+            id="lead-message"
+            v-model="form.message"
+            class="input"
+            rows="4"
+            dir="auto"
+            data-test="lead-message"
+          />
           <p v-if="fieldErrors.message" class="error-text">{{ t(fieldErrors.message) }}</p>
         </div>
-        <p v-if="formErrorKey" class="error-text" role="alert" data-test="lead-form-error">{{ t(formErrorKey) }}</p>
-        <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-save">
-          {{ t('assistant.leads.save') }}
-        </button>
+        <p v-if="formErrorKey" class="error-text" role="alert" data-test="lead-form-error">
+          {{ t(formErrorKey) }}
+        </p>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-save">
+            {{ t('assistant.leads.save') }}
+          </button>
+          <button type="button" class="btn" @click="adding = false">
+            {{ t('assistant.leads.cancel') }}
+          </button>
+        </div>
       </form>
-
-      <div class="chips" role="group">
-        <button
-          v-for="f in filters"
-          :key="f.status"
-          type="button"
-          class="chip"
-          :class="{ on: filter === f.status }"
-          :aria-pressed="filter === f.status"
-          :data-test="`leads-filter-${f.status}`"
-          @click="toggle(f.status)"
-        >
-          {{ t(`assistant.status.${f.status}`) }} <bdi>{{ formatNumber(f.count, locale) }}</bdi>
-        </button>
-      </div>
-
-      <ul v-if="items.length" class="list" data-test="leads-list">
-        <li v-for="l in items" :key="l.id">
-          <RouterLink :to="{ name: 'assistant-lead', params: { id: l.id } }" class="card item" :data-test="`lead-${l.id}`">
-            <span class="text">
-              <b>{{ l.name ?? t('assistant.lead.numbered', { number: formatNumber(l.number, locale) }) }}</b>
-              <span v-if="l.lastMessage" class="preview muted small" dir="auto">{{ l.lastMessage }}</span>
-              <span class="muted small">
-                {{ t(`assistant.channel.${l.channel}`) }} · {{ formatDateTime(l.lastActivityAt, locale) }}
-              </span>
-              <span v-if="l.ownerName || l.followUpOn" class="muted small" data-test="lead-owner">
-                <template v-if="l.ownerName">{{ l.ownerName }}</template>
-                <template v-if="l.ownerName && l.followUpOn"> · </template>
-                <template v-if="l.followUpOn">{{ t('assistant.lead.followUpShort', { date: l.followUpOn }) }}</template>
-              </span>
-            </span>
-            <span v-if="l.needsAgent" class="badge warn" data-test="lead-unassigned">{{ t('assistant.lead.unassigned') }}</span>
-            <span class="badge" :class="l.status">{{ t(`assistant.status.${l.channel === 'call' && l.status !== 'closed' ? 'open' : l.status}`) }}</span>
-          </RouterLink>
-        </li>
-      </ul>
-      <EmptyState v-else icon="user" :text="t('assistant.leads.empty')" data-test="leads-empty" />
+      <AssistantLeadView v-else-if="openId" :key="openId" @changed="refresh" />
+      <EmptyState
+        v-else
+        class="pick card"
+        icon="list"
+        :text="t('assistant.leads.pick')"
+        data-test="leads-pick"
+      />
     </template>
   </section>
 </template>
 
 <style scoped>
-.leads {
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+/* On a phone one pane at a time: the list, or the open lead. */
+.shell.has-lead .list-pane {
+  display: none;
+}
+
+.list-pane {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  min-inline-size: 0;
 }
 
-.top {
+.list-head {
   display: flex;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.form {
+.list-head h2 {
+  margin: 0;
+}
+
+.search {
+  position: relative;
+  display: block;
+}
+
+.search > :deep(svg) {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  color: var(--soft);
+  pointer-events: none;
+}
+
+.search .input {
+  padding-inline-start: 38px;
+}
+
+.form,
+.add-pane {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-
-
+.actions {
+  display: flex;
+  gap: 8px;
+}
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   color: inherit;
   text-decoration: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
+}
+
+.item:hover {
+  background: var(--line2);
+}
+
+.item.open {
+  border-color: var(--sea);
+  background: var(--sea-tint);
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  background: var(--line2);
+  color: var(--sea);
+  font-weight: 600;
 }
 
 .text {
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: 3px;
   min-inline-size: 0;
 }
 
-.preview {
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.row b {
+  flex: 1;
+  min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.badge {
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--sea-tint);
-  color: var(--sea);
-  font-size: 13px;
+.time {
   white-space: nowrap;
+}
+
+/* Two lines, in the text's own direction, so Arabic is never cut at its start. */
+.preview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-align: start;
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+}
+
+.pick {
+  display: none;
+  align-self: stretch;
 }
 
 .small {
   font-size: 13px;
+}
+
+@media (min-width: 820px) {
+  .shell {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+
+  .shell.has-lead .list-pane,
+  .pick {
+    display: flex;
+  }
+
+  .list-pane {
+    grid-row: 1 / span 2;
+  }
+
+  .shell > :deep(.chat-pane),
+  .shell > .add-pane,
+  .shell > .pick {
+    grid-column: 2;
+  }
+
+  .shell > :deep(.side-pane) {
+    grid-column: 2;
+  }
+}
+
+@media (min-width: 1240px) {
+  .shell {
+    grid-template-columns: 300px minmax(0, 1fr) 320px;
+  }
+
+  .list-pane {
+    grid-row: 1;
+  }
+
+  .shell > :deep(.side-pane) {
+    grid-column: 3;
+  }
+
+  .shell > .add-pane,
+  .shell > .pick {
+    grid-column: 2 / span 2;
+  }
 }
 </style>
