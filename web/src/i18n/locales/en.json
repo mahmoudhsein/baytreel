@@ -1285,7 +1285,6 @@
       },
       "whatsapp": {
         "send": "Send",
-        "useDraft": "Use",
         "closed": "More than 24 hours have passed since the lead last wrote, so WhatsApp does not allow a reply from here. Call them or wait for their next message.",
         "optedOut": "This lead asked to stop receiving messages."
       },
