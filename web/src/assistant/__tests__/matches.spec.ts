@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { RouterLinkStub, flushPromises, mount } from '@vue/test-utils'
 import { i18n } from '@/i18n'
 import LeadMatches from '../LeadMatches.vue'
 import LeadReply from '../LeadReply.vue'
@@ -23,7 +23,10 @@ const match = {
 const noDraft = { text: null, error: null }
 
 const mountWith = (search: LeadSearch) =>
-  mount(LeadMatches, { props: { search, busy: false }, global: { plugins: [i18n] } })
+  mount(LeadMatches, {
+    props: { search, busy: false },
+    global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub } },
+  })
 const mountReply = (search: LeadSearch) =>
   mount(LeadReply, {
     props: { leadId: 'lead-1', search, busy: false },
@@ -56,7 +59,24 @@ describe('Lead matches', () => {
     expect(wants).toContain('up to $400,000')
     const card = wrapper.find('[data-test="match-A1"]')
     expect(card.text()).toContain('Apartment in Achrafieh')
-    expect(card.find('a').attributes('href')).toBe('https://agency.example/property/A1')
+    expect(card.findComponent(RouterLinkStub).props('to')).toEqual({
+      name: 'listing',
+      params: { id: 'm1' },
+    })
+    expect(card.find('img').exists()).toBe(false)
+    expect(wrapper.find('[data-test="search-more"]').exists()).toBe(false)
+  })
+
+  it('shows two matches and a see more link when there are more', () => {
+    const wrapper = mountWith({
+      state: 'done',
+      error: null,
+      wants: null,
+      matches: [match, { ...match, id: 'm2', ref: 'A2' }, { ...match, id: 'm3', ref: 'A3' }],
+      draft: noDraft,
+    })
+    expect(wrapper.findAll('.match')).toHaveLength(2)
+    expect(wrapper.find('[data-test="search-more"]').exists()).toBe(true)
   })
 
   it('says so while searching, when nothing fits, and offers a retry when it failed', async () => {
