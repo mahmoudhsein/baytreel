@@ -100,13 +100,13 @@ function price(m: PropertyMatch): string {
             }}</RouterLink>
           </li>
         </ul>
+        <p v-else class="muted" data-test="search-none">{{ t('assistant.search.none') }}</p>
         <RouterLink
           v-if="search.matches.length > SHOWN"
           :to="{ name: 'listings' }"
           data-test="search-more"
           >{{ t('assistant.search.more') }}</RouterLink
         >
-        <p v-else class="muted" data-test="search-none">{{ t('assistant.search.none') }}</p>
       </section>
     </template>
   </div>

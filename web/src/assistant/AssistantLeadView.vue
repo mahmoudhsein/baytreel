@@ -13,7 +13,6 @@ import {
   setLeadStatus,
   updateLead,
   type Lead,
-  type LeadChannel,
   type LeadStatus,
   type MessageSide,
   type TeamMember,
@@ -41,14 +40,9 @@ const saved = ref(false)
 
 const side = ref<MessageSide>('lead')
 const text = ref('')
-const details = ref({
-  name: '',
-  phone: '',
-  channel: 'other' as LeadChannel,
-  note: '',
-  ownerUserId: '',
-  followUpOn: '',
-})
+/** Name and phone are edited in the header; owner and follow-up date in the side block. */
+const details = ref({ name: '', phone: '', ownerUserId: '', followUpOn: '' })
+const editingWho = ref(false)
 const team = ref<TeamMember[]>([])
 const waText = ref('')
 /** The agents listed on the agency profile, and the one staff pick for a lead whose REF named none. */
@@ -121,8 +115,6 @@ function show(next: Lead) {
   details.value = {
     name: next.name ?? '',
     phone: next.phone ?? '',
-    channel: next.channel,
-    note: next.note ?? '',
     ownerUserId: next.ownerUserId ?? '',
     followUpOn: next.followUpOn ?? '',
   }
@@ -150,16 +142,29 @@ const send = () =>
     () => addLeadMessage(id, isCall.value ? 'team' : side.value, text.value),
     () => (text.value = ''),
   )
-const saveDetails = () =>
+/** One save for both places: the fields not on screen are sent back as they are. */
+const saveDetails = (after?: () => void) =>
   run(
     () =>
       updateLead(id, {
-        ...details.value,
+        name: details.value.name,
+        phone: details.value.phone,
+        channel: lead.value?.channel ?? 'other',
+        note: lead.value?.note ?? '',
         ownerUserId: details.value.ownerUserId || null,
         followUpOn: details.value.followUpOn || null,
       }),
-    () => (saved.value = true),
+    () => {
+      saved.value = true
+      after?.()
+    },
   )
+const saveWho = () => saveDetails(() => (editingWho.value = false))
+const cancelWho = () => {
+  if (lead.value) show(lead.value)
+  fieldErrors.value = {}
+  editingWho.value = false
+}
 const sendOnWhatsApp = () =>
   run(
     () => sendWhatsApp(id, waText.value),
@@ -252,7 +257,34 @@ onMounted(async () => {
           ><template v-if="initials">{{ initials }}</template
           ><AppIcon v-else name="user" small
         /></span>
-        <div class="who-block">
+        <form v-if="editingWho" class="who-block form" data-test="lead-who-form" @submit.prevent="saveWho">
+          <div class="field">
+            <label for="d-name">{{ t('assistant.lead.name') }}</label>
+            <input id="d-name" v-model="details.name" class="input" autocomplete="off" dir="auto" />
+            <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
+          </div>
+          <div class="field">
+            <label for="d-phone">{{ t('assistant.lead.phone') }}</label>
+            <input
+              id="d-phone"
+              v-model="details.phone"
+              class="input"
+              dir="ltr"
+              inputmode="tel"
+              autocomplete="off"
+            />
+            <p v-if="fieldErrors.phone" class="error-text">{{ t(fieldErrors.phone) }}</p>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-who-save">
+              {{ t('assistant.leads.save') }}
+            </button>
+            <button type="button" class="btn" :disabled="busy" @click="cancelWho">
+              {{ t('assistant.leads.cancel') }}
+            </button>
+          </div>
+        </form>
+        <div v-else class="who-block">
           <h2 data-test="lead-title" dir="auto">{{ title }}</h2>
           <span class="muted small">
             {{ t(`assistant.channel.${lead.channel}`)
@@ -261,6 +293,15 @@ onMounted(async () => {
             >
           </span>
         </div>
+        <button
+          v-if="!editingWho"
+          type="button"
+          class="btn"
+          data-test="lead-who-edit"
+          @click="editingWho = true"
+        >
+          {{ t('assistant.lead.edit') }}
+        </button>
         <span class="badges">
           <span class="badge badge-sea" data-test="lead-status">{{ t(statusLabel) }}</span>
           <span v-if="lead.handedOff" class="badge" data-test="lead-handed-off">{{
@@ -512,37 +553,12 @@ onMounted(async () => {
     </section>
 
     <form
+      v-if="!isCall"
       class="card form contact"
-      :data-test="isCall ? 'lead-contact' : 'lead-details'"
-      @submit.prevent="saveDetails"
+      data-test="lead-details"
+      @submit.prevent="saveDetails()"
     >
-      <h3>{{ t(isCall ? 'assistant.lead.contact' : 'assistant.lead.details') }}</h3>
       <div class="field">
-        <label for="d-name">{{ t('assistant.lead.name') }}</label>
-        <input id="d-name" v-model="details.name" class="input" autocomplete="off" />
-        <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
-      </div>
-      <div class="field">
-        <label for="d-phone">{{ t('assistant.lead.phone') }}</label>
-        <input
-          id="d-phone"
-          v-model="details.phone"
-          class="input"
-          dir="ltr"
-          inputmode="tel"
-          autocomplete="off"
-        />
-        <p v-if="fieldErrors.phone" class="error-text">{{ t(fieldErrors.phone) }}</p>
-      </div>
-      <div v-if="!isCall" class="field">
-        <label for="d-channel">{{ t('assistant.lead.channel') }}</label>
-        <select id="d-channel" v-model="details.channel" class="input">
-          <option v-for="c in ['whatsapp', 'call', 'other']" :key="c" :value="c">
-            {{ t(`assistant.channel.${c}`) }}
-          </option>
-        </select>
-      </div>
-      <div v-if="!isCall" class="field">
         <label for="d-owner">{{ t('assistant.lead.owner') }}</label>
         <select id="d-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
           <option value="">{{ t('assistant.lead.noOwner') }}</option>
@@ -550,7 +566,7 @@ onMounted(async () => {
         </select>
         <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
       </div>
-      <div v-if="!isCall" class="field">
+      <div class="field">
         <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
         <input
           id="d-follow"
@@ -560,11 +576,6 @@ onMounted(async () => {
           dir="ltr"
           data-test="lead-follow-up"
         />
-      </div>
-      <div v-if="!isCall" class="field">
-        <label for="d-note">{{ t('assistant.lead.note') }}</label>
-        <textarea id="d-note" v-model="details.note" class="input" rows="3" dir="auto" />
-        <p v-if="fieldErrors.note" class="error-text">{{ t(fieldErrors.note) }}</p>
       </div>
       <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-contact-save">
         {{ t('assistant.lead.saveDetails') }}

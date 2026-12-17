@@ -1227,9 +1227,7 @@
       "numbered": "Lead {number}",
       "name": "Name",
       "phone": "Phone",
-      "channel": "Where they got in touch",
-      "note": "Note",
-      "details": "Details",
+      "edit": "Edit",
       "saveDetails": "Save",
       "saved": "Saved.",
       "noMessages": "Nothing logged yet.",
@@ -1315,7 +1313,6 @@
       "timeline": "Notes",
       "today": "Today",
       "tomorrow": "Tomorrow",
-      "contact": "Caller",
       "handOff": "Hand off lead"
     },
     "status": {

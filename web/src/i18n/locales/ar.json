@@ -1227,9 +1227,7 @@
       "numbered": "عميل {number}",
       "name": "الاسم",
       "phone": "الهاتف",
-      "channel": "كيف تواصل",
-      "note": "ملاحظة",
-      "details": "التفاصيل",
+      "edit": "تعديل",
       "saveDetails": "حفظ",
       "saved": "تم الحفظ.",
       "noMessages": "لم يُسجَّل شيء بعد.",
@@ -1315,7 +1313,6 @@
       "timeline": "الملاحظات",
       "today": "اليوم",
       "tomorrow": "غدًا",
-      "contact": "المتصل",
       "handOff": "تسليم العميل"
     },
     "status": {
