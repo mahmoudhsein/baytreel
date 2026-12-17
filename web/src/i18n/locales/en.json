@@ -1235,6 +1235,16 @@
       "markWaiting": "Needs follow-up",
       "reopen": "Reopen",
       "close": "Close",
+      "compose": {
+        "reply": "Reply to customer",
+        "note": "Team note",
+        "said": "Customer said",
+        "hint": {
+          "reply": "Sent to the customer on WhatsApp. Once you send, BaytReel stops answering this lead on its own.",
+          "note": "Only your team sees this note. Nothing is sent to the customer.",
+          "said": "Log something the customer told you, for example on a call. Nothing is sent."
+        }
+      },
       "add": {
         "lead": "Lead",
         "team": "Team",
@@ -1274,8 +1284,6 @@
         "other": "Not sent. WhatsApp refused the message; check the connection in Assistant settings."
       },
       "whatsapp": {
-        "title": "Reply on WhatsApp",
-        "hint": "Once you send a reply, BaytReel stops answering this lead on its own.",
         "send": "Send",
         "useDraft": "Use",
         "closed": "More than 24 hours have passed since the lead last wrote, so WhatsApp does not allow a reply from here. Call them or wait for their next message.",

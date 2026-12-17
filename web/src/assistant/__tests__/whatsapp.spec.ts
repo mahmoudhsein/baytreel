@@ -63,18 +63,30 @@ describe('WhatsApp on a lead', () => {
   it('lets staff reply while the 24-hour window is open', async () => {
     const calls = serve(lead({ windowClosesAt: new Date(Date.now() + 3_600_000).toISOString(), handedOff: false }))
     const wrapper = await open()
-    await wrapper.find('[data-test="lead-wa-text"]').setValue('Hello there')
-    await wrapper.find('[data-test="lead-whatsapp"]').trigger('submit')
+    await wrapper.find('[data-test="lead-text"]').setValue('Hello there')
+    await wrapper.find('[data-test="lead-compose"]').trigger('submit')
     await flushPromises()
     const post = calls.find((c) => c.url.endsWith('/send'))
     expect(JSON.parse(post!.body!)).toEqual({ text: 'Hello there' })
   })
 
-  it('says so, and offers no box, once the window has closed', async () => {
+  it('logs a team note or what the customer said without sending on WhatsApp', async () => {
+    const calls = serve(lead({ windowClosesAt: new Date(Date.now() + 3_600_000).toISOString() }))
+    const wrapper = await open()
+    await wrapper.find('[data-test="lead-mode-said"]').trigger('click')
+    await wrapper.find('[data-test="lead-text"]').setValue('Wants a visit')
+    await wrapper.find('[data-test="lead-compose"]').trigger('submit')
+    await flushPromises()
+    expect(calls.some((c) => c.url.endsWith('/send'))).toBe(false)
+    const post = calls.find((c) => c.method === 'POST')
+    expect(JSON.parse(post!.body!)).toMatchObject({ side: 'lead', text: 'Wants a visit' })
+  })
+
+  it('says so, and offers no send choice, once the window has closed', async () => {
     serve(lead({ windowClosesAt: new Date(Date.now() - 3_600_000).toISOString() }))
     const wrapper = await open()
     expect(wrapper.find('[data-test="lead-wa-closed"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="lead-wa-send"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="lead-mode-reply"]').exists()).toBe(false)
   })
 
   it('shows no box for a lead who opted out, and marks the automatic message', async () => {
@@ -88,7 +100,7 @@ describe('WhatsApp on a lead', () => {
   it('has no WhatsApp box for a lead who phoned', async () => {
     serve(lead({ channel: 'call' }))
     const wrapper = await open()
-    expect(wrapper.find('[data-test="lead-whatsapp"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="lead-mode-reply"]').exists()).toBe(false)
   })
 
   it('shows the viewing request, and a failed one offers a retry and the summary', async () => {
