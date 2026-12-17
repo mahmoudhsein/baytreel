@@ -180,10 +180,18 @@ const retry = () => run(() => searchLead(id))
 /** The viewing request: shown once the lead asked to visit or was handed to a consultant. */
 const viewing = computed(() => {
   const l = lead.value
-  if (!l || isCall.value) return null
+  if (!l) return null
   const status = l.agentAlertStatus
-  if (!status && l.handOffReason !== 'visit') return null
+  if (isCall.value || (!status && l.handOffReason !== 'visit'))
+    return { status: 'none', failed: false }
   return { status: status ?? 'pending', failed: !!status && !['sent', 'pending'].includes(status) }
+})
+/** The consultant a viewing summary would go to: the alerted one, else the lead's owner agent. */
+const consultantName = computed(() => {
+  const l = lead.value
+  if (!l) return ''
+  const owner = agents.value.find((a) => a.code === l.ownerAgentCode)
+  return l.agentAlertName || (owner ? owner.name || owner.code : '')
 })
 const showSummary = ref(false)
 /** The consultant the failed alert was meant for, so Retry can send it again. */
@@ -204,12 +212,27 @@ const summaryLines = computed(() => {
   const w = l.search.wants
   const nothing = t('assistant.search.notProvided')
   const first = l.search.matches[0]
-  const budget = w?.maxPrice != null ? t('assistant.search.upTo', { amount: formatUsd(w.maxPrice, locale.value, 0) }) : nothing
+  const budget =
+    w?.maxPrice != null
+      ? t('assistant.search.upTo', { amount: formatUsd(w.maxPrice, locale.value, 0) })
+      : nothing
   return [
-    [t('assistant.lead.viewing.summary.lead'), [title.value, w?.category, w?.dealType ? t(`assistant.search.${w.dealType}`) : null].filter(Boolean).join(' · ')],
+    [
+      t('assistant.lead.viewing.summary.lead'),
+      [title.value, w?.category, w?.dealType ? t(`assistant.search.${w.dealType}`) : null]
+        .filter(Boolean)
+        .join(' · '),
+    ],
     [t('assistant.lead.viewing.summary.budget'), budget],
     [t('assistant.lead.viewing.summary.area'), w?.area || nothing],
-    ...(first ? [[t('assistant.lead.viewing.summary.listing'), [first.ref, first.title].filter(Boolean).join(' · ')]] : []),
+    ...(first
+      ? [
+          [
+            t('assistant.lead.viewing.summary.listing'),
+            [first.ref, first.title].filter(Boolean).join(' · '),
+          ],
+        ]
+      : []),
     [t('assistant.lead.viewing.summary.consultant'), l.agentAlertName || nothing],
   ]
 })
@@ -256,7 +279,12 @@ onMounted(async () => {
           ><template v-if="initials">{{ initials }}</template
           ><AppIcon v-else name="user" small
         /></span>
-        <form v-if="editingWho" class="who-block form" data-test="lead-who-form" @submit.prevent="saveWho">
+        <form
+          v-if="editingWho"
+          class="who-block form"
+          data-test="lead-who-form"
+          @submit.prevent="saveWho"
+        >
           <div class="field">
             <label for="d-name">{{ t('assistant.lead.name') }}</label>
             <input id="d-name" v-model="details.name" class="input" autocomplete="off" dir="auto" />
@@ -275,7 +303,12 @@ onMounted(async () => {
             <p v-if="fieldErrors.phone" class="error-text">{{ t(fieldErrors.phone) }}</p>
           </div>
           <div class="actions">
-            <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-who-save">
+            <button
+              type="submit"
+              class="btn btn-primary"
+              :disabled="busy"
+              data-test="lead-who-save"
+            >
               {{ t('assistant.leads.save') }}
             </button>
             <button type="button" class="btn" :disabled="busy" @click="cancelWho">
@@ -391,7 +424,9 @@ onMounted(async () => {
       >
         <div v-if="!isCall" class="chips" role="group">
           <button
-            v-for="m in (canReplyHere ? ['reply', 'note', 'said'] : ['note', 'said']) as ComposeMode[]"
+            v-for="m in (canReplyHere
+              ? ['reply', 'note', 'said']
+              : ['note', 'said']) as ComposeMode[]"
             :key="m"
             type="button"
             class="chip"
@@ -426,7 +461,9 @@ onMounted(async () => {
             :disabled="busy || !text.trim()"
             data-test="lead-send"
           >
-            {{ t(activeMode === 'reply' ? 'assistant.lead.whatsapp.send' : 'assistant.lead.add.save') }}
+            {{
+              t(activeMode === 'reply' ? 'assistant.lead.whatsapp.send' : 'assistant.lead.add.save')
+            }}
           </button>
         </div>
       </form>
@@ -434,6 +471,67 @@ onMounted(async () => {
   </section>
 
   <aside v-if="lead" class="side-pane">
+    <section
+      v-if="viewing"
+      class="card viewing"
+      :class="{ failed: viewing.failed }"
+      data-test="lead-viewing"
+    >
+      <h3><AppIcon name="clock" small />{{ t('assistant.lead.viewing.title') }}</h3>
+      <p v-if="viewing.status === 'none'" class="muted" data-test="viewing-empty">
+        {{
+          consultantName
+            ? t('assistant.lead.viewing.empty', { name: consultantName })
+            : t('assistant.lead.viewing.emptyNoName')
+        }}
+      </p>
+      <template v-else>
+        <dl class="rows">
+          <div>
+            <dt class="muted">{{ t('assistant.lead.viewing.consultant') }}</dt>
+            <dd dir="auto">{{ lead.agentAlertName || t('assistant.search.notProvided') }}</dd>
+          </div>
+          <div v-if="alertTime">
+            <dt class="muted">{{ t('assistant.lead.viewing.routed') }}</dt>
+            <dd>{{ alertTime }}</dd>
+          </div>
+        </dl>
+        <span
+          class="badge"
+          :class="viewing.failed ? 'badge-amber' : 'badge-sea'"
+          data-test="viewing-status"
+          >{{ t(`assistant.lead.viewing.${viewing.failed ? 'failed' : viewing.status}`) }}</span
+        >
+        <p v-if="viewing.failed" class="error-text" role="alert" data-test="viewing-failed">
+          {{ t('assistant.lead.viewing.failedMessage') }}
+        </p>
+        <button
+          v-if="viewing.failed && viewingAgent"
+          type="button"
+          class="btn btn-primary"
+          :disabled="busy"
+          data-test="viewing-retry"
+          @click="retryDelivery"
+        >
+          <AppIcon name="refresh" small />{{ t('assistant.lead.viewing.retry') }}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-test="viewing-summary-toggle"
+          @click="showSummary = !showSummary"
+        >
+          {{ t(showSummary ? 'assistant.lead.viewing.hide' : 'assistant.lead.viewing.view') }}
+        </button>
+        <dl v-if="showSummary" class="rows summary" data-test="viewing-summary">
+          <div v-for="[label, value] in summaryLines" :key="label">
+            <dt class="muted">{{ label }}</dt>
+            <dd dir="auto">{{ value }}</dd>
+          </div>
+        </dl>
+      </template>
+    </section>
+
     <section v-if="handOffNeeded" class="card form handoff" data-test="assign-agent">
       <h3><AppIcon name="share" small />{{ t('assistant.lead.handOff') }}</h3>
       <select
@@ -464,48 +562,6 @@ onMounted(async () => {
       }}
     </p>
 
-    <section v-if="viewing" class="card viewing" :class="{ failed: viewing.failed }" data-test="lead-viewing">
-      <h3><AppIcon name="clock" small />{{ t('assistant.lead.viewing.title') }}</h3>
-      <dl class="rows">
-        <div>
-          <dt class="muted">{{ t('assistant.lead.viewing.consultant') }}</dt>
-          <dd dir="auto">{{ lead.agentAlertName || t('assistant.search.notProvided') }}</dd>
-        </div>
-        <div v-if="alertTime">
-          <dt class="muted">{{ t('assistant.lead.viewing.routed') }}</dt>
-          <dd>{{ alertTime }}</dd>
-        </div>
-      </dl>
-      <span
-        class="badge"
-        :class="viewing.failed ? 'badge-amber' : 'badge-sea'"
-        data-test="viewing-status"
-        >{{ t(`assistant.lead.viewing.${viewing.failed ? 'failed' : viewing.status}`) }}</span
-      >
-      <p v-if="viewing.failed" class="error-text" role="alert" data-test="viewing-failed">
-        {{ t('assistant.lead.viewing.failedMessage') }}
-      </p>
-      <button
-        v-if="viewing.failed && viewingAgent"
-        type="button"
-        class="btn btn-primary"
-        :disabled="busy"
-        data-test="viewing-retry"
-        @click="retryDelivery"
-      >
-        <AppIcon name="refresh" small />{{ t('assistant.lead.viewing.retry') }}
-      </button>
-      <button type="button" class="btn" data-test="viewing-summary-toggle" @click="showSummary = !showSummary">
-        {{ t(showSummary ? 'assistant.lead.viewing.hide' : 'assistant.lead.viewing.view') }}
-      </button>
-      <dl v-if="showSummary" class="rows summary" data-test="viewing-summary">
-        <div v-for="[label, value] in summaryLines" :key="label">
-          <dt class="muted">{{ label }}</dt>
-          <dd dir="auto">{{ value }}</dd>
-        </div>
-      </dl>
-    </section>
-
     <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
 
     <form
@@ -520,7 +576,9 @@ onMounted(async () => {
           <option value="">{{ t('assistant.lead.noOwner') }}</option>
           <option v-for="a in agents" :key="a.code" :value="a.code">{{ a.name || a.code }}</option>
         </select>
-        <p v-if="fieldErrors.ownerAgentCode" class="error-text">{{ t(fieldErrors.ownerAgentCode) }}</p>
+        <p v-if="fieldErrors.ownerAgentCode" class="error-text">
+          {{ t(fieldErrors.ownerAgentCode) }}
+        </p>
       </div>
       <div class="field">
         <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>

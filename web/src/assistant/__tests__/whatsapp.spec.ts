@@ -111,4 +111,13 @@ describe('WhatsApp on a lead', () => {
     await wrapper.find('[data-test="viewing-summary-toggle"]').trigger('click')
     expect(wrapper.find('[data-test="viewing-summary"]').text()).toContain('Not provided')
   })
+
+  it('always shows the viewing request first, with an empty state when none was asked', async () => {
+    serve(lead({}))
+    const wrapper = await open()
+    const side = wrapper.find('aside')
+    expect(side.element.firstElementChild?.getAttribute('data-test')).toBe('lead-viewing')
+    expect(wrapper.find('[data-test="viewing-empty"]').text()).toContain('No viewing requested yet')
+    expect(wrapper.find('[data-test="viewing-summary-toggle"]').exists()).toBe(false)
+  })
 })
