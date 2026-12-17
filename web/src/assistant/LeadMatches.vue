@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { type LeadSearch, type PropertyMatch } from '@/api/assistant'
-import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { formatNumber, formatUsd } from '@/core/format'
 
 /**
@@ -12,6 +11,10 @@ import { formatNumber, formatUsd } from '@/core/format'
 const props = defineProps<{ search: LeadSearch; busy: boolean }>()
 defineEmits<{ retry: [] }>()
 const { t, locale } = useI18n()
+
+/** Only the first few matches are shown; the rest are one link away in the Listings page. */
+const SHOWN = 2
+const shown = computed(() => props.search.matches.slice(0, SHOWN))
 
 /** The requirements as label and value rows; anything the lead didn't say is left out. */
 const rows = computed(() => {
@@ -79,8 +82,7 @@ function price(m: PropertyMatch): string {
       <section class="block">
         <h3>{{ t('assistant.search.title') }}</h3>
         <ul v-if="search.matches.length" class="list" data-test="search-results">
-          <li v-for="m in search.matches" :key="m.id" class="match" :data-test="`match-${m.ref}`">
-            <ListingThumb :src="m.photoUrl" large />
+          <li v-for="m in shown" :key="m.id" class="match" :data-test="`match-${m.ref}`">
             <span class="ref muted small">
               <bdi v-if="m.ref" dir="ltr">{{ t('assistant.search.ref', { ref: m.ref }) }}</bdi>
             </span>
@@ -93,11 +95,17 @@ function price(m: PropertyMatch): string {
                 t('assistant.search.beds', { n: formatNumber(m.bedrooms, locale) })
               }}</template>
             </span>
-            <a v-if="m.listingUrl" :href="m.listingUrl" target="_blank" rel="noopener noreferrer">{{
+            <RouterLink :to="{ name: 'listing', params: { id: m.id } }" data-test="match-open">{{
               t('assistant.search.open')
-            }}</a>
+            }}</RouterLink>
           </li>
         </ul>
+        <RouterLink
+          v-if="search.matches.length > SHOWN"
+          :to="{ name: 'listings' }"
+          data-test="search-more"
+          >{{ t('assistant.search.more') }}</RouterLink
+        >
         <p v-else class="muted" data-test="search-none">{{ t('assistant.search.none') }}</p>
       </section>
     </template>
