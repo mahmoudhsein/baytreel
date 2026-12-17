@@ -46,10 +46,16 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
         var lead = await ReadAsync<LeadResponse>(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "Nadine" }));
         Assert.Null(lead.OwnerAgentCode);
 
+        // Sending the lead to a consultant by hand (a call lead, no REF) makes them the owner; saving the details keeps them.
+        var sent = await ReadAsync<LeadResponse>(await agency.Owner.PostAsJsonAsync(
+            $"/api/assistant/leads/{lead.Id}/agent", new { code = "ab", note = "Call before noon" }));
+        Assert.Equal("AB", sent.OwnerAgentCode);
         var updated = await ReadAsync<LeadResponse>(await agency.Owner.PutAsJsonAsync(
-            $"/api/assistant/leads/{lead.Id}", new { name = "Nadine", ownerAgentCode = "ab", followUpOn = "2026-01-10" }));
+            $"/api/assistant/leads/{lead.Id}", new { name = "Nadine", followUpOn = "2026-01-10" }));
         Assert.Equal("AB", updated.OwnerAgentCode);
         Assert.Equal(new DateOnly(2026, 1, 10), updated.FollowUpOn);
+        await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "AB", note = new string('x', 201) }))
+            .AssertValidationErrorAsync("note", ValidationCodes.TooLong);
 
         var raw = await agency.Owner.GetStringAsync("/api/assistant/leads");
         Assert.Contains("\"ownerName\":\"Ali\"", raw);
@@ -67,7 +73,7 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
         (await two.Owner.PutAsJsonAsync("/api/agency/profile", new { agents = new[] { new { code = "ZZ", name = "Zed", phone = "+9613111222" } } })).EnsureSuccessStatusCode();
         var lead = await ReadAsync<LeadResponse>(await one.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "A" }));
 
-        var response = await one.Owner.PutAsJsonAsync($"/api/assistant/leads/{lead.Id}", new { name = "A", ownerAgentCode = "ZZ" });
+        var response = await one.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "ZZ" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }

@@ -39,12 +39,15 @@ const saved = ref(false)
 type ComposeMode = 'reply' | 'note' | 'said'
 const mode = ref<ComposeMode>('note')
 const text = ref('')
-/** Name and phone are edited in the header; owner and follow-up date in the side block. */
-const details = ref({ name: '', phone: '', ownerAgentCode: '', followUpOn: '' })
+/** Name and phone are edited in the header; the follow-up date in the side block. */
+const details = ref({ name: '', phone: '', followUpOn: '' })
 const editingWho = ref(false)
 /** The agents listed on the agency profile, and the one staff pick for a lead whose REF named none. */
 const agents = ref<AgentContact[]>([])
 const pickedAgent = ref('')
+/** The "Send to consultant" form of the viewing request: who, and an optional note for them. */
+const sending = ref(false)
+const sendNote = ref('')
 
 /** Staff may answer on WhatsApp only while the 24-hour window is open and the lead has not opted out. */
 const canWhatsApp = computed(() => {
@@ -112,7 +115,6 @@ function show(next: Lead) {
   details.value = {
     name: next.name ?? '',
     phone: next.phone ?? '',
-    ownerAgentCode: next.ownerAgentCode ?? '',
     followUpOn: next.followUpOn ?? '',
   }
 }
@@ -143,7 +145,6 @@ const saveDetails = (after?: () => void) =>
         phone: details.value.phone,
         channel: lead.value?.channel ?? 'other',
         note: lead.value?.note ?? '',
-        ownerAgentCode: details.value.ownerAgentCode || null,
         followUpOn: details.value.followUpOn || null,
       }),
     () => {
@@ -175,9 +176,37 @@ const assignAgent = () =>
     () => assignLeadAgent(id, pickedAgent.value),
     () => (pickedAgent.value = ''),
   )
+const openSend = () => {
+  if (agents.value.length === 0) {
+    errorKey.value = 'assistant.lead.viewing.noConsultants'
+    return
+  }
+  pickedAgent.value = lead.value?.ownerAgentCode ?? ''
+  sendNote.value = ''
+  errorKey.value = null
+  fieldErrors.value = {}
+  sending.value = true
+}
+const cancelSend = () => {
+  sending.value = false
+  pickedAgent.value = ''
+}
+const sendToConsultant = () => {
+  if (!pickedAgent.value) {
+    errorKey.value = 'assistant.lead.viewing.chooseFirst'
+    return
+  }
+  return run(
+    () => assignLeadAgent(id, pickedAgent.value, sendNote.value.trim()),
+    () => {
+      sending.value = false
+      pickedAgent.value = ''
+    },
+  )
+}
 const retry = () => run(() => searchLead(id))
 
-/** The viewing request: shown once the lead asked to visit or was handed to a consultant. */
+/** The viewing request: on every lead (also a call, or one with no REF), so staff can send it to a consultant by hand. */
 const viewing = computed(() => {
   const l = lead.value
   if (!l) return null
@@ -530,6 +559,70 @@ onMounted(async () => {
           </div>
         </dl>
       </template>
+      <form
+        v-if="sending"
+        class="form send"
+        data-test="viewing-send-form"
+        @submit.prevent="sendToConsultant"
+      >
+        <div class="field">
+          <label for="v-consultant">{{ t('assistant.lead.viewing.consultant') }}</label>
+          <select
+            id="v-consultant"
+            v-model="pickedAgent"
+            class="input"
+            data-test="viewing-consultant"
+          >
+            <option value="" disabled>{{ t('assistant.lead.viewing.choose') }}</option>
+            <option v-for="a in agents" :key="a.code" :value="a.code">
+              {{ a.name || a.code }}
+            </option>
+          </select>
+          <p v-if="fieldErrors.code" class="error-text" role="alert">{{ t(fieldErrors.code) }}</p>
+        </div>
+        <div class="field">
+          <label for="v-note">{{ t('assistant.lead.viewing.note') }}</label>
+          <textarea
+            id="v-note"
+            v-model="sendNote"
+            class="input"
+            rows="2"
+            maxlength="200"
+            dir="auto"
+            data-test="viewing-note"
+          ></textarea>
+          <p v-if="fieldErrors.note" class="error-text" role="alert">{{ t(fieldErrors.note) }}</p>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" :disabled="busy" data-test="viewing-send">
+            {{ t('assistant.lead.viewing.sendNow') }}
+          </button>
+          <button
+            type="button"
+            class="btn"
+            :disabled="busy"
+            data-test="viewing-send-cancel"
+            @click="cancelSend"
+          >
+            {{ t('assistant.lead.viewing.cancel') }}
+          </button>
+        </div>
+      </form>
+      <button
+        v-else
+        type="button"
+        class="btn btn-primary"
+        data-test="viewing-open-send"
+        @click="openSend"
+      >
+        <AppIcon name="share" small />{{
+          t(
+            viewing.status === 'none'
+              ? 'assistant.lead.viewing.send'
+              : 'assistant.lead.viewing.sendAnother',
+          )
+        }}
+      </button>
     </section>
 
     <section v-if="handOffNeeded" class="card form handoff" data-test="assign-agent">
@@ -570,16 +663,6 @@ onMounted(async () => {
       data-test="lead-details"
       @submit.prevent="saveDetails()"
     >
-      <div class="field">
-        <label for="d-owner">{{ t('assistant.lead.owner') }}</label>
-        <select id="d-owner" v-model="details.ownerAgentCode" class="input" data-test="lead-owner">
-          <option value="">{{ t('assistant.lead.noOwner') }}</option>
-          <option v-for="a in agents" :key="a.code" :value="a.code">{{ a.name || a.code }}</option>
-        </select>
-        <p v-if="fieldErrors.ownerAgentCode" class="error-text">
-          {{ t(fieldErrors.ownerAgentCode) }}
-        </p>
-      </div>
       <div class="field">
         <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
         <input
@@ -737,6 +820,16 @@ onMounted(async () => {
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
+}
+
+.viewing .send,
+.viewing .field {
+  align-self: stretch;
+}
+
+.viewing .actions {
+  display: flex;
+  gap: 8px;
 }
 
 .viewing h3 {

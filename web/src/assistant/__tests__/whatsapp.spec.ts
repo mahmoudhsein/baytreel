@@ -24,9 +24,21 @@ const lead = (extra: object) => ({
   note: null,
   messages: [
     { id: 'm1', side: 'lead', text: 'hello', createdAt: '2026-12-12T10:00:00Z' },
-    { id: 'm2', side: 'team', text: 'Our list', createdAt: '2026-12-12T10:01:00Z', automated: true },
+    {
+      id: 'm2',
+      side: 'team',
+      text: 'Our list',
+      createdAt: '2026-12-12T10:01:00Z',
+      automated: true,
+    },
   ],
-  search: { state: 'done', error: null, wants: null, matches: [], draft: { text: null, error: null } },
+  search: {
+    state: 'done',
+    error: null,
+    wants: null,
+    matches: [],
+    draft: { text: null, error: null },
+  },
   createdAt: '2026-12-12T10:00:00Z',
   lastActivityAt: '2026-12-12T10:01:00Z',
   ...extra,
@@ -38,9 +50,18 @@ function serve(body: object) {
     'fetch',
     vi.fn<typeof fetch>((input, init) => {
       const url = String(input)
-      calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? init.body : null })
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        body: typeof init?.body === 'string' ? init.body : null,
+      })
       const data = url.includes('/team') ? [{ userId: 'u1', name: 'Rita' }] : body
-      return Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      return Promise.resolve(
+        new Response(JSON.stringify(data), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
     }),
   )
   return calls
@@ -61,7 +82,9 @@ describe('WhatsApp on a lead', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('lets staff reply while the 24-hour window is open', async () => {
-    const calls = serve(lead({ windowClosesAt: new Date(Date.now() + 3_600_000).toISOString(), handedOff: false }))
+    const calls = serve(
+      lead({ windowClosesAt: new Date(Date.now() + 3_600_000).toISOString(), handedOff: false }),
+    )
     const wrapper = await open()
     await wrapper.find('[data-test="lead-text"]').setValue('Hello there')
     await wrapper.find('[data-test="lead-compose"]').trigger('submit')
@@ -104,12 +127,59 @@ describe('WhatsApp on a lead', () => {
   })
 
   it('shows the viewing request, and a failed one offers a retry and the summary', async () => {
-    serve(lead({ handedOff: true, handOffReason: 'visit', agentAlertStatus: 'failed', agentAlertName: 'Rita', agentAlertAt: '2026-12-12T11:02:00Z' }))
+    serve(
+      lead({
+        handedOff: true,
+        handOffReason: 'visit',
+        agentAlertStatus: 'failed',
+        agentAlertName: 'Rita',
+        agentAlertAt: '2026-12-12T11:02:00Z',
+      }),
+    )
     const wrapper = await open()
     expect(wrapper.find('[data-test="viewing-failed"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="viewing-retry"]').exists()).toBe(false)
     await wrapper.find('[data-test="viewing-summary-toggle"]').trigger('click')
     expect(wrapper.find('[data-test="viewing-summary"]').text()).toContain('Not provided')
+  })
+
+  it('says so when there is no consultant to send to', async () => {
+    serve(lead({ channel: 'call' }))
+    const wrapper = await open()
+    expect(wrapper.find('[data-test="lead-owner"]').exists()).toBe(false)
+    await wrapper.find('[data-test="viewing-open-send"]').trigger('click')
+    expect(wrapper.find('[data-test="lead-error"]').text()).toContain('Add consultants')
+  })
+
+  it('sends any lead, even a call, to the chosen consultant with a note', async () => {
+    const body = lead({ channel: 'call' })
+    const calls: { url: string; body: string | null }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        const url = String(input)
+        calls.push({ url, body: typeof init?.body === 'string' ? init.body : null })
+        const data = url.includes('/agency/profile')
+          ? { agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222' }] }
+          : body
+        return Promise.resolve(
+          new Response(JSON.stringify(data), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }),
+    )
+    const wrapper = await open()
+    await wrapper.find('[data-test="viewing-open-send"]').trigger('click')
+    await wrapper.find('[data-test="viewing-send"]').trigger('submit')
+    expect(wrapper.find('[data-test="lead-error"]').exists()).toBe(true)
+    await wrapper.find('[data-test="viewing-consultant"]').setValue('AB')
+    await wrapper.find('[data-test="viewing-note"]').setValue('Call before noon')
+    await wrapper.find('[data-test="viewing-send-form"]').trigger('submit')
+    await flushPromises()
+    const post = calls.find((c) => c.url.endsWith('/agent'))
+    expect(JSON.parse(post!.body!)).toEqual({ code: 'AB', note: 'Call before noon' })
   })
 
   it('always shows the viewing request first, with an empty state when none was asked', async () => {

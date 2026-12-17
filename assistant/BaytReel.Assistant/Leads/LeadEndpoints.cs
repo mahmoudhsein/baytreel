@@ -23,7 +23,7 @@ namespace BaytReel.Assistant.Leads;
 public sealed record CreateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Message);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole lead.</summary>
-public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note, string? OwnerAgentCode = null, DateOnly? FollowUpOn = null);
+public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note, DateOnly? FollowUpOn = null);
 
 public sealed record AddLeadMessageRequest(MessageSide? Side, string? Text);
 
@@ -88,7 +88,9 @@ public sealed record LeadResponse(
 
 public sealed record SendWhatsAppRequest(string? Text);
 
-public sealed record AssignAgentRequest(string? Code);
+/// <param name="Code">The consultant from the agency profile's Agents tab.</param>
+/// <param name="Note">Optional words for the consultant, sent with the lead summary.</param>
+public sealed record AssignAgentRequest(string? Code, string? Note = null);
 
 public static class LeadErrorCodes
 {
@@ -120,6 +122,7 @@ public static class LeadEndpoints
 
     /// <summary>The alert status of a lead that needed a person but whose REF named no listed agent.</summary>
     private const string NoAgent = "no_agent";
+    private const int AgentNoteMaxLength = 200;
 
     public static IEndpointRouteBuilder MapLeadEndpoints(this IEndpointRouteBuilder app)
     {
@@ -269,21 +272,6 @@ public static class LeadEndpoints
         }
 
         var errors = new Dictionary<string, string[]>();
-        var ownerCode = Clean(request.OwnerAgentCode);
-        if (ownerCode is not null)
-        {
-            var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-            var listed = (profile?.Agents() ?? []).FirstOrDefault(a => string.Equals(a.Code, ownerCode, StringComparison.OrdinalIgnoreCase));
-            if (listed is null)
-            {
-                errors["ownerAgentCode"] = [ValidationCodes.NotAllowed];
-            }
-            else
-            {
-                ownerCode = listed.Code;
-            }
-        }
-
         var name = Clean(request.Name);
         if (name is { Length: > LeadConfiguration.NameMaxLength })
         {
@@ -305,7 +293,6 @@ public static class LeadEndpoints
         lead.Name = name;
         lead.Phone = phone;
         lead.Note = note;
-        lead.OwnerAgentCode = ownerCode;
         lead.FollowUpOn = request.FollowUpOn;
         lead.Channel = request.Channel ?? lead.Channel;
         lead.UpdatedAt = time.GetUtcNow();
@@ -538,7 +525,8 @@ public static class LeadEndpoints
     }
 
     /// <summary>
-    /// Staff pick the agent for a lead whose REF named none (or change it): the agent is told on WhatsApp like any other
+    /// Staff send a lead to a consultant by hand (any lead, also a call or one with no REF; again to re-route): the consultant becomes
+    /// the lead's owner and is told on WhatsApp like any other
     /// (job <c>assistant.agent_alert</c>), and the lead shows as alerted to that agent while the message goes out.
     /// </summary>
     private static async Task<Results<Ok<LeadResponse>, ValidationProblem, ProblemHttpResult>> AssignAgent(
@@ -565,11 +553,18 @@ public static class LeadEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["code"] = [ValidationCodes.NotAllowed] });
         }
 
+        var note = Clean(request.Note);
+        if (note is { Length: > AgentNoteMaxLength })
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["note"] = [ValidationCodes.TooLong] });
+        }
+
         var now = time.GetUtcNow();
         var wants = lead.WantsJson is null ? null : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
         lead.HandedOff = true;
         lead.HandOffReason ??= "staff";
         lead.Status = lead.Status == LeadStatus.Closed ? LeadStatus.Closed : LeadStatus.Waiting;
+        lead.OwnerAgentCode = agent.Code;
         lead.AgentAlertStatus = "pending";
         lead.AgentAlertName = AgentAlertHandler.One(agent.Name ?? agent.Code, 60);
         lead.AgentAlertAt = now;
@@ -583,7 +578,7 @@ public static class LeadEndpoints
         }
 
         await jobs.EnqueueAsync(
-            new AgentAlert(lead.Id, lead.HandOffReason is "visit" or "person" or "negotiation" ? lead.HandOffReason : "other", agent.Code, null, AgentAlertHandler.Describe(wants)),
+            new AgentAlert(lead.Id, lead.HandOffReason is "visit" or "person" or "negotiation" ? lead.HandOffReason : "other", agent.Code, null, AgentAlertHandler.Describe(wants), note),
             new EnqueueOptions { IdempotencyKey = $"assistant-agent-alert:{lead.Id:N}:{agent.Code.ToUpperInvariant()}:{now.UtcTicks}", Priority = JobPriority.Interactive },
             cancellationToken);
         return TypedResults.Ok(await ResponseAsync(lead, assistant, search, cancellationToken));
