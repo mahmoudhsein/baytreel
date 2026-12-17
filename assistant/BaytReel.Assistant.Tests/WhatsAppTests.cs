@@ -1319,7 +1319,8 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(("+9613111222", "agent_lead_alert"), (to, template));
         Assert.Equal(5, values.Count);
         Assert.Equal("AB123", values[2]); // client, property, ref, request, phone digits
-        Assert.StartsWith("Apartment for sale", values[3]);
+        Assert.Equal("Asked to speak with a person", values[3]);
+        Assert.StartsWith("Apartment for sale", values[1]);
         Assert.Equal("96103555720", values[4]);
         Assert.All(values, v => Assert.DoesNotContain('\n', v));
         var (after, _) = await ReadLeadAsync(agency, "+9613555720");
@@ -1381,7 +1382,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var values = channel.Templates.Last().Params;
         Assert.Equal(5, values.Count);
         Assert.Equal("AB123", values[2]);
-        Assert.EndsWith("Prefers mornings", values[3]);
+        Assert.Equal("Asked to speak with a person. Prefers mornings", values[3]);
         Assert.Equal("96103555723", values[4]);
         Assert.Equal("sent", (await ReadLeadAsync(agency, "+9613555723")).Lead.AgentAlertStatus);
     }

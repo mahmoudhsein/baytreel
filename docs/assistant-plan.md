@@ -137,8 +137,8 @@ page shows who was alerted and when, or why nobody was (`no_agent`, `agent_opted
 send, not delivery: delivery receipts are not read yet.
 
 Template `agent_lead_alert` (language `en`, category Utility), body:
-`New inquiry received:\nClient: {{1}}\nProperty: {{2}} (Ref: {{3}})\nRequest: {{4}}\nWhatsApp: https://wa.me/{{5}}`
-Variables in order: client (name or "Lead N"), property (title of the matched listing, "-" when none), REF, request (a few plain words plus the optional note, one line), the lead's phone as digits only with country code (`-` when none).
+`New inquiry received:\nClient: {{1}}\nProperty: {{2}} (Ref: {{3}})\nRequest: {{4}}\nWhatsApp: https://wa.me/{{5}}\nPlease contact them as soon as possible.`
+Variables in order: client (name or "Lead N"), property (the matched listing in plain words, e.g. "Apartment for sale in Achrafieh, 2 bedrooms"; what the lead asked for when none matched), REF, request (why a person is needed, e.g. "Wants to arrange a visit", plus the optional note, one line), the lead's phone as digits only with country code (`-` when none).
 
 The WhatsApp connection (phone number ID, business account ID, access token and app secret, stored encrypted, with the callback address, verify token and a checklist) is set up per agency by a platform admin in Admin.
 

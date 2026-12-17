@@ -66,9 +66,17 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         var wanted = payload.Reference?.Replace("-", string.Empty);
         var listing = matches.FirstOrDefault(m => wanted is not null && string.Equals(m.Ref?.Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))
             ?? matches.FirstOrDefault();
-        var property = listing is null ? "-" : One(listing.Title ?? string.Join(" ", new[] { listing.Category, listing.Location }.Where(x => !string.IsNullOrWhiteSpace(x))), 80);
-        var request = payload.Note is { Length: > 0 } ? $"{payload.Request}. {payload.Note}" : payload.Request;
-        // The approved template: Client {{1}}, Property {{2}} (Ref: {{3}}), Request {{4}}, WhatsApp wa.me/{{5}} (digits only, no + or spaces).
+        // Property: the listing's own words ("Apartment for sale in Achrafieh, 2 bedrooms"); with no listing, what the lead asked for.
+        var property = One(listing is null ? payload.Request : Describe(listing), 100);
+        // Request: why a person is needed ("Wants to arrange a visit"), then the optional note from staff.
+        var reason = ReasonText(payload.Reason);
+        var request = $"{char.ToUpperInvariant(reason[0])}{reason[1..]}";
+        if (payload.Note is { Length: > 0 })
+        {
+            request += $". {payload.Note}";
+        }
+
+        // The approved template: Client {{1}} / Property {{2}} (Ref: {{3}}) / Request {{4}} / WhatsApp: https://wa.me/{{5}} (digits only).
         string[] values = [leadLabel, property, One(payload.Reference ?? listing?.Ref ?? "none", 30), One(request, 300), phone.Length > 0 ? phone : "-"];
         try
         {
@@ -96,6 +104,19 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         "negotiation" => "wants to talk about the price",
         _ => "needs a person to follow up",
     };
+
+    /// <summary>A listing in a few plain words, from its own data only: "Apartment for sale in Achrafieh, 2 bedrooms".</summary>
+    public static string Describe(PropertyMatch listing)
+    {
+        var kind = string.IsNullOrWhiteSpace(listing.Category) ? "Property" : listing.Category!;
+        var text = listing.DealType switch { "sale" => $"{kind} for sale", "rent" => $"{kind} for rent", _ => kind };
+        if (!string.IsNullOrWhiteSpace(listing.Location))
+        {
+            text += $" in {listing.Location}";
+        }
+
+        return listing.Bedrooms is { } beds ? $"{text}, {beds} bedrooms" : text;
+    }
 
     /// <summary>The request in a few plain words: "Apartment for sale in Achrafieh, 2 bedrooms, up to $300000".</summary>
     public static string Describe(LeadWants? wants)
