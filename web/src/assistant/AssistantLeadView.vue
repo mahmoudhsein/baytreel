@@ -548,9 +548,7 @@ onMounted(async () => {
       </dl>
     </section>
 
-    <section class="card">
-      <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
-    </section>
+    <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
 
     <form
       v-if="!isCall"
