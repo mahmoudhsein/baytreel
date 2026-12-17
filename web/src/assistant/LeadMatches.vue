@@ -49,24 +49,35 @@ function price(m: PropertyMatch): string {
 </script>
 
 <template>
-  <div v-if="search.state !== 'none'" class="matches" data-test="lead-search">
-    <p v-if="search.state === 'searching'" class="muted" role="status" data-test="search-searching">
-      {{ t('assistant.search.searching') }}
-    </p>
-    <template v-else-if="search.state === 'failed'">
-      <p class="error-text" role="alert" data-test="search-failed">{{ t(errorKey) }}</p>
-      <button
-        type="button"
-        class="btn"
-        :disabled="busy"
-        data-test="search-retry"
-        @click="$emit('retry')"
+  <template v-if="search.state !== 'none'">
+    <section
+      v-if="search.state === 'searching' || search.state === 'failed'"
+      class="card block"
+      data-test="lead-search"
+    >
+      <p
+        v-if="search.state === 'searching'"
+        class="muted"
+        role="status"
+        data-test="search-searching"
       >
-        {{ t('assistant.search.retry') }}
-      </button>
-    </template>
+        {{ t('assistant.search.searching') }}
+      </p>
+      <template v-else>
+        <p class="error-text" role="alert" data-test="search-failed">{{ t(errorKey) }}</p>
+        <button
+          type="button"
+          class="btn"
+          :disabled="busy"
+          data-test="search-retry"
+          @click="$emit('retry')"
+        >
+          {{ t('assistant.search.retry') }}
+        </button>
+      </template>
+    </section>
     <template v-else>
-      <section class="block">
+      <section class="card block" data-test="lead-search">
         <h3>{{ t('assistant.search.requirements') }}</h3>
         <dl v-if="rows.length" class="wants" data-test="search-wants">
           <div v-for="r in rows" :key="r.key">
@@ -79,7 +90,7 @@ function price(m: PropertyMatch): string {
         </p>
       </section>
 
-      <section class="block">
+      <section class="card block" data-test="lead-matches">
         <h3>{{ t('assistant.search.title') }}</h3>
         <ul v-if="search.matches.length" class="list" data-test="search-results">
           <li v-for="m in shown" :key="m.id" class="match" :data-test="`match-${m.ref}`">
@@ -109,16 +120,10 @@ function price(m: PropertyMatch): string {
         >
       </section>
     </template>
-  </div>
+  </template>
 </template>
 
 <style scoped>
-.matches {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
 .block {
   display: flex;
   flex-direction: column;
