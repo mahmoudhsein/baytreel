@@ -88,6 +88,9 @@ public class Lead : ITenantOwned
     /// <summary>The team member who follows this lead up (a member of the agency; the one who logged it to begin with).</summary>
     public Guid? OwnerUserId { get; set; }
 
+    /// <summary>The code of the consultant (from the agency profile's Agents tab) who follows this lead up, as staff pick.</summary>
+    public string? OwnerAgentCode { get; set; }
+
     /// <summary>The day the lead is to be followed up, as staff set it.</summary>
     public DateOnly? FollowUpOn { get; set; }
 
@@ -228,6 +231,7 @@ public class LeadConfiguration : IEntityTypeConfiguration<Lead>
         builder.Property(l => l.HandOffReason).HasMaxLength(40);
         builder.Property(l => l.AgentAlertStatus).HasMaxLength(30);
         builder.Property(l => l.AgentAlertName).HasMaxLength(60);
+        builder.Property(l => l.OwnerAgentCode).HasMaxLength(20);
         builder.Property(l => l.WantsJson).HasColumnType("jsonb");
         builder.Property(l => l.DraftText).HasMaxLength(2000);
         builder.Property(l => l.DraftError).HasMaxLength(60);

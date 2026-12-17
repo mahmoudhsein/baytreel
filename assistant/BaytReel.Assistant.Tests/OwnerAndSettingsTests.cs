@@ -39,18 +39,20 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task ALead_GetsItsCreatorAsOwner_AndAFollowUpDay_AndTheListHasNoTodayBox()
+    public async Task ALead_CanBeFollowedUpByAConsultantFromTheProfile_AndAFollowUpDay_AndTheListHasNoTodayBox()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
-        var me = await MeAsync(agency);
+        (await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { agents = new[] { new { code = "AB", name = "Ali", phone = "+9613111222" } } })).EnsureSuccessStatusCode();
         var lead = await ReadAsync<LeadResponse>(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "Nadine" }));
-        Assert.Equal(me, lead.OwnerUserId);
+        Assert.Null(lead.OwnerAgentCode);
 
         var updated = await ReadAsync<LeadResponse>(await agency.Owner.PutAsJsonAsync(
-            $"/api/assistant/leads/{lead.Id}", new { name = "Nadine", ownerUserId = me, followUpOn = "2026-01-10" }));
+            $"/api/assistant/leads/{lead.Id}", new { name = "Nadine", ownerAgentCode = "ab", followUpOn = "2026-01-10" }));
+        Assert.Equal("AB", updated.OwnerAgentCode);
         Assert.Equal(new DateOnly(2026, 1, 10), updated.FollowUpOn);
 
         var raw = await agency.Owner.GetStringAsync("/api/assistant/leads");
+        Assert.Contains("\"ownerName\":\"Ali\"", raw);
         Assert.DoesNotContain("\"today\"", raw);
         Assert.DoesNotContain("\"mine\"", raw);
         Assert.DoesNotContain("\"due\"", raw);
@@ -58,14 +60,14 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task AnOwner_FromAnotherAgency_IsRefused()
+    public async Task AConsultant_NotOnTheAgencyProfile_IsRefused()
     {
         var one = await _factory.CreateAgencyAsync(Product.Assistant);
         var two = await _factory.CreateAgencyAsync(Product.Assistant);
-        var stranger = await MeAsync(two);
+        (await two.Owner.PutAsJsonAsync("/api/agency/profile", new { agents = new[] { new { code = "ZZ", name = "Zed", phone = "+9613111222" } } })).EnsureSuccessStatusCode();
         var lead = await ReadAsync<LeadResponse>(await one.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "A" }));
 
-        var response = await one.Owner.PutAsJsonAsync($"/api/assistant/leads/{lead.Id}", new { name = "A", ownerUserId = stranger });
+        var response = await one.Owner.PutAsJsonAsync($"/api/assistant/leads/{lead.Id}", new { name = "A", ownerAgentCode = "ZZ" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
