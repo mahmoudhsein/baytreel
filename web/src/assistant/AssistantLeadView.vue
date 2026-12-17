@@ -512,11 +512,12 @@ onMounted(async () => {
     </section>
 
     <form
+      v-if="!isCall"
       class="card form contact"
-      :data-test="isCall ? 'lead-contact' : 'lead-details'"
+      data-test="lead-details"
       @submit.prevent="saveDetails"
     >
-      <h3>{{ t(isCall ? 'assistant.lead.contact' : 'assistant.lead.details') }}</h3>
+      <h3>{{ t('assistant.lead.details') }}</h3>
       <div class="field">
         <label for="d-name">{{ t('assistant.lead.name') }}</label>
         <input id="d-name" v-model="details.name" class="input" autocomplete="off" />
@@ -534,7 +535,7 @@ onMounted(async () => {
         />
         <p v-if="fieldErrors.phone" class="error-text">{{ t(fieldErrors.phone) }}</p>
       </div>
-      <div v-if="!isCall" class="field">
+      <div class="field">
         <label for="d-channel">{{ t('assistant.lead.channel') }}</label>
         <select id="d-channel" v-model="details.channel" class="input">
           <option v-for="c in ['whatsapp', 'call', 'other']" :key="c" :value="c">
@@ -542,7 +543,7 @@ onMounted(async () => {
           </option>
         </select>
       </div>
-      <div v-if="!isCall" class="field">
+      <div class="field">
         <label for="d-owner">{{ t('assistant.lead.owner') }}</label>
         <select id="d-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
           <option value="">{{ t('assistant.lead.noOwner') }}</option>
@@ -550,7 +551,7 @@ onMounted(async () => {
         </select>
         <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
       </div>
-      <div v-if="!isCall" class="field">
+      <div class="field">
         <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
         <input
           id="d-follow"
@@ -561,7 +562,7 @@ onMounted(async () => {
           data-test="lead-follow-up"
         />
       </div>
-      <div v-if="!isCall" class="field">
+      <div class="field">
         <label for="d-note">{{ t('assistant.lead.note') }}</label>
         <textarea id="d-note" v-model="details.note" class="input" rows="3" dir="auto" />
         <p v-if="fieldErrors.note" class="error-text">{{ t(fieldErrors.note) }}</p>
