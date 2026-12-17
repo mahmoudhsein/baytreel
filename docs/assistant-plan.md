@@ -45,6 +45,9 @@ not after Step 5. Its long-lead items (number, Meta approval) should start **now
 - **Needs from the agency:** nothing except turning Assistant on (done by BaytReel's admin).
 - **Done when:** a team can log every lead in one place instead of chat apps and paper.
 
+### Call leads, simplified (after Step 4)
+A lead logged from a phone call has a shorter flow. **Add** asks for phone, name and what they want (the channel is always *Phone call*; phone stays optional). The lead page shows, in order: what BaytReel understood with the matches and draft reply, **Next step** (owner, defaulting to whoever logged it, follow-up date with Today and Tomorrow, Close or Reopen), the notes timeline (one box, always written as the team), and the caller's name and phone. Status reads **Open** or **Closed** (stored as new, waiting or closed). WhatsApp leads keep the full page.
+
 ### Step 2. Find matching properties (no AI writing yet) — built
 - **For:** call center, office assistant.
 - **Screens:** on the Lead page, a small **What the lead wants** form (buy or rent, area, budget, bedrooms, type). **Find properties** shows up to 3 matches as cards (photo, price, area, link). Staff can search by hand too.

@@ -1215,7 +1215,7 @@
       "title": "Leads",
       "new": "Add",
       "empty": "No leads yet. Add one when someone gets in touch.",
-      "firstMessage": "What the lead asked for",
+      "firstMessage": "What they want",
       "save": "Save",
       "firstMessageHint": "Type or paste it, in Arabic, Arabizi or English. BaytReel finds matching properties for you."
     },
@@ -1287,12 +1287,18 @@
         "agent_opted_out": "Agent {name} stopped alerts, so nobody was alerted.",
         "not_connected": "WhatsApp is not connected, so the agent could not be alerted.",
         "failed": "The alert to agent {name} could not be sent."
-      }
+      },
+      "timeline": "Notes",
+      "nextStep": "Next step",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "contact": "Caller"
     },
     "status": {
       "new": "New",
       "waiting": "Waiting",
-      "closed": "Closed"
+      "closed": "Closed",
+      "open": "Open"
     },
     "channel": {
       "whatsapp": "WhatsApp",
