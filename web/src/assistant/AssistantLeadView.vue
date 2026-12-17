@@ -21,7 +21,7 @@ import {
 import { getAgencyProfile, type AgentContact } from '@/api/agency'
 import { errorMessageKey, applyApiError } from '@/api/errors'
 import BackLink from '@/core/components/BackLink.vue'
-import { formatDateTime, formatNumber } from '@/core/format'
+import { formatDateTime, formatNumber, formatUsd } from '@/core/format'
 import AppIcon from '@/core/components/AppIcon.vue'
 import LeadMatches from './LeadMatches.vue'
 import LeadReply from './LeadReply.vue'
@@ -82,19 +82,13 @@ const stoppedCode = computed(() => {
   return l.windowClosesAt && !windowOpen.value ? 'window_closed' : null
 })
 
-/** A lead from a phone call gets the short page: what they want, the next step, the notes. */
+/** A lead from a phone call gets the short page: what they want and the notes. */
 const isCall = computed(() => lead.value?.channel === 'call')
 const statusLabel = computed(() =>
   isCall.value && lead.value?.status !== 'closed'
     ? 'assistant.status.open'
     : `assistant.status.${lead.value?.status}`,
 )
-
-function followUpIn(days: number) {
-  const d = new Date()
-  d.setDate(d.getDate() + days)
-  details.value.followUpOn = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 /** Staff can answer from this page only while the window is open and the lead has not opted out. */
 const canReplyHere = computed(() => canWhatsApp.value && windowOpen.value && !lead.value?.optedOut)
@@ -178,6 +172,43 @@ const assignAgent = () =>
     () => (pickedAgent.value = ''),
   )
 const retry = () => run(() => searchLead(id))
+
+/** The viewing request: shown once the lead asked to visit or was handed to a consultant. */
+const viewing = computed(() => {
+  const l = lead.value
+  if (!l || isCall.value) return null
+  const status = l.agentAlertStatus
+  if (!status && l.handOffReason !== 'visit') return null
+  return { status: status ?? 'pending', failed: !!status && !['sent', 'pending'].includes(status) }
+})
+const showSummary = ref(false)
+/** The consultant the failed alert was meant for, so Retry can send it again. */
+const viewingAgent = computed(() => {
+  const name = lead.value?.agentAlertName
+  return agents.value.find((a) => (a.name || a.code) === name)
+})
+const retryDelivery = () => {
+  const agent = viewingAgent.value
+  if (!agent) return
+  pickedAgent.value = agent.code
+  return assignAgent()
+}
+/** What the consultant receives: the same facts the alert carries, built from the lead's own data. */
+const summaryLines = computed(() => {
+  const l = lead.value
+  if (!l) return []
+  const w = l.search.wants
+  const nothing = t('assistant.search.notProvided')
+  const first = l.search.matches[0]
+  const budget = w?.maxPrice != null ? t('assistant.search.upTo', { amount: formatUsd(w.maxPrice, locale.value, 0) }) : nothing
+  return [
+    [t('assistant.lead.viewing.summary.lead'), [title.value, w?.category, w?.dealType ? t(`assistant.search.${w.dealType}`) : null].filter(Boolean).join(' · ')],
+    [t('assistant.lead.viewing.summary.budget'), budget],
+    [t('assistant.lead.viewing.summary.area'), w?.area || nothing],
+    ...(first ? [[t('assistant.lead.viewing.summary.listing'), [first.ref, first.title].filter(Boolean).join(' · ')]] : []),
+    [t('assistant.lead.viewing.summary.consultant'), l.agentAlertName || nothing],
+  ]
+})
 
 /** While BaytReel is reading the request, look again every couple of seconds. */
 let poll: ReturnType<typeof setTimeout> | undefined
@@ -434,49 +465,51 @@ onMounted(async () => {
       }}
     </p>
 
+    <section v-if="viewing" class="card viewing" :class="{ failed: viewing.failed }" data-test="lead-viewing">
+      <h3><AppIcon name="clock" small />{{ t('assistant.lead.viewing.title') }}</h3>
+      <dl class="rows">
+        <div>
+          <dt class="muted">{{ t('assistant.lead.viewing.consultant') }}</dt>
+          <dd dir="auto">{{ lead.agentAlertName || t('assistant.search.notProvided') }}</dd>
+        </div>
+        <div v-if="alertTime">
+          <dt class="muted">{{ t('assistant.lead.viewing.routed') }}</dt>
+          <dd>{{ alertTime }}</dd>
+        </div>
+      </dl>
+      <span
+        class="badge"
+        :class="viewing.failed ? 'badge-amber' : 'badge-sea'"
+        data-test="viewing-status"
+        >{{ t(`assistant.lead.viewing.${viewing.failed ? 'failed' : viewing.status}`) }}</span
+      >
+      <p v-if="viewing.failed" class="error-text" role="alert" data-test="viewing-failed">
+        {{ t('assistant.lead.viewing.failedMessage') }}
+      </p>
+      <button
+        v-if="viewing.failed && viewingAgent"
+        type="button"
+        class="btn btn-primary"
+        :disabled="busy"
+        data-test="viewing-retry"
+        @click="retryDelivery"
+      >
+        <AppIcon name="refresh" small />{{ t('assistant.lead.viewing.retry') }}
+      </button>
+      <button type="button" class="btn" data-test="viewing-summary-toggle" @click="showSummary = !showSummary">
+        {{ t(showSummary ? 'assistant.lead.viewing.hide' : 'assistant.lead.viewing.view') }}
+      </button>
+      <dl v-if="showSummary" class="rows summary" data-test="viewing-summary">
+        <div v-for="[label, value] in summaryLines" :key="label">
+          <dt class="muted">{{ label }}</dt>
+          <dd dir="auto">{{ value }}</dd>
+        </div>
+      </dl>
+    </section>
+
     <section class="card">
       <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
     </section>
-
-    <form
-      v-if="isCall"
-      class="card form next-step"
-      data-test="lead-next-step"
-      @submit.prevent="saveDetails"
-    >
-      <h3>{{ t('assistant.lead.nextStep') }}</h3>
-      <div class="field">
-        <label for="n-owner">{{ t('assistant.lead.owner') }}</label>
-        <select id="n-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
-          <option value="">{{ t('assistant.lead.noOwner') }}</option>
-          <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
-        </select>
-        <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
-      </div>
-      <div class="field">
-        <label for="n-follow">{{ t('assistant.lead.followUp') }}</label>
-        <input
-          id="n-follow"
-          v-model="details.followUpOn"
-          type="date"
-          class="input"
-          dir="ltr"
-          data-test="lead-follow-up"
-        />
-        <div class="actions">
-          <button type="button" class="btn" data-test="follow-today" @click="followUpIn(0)">
-            {{ t('assistant.lead.today') }}
-          </button>
-          <button type="button" class="btn" data-test="follow-tomorrow" @click="followUpIn(1)">
-            {{ t('assistant.lead.tomorrow') }}
-          </button>
-        </div>
-      </div>
-      <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-details-save">
-        {{ t('assistant.lead.saveDetails') }}
-      </button>
-      <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
-    </form>
 
     <form
       class="card form contact"
@@ -672,6 +705,46 @@ onMounted(async () => {
 
 .handoff {
   background: var(--sea-tint);
+}
+
+.viewing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.viewing h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  inline-size: 100%;
+  margin: 0;
+}
+
+.rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rows dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: end;
+}
+
+.summary {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--line2);
 }
 
 .small {

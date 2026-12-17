@@ -95,6 +95,8 @@ export interface Lead {
   agentAlertAt?: string | null
   agentAlertStatus?: string | null
   agentAlertName?: string | null
+  /** Why the lead was handed to a person: visit, person, negotiation, staff or other. */
+  handOffReason?: string | null
   /** When WhatsApp stops allowing a free-form reply (24 hours after the lead last wrote); null when not a WhatsApp lead. */
   windowClosesAt?: string | null
 }

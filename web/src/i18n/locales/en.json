@@ -1291,8 +1291,28 @@
         "not_connected": "WhatsApp is not connected, so the agent could not be alerted.",
         "failed": "The alert to agent {name} could not be sent."
       },
+      "viewing": {
+        "title": "Viewing request",
+        "consultant": "Consultant",
+        "routed": "Routed",
+        "sent": "Sent",
+        "failed": "Failed",
+        "pending": "Sending…",
+        "failedMessage": "The summary did not reach the consultant. Retry, or contact them directly.",
+        "retry": "Retry delivery",
+        "view": "View lead summary",
+        "hide": "Hide lead summary",
+        "none": "No viewing requested yet.",
+        "summary": {
+          "lead": "Lead",
+          "budget": "Budget",
+          "area": "Area",
+          "listing": "Listing",
+          "consultant": "Consultant",
+          "requested": "Requested viewing"
+        }
+      },
       "timeline": "Notes",
-      "nextStep": "Next step",
       "today": "Today",
       "tomorrow": "Tomorrow",
       "contact": "Caller",
@@ -1336,6 +1356,7 @@
       "copied": "Copied",
       "again": "Search",
       "draftFailed": "BaytReel couldn't write a reply this time. You can write one yourself, or search again.",
+      "notProvided": "Not provided",
       "requirements": "Customer requirements",
       "ref": "REF {ref}",
       "wants": {
