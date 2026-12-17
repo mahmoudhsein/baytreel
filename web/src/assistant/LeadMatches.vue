@@ -27,7 +27,7 @@ const rows = computed(() => {
       value:
         w.maxPrice !== null
           ? t('assistant.search.upTo', { amount: formatUsd(w.maxPrice, locale.value, 0) })
-          : '',
+          : t('assistant.search.notProvided'),
     },
     { key: 'area', value: w.area ?? '' },
     { key: 'bedrooms', value: w.bedrooms !== null ? formatNumber(w.bedrooms, locale.value) : '' },

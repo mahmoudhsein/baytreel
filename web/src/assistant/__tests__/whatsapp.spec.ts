@@ -90,4 +90,13 @@ describe('WhatsApp on a lead', () => {
     const wrapper = await open()
     expect(wrapper.find('[data-test="lead-whatsapp"]').exists()).toBe(false)
   })
+
+  it('shows the viewing request, and a failed one offers a retry and the summary', async () => {
+    serve(lead({ handedOff: true, handOffReason: 'visit', agentAlertStatus: 'failed', agentAlertName: 'Rita', agentAlertAt: '2026-12-12T11:02:00Z' }))
+    const wrapper = await open()
+    expect(wrapper.find('[data-test="viewing-failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="viewing-retry"]').exists()).toBe(false)
+    await wrapper.find('[data-test="viewing-summary-toggle"]').trigger('click')
+    expect(wrapper.find('[data-test="viewing-summary"]').text()).toContain('Not provided')
+  })
 })
