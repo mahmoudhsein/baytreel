@@ -131,14 +131,14 @@ New `assistant` module and schema per the architecture; leads and messages table
 Agents never sign in. In the agency profile (Agents tab) the agency lists each agent's REF code and WhatsApp phone.
 When a lead needs a person (a visit, a person, a price talk, anything unclear, or a failed search), job `assistant.agent_alert` sends the
 agent on the lead's REF an approved WhatsApp **template** (agents are outside the 24-hour window): the lead's name or number, a
-`wa.me` chat link, the request in a few plain words (built from the understood request, never the lead's own text), the listing REF
-and the reason. No agent on the REF means the lead shows as unassigned in the leads list; staff pick an agent on the lead (`POST /api/assistant/leads/{id}/agent`) and that agent gets the same alert. Sent once per lead. An agent who
+the matched property, its REF, the request in a few plain words (built from the understood request, never the lead's own text) and the lead's number for a `wa.me` link. No agent on the REF means the lead shows as unassigned in the leads list; staff pick an agent on the lead (`POST /api/assistant/leads/{id}/agent`) and that agent gets the same alert. Sent once per lead. An agent who
 sends STOP from their number is not alerted until START, and a message from an agent or office number never becomes a lead. The lead
 page shows who was alerted and when, or why nobody was (`no_agent`, `agent_opted_out`, `not_connected`, `failed`). This records the
 send, not delivery: delivery receipts are not read yet.
 
 Template `agent_lead_alert` (language `en`, category Utility), body:
-`BaytReel: {{1}} needs a follow-up from you. Chat with them: {{2}}. They are looking for: {{3}}. Listing: {{4}}. Reason: {{5}}.`
+`New inquiry received:\nClient: {{1}}\nProperty: {{2}} (Ref: {{3}})\nRequest: {{4}}\nWhatsApp: https://wa.me/{{5}}\nPlease contact them as soon as possible.`
+Variables in order: client (name or "Lead N"), property (the matched listing in plain words, e.g. "Apartment for sale in Achrafieh, 2 bedrooms"; what the lead asked for when none matched), REF, request (why a person is needed, e.g. "Wants to arrange a visit", plus the optional note, one line), the lead's phone as digits only with country code (`-` when none).
 
 The WhatsApp connection (phone number ID, business account ID, access token and app secret, stored encrypted, with the callback address, verify token and a checklist) is set up per agency by a platform admin in Admin.
 

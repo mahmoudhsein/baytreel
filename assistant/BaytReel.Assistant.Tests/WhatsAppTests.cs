@@ -12,6 +12,7 @@ using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Search;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Storage;
@@ -1289,7 +1290,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         InScopeAsync(agency.Id, async sp =>
         {
             var handler = new AgentAlertHandler(
-                sp.GetRequiredService<AssistantDbContext>(), sp.GetRequiredService<CoreDbContext>(), channel, Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
+                sp.GetRequiredService<AssistantDbContext>(), sp.GetRequiredService<CoreDbContext>(), sp.GetRequiredService<IPropertySearchService>(), channel, Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
             await handler.HandleAsync(new AgentAlert(leadId, reason, code, "AB123", "Apartment for sale in Achrafieh, 2 bedrooms, up to $300000", note),
                 new JobContext(Guid.NewGuid(), AgentAlertHandler.JobType, agency.Id, attempt, 2), default);
             return 0;
@@ -1316,8 +1317,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var (to, template, values) = Assert.Single(channel.Templates);
         Assert.Equal(("+9613111222", "agent_lead_alert"), (to, template));
-        Assert.Contains("https://wa.me/9613555720", values[1]);
-        Assert.Equal("asked to speak with a person", values[4]);
+        Assert.Equal(5, values.Count);
+        Assert.Equal("AB123", values[2]); // client, property, ref, request, phone digits
+        Assert.Equal("Asked to speak with a person", values[3]);
+        Assert.StartsWith("Apartment for sale", values[1]);
+        Assert.Equal("9613555720", values[4]);
         Assert.All(values, v => Assert.DoesNotContain('\n', v));
         var (after, _) = await ReadLeadAsync(agency, "+9613555720");
         Assert.Equal(("sent", "Ali"), (after.AgentAlertStatus, after.AgentAlertName));
@@ -1375,7 +1379,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await RunAlertAsync(agency, lead.Id, "CD", channel, note: "Prefers mornings");
 
         Assert.Equal("+9613444555", channel.Templates.Last().To);
-        Assert.Contains("Prefers mornings", string.Join(" ", channel.Templates.Last().Params));
+        var values = channel.Templates.Last().Params;
+        Assert.Equal(5, values.Count);
+        Assert.Equal("AB123", values[2]);
+        Assert.Equal("Asked to speak with a person. Prefers mornings", values[3]);
+        Assert.Equal("9613555723", values[4]);
         Assert.Equal("sent", (await ReadLeadAsync(agency, "+9613555723")).Lead.AgentAlertStatus);
     }
 

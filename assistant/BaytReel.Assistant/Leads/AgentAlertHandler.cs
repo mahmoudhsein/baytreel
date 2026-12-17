@@ -4,6 +4,7 @@ using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Search;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -21,7 +22,7 @@ public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, s
 /// in the list as unassigned until staff pick an agent (<c>POST /api/assistant/leads/{id}/agent</c>). Sent once per lead; an agent who replied STOP is not messaged.
 /// Only what the agent needs goes out: the lead's first name or number, a chat link, a few words of the request and the REF.
 /// </summary>
-public sealed partial class AgentAlertHandler(AssistantDbContext assistant, CoreDbContext core, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
+public sealed partial class AgentAlertHandler(AssistantDbContext assistant, CoreDbContext core, IPropertySearchService search, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
     : IJobHandler<AgentAlert>
 {
     public const string JobType = "assistant.agent_alert";
@@ -58,9 +59,25 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         }
 
         var leadLabel = One(string.IsNullOrWhiteSpace(lead.Name) ? $"Lead {lead.Number}" : lead.Name!, 40);
-        var digits = new string((lead.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
-        var link = digits.Length > 0 ? $"https://wa.me/{digits}" : "no number";
-        string[] values = [leadLabel, link, One(payload.Note is { Length: > 0 } ? $"{payload.Request}. {payload.Note}" : payload.Request, payload.Note is { Length: > 0 } ? 300 : 100), One(payload.Reference ?? "none", 30), ReasonText(payload.Reason)];
+        var phone = new string((lead.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+        var listingIds = await assistant.LeadMatches.AsNoTracking().Where(m => m.LeadId == lead.Id)
+            .OrderBy(m => m.Position).Select(m => m.ListingId).ToListAsync(cancellationToken);
+        var matches = listingIds.Count == 0 ? [] : await search.GetAsync(listingIds, cancellationToken);
+        var wanted = payload.Reference?.Replace("-", string.Empty);
+        var listing = matches.FirstOrDefault(m => wanted is not null && string.Equals(m.Ref?.Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))
+            ?? matches.FirstOrDefault();
+        // Property: the listing's own words ("Apartment for sale in Achrafieh, 2 bedrooms"); with no listing, what the lead asked for.
+        var property = One(listing is null ? payload.Request : Describe(listing), 100);
+        // Request: why a person is needed ("Wants to arrange a visit"), then the optional note from staff.
+        var reason = ReasonText(payload.Reason);
+        var request = $"{char.ToUpperInvariant(reason[0])}{reason[1..]}";
+        if (payload.Note is { Length: > 0 })
+        {
+            request += $". {payload.Note}";
+        }
+
+        // The approved template: Client {{1}} / Property {{2}} (Ref: {{3}}) / Request {{4}} / WhatsApp: https://wa.me/{{5}} (digits only).
+        string[] values = [leadLabel, property, One(payload.Reference ?? listing?.Ref ?? "none", 30), One(request, 300), phone.Length > 0 ? phone : "-"];
         try
         {
             await channel.SendTemplateAsync(to, options.Value.AgentAlertTemplate, options.Value.AgentAlertLanguage, values, cancellationToken);
@@ -87,6 +104,19 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         "negotiation" => "wants to talk about the price",
         _ => "needs a person to follow up",
     };
+
+    /// <summary>A listing in a few plain words, from its own data only: "Apartment for sale in Achrafieh, 2 bedrooms".</summary>
+    public static string Describe(PropertyMatch listing)
+    {
+        var kind = string.IsNullOrWhiteSpace(listing.Category) ? "Property" : listing.Category!;
+        var text = listing.DealType switch { "sale" => $"{kind} for sale", "rent" => $"{kind} for rent", _ => kind };
+        if (!string.IsNullOrWhiteSpace(listing.Location))
+        {
+            text += $" in {listing.Location}";
+        }
+
+        return listing.Bedrooms is { } beds ? $"{text}, {beds} bedrooms" : text;
+    }
 
     /// <summary>The request in a few plain words: "Apartment for sale in Achrafieh, 2 bedrooms, up to $300000".</summary>
     public static string Describe(LeadWants? wants)
