@@ -144,3 +144,36 @@ describe('Assistant Today box', () => {
     expect(wrapper.find('[data-test="leads-today"]').exists()).toBe(false)
   })
 })
+
+describe('Assistant call leads', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    i18n.global.locale.value = 'en'
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('adds a lead as a phone call, with no channel field', async () => {
+    respond({ counts: { new: 0, waiting: 0, closed: 0 }, items: [] })
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    await wrapper.find('[data-test="leads-new"]').trigger('click')
+    expect(wrapper.find('#lead-channel').exists()).toBe(false)
+    respond({ id: 'x' })
+    await wrapper.find('#lead-phone').setValue('03123456')
+    await wrapper.find('[data-test="lead-message"]').setValue('2 bedroom in Achrafieh')
+    await wrapper.find('[data-test="lead-form"]').trigger('submit')
+    await flushPromises()
+    const [, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(JSON.parse(String(init?.body)).channel).toBe('call')
+  })
+
+  it('calls an unfinished call lead Open, not New', async () => {
+    respond({
+      counts: { new: 1, waiting: 0, closed: 0 },
+      items: [{ ...lead('a', 'new', 'Nadine'), channel: 'call' }],
+    })
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="lead-a"] .badge').text()).toBe('Open')
+  })
+})

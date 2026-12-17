@@ -6,7 +6,6 @@ import { useI18n } from 'vue-i18n'
 import {
   createLead,
   getLeads,
-  type LeadChannel,
   type LeadStatus,
   type LeadsOverview,
 } from '@/api/assistant'
@@ -27,7 +26,7 @@ const filter = ref<LeadStatus | null>(null)
 
 const adding = ref(false)
 const busy = ref(false)
-const form = ref({ name: '', phone: '', channel: 'whatsapp' as LeadChannel, message: '' })
+const form = ref({ name: '', phone: '', message: '' })
 const fieldErrors = ref<Record<string, string>>({})
 
 const filters = computed(() => {
@@ -65,7 +64,7 @@ async function save() {
   }
   busy.value = true
   try {
-    const lead = await createLead({ ...form.value })
+    const lead = await createLead({ ...form.value, channel: 'call' })
     await router.push({ name: 'assistant-lead', params: { id: lead.id } })
   } catch (e) {
     applyApiError(e, fieldErrors, formErrorKey, ['name', 'phone', 'message'])
@@ -98,22 +97,14 @@ onMounted(async () => {
 
       <form v-if="adding" class="card form" data-test="lead-form" @submit.prevent="save">
         <div class="field">
-          <label for="lead-name">{{ t('assistant.lead.name') }}</label>
-          <input id="lead-name" v-model="form.name" class="input" autocomplete="off" />
-          <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
-        </div>
-        <div class="field">
           <label for="lead-phone">{{ t('assistant.lead.phone') }}</label>
           <input id="lead-phone" v-model="form.phone" class="input" dir="ltr" inputmode="tel" autocomplete="off" />
           <p v-if="fieldErrors.phone" class="error-text" data-test="lead-phone-error">{{ t(fieldErrors.phone) }}</p>
         </div>
         <div class="field">
-          <label for="lead-channel">{{ t('assistant.lead.channel') }}</label>
-          <select id="lead-channel" v-model="form.channel" class="input">
-            <option v-for="c in ['whatsapp', 'call', 'other']" :key="c" :value="c">
-              {{ t(`assistant.channel.${c}`) }}
-            </option>
-          </select>
+          <label for="lead-name">{{ t('assistant.lead.name') }}</label>
+          <input id="lead-name" v-model="form.name" class="input" autocomplete="off" />
+          <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
         </div>
         <div class="field">
           <label for="lead-message">{{ t('assistant.leads.firstMessage') }}</label>
@@ -158,7 +149,7 @@ onMounted(async () => {
               </span>
             </span>
             <span v-if="l.needsAgent" class="badge warn" data-test="lead-unassigned">{{ t('assistant.lead.unassigned') }}</span>
-            <span class="badge" :class="l.status">{{ t(`assistant.status.${l.status}`) }}</span>
+            <span class="badge" :class="l.status">{{ t(`assistant.status.${l.channel === 'call' && l.status !== 'closed' ? 'open' : l.status}`) }}</span>
           </RouterLink>
         </li>
       </ul>
