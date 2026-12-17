@@ -1217,7 +1217,10 @@
       "empty": "No leads yet. Add one when someone gets in touch.",
       "firstMessage": "What they want",
       "save": "Save",
-      "firstMessageHint": "Type or paste it, in Arabic, Arabizi or English. BaytReel finds matching properties for you."
+      "firstMessageHint": "Type or paste it, in Arabic, Arabizi or English. BaytReel finds matching properties for you.",
+      "searchLabel": "Search by customer name or message",
+      "cancel": "Cancel",
+      "pick": "Choose a conversation"
     },
     "lead": {
       "title": "Lead",
@@ -1263,7 +1266,7 @@
         "handed_off_staff": "The Assistant is silent: your team replied on this chat and took it over.",
         "search_failed": "The Assistant stopped: the search failed. Try the search again.",
         "search_budget": "The Assistant stopped: this month's AI budget is used up.",
-        "window_closed": "The Assistant can't write first: more than 24 hours since the lead last wrote."
+        "window_closed": "BaytReel can't write first: the lead last wrote over a day ago."
       },
       "optedOut": "Asked to stop messages",
       "sendError": {
@@ -1292,7 +1295,8 @@
       "nextStep": "Next step",
       "today": "Today",
       "tomorrow": "Tomorrow",
-      "contact": "Caller"
+      "contact": "Caller",
+      "handOff": "Hand off lead"
     },
     "status": {
       "new": "New",
@@ -1311,9 +1315,8 @@
       "automated": "BaytReel"
     },
     "search": {
-      "title": "Matching properties",
+      "title": "Matched listings",
       "searching": "Reading the request and looking through your listings…",
-      "understood": "Understood: {wants}",
       "nothingStated": "The request didn't say what kind of property they want.",
       "none": "Nothing in your listings fits this.",
       "failed": "BaytReel couldn't read this request. Try again.",
@@ -1331,7 +1334,15 @@
       "copy": "Copy",
       "copied": "Copied",
       "again": "Search",
-      "draftFailed": "BaytReel couldn't write a reply this time. You can write one yourself, or search again."
+      "draftFailed": "BaytReel couldn't write a reply this time. You can write one yourself, or search again.",
+      "requirements": "Customer requirements",
+      "ref": "REF {ref}",
+      "wants": {
+        "lookingFor": "Looking for",
+        "budget": "Budget",
+        "area": "Preferred area",
+        "bedrooms": "Bedrooms"
+      }
     },
     "settings": {
       "title": "Settings",

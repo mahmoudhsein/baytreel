@@ -15,6 +15,7 @@ const files = Object.entries(sources).map(([path, source]) => ({ path: path.slic
 const BACKGROUND_ONLY = new Set([
   'App.vue',
   'assistant/LeadMatches.vue',
+  'assistant/LeadReply.vue',
   'fix/ReviewPresence.vue',
   'fix/IssueGroupCard.vue',
   'fix/RunCard.vue',
@@ -51,7 +52,10 @@ describe('errors are never silent', () => {
     const wrong = files
       .filter(({ source }) => /class="error( [^"]*)?"/.test(source))
       .map(({ path }) => path)
-      .filter((rel) => !['core/components/ImpersonationBanner.vue', 'core/admin/JobsPanel.vue'].includes(rel))
+      .filter(
+        (rel) =>
+          !['core/components/ImpersonationBanner.vue', 'core/admin/JobsPanel.vue'].includes(rel),
+      )
     expect(wrong).toEqual([])
   })
 })

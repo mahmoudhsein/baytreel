@@ -22,9 +22,12 @@ import { getAgencyProfile, type AgentContact } from '@/api/agency'
 import { errorMessageKey, applyApiError } from '@/api/errors'
 import BackLink from '@/core/components/BackLink.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
+import AppIcon from '@/core/components/AppIcon.vue'
 import LeadMatches from './LeadMatches.vue'
+import LeadReply from './LeadReply.vue'
 
 /** One lead: the conversation so far, what staff add to it, who follows it up, and (for WhatsApp) the reply box. */
+const emit = defineEmits<{ changed: [] }>()
 const { t, locale } = useI18n()
 const route = useRoute()
 const id = String(route.params.id)
@@ -64,7 +67,10 @@ const windowOpen = computed(
 /** When the agent was alerted, as the reader's clock shows it. */
 const alertTime = computed(() =>
   lead.value?.agentAlertAt
-    ? new Date(lead.value.agentAlertAt).toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
+    ? new Date(lead.value.agentAlertAt).toLocaleString(locale.value, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
     : '',
 )
 
@@ -79,7 +85,9 @@ const stoppedCode = computed(() => {
 /** A lead from a phone call gets the short page: what they want, the next step, the notes. */
 const isCall = computed(() => lead.value?.channel === 'call')
 const statusLabel = computed(() =>
-  isCall.value && lead.value?.status !== 'closed' ? 'assistant.status.open' : `assistant.status.${lead.value?.status}`,
+  isCall.value && lead.value?.status !== 'closed'
+    ? 'assistant.status.open'
+    : `assistant.status.${lead.value?.status}`,
 )
 
 function followUpIn(days: number) {
@@ -88,9 +96,29 @@ function followUpIn(days: number) {
   details.value.followUpOn = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** Staff can answer from this page only while the window is open and the lead has not opted out. */
+const canReplyHere = computed(() => canWhatsApp.value && windowOpen.value && !lead.value?.optedOut)
+
+/** The state of the agent alert is shown only once, in the side panel. */
+const handOffNeeded = computed(
+  () => !isCall.value && lead.value?.agentAlertStatus === 'no_agent' && agents.value.length > 0,
+)
+
+const initials = computed(() => {
+  const name = lead.value?.name?.trim()
+  if (!name) return ''
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => Array.from(w)[0])
+    .join('')
+    .toUpperCase()
+})
+
 const title = computed(() =>
   lead.value
-    ? (lead.value.name ?? t('assistant.lead.numbered', { number: formatNumber(lead.value.number, locale.value) }))
+    ? (lead.value.name ??
+      t('assistant.lead.numbered', { number: formatNumber(lead.value.number, locale.value) }))
     : '',
 )
 
@@ -115,6 +143,7 @@ async function run(action: () => Promise<Lead>, after?: () => void) {
   try {
     show(await action())
     after?.()
+    emit('changed')
   } catch (e) {
     applyApiError(e, fieldErrors, errorKey)
   } finally {
@@ -123,7 +152,10 @@ async function run(action: () => Promise<Lead>, after?: () => void) {
 }
 
 const send = () =>
-  run(() => addLeadMessage(id, isCall.value ? 'team' : side.value, text.value), () => (text.value = ''))
+  run(
+    () => addLeadMessage(id, isCall.value ? 'team' : side.value, text.value),
+    () => (text.value = ''),
+  )
 const saveDetails = () =>
   run(
     () =>
@@ -134,9 +166,17 @@ const saveDetails = () =>
       }),
     () => (saved.value = true),
   )
-const sendOnWhatsApp = () => run(() => sendWhatsApp(id, waText.value), () => (waText.value = ''))
+const sendOnWhatsApp = () =>
+  run(
+    () => sendWhatsApp(id, waText.value),
+    () => (waText.value = ''),
+  )
 const setStatus = (status: LeadStatus) => run(() => setLeadStatus(id, status))
-const assignAgent = () => run(() => assignLeadAgent(id, pickedAgent.value), () => (pickedAgent.value = ''))
+const assignAgent = () =>
+  run(
+    () => assignLeadAgent(id, pickedAgent.value),
+    () => (pickedAgent.value = ''),
+  )
 const retry = () => run(() => searchLead(id))
 
 /** While BaytReel is reading the request, look again every couple of seconds. */
@@ -170,92 +210,162 @@ onMounted(async () => {
   }
 })
 </script>
-
 <template>
-  <section class="lead">
-    <BackLink :to="{ name: 'assistant-leads' }" :label="t('assistant.leads.title')" />
+  <section class="chat-pane card">
+    <BackLink class="back" :to="{ name: 'assistant-leads' }" :label="t('assistant.leads.title')" />
     <p v-if="errorKey" class="error-text" role="alert" data-test="lead-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="lead">
-      <div class="head">
-        <h2 data-test="lead-title">{{ title }}</h2>
-        <span class="badge" data-test="lead-status">{{ t(statusLabel) }}</span>
-        <span v-if="lead.handedOff" class="badge" data-test="lead-handed-off">{{ t('assistant.lead.handedOff') }}</span>
-        <span v-if="lead.optedOut" class="badge warn" data-test="lead-opted-out">{{ t('assistant.lead.optedOut') }}</span>
-      </div>
-      <p v-if="lead.previousLeadId" class="muted" data-test="lead-previous">
-        <RouterLink :to="{ name: 'assistant-lead', params: { id: lead.previousLeadId } }">{{ t('assistant.lead.previousLead') }}</RouterLink>
-      </p>
-      <p v-if="stoppedCode && !isCall" class="muted" data-test="lead-stopped">{{ t(`assistant.lead.stopped.${stoppedCode}`) }}</p>
-      <p v-if="lead.agentAlertStatus && !isCall" class="muted" data-test="lead-agent-alert">
-        {{ t(`assistant.lead.alert.${lead.agentAlertStatus}`, { name: lead.agentAlertName ?? '', time: alertTime }) }}
-      </p>
-      <div v-if="!isCall && lead.agentAlertStatus === 'no_agent' && agents.length" class="row" data-test="assign-agent">
-        <select v-model="pickedAgent" class="input" :aria-label="t('assistant.lead.chooseAgent')" data-test="assign-select">
-          <option value="" disabled>{{ t('assistant.lead.chooseAgent') }}</option>
-          <option v-for="a in agents" :key="a.code" :value="a.code">{{ a.name || a.code }}</option>
-        </select>
-        <button type="button" class="btn btn-primary" :disabled="busy || !pickedAgent" data-test="assign-btn" @click="assignAgent">
-          {{ t('assistant.lead.assign') }}
+      <header class="head">
+        <span class="avatar" aria-hidden="true"
+          ><template v-if="initials">{{ initials }}</template
+          ><AppIcon v-else name="user" small
+        /></span>
+        <div class="who-block">
+          <h2 data-test="lead-title" dir="auto">{{ title }}</h2>
+          <span class="muted small">
+            {{ t(`assistant.channel.${lead.channel}`)
+            }}<template v-if="lead.phone">
+              · <bdi dir="ltr">{{ lead.phone }}</bdi></template
+            >
+          </span>
+        </div>
+        <span class="badges">
+          <span class="badge badge-sea" data-test="lead-status">{{ t(statusLabel) }}</span>
+          <span v-if="lead.handedOff" class="badge" data-test="lead-handed-off">{{
+            t('assistant.lead.handedOff')
+          }}</span>
+          <span v-if="lead.optedOut" class="badge badge-amber" data-test="lead-opted-out">{{
+            t('assistant.lead.optedOut')
+          }}</span>
+        </span>
+      </header>
+
+      <div class="actions">
+        <button
+          v-if="lead.status === 'closed'"
+          type="button"
+          class="btn"
+          :disabled="busy"
+          :data-test="isCall ? 'lead-reopen' : 'lead-waiting'"
+          @click="setStatus(isCall ? 'new' : 'waiting')"
+        >
+          <AppIcon name="refresh" small />{{ t('assistant.lead.reopen') }}
         </button>
-      </div>
-      <div v-if="!isCall" class="actions">
-        <button v-if="lead.status !== 'waiting'" type="button" class="btn" :disabled="busy" data-test="lead-waiting" @click="setStatus('waiting')">
-          {{ t(lead.status === 'closed' ? 'assistant.lead.reopen' : 'assistant.lead.markWaiting') }}
+        <button
+          v-else-if="!isCall && lead.status !== 'waiting'"
+          type="button"
+          class="btn"
+          :disabled="busy"
+          data-test="lead-waiting"
+          @click="setStatus('waiting')"
+        >
+          <AppIcon name="clock" small />{{ t('assistant.lead.markWaiting') }}
         </button>
-        <button v-if="lead.status !== 'closed'" type="button" class="btn" :disabled="busy" data-test="lead-close" @click="setStatus('closed')">
-          {{ t('assistant.lead.close') }}
+        <button
+          v-if="lead.status !== 'closed'"
+          type="button"
+          class="btn"
+          :disabled="busy"
+          data-test="lead-close"
+          @click="setStatus('closed')"
+        >
+          <AppIcon name="check" small />{{ t('assistant.lead.close') }}
         </button>
       </div>
 
-      <LeadMatches v-if="isCall" :lead-id="lead.id" :search="lead.search" :busy="busy" @retry="retry" />
-      <form v-if="isCall" class="card form next-step" data-test="lead-next-step" @submit.prevent="saveDetails">
-        <h3>{{ t('assistant.lead.nextStep') }}</h3>
-        <div class="field">
-          <label for="n-owner">{{ t('assistant.lead.owner') }}</label>
-          <select id="n-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
-            <option value="">{{ t('assistant.lead.noOwner') }}</option>
-            <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
-          </select>
-          <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
-        </div>
-        <div class="field">
-          <label for="n-follow">{{ t('assistant.lead.followUp') }}</label>
-          <input id="n-follow" v-model="details.followUpOn" type="date" class="input" dir="ltr" data-test="lead-follow-up" />
-          <div class="actions">
-            <button type="button" class="btn" data-test="follow-today" @click="followUpIn(0)">{{ t('assistant.lead.today') }}</button>
-            <button type="button" class="btn" data-test="follow-tomorrow" @click="followUpIn(1)">{{ t('assistant.lead.tomorrow') }}</button>
-          </div>
-        </div>
-        <div class="actions">
-          <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-details-save">{{ t('assistant.lead.saveDetails') }}</button>
-          <button v-if="lead.status !== 'closed'" type="button" class="btn" :disabled="busy" data-test="lead-close" @click="setStatus('closed')">{{ t('assistant.lead.close') }}</button>
-          <button v-else type="button" class="btn" :disabled="busy" data-test="lead-reopen" @click="setStatus('new')">{{ t('assistant.lead.reopen') }}</button>
-        </div>
-        <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
-      </form>
+      <p v-if="lead.previousLeadId" class="note" data-test="lead-previous">
+        <RouterLink :to="{ name: 'assistant-lead', params: { id: lead.previousLeadId } }">{{
+          t('assistant.lead.previousLead')
+        }}</RouterLink>
+      </p>
+      <p v-if="stoppedCode && !isCall" class="note" role="status" data-test="lead-stopped">
+        {{ t(`assistant.lead.stopped.${stoppedCode}`) }}
+      </p>
 
       <h3 v-if="isCall" class="section">{{ t('assistant.lead.timeline') }}</h3>
       <ul class="chat" data-test="lead-messages">
         <template v-for="m in lead.messages" :key="m.id">
-        <li v-if="m.newSession" class="session-divider muted small" data-test="new-session">
-          {{ t('assistant.lead.newSession', { date: formatDateTime(m.createdAt, locale) }) }}
-        </li>
-        <li class="bubble" :class="m.side">
-          <span class="who muted small">
-            {{ t(m.automated ? 'assistant.side.automated' : `assistant.side.${m.side}`) }} · {{ formatDateTime(m.createdAt, locale) }}
-            <template v-if="m.transcribed"> · {{ t('assistant.lead.voiceNote') }}</template>
-          </span>
-          <span v-if="m.sendError" class="error-text small" data-test="message-send-error">
-            {{ t(`assistant.lead.sendError.${m.sendError}`, t('assistant.lead.sendError.other')) }}
-          </span>
-          <span class="said" dir="auto">{{ m.text }}</span>
-        </li>
+          <li v-if="m.newSession" class="session-divider muted small" data-test="new-session">
+            {{ t('assistant.lead.newSession', { date: formatDateTime(m.createdAt, locale) }) }}
+          </li>
+          <li class="bubble" :class="m.side">
+            <span class="who muted small">
+              {{ t(m.automated ? 'assistant.side.automated' : `assistant.side.${m.side}`) }} ·
+              {{ formatDateTime(m.createdAt, locale) }}
+              <template v-if="m.transcribed"> · {{ t('assistant.lead.voiceNote') }}</template>
+            </span>
+            <span v-if="m.sendError" class="error-text small" data-test="message-send-error">
+              {{
+                t(`assistant.lead.sendError.${m.sendError}`, t('assistant.lead.sendError.other'))
+              }}
+            </span>
+            <span class="said" dir="auto">{{ m.text }}</span>
+          </li>
         </template>
-        <li v-if="!lead.messages.length" class="muted" data-test="lead-no-messages">{{ t('assistant.lead.noMessages') }}</li>
+        <li v-if="!lead.messages.length" class="muted" data-test="lead-no-messages">
+          {{ t('assistant.lead.noMessages') }}
+        </li>
       </ul>
 
-      <form v-if="lead.status !== 'closed'" class="card form timeline-add" data-test="lead-add" @submit.prevent="send">
+      <form
+        v-if="canWhatsApp"
+        class="reply-box form"
+        data-test="lead-whatsapp"
+        @submit.prevent="sendOnWhatsApp"
+      >
+        <h3>
+          {{ t('assistant.lead.whatsapp.title') }}
+          <InfoTip :text="t('assistant.lead.whatsapp.hint')" />
+        </h3>
+        <p v-if="lead.optedOut" class="error-text" data-test="lead-wa-opted-out">
+          {{ t('assistant.lead.whatsapp.optedOut') }}
+        </p>
+        <p v-else-if="!windowOpen" class="error-text" data-test="lead-wa-closed">
+          {{ t('assistant.lead.whatsapp.closed') }}
+        </p>
+        <template v-else>
+          <textarea
+            v-model="waText"
+            class="input"
+            rows="4"
+            dir="auto"
+            :aria-label="t('assistant.lead.messageLabel')"
+            data-test="lead-wa-text"
+          />
+          <p v-if="fieldErrors.text" class="error-text">{{ t(fieldErrors.text) }}</p>
+          <div class="actions">
+            <button
+              type="submit"
+              class="btn btn-primary"
+              :disabled="busy || !waText.trim()"
+              data-test="lead-wa-send"
+            >
+              {{ t('assistant.lead.whatsapp.send') }}
+            </button>
+            <button
+              v-if="lead.search.draft.text"
+              type="button"
+              class="btn"
+              data-test="lead-wa-use-draft"
+              @click="waText = lead.search.draft.text ?? ''"
+            >
+              {{ t('assistant.lead.whatsapp.useDraft') }}
+            </button>
+          </div>
+        </template>
+      </form>
+
+      <div v-if="!canReplyHere && lead.status !== 'closed'" class="reply-box">
+        <LeadReply :lead-id="lead.id" :search="lead.search" :busy="busy" @retry="retry" />
+      </div>
+
+      <form
+        v-if="lead.status !== 'closed'"
+        class="reply-box form"
+        data-test="lead-add"
+        @submit.prevent="send"
+      >
         <div v-if="!isCall" class="chips" role="group">
           <button
             v-for="s in ['lead', 'team']"
@@ -270,106 +380,238 @@ onMounted(async () => {
             {{ t(`assistant.lead.add.${s}`) }}
           </button>
         </div>
-        <textarea v-model="text" class="input" rows="4" dir="auto" :aria-label="t('assistant.lead.messageLabel')" data-test="lead-text" />
+        <textarea
+          v-model="text"
+          class="input"
+          rows="3"
+          dir="auto"
+          :aria-label="t('assistant.lead.messageLabel')"
+          data-test="lead-text"
+        />
         <p v-if="fieldErrors.text" class="error-text">{{ t(fieldErrors.text) }}</p>
-        <button type="submit" class="btn btn-primary" :disabled="busy || !text.trim()" data-test="lead-send">
-          {{ t('assistant.lead.add.save') }}
-        </button>
-      </form>
-
-      <form v-if="canWhatsApp" class="card form" data-test="lead-whatsapp" @submit.prevent="sendOnWhatsApp">
-        <h3>{{ t('assistant.lead.whatsapp.title') }} <InfoTip :text="t('assistant.lead.whatsapp.hint')" /></h3>
-        <p v-if="lead.optedOut" class="error-text" data-test="lead-wa-opted-out">{{ t('assistant.lead.whatsapp.optedOut') }}</p>
-        <p v-else-if="!windowOpen" class="error-text" data-test="lead-wa-closed">{{ t('assistant.lead.whatsapp.closed') }}</p>
-        <template v-else>
-          <textarea v-model="waText" class="input" rows="4" dir="auto" :aria-label="t('assistant.lead.messageLabel')" data-test="lead-wa-text" />
-          <p v-if="fieldErrors.text" class="error-text">{{ t(fieldErrors.text) }}</p>
-          <div class="actions">
-            <button type="submit" class="btn btn-primary" :disabled="busy || !waText.trim()" data-test="lead-wa-send">
-              {{ t('assistant.lead.whatsapp.send') }}
-            </button>
-            <button v-if="lead.search.draft.text" type="button" class="btn" data-test="lead-wa-use-draft" @click="waText = lead.search.draft.text ?? ''">
-              {{ t('assistant.lead.whatsapp.useDraft') }}
-            </button>
-          </div>
-        </template>
-      </form>
-
-      <LeadMatches v-if="!isCall" :lead-id="lead.id" :search="lead.search" :busy="busy" @retry="retry" />
-
-      <form class="card form contact" :data-test="isCall ? 'lead-contact' : 'lead-details'" @submit.prevent="saveDetails">
-        <h3>{{ t(isCall ? 'assistant.lead.contact' : 'assistant.lead.details') }}</h3>
-        <div class="field">
-          <label for="d-name">{{ t('assistant.lead.name') }}</label>
-          <input id="d-name" v-model="details.name" class="input" autocomplete="off" />
-          <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
+        <div class="actions">
+          <button
+            type="submit"
+            class="btn btn-primary"
+            :disabled="busy || !text.trim()"
+            data-test="lead-send"
+          >
+            {{ t('assistant.lead.add.save') }}
+          </button>
         </div>
-        <div class="field">
-          <label for="d-phone">{{ t('assistant.lead.phone') }}</label>
-          <input id="d-phone" v-model="details.phone" class="input" dir="ltr" inputmode="tel" autocomplete="off" />
-          <p v-if="fieldErrors.phone" class="error-text">{{ t(fieldErrors.phone) }}</p>
-        </div>
-        <div v-if="!isCall" class="field">
-          <label for="d-channel">{{ t('assistant.lead.channel') }}</label>
-          <select id="d-channel" v-model="details.channel" class="input">
-            <option v-for="c in ['whatsapp', 'call', 'other']" :key="c" :value="c">{{ t(`assistant.channel.${c}`) }}</option>
-          </select>
-        </div>
-        <div v-if="!isCall" class="field">
-          <label for="d-owner">{{ t('assistant.lead.owner') }}</label>
-          <select id="d-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
-            <option value="">{{ t('assistant.lead.noOwner') }}</option>
-            <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
-          </select>
-          <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
-        </div>
-        <div v-if="!isCall" class="field">
-          <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
-          <input id="d-follow" v-model="details.followUpOn" type="date" class="input" dir="ltr" data-test="lead-follow-up" />
-        </div>
-        <div v-if="!isCall" class="field">
-          <label for="d-note">{{ t('assistant.lead.note') }}</label>
-          <textarea id="d-note" v-model="details.note" class="input" rows="3" dir="auto" />
-          <p v-if="fieldErrors.note" class="error-text">{{ t(fieldErrors.note) }}</p>
-        </div>
-        <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-contact-save">{{ t('assistant.lead.saveDetails') }}</button>
-        <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
       </form>
     </template>
   </section>
+
+  <aside v-if="lead" class="side-pane">
+    <section v-if="handOffNeeded" class="card form handoff" data-test="assign-agent">
+      <h3><AppIcon name="share" small />{{ t('assistant.lead.handOff') }}</h3>
+      <select
+        v-model="pickedAgent"
+        class="input"
+        :aria-label="t('assistant.lead.chooseAgent')"
+        data-test="assign-select"
+      >
+        <option value="" disabled>{{ t('assistant.lead.chooseAgent') }}</option>
+        <option v-for="a in agents" :key="a.code" :value="a.code">{{ a.name || a.code }}</option>
+      </select>
+      <button
+        type="button"
+        class="btn btn-primary"
+        :disabled="busy || !pickedAgent"
+        data-test="assign-btn"
+        @click="assignAgent"
+      >
+        {{ t('assistant.lead.handOff') }}
+      </button>
+    </section>
+    <p v-else-if="!isCall && lead.agentAlertStatus" class="note" data-test="lead-agent-alert">
+      {{
+        t(`assistant.lead.alert.${lead.agentAlertStatus}`, {
+          name: lead.agentAlertName ?? '',
+          time: alertTime,
+        })
+      }}
+    </p>
+
+    <section class="card">
+      <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
+    </section>
+
+    <form
+      v-if="isCall"
+      class="card form next-step"
+      data-test="lead-next-step"
+      @submit.prevent="saveDetails"
+    >
+      <h3>{{ t('assistant.lead.nextStep') }}</h3>
+      <div class="field">
+        <label for="n-owner">{{ t('assistant.lead.owner') }}</label>
+        <select id="n-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
+          <option value="">{{ t('assistant.lead.noOwner') }}</option>
+          <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
+        </select>
+        <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
+      </div>
+      <div class="field">
+        <label for="n-follow">{{ t('assistant.lead.followUp') }}</label>
+        <input
+          id="n-follow"
+          v-model="details.followUpOn"
+          type="date"
+          class="input"
+          dir="ltr"
+          data-test="lead-follow-up"
+        />
+        <div class="actions">
+          <button type="button" class="btn" data-test="follow-today" @click="followUpIn(0)">
+            {{ t('assistant.lead.today') }}
+          </button>
+          <button type="button" class="btn" data-test="follow-tomorrow" @click="followUpIn(1)">
+            {{ t('assistant.lead.tomorrow') }}
+          </button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-details-save">
+        {{ t('assistant.lead.saveDetails') }}
+      </button>
+      <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
+    </form>
+
+    <form
+      class="card form contact"
+      :data-test="isCall ? 'lead-contact' : 'lead-details'"
+      @submit.prevent="saveDetails"
+    >
+      <h3>{{ t(isCall ? 'assistant.lead.contact' : 'assistant.lead.details') }}</h3>
+      <div class="field">
+        <label for="d-name">{{ t('assistant.lead.name') }}</label>
+        <input id="d-name" v-model="details.name" class="input" autocomplete="off" />
+        <p v-if="fieldErrors.name" class="error-text">{{ t(fieldErrors.name) }}</p>
+      </div>
+      <div class="field">
+        <label for="d-phone">{{ t('assistant.lead.phone') }}</label>
+        <input
+          id="d-phone"
+          v-model="details.phone"
+          class="input"
+          dir="ltr"
+          inputmode="tel"
+          autocomplete="off"
+        />
+        <p v-if="fieldErrors.phone" class="error-text">{{ t(fieldErrors.phone) }}</p>
+      </div>
+      <div v-if="!isCall" class="field">
+        <label for="d-channel">{{ t('assistant.lead.channel') }}</label>
+        <select id="d-channel" v-model="details.channel" class="input">
+          <option v-for="c in ['whatsapp', 'call', 'other']" :key="c" :value="c">
+            {{ t(`assistant.channel.${c}`) }}
+          </option>
+        </select>
+      </div>
+      <div v-if="!isCall" class="field">
+        <label for="d-owner">{{ t('assistant.lead.owner') }}</label>
+        <select id="d-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
+          <option value="">{{ t('assistant.lead.noOwner') }}</option>
+          <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
+        </select>
+        <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
+      </div>
+      <div v-if="!isCall" class="field">
+        <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
+        <input
+          id="d-follow"
+          v-model="details.followUpOn"
+          type="date"
+          class="input"
+          dir="ltr"
+          data-test="lead-follow-up"
+        />
+      </div>
+      <div v-if="!isCall" class="field">
+        <label for="d-note">{{ t('assistant.lead.note') }}</label>
+        <textarea id="d-note" v-model="details.note" class="input" rows="3" dir="auto" />
+        <p v-if="fieldErrors.note" class="error-text">{{ t(fieldErrors.note) }}</p>
+      </div>
+      <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-contact-save">
+        {{ t('assistant.lead.saveDetails') }}
+      </button>
+      <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
+    </form>
+  </aside>
 </template>
 
 <style scoped>
-.lead {
+.chat-pane,
+.side-pane {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-inline-size: 0;
+}
+
+.chat-pane {
+  /* Gap and padding of the pane are its own; the cards inside the side pane carry theirs. */
+  align-self: start;
+}
+
+.back {
+  align-self: flex-start;
+}
+
+@media (min-width: 820px) {
+  .back {
+    display: none;
+  }
 }
 
 .head {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.who-block {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
 }
 
 .head h2 {
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.actions,
-
-.badge.warn {
-  background: var(--amber-tint, #fdf0d5);
-  color: var(--amber, #8a5a00);
-}
-
-.badge {
-  padding: 2px 10px;
-  border-radius: 999px;
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 50%;
   background: var(--sea-tint);
   color: var(--sea);
-  font-size: 13px;
-  white-space: nowrap;
+  font-weight: 600;
+}
+
+.badges,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--line2);
+  font-size: 14px;
 }
 
 .chat {
@@ -396,19 +638,22 @@ onMounted(async () => {
   max-inline-size: 88%;
   padding: 10px 12px;
   border-radius: 14px;
-  background: var(--surface, #fff);
-  border: 1px solid var(--line);
+  background: var(--line2);
 }
 
 .bubble.team {
   align-self: flex-end;
   background: var(--sea-tint);
-  border-color: transparent;
 }
 
 .said {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.reply-box {
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--line);
 }
 
 .form {
@@ -417,15 +662,17 @@ onMounted(async () => {
   gap: 12px;
 }
 
+.form h3,
 .section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
 }
 
-.form h3 {
-  margin: 0;
+.handoff {
+  background: var(--sea-tint);
 }
-
-
 
 .small {
   font-size: 13px;

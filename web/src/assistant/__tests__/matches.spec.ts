@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { i18n } from '@/i18n'
 import LeadMatches from '../LeadMatches.vue'
+import LeadReply from '../LeadReply.vue'
 import type { LeadSearch } from '@/api/assistant'
 
 const match = {
@@ -22,7 +23,12 @@ const match = {
 const noDraft = { text: null, error: null }
 
 const mountWith = (search: LeadSearch) =>
-  mount(LeadMatches, { props: { leadId: 'lead-1', search, busy: false }, global: { plugins: [i18n] } })
+  mount(LeadMatches, { props: { search, busy: false }, global: { plugins: [i18n] } })
+const mountReply = (search: LeadSearch) =>
+  mount(LeadReply, {
+    props: { leadId: 'lead-1', search, busy: false },
+    global: { plugins: [i18n] },
+  })
 
 describe('Lead matches', () => {
   beforeEach(() => {
@@ -34,37 +40,69 @@ describe('Lead matches', () => {
     const wrapper = mountWith({
       state: 'done',
       error: null,
-      wants: { dealType: 'sale', category: 'Apartment', area: 'Achrafieh', maxPrice: 400000, bedrooms: 3 },
+      wants: {
+        dealType: 'sale',
+        category: 'Apartment',
+        area: 'Achrafieh',
+        maxPrice: 400000,
+        bedrooms: 3,
+      },
       matches: [match],
       draft: noDraft,
     })
-    expect(wrapper.find('[data-test="search-wants"]').text()).toContain('Buy · Apartment · Achrafieh')
+    const wants = wrapper.find('[data-test="search-wants"]').text()
+    expect(wants).toContain('Apartment · Buy')
+    expect(wants).toContain('Achrafieh')
+    expect(wants).toContain('up to $400,000')
     const card = wrapper.find('[data-test="match-A1"]')
     expect(card.text()).toContain('Apartment in Achrafieh')
     expect(card.find('a').attributes('href')).toBe('https://agency.example/property/A1')
   })
 
   it('says so while searching, when nothing fits, and offers a retry when it failed', async () => {
-    expect(mountWith({ state: 'searching', error: null, wants: null, matches: [], draft: noDraft }).find('[data-test="search-searching"]').exists()).toBe(true)
     expect(
-      mountWith({ state: 'done', error: null, wants: { dealType: 'rent', category: null, area: 'Hamra', maxPrice: null, bedrooms: null }, matches: [], draft: noDraft })
-        .find('[data-test="search-none"]').exists(),
+      mountWith({ state: 'searching', error: null, wants: null, matches: [], draft: noDraft })
+        .find('[data-test="search-searching"]')
+        .exists(),
     ).toBe(true)
-    const failed = mountWith({ state: 'failed', error: 'provider_error', wants: null, matches: [], draft: noDraft })
+    expect(
+      mountWith({
+        state: 'done',
+        error: null,
+        wants: { dealType: 'rent', category: null, area: 'Hamra', maxPrice: null, bedrooms: null },
+        matches: [],
+        draft: noDraft,
+      })
+        .find('[data-test="search-none"]')
+        .exists(),
+    ).toBe(true)
+    const failed = mountWith({
+      state: 'failed',
+      error: 'provider_error',
+      wants: null,
+      matches: [],
+      draft: noDraft,
+    })
     await failed.find('[data-test="search-retry"]').trigger('click')
     expect(failed.emitted('retry')).toHaveLength(1)
   })
 
   it('shows nothing before the lead has said anything', () => {
-    expect(mountWith({ state: 'none', error: null, wants: null, matches: [], draft: noDraft }).find('[data-test="lead-search"]').exists()).toBe(false)
+    expect(
+      mountWith({ state: 'none', error: null, wants: null, matches: [], draft: noDraft })
+        .find('[data-test="lead-search"]')
+        .exists(),
+    ).toBe(false)
   })
 
   it('lets staff edit the drafted reply, copy it, and records the copy', async () => {
-    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })))
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    )
     vi.stubGlobal('fetch', fetchMock)
     const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve())
     vi.stubGlobal('navigator', { clipboard: { writeText } })
-    const wrapper = mountWith({
+    const wrapper = mountReply({
       state: 'done',
       error: null,
       wants: null,
@@ -77,11 +115,13 @@ describe('Lead matches', () => {
     await wrapper.find('[data-test="reply-copy"]').trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('We have A1 for $380,000. Want to visit?')
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/assistant/leads/lead-1/draft-copied')
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      '/api/assistant/leads/lead-1/draft-copied',
+    )
   })
 
   it('says so when no reply could be drafted', () => {
-    const wrapper = mountWith({
+    const wrapper = mountReply({
       state: 'done',
       error: null,
       wants: null,
