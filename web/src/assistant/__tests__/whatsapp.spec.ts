@@ -111,4 +111,36 @@ describe('WhatsApp on a lead', () => {
     await wrapper.find('[data-test="viewing-summary-toggle"]').trigger('click')
     expect(wrapper.find('[data-test="viewing-summary"]').text()).toContain('Not provided')
   })
+
+  it('says so when there is no consultant to send to', async () => {
+    serve(lead({ channel: 'call' }))
+    const wrapper = await open()
+    expect(wrapper.find('[data-test="lead-owner"]').exists()).toBe(false)
+    await wrapper.find('[data-test="viewing-open-send"]').trigger('click')
+    expect(wrapper.find('[data-test="lead-error"]').text()).toContain('Add consultants')
+  })
+
+  it('sends any lead, even a call, to the chosen consultant with a note', async () => {
+    const body = lead({ channel: 'call' })
+    const calls: { url: string; body: string | null }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        const url = String(input)
+        calls.push({ url, body: typeof init?.body === 'string' ? init.body : null })
+        const data = url.includes('/agency/profile') ? { agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222' }] } : body
+        return Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      }),
+    )
+    const wrapper = await open()
+    await wrapper.find('[data-test="viewing-open-send"]').trigger('click')
+    await wrapper.find('[data-test="viewing-send"]').trigger('submit')
+    expect(wrapper.find('[data-test="lead-error"]').exists()).toBe(true)
+    await wrapper.find('[data-test="viewing-consultant"]').setValue('AB')
+    await wrapper.find('[data-test="viewing-note"]').setValue('Call before noon')
+    await wrapper.find('[data-test="viewing-send-form"]').trigger('submit')
+    await flushPromises()
+    const post = calls.find((c) => c.url.endsWith('/agent'))
+    expect(JSON.parse(post!.body!)).toEqual({ code: 'AB', note: 'Call before noon' })
+  })
 })

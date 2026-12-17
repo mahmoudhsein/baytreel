@@ -11,8 +11,9 @@ namespace BaytReel.Assistant.Leads;
 
 /// <summary>A lead needs a person: tell the agent (job <c>assistant.agent_alert</c>).</summary>
 /// <param name="AgentCode">The listed agent the REF names; null when none.</param>
+/// <param name="Note">Words staff added when sending the lead by hand; goes after the request.</param>
 /// <param name="Request">What the lead wants in a few plain words, built from the understood request (never the lead's own text).</param>
-public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, string? Reference, string Request);
+public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, string? Reference, string Request, string? Note = null);
 
 /// <summary>
 /// Tells the agent on the lead's REF, on their own WhatsApp number, that a lead needs them (docs/assistant-plan.md, agent alerts).
@@ -59,7 +60,7 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         var leadLabel = One(string.IsNullOrWhiteSpace(lead.Name) ? $"Lead {lead.Number}" : lead.Name!, 40);
         var digits = new string((lead.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
         var link = digits.Length > 0 ? $"https://wa.me/{digits}" : "no number";
-        string[] values = [leadLabel, link, One(payload.Request, 100), One(payload.Reference ?? "none", 30), ReasonText(payload.Reason)];
+        string[] values = [leadLabel, link, One(payload.Note is { Length: > 0 } ? $"{payload.Request}. {payload.Note}" : payload.Request, payload.Note is { Length: > 0 } ? 300 : 100), One(payload.Reference ?? "none", 30), ReasonText(payload.Reason)];
         try
         {
             await channel.SendTemplateAsync(to, options.Value.AgentAlertTemplate, options.Value.AgentAlertLanguage, values, cancellationToken);

@@ -117,15 +117,14 @@ export const updateLead = (
     phone: string
     channel: LeadChannel
     note: string
-    ownerAgentCode?: string | null
     followUpOn?: string | null
   },
 ) => putJson<Lead>(`/api/assistant/leads/${id}`, body)
 export const addLeadMessage = (id: string, side: MessageSide, text: string) =>
   postJson<Lead>(`/api/assistant/leads/${id}/messages`, { side, text })
-/** Staff pick the agent for a lead whose REF named none; the agent is alerted on WhatsApp. */
-export const assignLeadAgent = (id: string, code: string) =>
-  postJson<Lead>(`/api/assistant/leads/${id}/agent`, { code })
+/** Staff send a lead to a consultant by hand (again to re-route); they become its owner and are alerted on WhatsApp. */
+export const assignLeadAgent = (id: string, code: string, note?: string) =>
+  postJson<Lead>(`/api/assistant/leads/${id}/agent`, { code, note: note || null })
 export const setLeadStatus = (id: string, status: LeadStatus) =>
   postJson<Lead>(`/api/assistant/leads/${id}/status`, { status })
 

@@ -1285,12 +1285,12 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     private async Task<HttpResponseMessage> SetAgentsAsync(TestAgency agency, object[] agents, string? alertPhone = null) =>
         await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { agents, alertPhone });
 
-    private Task RunAlertAsync(TestAgency agency, Guid leadId, string? code, IMessagingChannel channel, string reason = "person", int attempt = 1) =>
+    private Task RunAlertAsync(TestAgency agency, Guid leadId, string? code, IMessagingChannel channel, string reason = "person", int attempt = 1, string? note = null) =>
         InScopeAsync(agency.Id, async sp =>
         {
             var handler = new AgentAlertHandler(
                 sp.GetRequiredService<AssistantDbContext>(), sp.GetRequiredService<CoreDbContext>(), channel, Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
-            await handler.HandleAsync(new AgentAlert(leadId, reason, code, "AB123", "Apartment for sale in Achrafieh, 2 bedrooms, up to $300000"),
+            await handler.HandleAsync(new AgentAlert(leadId, reason, code, "AB123", "Apartment for sale in Achrafieh, 2 bedrooms, up to $300000", note),
                 new JobContext(Guid.NewGuid(), AgentAlertHandler.JobType, agency.Id, attempt, 2), default);
             return 0;
         });
@@ -1353,6 +1353,30 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await RunAlertAsync(agency, lead.Id, "AB", channel);
         Assert.Equal("+9613111222", Assert.Single(channel.Templates).To);
         Assert.Equal(("sent", "Ali"), ((await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertStatus, (await ReadLeadAsync(agency, "+9613555721")).Lead.AgentAlertName));
+    }
+
+    [Fact]
+    public async Task StaffCanSendALeadToAnotherConsultant_WithANote_AfterItWasSent()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "+9613111222" }, new { code = "CD", name = "Rita", phone = "+9613444555" }])).EnsureSuccessStatusCode();
+        var lead = await HandedOffLeadAsync(agency, phoneId, "wamid.aa4", "96103555723");
+        var channel = new FakeChannel();
+
+        (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "AB" })).EnsureSuccessStatusCode();
+        await RunAlertAsync(agency, lead.Id, "AB", channel);
+        Assert.Equal("sent", (await ReadLeadAsync(agency, "+9613555723")).Lead.AgentAlertStatus);
+
+        var rerouted = await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "cd", note = "Prefers mornings" }))
+            .Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options);
+        Assert.Equal(("pending", "Rita", "CD"), (rerouted!.AgentAlertStatus, rerouted.AgentAlertName, rerouted.OwnerAgentCode));
+        await RunAlertAsync(agency, lead.Id, "CD", channel, note: "Prefers mornings");
+
+        Assert.Equal("+9613444555", channel.Templates.Last().To);
+        Assert.Contains("Prefers mornings", string.Join(" ", channel.Templates.Last().Params));
+        Assert.Equal("sent", (await ReadLeadAsync(agency, "+9613555723")).Lead.AgentAlertStatus);
     }
 
     [Fact]
