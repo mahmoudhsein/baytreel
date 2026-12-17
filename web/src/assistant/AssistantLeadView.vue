@@ -169,7 +169,6 @@ const submit = () => {
   }
   return run(mine[activeMode.value], () => (text.value = ''))
 }
-const useDraft = () => (text.value = lead.value?.search.draft.text ?? '')
 const setStatus = (status: LeadStatus) => run(() => setLeadStatus(id, status))
 const assignAgent = () =>
   run(
@@ -428,15 +427,6 @@ onMounted(async () => {
             data-test="lead-send"
           >
             {{ t(activeMode === 'reply' ? 'assistant.lead.whatsapp.send' : 'assistant.lead.add.save') }}
-          </button>
-          <button
-            v-if="activeMode === 'reply' && lead.search.draft.text"
-            type="button"
-            class="btn"
-            data-test="lead-wa-use-draft"
-            @click="useDraft"
-          >
-            {{ t('assistant.lead.whatsapp.useDraft') }}
           </button>
         </div>
       </form>
