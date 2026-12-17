@@ -78,7 +78,7 @@ export interface Lead {
   channel: LeadChannel
   status: LeadStatus
   note: string | null
-  ownerUserId?: string | null
+  ownerAgentCode?: string | null
   followUpOn?: string | null
   messages: LeadMessage[]
   search: LeadSearch
@@ -117,7 +117,7 @@ export const updateLead = (
     phone: string
     channel: LeadChannel
     note: string
-    ownerUserId?: string | null
+    ownerAgentCode?: string | null
     followUpOn?: string | null
   },
 ) => putJson<Lead>(`/api/assistant/leads/${id}`, body)

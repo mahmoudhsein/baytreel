@@ -119,6 +119,11 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("opted_out");
 
+                    b.Property<string>("OwnerAgentCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("owner_agent_code");
+
                     b.Property<Guid?>("OwnerUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_user_id");

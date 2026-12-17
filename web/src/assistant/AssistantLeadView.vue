@@ -7,14 +7,12 @@ import {
   addLeadMessage,
   assignLeadAgent,
   getLead,
-  getTeam,
   searchLead,
   sendWhatsApp,
   setLeadStatus,
   updateLead,
   type Lead,
   type LeadStatus,
-  type TeamMember,
 } from '@/api/assistant'
 import { getAgencyProfile, type AgentContact } from '@/api/agency'
 import { errorMessageKey, applyApiError } from '@/api/errors'
@@ -42,9 +40,8 @@ type ComposeMode = 'reply' | 'note' | 'said'
 const mode = ref<ComposeMode>('note')
 const text = ref('')
 /** Name and phone are edited in the header; owner and follow-up date in the side block. */
-const details = ref({ name: '', phone: '', ownerUserId: '', followUpOn: '' })
+const details = ref({ name: '', phone: '', ownerAgentCode: '', followUpOn: '' })
 const editingWho = ref(false)
-const team = ref<TeamMember[]>([])
 /** The agents listed on the agency profile, and the one staff pick for a lead whose REF named none. */
 const agents = ref<AgentContact[]>([])
 const pickedAgent = ref('')
@@ -115,7 +112,7 @@ function show(next: Lead) {
   details.value = {
     name: next.name ?? '',
     phone: next.phone ?? '',
-    ownerUserId: next.ownerUserId ?? '',
+    ownerAgentCode: next.ownerAgentCode ?? '',
     followUpOn: next.followUpOn ?? '',
   }
 }
@@ -146,7 +143,7 @@ const saveDetails = (after?: () => void) =>
         phone: details.value.phone,
         channel: lead.value?.channel ?? 'other',
         note: lead.value?.note ?? '',
-        ownerUserId: details.value.ownerUserId || null,
+        ownerAgentCode: details.value.ownerAgentCode || null,
         followUpOn: details.value.followUpOn || null,
       }),
     () => {
@@ -239,7 +236,6 @@ onBeforeUnmount(() => clearTimeout(poll))
 
 onMounted(async () => {
   try {
-    team.value = await getTeam().catch(() => [])
     agents.value = (await getAgencyProfile().catch(() => null))?.agents ?? []
     show(await getLead(id))
     if (canReplyHere.value) mode.value = 'reply'
@@ -530,11 +526,11 @@ onMounted(async () => {
     >
       <div class="field">
         <label for="d-owner">{{ t('assistant.lead.owner') }}</label>
-        <select id="d-owner" v-model="details.ownerUserId" class="input" data-test="lead-owner">
+        <select id="d-owner" v-model="details.ownerAgentCode" class="input" data-test="lead-owner">
           <option value="">{{ t('assistant.lead.noOwner') }}</option>
-          <option v-for="m in team" :key="m.userId" :value="m.userId">{{ m.name }}</option>
+          <option v-for="a in agents" :key="a.code" :value="a.code">{{ a.name || a.code }}</option>
         </select>
-        <p v-if="fieldErrors.ownerUserId" class="error-text">{{ t(fieldErrors.ownerUserId) }}</p>
+        <p v-if="fieldErrors.ownerAgentCode" class="error-text">{{ t(fieldErrors.ownerAgentCode) }}</p>
       </div>
       <div class="field">
         <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>

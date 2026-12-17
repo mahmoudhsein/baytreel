@@ -23,7 +23,7 @@ namespace BaytReel.Assistant.Leads;
 public sealed record CreateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Message);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole lead.</summary>
-public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note, Guid? OwnerUserId = null, DateOnly? FollowUpOn = null);
+public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note, string? OwnerAgentCode = null, DateOnly? FollowUpOn = null);
 
 public sealed record AddLeadMessageRequest(MessageSide? Side, string? Text);
 
@@ -70,7 +70,7 @@ public sealed record LeadResponse(
     LeadChannel Channel,
     LeadStatus Status,
     string? Note,
-    Guid? OwnerUserId,
+    string? OwnerAgentCode,
     DateOnly? FollowUpOn,
     IReadOnlyList<LeadMessageResponse> Messages,
     LeadSearch Search,
@@ -161,10 +161,12 @@ public static class LeadEndpoints
                 .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).ToListAsync(cancellationToken))
             .GroupBy(m => m.LeadId).ToDictionary(g => g.Key, g => g.First().Text);
 
-        var team = (await TeamAsync(core, cancellationToken)).ToDictionary(m => m.UserId, m => m.Name);
+        var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var consultants = (profile?.Agents() ?? []).GroupBy(a => a.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Name is { Length: > 0 } n ? n : g.First().Code, StringComparer.OrdinalIgnoreCase);
         var items = leads.Select(l => new LeadSummary(
             l.Id, l.Number, l.Name, l.Channel, l.Status, latest.TryGetValue(l.Id, out var text) ? Preview(text) : null, l.LastActivityAt,
-            l.OwnerUserId is { } owner && team.TryGetValue(owner, out var ownerName) ? ownerName : null,
+            l.OwnerAgentCode is { } owner && consultants.TryGetValue(owner, out var ownerName) ? ownerName : null,
             l.FollowUpOn,
             l.AgentAlertStatus == NoAgent && l.Status != LeadStatus.Closed)).ToList();
         return TypedResults.Ok(new LeadsOverview(new LeadCounts(Count(LeadStatus.New), Count(LeadStatus.Waiting), Count(LeadStatus.Closed)), items));
@@ -267,9 +269,19 @@ public static class LeadEndpoints
         }
 
         var errors = new Dictionary<string, string[]>();
-        if (request.OwnerUserId is { } ownerId && !await core.Memberships.AnyAsync(m => m.UserId == ownerId, cancellationToken))
+        var ownerCode = Clean(request.OwnerAgentCode);
+        if (ownerCode is not null)
         {
-            errors["ownerUserId"] = [ValidationCodes.NotAllowed];
+            var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            var listed = (profile?.Agents() ?? []).FirstOrDefault(a => string.Equals(a.Code, ownerCode, StringComparison.OrdinalIgnoreCase));
+            if (listed is null)
+            {
+                errors["ownerAgentCode"] = [ValidationCodes.NotAllowed];
+            }
+            else
+            {
+                ownerCode = listed.Code;
+            }
         }
 
         var name = Clean(request.Name);
@@ -293,7 +305,7 @@ public static class LeadEndpoints
         lead.Name = name;
         lead.Phone = phone;
         lead.Note = note;
-        lead.OwnerUserId = request.OwnerUserId;
+        lead.OwnerAgentCode = ownerCode;
         lead.FollowUpOn = request.FollowUpOn;
         lead.Channel = request.Channel ?? lead.Channel;
         lead.UpdatedAt = time.GetUtcNow();
@@ -596,7 +608,7 @@ public static class LeadEndpoints
         var messages = await assistant.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id)
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).ToListAsync(cancellationToken);
         return new LeadResponse(
-            lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note, lead.OwnerUserId, lead.FollowUpOn,
+            lead.Id, lead.Number, lead.Name, lead.Phone, lead.Channel, lead.Status, lead.Note, lead.OwnerAgentCode, lead.FollowUpOn,
             messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt, m.Automated, m.SendError, m.Transcribed, m.NewSession)).ToList(),
             new LeadSearch(lead.SearchState, lead.SearchError, wants, matches, new LeadDraft(lead.DraftText, lead.DraftError)),
             lead.CreatedAt, lead.LastActivityAt, lead.HandedOff, lead.OptedOut,
