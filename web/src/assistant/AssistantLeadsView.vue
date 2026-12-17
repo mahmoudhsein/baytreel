@@ -202,13 +202,9 @@ onMounted(async () => {
                   }}</span>
                   <span class="muted small">{{ t(`assistant.channel.${l.channel}`) }}</span>
                 </span>
-                <span v-if="l.ownerName || l.followUpOn" class="muted small" data-test="lead-owner">
-                  <template v-if="l.ownerName">{{ l.ownerName }}</template>
-                  <template v-if="l.ownerName && l.followUpOn"> · </template>
-                  <template v-if="l.followUpOn">{{
-                    t('assistant.lead.followUpShort', { date: l.followUpOn })
-                  }}</template>
-                </span>
+                <span v-if="l.ownerName" class="muted small" data-test="lead-owner">{{
+                  l.ownerName
+                }}</span>
               </span>
             </RouterLink>
           </li>

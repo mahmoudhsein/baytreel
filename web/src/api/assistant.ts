@@ -117,7 +117,6 @@ export const updateLead = (
     phone: string
     channel: LeadChannel
     note: string
-    followUpOn?: string | null
   },
 ) => putJson<Lead>(`/api/assistant/leads/${id}`, body)
 export const addLeadMessage = (id: string, side: MessageSide, text: string) =>
