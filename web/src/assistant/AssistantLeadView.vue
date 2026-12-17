@@ -14,7 +14,6 @@ import {
   updateLead,
   type Lead,
   type LeadStatus,
-  type MessageSide,
   type TeamMember,
 } from '@/api/assistant'
 import { getAgencyProfile, type AgentContact } from '@/api/agency'
@@ -38,13 +37,14 @@ const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 const saved = ref(false)
 
-const side = ref<MessageSide>('lead')
+/** What the one message box does: answer the customer on WhatsApp, keep a team note, or log what the customer said. */
+type ComposeMode = 'reply' | 'note' | 'said'
+const mode = ref<ComposeMode>('note')
 const text = ref('')
 /** Name and phone are edited in the header; owner and follow-up date in the side block. */
 const details = ref({ name: '', phone: '', ownerUserId: '', followUpOn: '' })
 const editingWho = ref(false)
 const team = ref<TeamMember[]>([])
-const waText = ref('')
 /** The agents listed on the agency profile, and the one staff pick for a lead whose REF named none. */
 const agents = ref<AgentContact[]>([])
 const pickedAgent = ref('')
@@ -137,11 +137,6 @@ async function run(action: () => Promise<Lead>, after?: () => void) {
   }
 }
 
-const send = () =>
-  run(
-    () => addLeadMessage(id, isCall.value ? 'team' : side.value, text.value),
-    () => (text.value = ''),
-  )
 /** One save for both places: the fields not on screen are sent back as they are. */
 const saveDetails = (after?: () => void) =>
   run(
@@ -165,11 +160,19 @@ const cancelWho = () => {
   fieldErrors.value = {}
   editingWho.value = false
 }
-const sendOnWhatsApp = () =>
-  run(
-    () => sendWhatsApp(id, waText.value),
-    () => (waText.value = ''),
-  )
+/** The mode in force: a reply needs an open WhatsApp window, so anything else falls back to a note. */
+const activeMode = computed<ComposeMode>(() =>
+  mode.value === 'reply' && !canReplyHere.value ? 'note' : mode.value,
+)
+const submit = () => {
+  const mine: Record<ComposeMode, () => Promise<Lead>> = {
+    reply: () => sendWhatsApp(id, text.value),
+    note: () => addLeadMessage(id, 'team', text.value),
+    said: () => addLeadMessage(id, 'lead', text.value),
+  }
+  return run(mine[activeMode.value], () => (text.value = ''))
+}
+const useDraft = () => (text.value = lead.value?.search.draft.text ?? '')
 const setStatus = (status: LeadStatus) => run(() => setLeadStatus(id, status))
 const assignAgent = () =>
   run(
@@ -239,6 +242,7 @@ onMounted(async () => {
     team.value = await getTeam().catch(() => [])
     agents.value = (await getAgencyProfile().catch(() => null))?.agents ?? []
     show(await getLead(id))
+    if (canReplyHere.value) mode.value = 'reply'
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -380,54 +384,6 @@ onMounted(async () => {
         </li>
       </ul>
 
-      <form
-        v-if="canWhatsApp"
-        class="reply-box form"
-        data-test="lead-whatsapp"
-        @submit.prevent="sendOnWhatsApp"
-      >
-        <h3>
-          {{ t('assistant.lead.whatsapp.title') }}
-          <InfoTip :text="t('assistant.lead.whatsapp.hint')" />
-        </h3>
-        <p v-if="lead.optedOut" class="error-text" data-test="lead-wa-opted-out">
-          {{ t('assistant.lead.whatsapp.optedOut') }}
-        </p>
-        <p v-else-if="!windowOpen" class="error-text" data-test="lead-wa-closed">
-          {{ t('assistant.lead.whatsapp.closed') }}
-        </p>
-        <template v-else>
-          <textarea
-            v-model="waText"
-            class="input"
-            rows="4"
-            dir="auto"
-            :aria-label="t('assistant.lead.messageLabel')"
-            data-test="lead-wa-text"
-          />
-          <p v-if="fieldErrors.text" class="error-text">{{ t(fieldErrors.text) }}</p>
-          <div class="actions">
-            <button
-              type="submit"
-              class="btn btn-primary"
-              :disabled="busy || !waText.trim()"
-              data-test="lead-wa-send"
-            >
-              {{ t('assistant.lead.whatsapp.send') }}
-            </button>
-            <button
-              v-if="lead.search.draft.text"
-              type="button"
-              class="btn"
-              data-test="lead-wa-use-draft"
-              @click="waText = lead.search.draft.text ?? ''"
-            >
-              {{ t('assistant.lead.whatsapp.useDraft') }}
-            </button>
-          </div>
-        </template>
-      </form>
-
       <div v-if="!canReplyHere && lead.status !== 'closed'" class="reply-box">
         <LeadReply :lead-id="lead.id" :search="lead.search" :busy="busy" @retry="retry" />
       </div>
@@ -435,27 +391,34 @@ onMounted(async () => {
       <form
         v-if="lead.status !== 'closed'"
         class="reply-box form"
-        data-test="lead-add"
-        @submit.prevent="send"
+        data-test="lead-compose"
+        @submit.prevent="submit"
       >
         <div v-if="!isCall" class="chips" role="group">
           <button
-            v-for="s in ['lead', 'team']"
-            :key="s"
+            v-for="m in (canReplyHere ? ['reply', 'note', 'said'] : ['note', 'said']) as ComposeMode[]"
+            :key="m"
             type="button"
             class="chip"
-            :class="{ on: side === s }"
-            :aria-pressed="side === s"
-            :data-test="`lead-side-${s}`"
-            @click="side = s as MessageSide"
+            :class="{ on: activeMode === m }"
+            :aria-pressed="activeMode === m"
+            :data-test="`lead-mode-${m}`"
+            @click="mode = m"
           >
-            {{ t(`assistant.lead.add.${s}`) }}
+            {{ t(`assistant.lead.compose.${m}`) }}
           </button>
+          <InfoTip :text="t(`assistant.lead.compose.hint.${activeMode}`)" />
         </div>
+        <p v-if="canWhatsApp && lead.optedOut" class="error-text" data-test="lead-wa-opted-out">
+          {{ t('assistant.lead.whatsapp.optedOut') }}
+        </p>
+        <p v-else-if="canWhatsApp && !windowOpen" class="error-text" data-test="lead-wa-closed">
+          {{ t('assistant.lead.whatsapp.closed') }}
+        </p>
         <textarea
           v-model="text"
           class="input"
-          rows="3"
+          rows="4"
           dir="auto"
           :aria-label="t('assistant.lead.messageLabel')"
           data-test="lead-text"
@@ -468,7 +431,16 @@ onMounted(async () => {
             :disabled="busy || !text.trim()"
             data-test="lead-send"
           >
-            {{ t('assistant.lead.add.save') }}
+            {{ t(activeMode === 'reply' ? 'assistant.lead.whatsapp.send' : 'assistant.lead.add.save') }}
+          </button>
+          <button
+            v-if="activeMode === 'reply' && lead.search.draft.text"
+            type="button"
+            class="btn"
+            data-test="lead-wa-use-draft"
+            @click="useDraft"
+          >
+            {{ t('assistant.lead.whatsapp.useDraft') }}
           </button>
         </div>
       </form>
