@@ -1314,6 +1314,8 @@
         "view": "View lead summary",
         "hide": "Hide lead summary",
         "none": "No viewing requested yet.",
+        "empty": "No viewing requested yet. When the customer asks to visit, the lead summary goes to {name} automatically.",
+        "emptyNoName": "No viewing requested yet. When the customer asks to visit, the lead summary goes to the consultant automatically.",
         "summary": {
           "lead": "Lead",
           "budget": "Budget",
