@@ -33,14 +33,13 @@ const loading = ref(true)
 const busy = ref(false)
 const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
-const saved = ref(false)
 
 /** What the one message box does: answer the customer on WhatsApp, keep a team note, or log what the customer said. */
 type ComposeMode = 'reply' | 'note' | 'said'
 const mode = ref<ComposeMode>('note')
 const text = ref('')
-/** Name and phone are edited in the header; the follow-up date in the side block. */
-const details = ref({ name: '', phone: '', followUpOn: '' })
+/** Name and phone are edited in the header; . */
+const details = ref({ name: '', phone: '' })
 const editingWho = ref(false)
 /** The agents listed on the agency profile, and the one staff pick for a lead whose REF named none. */
 const agents = ref<AgentContact[]>([])
@@ -115,7 +114,6 @@ function show(next: Lead) {
   details.value = {
     name: next.name ?? '',
     phone: next.phone ?? '',
-    followUpOn: next.followUpOn ?? '',
   }
 }
 
@@ -124,7 +122,6 @@ async function run(action: () => Promise<Lead>, after?: () => void) {
   busy.value = true
   errorKey.value = null
   fieldErrors.value = {}
-  saved.value = false
   try {
     show(await action())
     after?.()
@@ -145,10 +142,8 @@ const saveDetails = (after?: () => void) =>
         phone: details.value.phone,
         channel: lead.value?.channel ?? 'other',
         note: lead.value?.note ?? '',
-        followUpOn: details.value.followUpOn || null,
       }),
     () => {
-      saved.value = true
       after?.()
     },
   )
@@ -656,29 +651,6 @@ onMounted(async () => {
     </p>
 
     <LeadMatches :search="lead.search" :busy="busy" @retry="retry" />
-
-    <form
-      v-if="!isCall"
-      class="card form contact"
-      data-test="lead-details"
-      @submit.prevent="saveDetails()"
-    >
-      <div class="field">
-        <label for="d-follow">{{ t('assistant.lead.followUp') }}</label>
-        <input
-          id="d-follow"
-          v-model="details.followUpOn"
-          type="date"
-          class="input"
-          dir="ltr"
-          data-test="lead-follow-up"
-        />
-      </div>
-      <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-contact-save">
-        {{ t('assistant.lead.saveDetails') }}
-      </button>
-      <p v-if="saved" class="muted" role="status">{{ t('assistant.lead.saved') }}</p>
-    </form>
   </aside>
 </template>
 

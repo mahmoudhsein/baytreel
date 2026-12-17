@@ -1250,8 +1250,6 @@
         "team": "فريق",
         "save": "حفظ"
       },
-      "followUp": "تاريخ المتابعة",
-      "followUpShort": "المتابعة {date}",
       "voiceNote": "رسالة صوتية (نص مفرّغ)",
       "handedOff": "يتولاه الفريق",
       "unassigned": "غير مُسنَد",

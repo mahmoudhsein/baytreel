@@ -23,7 +23,7 @@ namespace BaytReel.Assistant.Leads;
 public sealed record CreateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Message);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole lead.</summary>
-public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note, DateOnly? FollowUpOn = null);
+public sealed record UpdateLeadRequest(string? Name, string? Phone, LeadChannel? Channel, string? Note);
 
 public sealed record AddLeadMessageRequest(MessageSide? Side, string? Text);
 
@@ -293,7 +293,6 @@ public static class LeadEndpoints
         lead.Name = name;
         lead.Phone = phone;
         lead.Note = note;
-        lead.FollowUpOn = request.FollowUpOn;
         lead.Channel = request.Channel ?? lead.Channel;
         lead.UpdatedAt = time.GetUtcNow();
         await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))

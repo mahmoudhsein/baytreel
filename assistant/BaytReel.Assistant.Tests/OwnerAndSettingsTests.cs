@@ -39,7 +39,7 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task ALead_CanBeFollowedUpByAConsultantFromTheProfile_AndAFollowUpDay_AndTheListHasNoTodayBox()
+    public async Task ALead_CanBeFollowedUpByAConsultantFromTheProfile_AndTheListHasNoTodayBox()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         (await agency.Owner.PutAsJsonAsync("/api/agency/profile", new { agents = new[] { new { code = "AB", name = "Ali", phone = "+9613111222" } } })).EnsureSuccessStatusCode();
@@ -51,9 +51,8 @@ public sealed class OwnerAndSettingsTests(ApiFixture fixture)
             $"/api/assistant/leads/{lead.Id}/agent", new { code = "ab", note = "Call before noon" }));
         Assert.Equal("AB", sent.OwnerAgentCode);
         var updated = await ReadAsync<LeadResponse>(await agency.Owner.PutAsJsonAsync(
-            $"/api/assistant/leads/{lead.Id}", new { name = "Nadine", followUpOn = "2026-01-10" }));
+            $"/api/assistant/leads/{lead.Id}", new { name = "Nadine" }));
         Assert.Equal("AB", updated.OwnerAgentCode);
-        Assert.Equal(new DateOnly(2026, 1, 10), updated.FollowUpOn);
         await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/agent", new { code = "AB", note = new string('x', 201) }))
             .AssertValidationErrorAsync("note", ValidationCodes.TooLong);
 
