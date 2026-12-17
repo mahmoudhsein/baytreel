@@ -4,6 +4,7 @@ using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Data;
 using BaytReel.Core.Features.Agencies;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Search;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -21,7 +22,7 @@ public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, s
 /// in the list as unassigned until staff pick an agent (<c>POST /api/assistant/leads/{id}/agent</c>). Sent once per lead; an agent who replied STOP is not messaged.
 /// Only what the agent needs goes out: the lead's first name or number, a chat link, a few words of the request and the REF.
 /// </summary>
-public sealed partial class AgentAlertHandler(AssistantDbContext assistant, CoreDbContext core, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
+public sealed partial class AgentAlertHandler(AssistantDbContext assistant, CoreDbContext core, IPropertySearchService search, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
     : IJobHandler<AgentAlert>
 {
     public const string JobType = "assistant.agent_alert";
@@ -58,9 +59,17 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         }
 
         var leadLabel = One(string.IsNullOrWhiteSpace(lead.Name) ? $"Lead {lead.Number}" : lead.Name!, 40);
-        var digits = new string((lead.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
-        var link = digits.Length > 0 ? $"https://wa.me/{digits}" : "no number";
-        string[] values = [leadLabel, link, One(payload.Note is { Length: > 0 } ? $"{payload.Request}. {payload.Note}" : payload.Request, payload.Note is { Length: > 0 } ? 300 : 100), One(payload.Reference ?? "none", 30), ReasonText(payload.Reason)];
+        var phone = new string((lead.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+        var listingIds = await assistant.LeadMatches.AsNoTracking().Where(m => m.LeadId == lead.Id)
+            .OrderBy(m => m.Position).Select(m => m.ListingId).ToListAsync(cancellationToken);
+        var matches = listingIds.Count == 0 ? [] : await search.GetAsync(listingIds, cancellationToken);
+        var wanted = payload.Reference?.Replace("-", string.Empty);
+        var listing = matches.FirstOrDefault(m => wanted is not null && string.Equals(m.Ref?.Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))
+            ?? matches.FirstOrDefault();
+        var property = listing is null ? "-" : One(listing.Title ?? string.Join(" ", new[] { listing.Category, listing.Location }.Where(x => !string.IsNullOrWhiteSpace(x))), 80);
+        var request = payload.Note is { Length: > 0 } ? $"{payload.Request}. {payload.Note}" : payload.Request;
+        // The approved template: Client {{1}}, Property {{2}} (Ref: {{3}}), Request {{4}}, WhatsApp wa.me/{{5}} (digits only, no + or spaces).
+        string[] values = [leadLabel, property, One(payload.Reference ?? listing?.Ref ?? "none", 30), One(request, 300), phone.Length > 0 ? phone : "-"];
         try
         {
             await channel.SendTemplateAsync(to, options.Value.AgentAlertTemplate, options.Value.AgentAlertLanguage, values, cancellationToken);
