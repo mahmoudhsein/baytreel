@@ -30,7 +30,11 @@ public sealed class FindMatchesHandler(
 {
     public const string JobType = "assistant.find_matches";
 
+    /// <summary>Listings the reply and the WhatsApp cards use; staff can see up to <see cref="MatchesStored"/> on the lead page.</summary>
     public const int MatchesPerLead = 3;
+
+    /// <summary>Every requirement-based match kept for the lead page's "See more listings".</summary>
+    public const int MatchesStored = PropertySearchService.MaxTake;
 
     /// <summary>What a lead said earlier still counts for a new message sent within this long.</summary>
     public static readonly TimeSpan ConversationWindow = TimeSpan.FromHours(24);
@@ -340,7 +344,7 @@ public sealed class FindMatchesHandler(
             found = askOnly
                 ? []
                 : await search.SearchAsync(
-                    new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesPerLead), cancellationToken);
+                    new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesStored), cancellationToken);
             string? note = null;
             if (found.Count == 0 && !askOnly)
             {
@@ -356,6 +360,9 @@ public sealed class FindMatchesHandler(
             {
                 assistant.LeadMatches.Add(new LeadMatch { Id = Guid.CreateVersion7(now), LeadId = lead.Id, ListingId = found[i].Id, Position = i });
             }
+
+            // The reply and the cards only ever use the first few; the rest are for staff to see.
+            found = found.Take(MatchesPerLead).ToList();
 
             lead.WantsJson = JsonSerializer.Serialize(wants, JsonDefaults.Options);
             lead.SearchState = LeadSearchState.Done;
@@ -602,7 +609,7 @@ public sealed class FindMatchesHandler(
     /// <summary>The listing the lead means, only among those already shown to them: by REF, by place in the list, or the only one shown.</summary>
     private async Task<Guid?> ShownListingAsync(Lead lead, UnderstoodRequest asked, CancellationToken cancellationToken)
     {
-        var shown = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position).ToListAsync(cancellationToken);
+        var shown = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position).Take(MatchesPerLead).ToListAsync(cancellationToken);
         if (shown.Count == 0)
         {
             return null;
@@ -651,19 +658,19 @@ public sealed class FindMatchesHandler(
         var steps = new List<(PropertySearchQuery Query, string Note)>();
         if (wants.Bedrooms is not null)
         {
-            steps.Add((new(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, null, MatchesPerLead),
+            steps.Add((new(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, null, MatchesStored),
                 "No listing has exactly the requested number of bedrooms. These are the closest in the same area and deal type; say plainly that they are alternatives with a different number of bedrooms."));
         }
 
         if (wants.MaxPrice is not null)
         {
-            steps.Add((new(wants.DealType, wants.Category, wants.Area, null, null, MatchesPerLead),
+            steps.Add((new(wants.DealType, wants.Category, wants.Area, null, null, MatchesStored),
                 "No listing fits the budget. These are the closest in the same area and deal type; say plainly that they are alternatives above the budget."));
         }
 
         if (wants.Category is not null)
         {
-            steps.Add((new(wants.DealType, null, wants.Area, null, null, MatchesPerLead),
+            steps.Add((new(wants.DealType, null, wants.Area, null, null, MatchesStored),
                 "Nothing of that kind of property is available there for this deal type. These are other kinds of property in the same area and deal type; say plainly that they are a different kind of property."));
         }
 
