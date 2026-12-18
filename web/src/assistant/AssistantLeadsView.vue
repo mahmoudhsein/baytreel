@@ -156,6 +156,7 @@ onMounted(async () => {
             :aria-label="t('assistant.leads.searchLabel')"
             data-test="leads-search"
           />
+          <InfoTip class="search-tip" :text="t('assistant.leads.searchHint')" />
         </label>
         <div class="chips" role="group">
           <button
@@ -335,6 +336,21 @@ onMounted(async () => {
 
 .search .input {
   padding-inline-start: 38px;
+  padding-inline-end: 38px;
+  text-overflow: ellipsis;
+}
+
+.search .search-tip {
+  position: absolute;
+  inset-inline-end: 12px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+}
+
+.search .search-tip :deep(.tip) {
+  inset-inline-start: auto;
+  inset-inline-end: -8px;
+  transform: none;
 }
 
 .form,

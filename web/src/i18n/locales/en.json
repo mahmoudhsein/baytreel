@@ -1219,6 +1219,7 @@
       "save": "Save",
       "firstMessageHint": "Type or paste it, in Arabic, Arabizi or English. BaytReel finds matching properties for you.",
       "searchLabel": "Search by name, phone, REF, area or message",
+      "searchHint": "You can search by lead name, message, phone number, property REF, area or owner name",
       "cancel": "Cancel",
       "pick": "Choose a conversation"
     },
