@@ -94,6 +94,8 @@ function fill(profile: AgencyProfile) {
   form.outdatedCheck = months > 0
   form.outdatedMonths = months > 0 ? months : DEFAULT_OUTDATED_MONTHS
   agents.value = (profile.agents ?? []).map((a) => ({ code: a.code, name: a.name ?? '', phone: a.phone, optedOut: !!a.optedOut }))
+  // With no consultants yet, start with an empty row so the first one can be typed straight in.
+  if (!agents.value.length) agents.value.push({ code: '', name: '', phone: '', optedOut: false })
   loaded.value = profile
   baseline.value = snapshot()
 }
@@ -343,18 +345,18 @@ async function save() {
         </template>
 
         <template v-else>
+          <div>
+            <button type="button" class="btn btn-primary" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">
+              <AppIcon name="plus" small />{{ t('settings.profile.agents.add') }}
+            </button>
+            <InfoTip :text="t('settings.profile.recipientsHint')" />
+          </div>
           <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
             <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" />
             <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" />
             <input v-model="a.phone" class="input" type="tel" dir="ltr" :aria-label="t('settings.profile.agents.phone')" />
             <span v-if="a.optedOut" class="status-note">{{ t('settings.profile.agents.optedOut') }}</span>
             <button type="button" class="btn btn-danger" @click="agents.splice(i, 1)">{{ t('settings.profile.agents.remove') }}</button>
-          </div>
-          <div>
-            <button type="button" class="btn btn-primary" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">
-              <AppIcon name="plus" small />{{ t('settings.profile.agents.add') }}
-            </button>
-            <InfoTip :text="t('settings.profile.recipientsHint')" />
           </div>
           <p v-if="fieldErrors.agents" class="error-text">{{ t(fieldErrors.agents) }}</p>
         </template>
