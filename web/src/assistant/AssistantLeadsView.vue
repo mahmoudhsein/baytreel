@@ -37,8 +37,20 @@ const filters = computed(() => {
     { status: 'closed' as const, count: c?.closed ?? 0 },
   ]
 })
+/** A phone as bare digits, with a leading 00 or + dropped, so "+961 3-123 456" and "009613123456" compare equal. */
+function phoneDigits(value: string | null | undefined): string {
+  return (value ?? '').replace(/\D/g, '').replace(/^00/, '')
+}
+/** What a typed phone is compared on: the digits, without a local leading 0 (03 123 456 finds +961 3 123 456). */
+function typedPhone(value: string): string {
+  const v = value.trim()
+  if (!/^[\d\s+().-]+$/.test(v)) return ''
+  const d = phoneDigits(v)
+  return /^0\d/.test(d) && !v.replace(/[^\d+]/g, '').startsWith('00') ? d.slice(1) : d
+}
 const items = computed(() => {
   const q = query.value.trim().toLowerCase()
+  const digits = typedPhone(query.value)
   return (overview.value?.items ?? [])
     .filter((l) => (filter.value ? l.status === filter.value : l.status !== 'closed'))
     .filter(
@@ -46,6 +58,10 @@ const items = computed(() => {
         !q ||
         (l.name ?? '').toLowerCase().includes(q) ||
         (l.lastMessage ?? '').toLowerCase().includes(q) ||
+        (l.ownerName ?? '').toLowerCase().includes(q) ||
+        (l.refs ?? []).some((r) => r.toLowerCase().includes(q)) ||
+        (l.areas ?? []).some((a) => a.toLowerCase().includes(q)) ||
+        (digits.length >= 3 && phoneDigits(l.phone).includes(digits)) ||
         String(l.number) === q,
     )
 })
@@ -264,6 +280,7 @@ onMounted(async () => {
         v-else
         class="pick card"
         icon="list"
+        plain
         :text="t('assistant.leads.pick')"
         data-test="leads-pick"
       />

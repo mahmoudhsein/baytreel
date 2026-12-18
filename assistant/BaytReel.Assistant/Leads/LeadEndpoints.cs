@@ -32,6 +32,9 @@ public sealed record SetLeadStatusRequest(LeadStatus? Status);
 /// <param name="LastMessage">The start of the latest message, for the list.</param>
 /// <param name="OwnerName">Who follows the lead up.</param>
 /// <param name="NeedsAgent">The lead needs a person but its REF named no listed agent, so staff pick one.</param>
+/// <param name="Phone">The lead's phone, so the list can be searched by number.</param>
+/// <param name="Refs">REFs of the properties found for the lead, for searching the list.</param>
+/// <param name="Areas">Where the lead is looking and where its matched properties are, for searching the list.</param>
 public sealed record LeadSummary(
     Guid Id,
     int Number,
@@ -42,7 +45,10 @@ public sealed record LeadSummary(
     DateTimeOffset LastActivityAt,
     string? OwnerName,
     DateOnly? FollowUpOn,
-    bool NeedsAgent = false);
+    bool NeedsAgent = false,
+    string? Phone = null,
+    IReadOnlyList<string>? Refs = null,
+    IReadOnlyList<string>? Areas = null);
 
 /// <summary>One person on the agency's team, for choosing who follows a lead up.</summary>
 public sealed record TeamMember(Guid UserId, string Name);
@@ -167,12 +173,33 @@ public static class LeadEndpoints
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var consultants = (profile?.Agents() ?? []).GroupBy(a => a.Code, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Name is { Length: > 0 } n ? n : g.First().Code, StringComparer.OrdinalIgnoreCase);
+        var matched = await assistant.LeadMatches.AsNoTracking().Where(m => ids.Contains(m.LeadId))
+            .Select(m => new { m.LeadId, m.ListingId }).ToListAsync(cancellationToken);
+        var listingIds = matched.Select(m => m.ListingId).Distinct().ToList();
+        var listings = listingIds.Count == 0
+            ? new Dictionary<Guid, (string? Ref, string? Location)>()
+            : (await core.Listings.AsNoTracking().Where(x => listingIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Ref, x.Location }).ToListAsync(cancellationToken))
+                .ToDictionary(x => x.Id, x => (x.Ref, x.Location));
+        var matchesByLead = matched.GroupBy(m => m.LeadId)
+            .ToDictionary(g => g.Key, g => g.Where(m => listings.ContainsKey(m.ListingId)).Select(m => listings[m.ListingId]).ToList());
         var items = leads.Select(l => new LeadSummary(
             l.Id, l.Number, l.Name, l.Channel, l.Status, latest.TryGetValue(l.Id, out var text) ? Preview(text) : null, l.LastActivityAt,
             l.OwnerAgentCode is { } owner && consultants.TryGetValue(owner, out var ownerName) ? ownerName : null,
             l.FollowUpOn,
-            l.AgentAlertStatus == NoAgent && l.Status != LeadStatus.Closed)).ToList();
+            l.AgentAlertStatus == NoAgent && l.Status != LeadStatus.Closed,
+            l.Phone,
+            matchesByLead.TryGetValue(l.Id, out var found) ? found.Select(f => f.Ref).OfType<string>().Distinct().ToList() : [],
+            AreasOf(l, matchesByLead.TryGetValue(l.Id, out var near) ? near.Select(f => f.Location) : []))).ToList();
         return TypedResults.Ok(new LeadsOverview(new LeadCounts(Count(LeadStatus.New), Count(LeadStatus.Waiting), Count(LeadStatus.Closed)), items));
+    }
+
+    /// <summary>The areas a lead can be found by: what it asked for, and where its matched properties are.</summary>
+    private static List<string> AreasOf(Lead lead, IEnumerable<string?> matchLocations)
+    {
+        var wants = lead.WantsJson is null ? null : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
+        return matchLocations.Prepend(wants?.Area).OfType<string>().Where(a => a.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static async Task<Results<Ok<LeadResponse>, ValidationProblem>> Create(
