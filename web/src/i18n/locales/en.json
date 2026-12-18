@@ -430,7 +430,10 @@
         "code": "Agent code",
         "name": "Name (optional)",
         "phone": "Phone",
-        "add": "Save",
+        "add": "Add",
+        "codePlaceholder": "Agent code, e.g. RH",
+        "namePlaceholder": "Name (optional)",
+        "phonePlaceholder": "Phone, e.g. 03 123 456",
         "remove": "Remove",
         "optedOut": "Stopped alerts"
       }

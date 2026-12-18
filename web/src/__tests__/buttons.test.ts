@@ -137,8 +137,10 @@ describe('button roles', () => {
     const problems: string[] = []
     for (const { path, template } of files) {
       for (const [, attrs = ''] of template.matchAll(/<(?:input|textarea|select)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/g)) {
-        // A search box may say inside itself what it searches; every other input may not.
-        if (/(?<![\w-])(:?)placeholder=/.test(attrs) && !/type="search"/.test(attrs)) problems.push(`${path}: an input has a placeholder`)
+        // A search box may say inside itself what it searches, and any input may show an example from
+        // a translation key (:placeholder="t(...)"); a literal placeholder is not allowed.
+        const placeholder = /(?<![\w:-])placeholder=/.test(attrs) || /(?<![\w-]):placeholder="(?!t\()/.test(attrs)
+        if (placeholder && !/type="search"/.test(attrs)) problems.push(`${path}: an input has a placeholder`)
       }
       for (const [, attrs = ''] of template.matchAll(/<(?:p|span|small|div)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/g)) {
         if (/class="[^"]*\b(hint|help|helper)\b/.test(attrs)) {
