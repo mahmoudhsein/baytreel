@@ -430,7 +430,10 @@
         "code": "رمز الوكيل",
         "name": "الاسم (اختياري)",
         "phone": "الهاتف",
-        "add": "حفظ",
+        "add": "إضافة",
+        "codePlaceholder": "رمز الوكيل، مثل RH",
+        "namePlaceholder": "الاسم (اختياري)",
+        "phonePlaceholder": "الهاتف، مثل 03 123 456",
         "remove": "إزالة",
         "optedOut": "أوقف التنبيهات"
       }
