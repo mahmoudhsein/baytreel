@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { type LeadSearch, type PropertyMatch } from '@/api/assistant'
 import { formatNumber, formatUsd } from '@/core/format'
@@ -12,9 +12,12 @@ const props = defineProps<{ search: LeadSearch; busy: boolean }>()
 defineEmits<{ retry: [] }>()
 const { t, locale } = useI18n()
 
-/** Only the first few matches are shown; the rest are one link away in the Listings page. */
+/** Only the first few matches are shown; "See more listings" reveals every other match of the requirements. */
 const SHOWN = 2
-const shown = computed(() => props.search.matches.slice(0, SHOWN))
+const expanded = ref(false)
+const shown = computed(() =>
+  expanded.value ? props.search.matches : props.search.matches.slice(0, SHOWN),
+)
 
 /** The requirements as label and value rows; anything the lead didn't say is left out. */
 const rows = computed(() => {
@@ -112,12 +115,15 @@ function price(m: PropertyMatch): string {
           </li>
         </ul>
         <p v-else class="muted" data-test="search-none">{{ t('assistant.search.none') }}</p>
-        <RouterLink
-          v-if="search.matches.length > SHOWN"
-          :to="{ name: 'listings' }"
+        <button
+          v-if="!expanded && search.matches.length > SHOWN"
+          type="button"
+          class="btn"
           data-test="search-more"
-          >{{ t('assistant.search.more') }}</RouterLink
+          @click="expanded = true"
         >
+          {{ t('assistant.search.more') }}
+        </button>
       </section>
     </template>
   </template>

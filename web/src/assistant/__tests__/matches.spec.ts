@@ -67,7 +67,7 @@ describe('Lead matches', () => {
     expect(wrapper.find('[data-test="search-more"]').exists()).toBe(false)
   })
 
-  it('shows two matches and a see more link when there are more', () => {
+  it('shows two matches and a see more button that reveals all of them', async () => {
     const wrapper = mountWith({
       state: 'done',
       error: null,
@@ -76,7 +76,9 @@ describe('Lead matches', () => {
       draft: noDraft,
     })
     expect(wrapper.findAll('.match')).toHaveLength(2)
-    expect(wrapper.find('[data-test="search-more"]').exists()).toBe(true)
+    await wrapper.find('[data-test="search-more"]').trigger('click')
+    expect(wrapper.findAll('.match')).toHaveLength(3)
+    expect(wrapper.find('[data-test="search-more"]').exists()).toBe(false)
   })
 
   it('says so while searching, when nothing fits, and offers a retry when it failed', async () => {

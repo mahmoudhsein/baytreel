@@ -56,7 +56,7 @@ public sealed record LeadsOverview(LeadCounts Counts, IReadOnlyList<LeadSummary>
 public sealed record LeadMessageResponse(Guid Id, MessageSide Side, string Text, DateTimeOffset CreatedAt, bool Automated = false, string? SendError = null, bool Transcribed = false, bool NewSession = false);
 
 /// <param name="Wants">What was understood from the lead's latest request; null until a search is done.</param>
-/// <param name="Matches">The agency's listings that fit, up to 3.</param>
+/// <param name="Matches">The agency's listings that fit, up to 10, best first.</param>
 public sealed record LeadSearch(LeadSearchState State, string? Error, LeadWants? Wants, IReadOnlyList<PropertyMatch> Matches, LeadDraft Draft);
 
 /// <param name="Text">The drafted reply; null when there is none (see <paramref name="Error"/>).</param>
