@@ -124,6 +124,18 @@ describe('Assistant add lead errors', () => {
     expect(vi.mocked(fetch).mock.calls.length).toBe(calls)
   })
 
+  it('refuses an empty lead before calling the API and says why', async () => {
+    respond(empty)
+    const wrapper = await openForm()
+    const calls = vi.mocked(fetch).mock.calls.length
+    await wrapper.find('[data-test="lead-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test="lead-phone-error"]').text()).toBe(
+      'Add a name, a phone number or a first message.',
+    )
+    expect(vi.mocked(fetch).mock.calls.length).toBe(calls)
+  })
+
   it('shows the API phone error next to the field', async () => {
     respond(empty)
     const wrapper = await openForm()
@@ -141,6 +153,7 @@ describe('Assistant add lead errors', () => {
     respond(empty)
     const wrapper = await openForm()
     respond({}, 500)
+    await wrapper.find('#lead-name').setValue('Nadine')
     await wrapper.find('[data-test="lead-form"]').trigger('submit')
     await flushPromises()
     expect(wrapper.find('[data-test="lead-form-error"]').exists()).toBe(true)

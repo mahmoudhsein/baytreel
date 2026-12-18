@@ -106,6 +106,10 @@ async function save() {
     fieldErrors.value = { phone: 'validation.invalid_phone' }
     return
   }
+  if (!form.value.phone.trim() && !form.value.name.trim() && !form.value.message.trim()) {
+    fieldErrors.value = { phone: 'validation.lead_empty' }
+    return
+  }
   busy.value = true
   try {
     const lead = await createLead({ ...form.value, channel: 'call' })
