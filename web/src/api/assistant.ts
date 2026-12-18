@@ -1,4 +1,4 @@
-import { deleteJson, getJson, postEmpty, postJson, putJson } from './client'
+import { deleteJson, getJson, postJson, putJson } from './client'
 
 export type LeadStatus = 'new' | 'waiting' | 'closed'
 export type LeadChannel = 'whatsapp' | 'call' | 'other'
@@ -151,7 +151,6 @@ export interface PropertyMatch {
 export const searchLead = (id: string) => postJson<Lead>(`/api/assistant/leads/${id}/search`, {})
 
 /** Records that staff copied the drafted reply to send it. */
-export const markDraftCopied = (id: string) => postEmpty(`/api/assistant/leads/${id}/draft-copied`)
 
 /** Staff answer a WhatsApp lead; the worker sends it and BaytReel stays silent on this chat from then on. */
 export const sendWhatsApp = (id: string, text: string) =>
