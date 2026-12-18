@@ -15,7 +15,6 @@ const files = Object.entries(sources).map(([path, source]) => ({ path: path.slic
 const BACKGROUND_ONLY = new Set([
   'App.vue',
   'assistant/LeadMatches.vue',
-  'assistant/LeadReply.vue',
   'fix/ReviewPresence.vue',
   'fix/IssueGroupCard.vue',
   'fix/RunCard.vue',
