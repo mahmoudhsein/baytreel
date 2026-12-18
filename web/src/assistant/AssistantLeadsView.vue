@@ -22,7 +22,8 @@ const overview = ref<LeadsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const formErrorKey = ref<string | null>(null)
-const filter = ref<LeadStatus | null>(null)
+/** New is selected when the page opens; pressing it again shows every open lead. */
+const filter = ref<LeadStatus | null>('new')
 
 const adding = ref(false)
 const busy = ref(false)
@@ -105,6 +106,10 @@ async function save() {
     fieldErrors.value = { phone: 'validation.invalid_phone' }
     return
   }
+  if (!form.value.phone.trim() && !form.value.name.trim() && !form.value.message.trim()) {
+    fieldErrors.value = { phone: 'validation.lead_empty' }
+    return
+  }
   busy.value = true
   try {
     const lead = await createLead({ ...form.value, channel: 'call' })
@@ -156,6 +161,7 @@ onMounted(async () => {
             :aria-label="t('assistant.leads.searchLabel')"
             data-test="leads-search"
           />
+          <InfoTip class="search-tip" :text="t('assistant.leads.searchHint')" />
         </label>
         <div class="chips" role="group">
           <button
@@ -335,6 +341,21 @@ onMounted(async () => {
 
 .search .input {
   padding-inline-start: 38px;
+  padding-inline-end: 38px;
+  text-overflow: ellipsis;
+}
+
+.search .search-tip {
+  position: absolute;
+  inset-inline-end: 12px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+}
+
+.search .search-tip :deep(.tip) {
+  inset-inline-start: auto;
+  inset-inline-end: -8px;
+  transform: none;
 }
 
 .form,

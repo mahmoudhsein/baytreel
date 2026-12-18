@@ -20,7 +20,6 @@ import BackLink from '@/core/components/BackLink.vue'
 import { formatDateTime, formatNumber, formatUsd } from '@/core/format'
 import AppIcon from '@/core/components/AppIcon.vue'
 import LeadMatches from './LeadMatches.vue'
-import LeadReply from './LeadReply.vue'
 
 /** One lead: the conversation so far, what staff add to it, who follows it up, and (for WhatsApp) the reply box. */
 const emit = defineEmits<{ changed: [] }>()
@@ -435,10 +434,6 @@ onMounted(async () => {
           {{ t('assistant.lead.noMessages') }}
         </li>
       </ul>
-
-      <div v-if="!canReplyHere && lead.status !== 'closed'" class="reply-box">
-        <LeadReply :lead-id="lead.id" :search="lead.search" :busy="busy" @retry="retry" />
-      </div>
 
       <form
         v-if="lead.status !== 'closed'"
