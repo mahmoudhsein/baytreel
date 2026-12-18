@@ -67,17 +67,22 @@ describe('Lead matches', () => {
     expect(wrapper.find('[data-test="search-more"]').exists()).toBe(false)
   })
 
-  it('shows two matches and a see more button that reveals all of them', async () => {
+  it('shows three matches and a see more button that reveals all of them', async () => {
     const wrapper = mountWith({
       state: 'done',
       error: null,
       wants: null,
-      matches: [match, { ...match, id: 'm2', ref: 'A2' }, { ...match, id: 'm3', ref: 'A3' }],
+      matches: [
+        match,
+        { ...match, id: 'm2', ref: 'A2' },
+        { ...match, id: 'm3', ref: 'A3' },
+        { ...match, id: 'm4', ref: 'A4' },
+      ],
       draft: noDraft,
     })
-    expect(wrapper.findAll('.match')).toHaveLength(2)
-    await wrapper.find('[data-test="search-more"]').trigger('click')
     expect(wrapper.findAll('.match')).toHaveLength(3)
+    await wrapper.find('[data-test="search-more"]').trigger('click')
+    expect(wrapper.findAll('.match')).toHaveLength(4)
     expect(wrapper.find('[data-test="search-more"]').exists()).toBe(false)
   })
 
