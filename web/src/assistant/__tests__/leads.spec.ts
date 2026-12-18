@@ -241,6 +241,45 @@ describe('Assistant conversations layout', () => {
     expect(wrapper.find('[data-test="lead-b"]').exists()).toBe(true)
   })
 
+  it('searches the list by phone, REF and area', async () => {
+    await router.push('/assistant')
+    respond({
+      counts: { new: 2, waiting: 0, closed: 0 },
+      items: [
+        {
+          ...lead('a', 'new', 'Nadine'),
+          phone: '+96103123456',
+          refs: ['AB-1021'],
+          areas: ['Hamra'],
+        },
+        {
+          ...lead('b', 'new', 'Omar'),
+          phone: '+96171999888',
+          refs: ['CD-7'],
+          areas: ['Achrafieh'],
+        },
+      ],
+    })
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    const search = wrapper.find('[data-test="leads-search"]')
+    for (const [typed, shown] of [
+      ['ab-1021', 'a'],
+      ['achraf', 'b'],
+      ['+961 71-999 888', 'b'],
+      ['0096103123456', 'a'],
+      ['71 999', 'b'],
+    ] as const) {
+      await search.setValue(typed)
+      expect(wrapper.find(`[data-test="lead-${shown}"]`).exists()).toBe(true)
+      expect(
+        wrapper
+          .findAll('[data-test^="lead-"]')
+          .filter((e) => /^lead-[ab]$/.test(e.attributes('data-test') ?? '')).length,
+      ).toBe(1)
+    }
+  })
+
   it('opens the chosen lead beside the list', async () => {
     await router.push('/assistant/leads/a')
     vi.stubGlobal(

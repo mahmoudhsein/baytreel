@@ -16,6 +16,10 @@ export interface LeadSummary {
   followUpOn?: string | null
   /** Needs a person but its REF named no listed agent: staff pick one. */
   needsAgent?: boolean
+  /** For searching the list: the lead's phone, the REFs of its matched properties and the areas involved. */
+  phone?: string | null
+  refs?: string[]
+  areas?: string[]
 }
 
 export interface LeadsOverview {

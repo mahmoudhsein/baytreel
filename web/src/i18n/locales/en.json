@@ -1218,7 +1218,7 @@
       "firstMessage": "What they want",
       "save": "Save",
       "firstMessageHint": "Type or paste it, in Arabic, Arabizi or English. BaytReel finds matching properties for you.",
-      "searchLabel": "Search by customer name or message",
+      "searchLabel": "Search by name, phone, REF, area or message",
       "cancel": "Cancel",
       "pick": "Choose a conversation"
     },
