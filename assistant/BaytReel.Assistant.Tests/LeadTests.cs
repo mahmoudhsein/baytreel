@@ -41,6 +41,21 @@ public sealed class LeadTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task ALeadWithNoNamePhoneOrMessage_IsRefused_OnCreateAndUpdate()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+
+        var refused = await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { channel = "call", name = "  ", message = " " });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains(LeadErrorCodes.LeadEmpty, await refused.Content.ReadAsStringAsync());
+        Assert.Empty((await agency.Owner.GetFromJsonAsync<LeadsOverview>("/api/assistant/leads", JsonDefaults.Options))!.Items);
+
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { phone = "03 123 456" }));
+        var cleared = await agency.Owner.PutAsJsonAsync($"/api/assistant/leads/{created.Id}", new { channel = "call" });
+        Assert.Equal(HttpStatusCode.BadRequest, cleared.StatusCode);
+    }
+
+    [Fact]
     public async Task ALead_IsLogged_Followed_AndClosed_WithAnAuditTrail()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
@@ -49,7 +64,7 @@ public sealed class LeadTests(ApiFixture fixture)
         Assert.Equal((1, "Nadine", "+9613123456", LeadChannel.Whatsapp, LeadStatus.New), (created.Number, created.Name, created.Phone, created.Channel, created.Status));
         Assert.Equal([(MessageSide.Lead, "badde chi 3 bedroom bel Achrafieh")], created.Messages.Select(m => (m.Side, m.Text)));
 
-        var second = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { }));
+        var second = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "Second" }));
         Assert.Equal((2, LeadChannel.Other), (second.Number, second.Channel));
 
         _factory.Time.Advance(TimeSpan.FromMilliseconds(5));

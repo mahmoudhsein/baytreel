@@ -114,6 +114,9 @@ public static class LeadErrorCodes
 
     /// <summary>Only a lead who wrote on WhatsApp can be answered there.</summary>
     public const string NotWhatsApp = "not_whatsapp";
+
+    /// <summary>A lead needs at least a name, a phone number or a first message (a note, when editing).</summary>
+    public const string LeadEmpty = "lead_empty";
 }
 
 /// <summary>
@@ -228,6 +231,11 @@ public static class LeadEndpoints
             errors["message"] = [ValidationCodes.TooLong];
         }
 
+        if (errors.Count == 0 && name is null && phone is null && message is null)
+        {
+            errors["phone"] = [LeadErrorCodes.LeadEmpty];
+        }
+
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -312,6 +320,12 @@ public static class LeadEndpoints
         }
 
         var phone = ParsePhone(request.Phone, phoneOptions.Value, errors);
+        if (errors.Count == 0 && name is null && phone is null && note is null
+            && !await assistant.LeadMessages.AnyAsync(m => m.LeadId == id, cancellationToken))
+        {
+            errors["phone"] = [LeadErrorCodes.LeadEmpty];
+        }
+
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

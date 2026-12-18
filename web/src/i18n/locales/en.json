@@ -97,6 +97,7 @@
     "too_long": "Too long.",
     "too_many": "Too many.",
     "too_large": "Too large.",
+    "lead_empty": "Add a name, a phone number or a first message.",
     "invalid_phone": "Enter a valid phone number.",
     "invalid_email": "Enter an email address such as name{'@'}agency.com.",
     "invalid_code": "The code is not valid.",
