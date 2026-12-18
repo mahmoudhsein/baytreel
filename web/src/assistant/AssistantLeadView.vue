@@ -37,6 +37,10 @@ const fieldErrors = ref<Record<string, string>>({})
 type ComposeMode = 'reply' | 'note' | 'said'
 const mode = ref<ComposeMode>('note')
 const text = ref('')
+/** Staff confirm the customer agreed to WhatsApp messages; asked once, with the first message to a customer who has not written. */
+const consent = ref(false)
+/** The drafted reply goes into the box once, for a lead nobody has answered yet. */
+let prefilled = false
 /** Name and phone are edited in the header; . */
 const details = ref({ name: '', phone: '' })
 const editingWho = ref(false)
@@ -47,14 +51,16 @@ const pickedAgent = ref('')
 const sending = ref(false)
 const sendNote = ref('')
 
-/** Staff may answer on WhatsApp only while the 24-hour window is open and the lead has not opted out. */
+/** Staff may write on WhatsApp to any open lead with a phone that has not opted out: a reply inside the 24-hour window, else the first message. */
 const canWhatsApp = computed(() => {
   const l = lead.value
-  return !!l && l.channel === 'whatsapp' && !!l.phone && l.status !== 'closed' && !!l.windowClosesAt
+  return !!l && !!l.phone && l.status !== 'closed'
 })
 const windowOpen = computed(
   () => !!lead.value?.windowClosesAt && new Date(lead.value.windowClosesAt).getTime() > Date.now(),
 )
+/** The customer has not written in the last 24 hours (or ever): the message goes as the approved first-message template. */
+const firstMessage = computed(() => canWhatsApp.value && !windowOpen.value)
 
 /** When the agent was alerted, as the reader's clock shows it. */
 const alertTime = computed(() =>
@@ -83,7 +89,7 @@ const statusLabel = computed(() =>
 )
 
 /** Staff can answer from this page only while the window is open and the lead has not opted out. */
-const canReplyHere = computed(() => canWhatsApp.value && windowOpen.value && !lead.value?.optedOut)
+const canReplyHere = computed(() => canWhatsApp.value && !lead.value?.optedOut)
 
 /** The state of the agent alert is shown only once, in the side panel. */
 const handOffNeeded = computed(
@@ -110,6 +116,19 @@ const title = computed(() =>
 
 function show(next: Lead) {
   lead.value = next
+  // The result of the search (the matches, or the no-match words) fills the box once; staff edit it and press Send.
+  const first = !prefilled && next.search.state === 'done' && !!next.search.draft.text
+  if (
+    first &&
+    canReplyHere.value &&
+    !text.value &&
+    !windowOpen.value &&
+    !next.messages.some((m) => m.side === 'team')
+  ) {
+    prefilled = true
+    mode.value = 'reply'
+    text.value = next.search.draft.text ?? ''
+  }
   details.value = {
     name: next.name ?? '',
     phone: next.phone ?? '',
@@ -158,7 +177,7 @@ const activeMode = computed<ComposeMode>(() =>
 )
 const submit = () => {
   const mine: Record<ComposeMode, () => Promise<Lead>> = {
-    reply: () => sendWhatsApp(id, text.value),
+    reply: () => sendWhatsApp(id, text.value, firstMessage.value && !lead.value?.whatsAppConsent ? consent.value : undefined),
     note: () => addLeadMessage(id, 'team', text.value),
     said: () => addLeadMessage(id, 'lead', text.value),
   }
@@ -283,7 +302,7 @@ onMounted(async () => {
   try {
     agents.value = (await getAgencyProfile().catch(() => null))?.agents ?? []
     show(await getLead(id))
-    if (canReplyHere.value) mode.value = 'reply'
+    if (canReplyHere.value && windowOpen.value) mode.value = 'reply'
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -441,7 +460,7 @@ onMounted(async () => {
         data-test="lead-compose"
         @submit.prevent="submit"
       >
-        <div v-if="!isCall" class="chips" role="group">
+        <div v-if="!isCall || canReplyHere" class="chips" role="group">
           <button
             v-for="m in (canReplyHere
               ? ['reply', 'note', 'said']
@@ -461,9 +480,20 @@ onMounted(async () => {
         <p v-if="canWhatsApp && lead.optedOut" class="error-text" data-test="lead-wa-opted-out">
           {{ t('assistant.lead.whatsapp.optedOut') }}
         </p>
-        <p v-else-if="canWhatsApp && !windowOpen" class="error-text" data-test="lead-wa-closed">
-          {{ t('assistant.lead.whatsapp.closed') }}
-        </p>
+        <label
+          v-else-if="activeMode === 'reply' && firstMessage && !lead.whatsAppConsent"
+          class="check"
+          data-test="lead-wa-consent"
+        >
+          <input v-model="consent" type="checkbox" />
+          {{ t('assistant.lead.whatsapp.consent') }}
+          <InfoTip :text="t('assistant.lead.whatsapp.firstMessage')" />
+          <span v-if="fieldErrors.consent" class="error-text">{{ t(fieldErrors.consent) }}</span>
+        </label>
+        <InfoTip
+          v-else-if="activeMode === 'reply' && firstMessage"
+          :text="t('assistant.lead.whatsapp.firstMessage')"
+        />
         <textarea
           v-model="text"
           class="input"

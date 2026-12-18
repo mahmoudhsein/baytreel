@@ -24,6 +24,12 @@ public sealed class WhatsAppOptions
     /// <summary>The language the template was approved in.</summary>
     public string AgentAlertLanguage { get; set; } = "en";
 
+    /// <summary>
+    /// The approved template for the first message to a lead who has not written to us (docs/assistant-plan.md, "First message").
+    /// Approved in English (<c>en</c>) and Arabic (<c>ar</c>) under this one name.
+    /// </summary>
+    public string FirstMessageTemplate { get; set; } = "lead_first_message";
+
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(20);
 }
 

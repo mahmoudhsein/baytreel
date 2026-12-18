@@ -3,6 +3,7 @@ using BaytReel.Assistant.Settings;
 using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Jobs;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace BaytReel.Assistant.Leads;
 
@@ -200,12 +201,25 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 }
 
 /// <summary>Sends a message BaytReel or staff wrote to the lead's WhatsApp (job <c>assistant.send_whatsapp</c>); safe to run twice.</summary>
-public sealed class SendWhatsAppHandler(AssistantDbContext assistant, IMessagingChannel channel, TimeProvider time) : IJobHandler<SendWhatsAppMessage>
+public sealed class SendWhatsAppHandler(
+    AssistantDbContext assistant, BaytReel.Core.Data.CoreDbContext core, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
+    : IJobHandler<SendWhatsAppMessage>
 {
     public const string JobType = "assistant.send_whatsapp";
 
     /// <summary>WhatsApp allows free-form text only this long after the lead's last message.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromHours(24);
+
+    /// <summary>The longest text that fits the first-message template's variable (the whole body is limited to 1,024 characters).</summary>
+    public const int TemplateTextMaxLength = 600;
+
+    /// <summary>
+    /// When the lead last wrote to us on WhatsApp. What staff typed in as the lead's words (call notes, a pasted chat) has a
+    /// team member as its author and does not open the window.
+    /// </summary>
+    public static Task<DateTimeOffset?> LastWrittenAsync(AssistantDbContext assistant, Guid leadId, CancellationToken cancellationToken) =>
+        assistant.LeadMessages.Where(m => m.LeadId == leadId && m.Side == MessageSide.Lead && m.CreatedByUserId == null)
+            .OrderByDescending(m => m.CreatedAt).Select(m => (DateTimeOffset?)m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
 
     public async Task HandleAsync(SendWhatsAppMessage payload, JobContext context, CancellationToken cancellationToken)
     {
@@ -216,15 +230,39 @@ public sealed class SendWhatsAppHandler(AssistantDbContext assistant, IMessaging
         }
 
         var lead = await assistant.Leads.SingleAsync(l => l.Id == message.LeadId, cancellationToken);
-        var lastFromLead = await assistant.LeadMessages.Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Lead)
-            .OrderByDescending(m => m.CreatedAt).Select(m => (DateTimeOffset?)m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        var lastFromLead = await LastWrittenAsync(assistant, lead.Id, cancellationToken);
         if (lead.Phone is null || lead.Channel != LeadChannel.Whatsapp)
         {
             message.SendError = "not_whatsapp";
         }
-        else if (lead.OptedOut && message.Automated && !message.ConfirmsOptOut)
+        else if (lead.OptedOut && (message.Automated || message.IsTemplate) && !message.ConfirmsOptOut)
         {
             message.SendError = "opted_out";
+        }
+        else if (message.IsTemplate)
+        {
+            // The lead has not written lately, so only the approved template may go out: greeting and sign-off are fixed in it,
+            // and the staff's text fills one variable (a single line; Meta allows no line breaks in a variable).
+            var agency = await core.Agencies.Select(a => a.Name).FirstOrDefaultAsync(cancellationToken);
+            var arabic = AutoReplies.IsArabic(message.Text);
+            var first = (lead.Name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            try
+            {
+                message.ExternalId = await channel.SendTemplateAsync(
+                    lead.Phone,
+                    options.Value.FirstMessageTemplate,
+                    arabic ? "ar" : "en",
+                    [
+                        AgentAlertHandler.One(first ?? (arabic ? "عزيزي العميل" : "there"), 40),
+                        AgentAlertHandler.One(string.IsNullOrWhiteSpace(agency) ? "our team" : agency!, 60),
+                        AgentAlertHandler.One(message.Text, TemplateTextMaxLength),
+                    ],
+                    cancellationToken);
+            }
+            catch (ChannelSendException e) when (!e.Transient || context.Attempt >= context.MaxAttempts)
+            {
+                message.SendError = e.Code;
+            }
         }
         else if (lastFromLead is not { } last || time.GetUtcNow() - last > Window)
         {

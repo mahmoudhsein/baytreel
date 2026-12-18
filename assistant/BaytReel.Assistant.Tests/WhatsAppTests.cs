@@ -1243,8 +1243,66 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             await db.LeadMessages.Where(m => m.LeadId == lead.Id).ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, m => m.CreatedAt - TimeSpan.FromHours(25)));
             return 0;
         });
-        await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Late" }))
-            .AssertProblemAsync(HttpStatusCode.Conflict, LeadErrorCodes.WindowClosed);
+        // Past the window only the approved template can go out, and only once staff confirm the lead agreed.
+        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{lead.Id}/send", new { text = "Late" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task FirstMessageToACallLead_GoesAsATemplate_AndTheAssistantTakesOverWhenTheyReply()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        var created = await (await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { name = "Nadine Haddad", phone = "03 555 444", channel = "call", message = "apartment in Achrafieh" }))
+            .Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options);
+        var send = $"/api/assistant/leads/{created!.Id}/send";
+
+        // Notes logged by staff never open the 24-hour window, so there is no free-form send, and consent is needed.
+        Assert.Null(created.WindowClosesAt);
+        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PostAsJsonAsync(send, new { text = "Here are two apartments:\nAB1 - $300,000" })).StatusCode);
+
+        var response = await agency.Owner.PostAsJsonAsync(send, new { text = "Here are two apartments:\nAB1 - $300,000", consent = true });
+        response.EnsureSuccessStatusCode();
+        var sent = (await response.Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options))!;
+        Assert.Equal(LeadChannel.Whatsapp, sent.Channel);
+        Assert.False(sent.HandedOff);
+        Assert.True(sent.WhatsAppConsent);
+
+        var channel = new FakeChannel();
+        await RunSendAsync(agency, sent.Messages.Single(m => m.Side == MessageSide.Team).Id, channel);
+        var (to, template, values) = Assert.Single(channel.Templates);
+        Assert.Equal(("+9613555444", "lead_first_message"), (to, template));
+        Assert.Equal("Nadine", values[0]);
+        Assert.Equal("Here are two apartments: AB1 - $300,000", values[2]); // one line
+        Assert.Empty(channel.Sent);
+
+        // The reply opens the window and goes through the Assistant like any WhatsApp lead.
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.first1", "9613555444", "thanks, show me"));
+        var (after, messages) = await ReadLeadAsync(agency, "+9613555444");
+        Assert.Equal(created.Id, after.Id);
+        Assert.True(AutoReplies.MayAnswer(after));
+        Assert.Equal(LeadSearchState.Searching, after.SearchState);
+        Assert.Contains(messages, m => m.Side == MessageSide.Lead && m.ExternalId == "wamid.first1");
+    }
+
+    [Fact]
+    public async Task FirstMessage_IsRefusedForAnOptedOutLead_AndNeverCrossesAgencies()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var other = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, PhoneId());
+        var created = await (await agency.Owner.PostAsJsonAsync("/api/assistant/leads", new { phone = "03 555 777", channel = "call", message = "rent in Hamra" }))
+            .Content.ReadFromJsonAsync<LeadResponse>(JsonDefaults.Options);
+        await (await other.Owner.PostAsJsonAsync($"/api/assistant/leads/{created!.Id}/send", new { text = "Hi", consent = true }))
+            .AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            (await sp.GetRequiredService<AssistantDbContext>().Leads.SingleAsync()).OptedOut = true;
+            await sp.GetRequiredService<AssistantDbContext>().SaveChangesAsync();
+            return 0;
+        });
+        await (await agency.Owner.PostAsJsonAsync($"/api/assistant/leads/{created.Id}/send", new { text = "Hi", consent = true }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, LeadErrorCodes.OptedOut);
     }
 
     [Fact]
@@ -1447,7 +1505,9 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     private Task RunSendAsync(TestAgency agency, Guid messageId, IMessagingChannel channel, int attempt = 1) =>
         InScopeAsync(agency.Id, async sp =>
         {
-            var handler = new SendWhatsAppHandler(sp.GetRequiredService<AssistantDbContext>(), channel, _factory.Time);
+            var handler = new SendWhatsAppHandler(
+                sp.GetRequiredService<AssistantDbContext>(), sp.GetRequiredService<CoreDbContext>(), channel,
+                Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
             await handler.HandleAsync(new SendWhatsAppMessage(messageId), new JobContext(Guid.NewGuid(), SendWhatsAppHandler.JobType, agency.Id, attempt, 2), default);
             return 0;
         });
