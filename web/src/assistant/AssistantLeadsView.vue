@@ -22,7 +22,8 @@ const overview = ref<LeadsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const formErrorKey = ref<string | null>(null)
-const filter = ref<LeadStatus | null>(null)
+/** New is selected when the page opens; pressing it again shows every open lead. */
+const filter = ref<LeadStatus | null>('new')
 
 const adding = ref(false)
 const busy = ref(false)

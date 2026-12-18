@@ -59,6 +59,22 @@ describe('Assistant leads', () => {
     expect(wrapper.find('[data-test="lead-b"]').text()).toContain('Lead 1')
   })
 
+  it('opens on the New chip, searches within it, and shows all open leads when it is switched off', async () => {
+    respond({
+      counts: { new: 1, waiting: 1, closed: 0 },
+      items: [lead('a', 'new', 'Nadine'), lead('b', 'waiting', 'Omar')],
+    })
+    const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="leads-filter-new"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-test="lead-a"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="lead-b"]').exists()).toBe(false)
+    await wrapper.find('[data-test="leads-search"]').setValue('omar')
+    expect(wrapper.find('[data-test="lead-b"]').exists()).toBe(false)
+    await wrapper.find('[data-test="leads-filter-new"]').trigger('click')
+    expect(wrapper.find('[data-test="lead-b"]').exists()).toBe(true)
+  })
+
   it('marks a lead that needs an agent as unassigned', async () => {
     respond({
       counts: { new: 1, waiting: 0, closed: 0 },
@@ -66,6 +82,7 @@ describe('Assistant leads', () => {
     })
     const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
+    await wrapper.find('[data-test="leads-filter-new"]').trigger('click')
     expect(wrapper.find('[data-test="lead-a"]').text()).toContain('Unassigned')
     expect(wrapper.find('[data-test="lead-b"]').text()).not.toContain('Unassigned')
   })
