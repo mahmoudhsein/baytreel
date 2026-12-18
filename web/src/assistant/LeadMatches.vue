@@ -13,7 +13,7 @@ defineEmits<{ retry: [] }>()
 const { t, locale } = useI18n()
 
 /** Only the first few matches are shown; "See more listings" reveals every other match of the requirements. */
-const SHOWN = 2
+const SHOWN = 3
 const expanded = ref(false)
 const shown = computed(() =>
   expanded.value ? props.search.matches : props.search.matches.slice(0, SHOWN),
@@ -158,14 +158,19 @@ function price(m: PropertyMatch): string {
 
 .list {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 10px;
   margin: 0;
-  padding: 0;
+  padding: 0 0 8px;
   list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: inline mandatory;
+  overscroll-behavior-inline: contain;
 }
 
 .match {
+  flex: 0 0 min(240px, 78%);
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
