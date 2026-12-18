@@ -121,6 +121,14 @@ public class Lead : ITenantOwned
     /// <summary>The lead asked to stop: nothing automated is sent to them any more.</summary>
     public bool OptedOut { get; set; }
 
+    /// <summary>
+    /// Staff confirmed that the lead agreed to be messaged on WhatsApp when they sent the first message to a lead who had not
+    /// written to us (the consent Meta asks for): when, and who. Null when never asked.
+    /// </summary>
+    public DateTimeOffset? WhatsAppConsentAt { get; set; }
+
+    public Guid? WhatsAppConsentByUserId { get; set; }
+
     /// <summary>The search that is running should end in an automatic WhatsApp reply (set by an inbound message).</summary>
     public bool AutoReplyPending { get; set; }
 
@@ -187,6 +195,12 @@ public class LeadMessage : ITenantOwned
 
     /// <summary>The lead's voice note, turned into this text (the audio is never kept).</summary>
     public bool Transcribed { get; set; }
+
+    /// <summary>
+    /// Sent as the agency's approved first-contact template, because the lead had not written to us in the last 24 hours:
+    /// <see cref="Text"/> travels inside the template, on one line.
+    /// </summary>
+    public bool IsTemplate { get; set; }
 
     /// <summary>The one message confirming an opt-out: it may be sent although the lead has opted out.</summary>
     public bool ConfirmsOptOut { get; set; }

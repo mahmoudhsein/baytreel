@@ -162,6 +162,14 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("wants_json");
 
+                    b.Property<DateTimeOffset?>("WhatsAppConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("whats_app_consent_at");
+
+                    b.Property<Guid?>("WhatsAppConsentByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("whats_app_consent_by_user_id");
+
                     b.HasKey("Id")
                         .HasName("pk_leads");
 
@@ -246,6 +254,10 @@ namespace BaytReel.Assistant.Data.Migrations
                     b.Property<bool>("ConfirmsOptOut")
                         .HasColumnType("boolean")
                         .HasColumnName("confirms_opt_out");
+
+                    b.Property<bool>("IsTemplate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_template");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")

@@ -8,7 +8,7 @@ Supersedes the website chat widget in architecture §7.5 (on hold). Technical de
 - **Users:** the agency's admin, HR, an office assistant, or call-center staff. **Not agents**, for now.
   Screens and wording speak about "the lead" and "the team", never "your listings" as an agent would.
 - **Nothing is installed on the agency's website.** We have no access to it and we don't need it.
-- **BaytReel never starts a conversation.** It only answers a lead who wrote first. On WhatsApp it sends the matching list on its own; staff take over at the visit. For calls and other chats it only suggests, and a person sends.
+- **BaytReel never starts a conversation on its own.** It answers a lead who wrote first. On WhatsApp it sends the matching list on its own; staff take over at the visit. For calls and other chats it drafts and a person sends. A person may send the first WhatsApp message to a lead who phoned (see "First message to a lead who has not written"); the Assistant then answers once the lead replies.
 - Same look as the rest of the app (Slate & Mint), English and Arabic, right-to-left, phone friendly. Simple screens, few buttons.
 
 ## The idea in one line
@@ -143,3 +143,22 @@ Variables in order: client (name or "Lead N"), property (the matched listing in 
 The WhatsApp connection (phone number ID, business account ID, access token and app secret, stored encrypted, with the callback address, verify token and a checklist) is set up per agency by a platform admin in Admin.
 
 **No reply-language, automatic-list or office-hours setting:** replies are always in the lead's language and the matching list is always sent on its own (these settings and the handoff wording were removed, and one handoff text is always used; their columns stay until a migration drops them).
+
+## First message to a lead who has not written
+
+A lead logged from a call has a phone number but has never written to the agency's WhatsApp, so WhatsApp allows only an approved
+template. On the lead page the existing message box is filled with the search result (the matches, or the "the team will check" words
+when nothing fits). Staff edit it, tick that the customer agreed to be messaged on WhatsApp (recorded once: who and when, audited as
+`assistant.whatsapp_first_message_sent`) and press Send. The worker sends template `lead_first_message` (`Assistant:WhatsApp:FirstMessageTemplate`),
+in `ar` when the text is Arabic and `en` otherwise; the lead becomes a WhatsApp lead, is not handed off, and when they reply the
+normal Assistant flow answers (listing cards, hand-off, STOP/START). Text staff logged as "Customer said" never opens the 24-hour window;
+only a message that really arrived on WhatsApp does. Inside the window the text goes as a normal message and the chat is handed to the team, as before.
+
+What staff can edit: the middle text only (one line, up to 600 characters, line breaks are removed). The greeting with the lead's first name,
+the agency name and the closing lines are fixed in the template.
+
+Template `lead_first_message`, category Marketing, submit in English and Arabic:
+- `en`: `Hello {{1}}, this is {{2}}. {{3}} Reply to this message and our assistant will help you further. Reply STOP to stop messages.`
+- `ar`: `مرحبًا {{1}}، معك {{2}}. {{3}} ردّ على هذه الرسالة وسيساعدك مساعدنا. للتوقف ردّ بكلمة إيقاف.`
+
+Variables: {{1}} the lead's first name (or "there" / "عزيزي العميل"), {{2}} the agency name, {{3}} the editable text.

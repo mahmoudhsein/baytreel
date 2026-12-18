@@ -90,9 +90,11 @@ public sealed record LeadResponse(
     DateTimeOffset? AgentAlertAt = null,
     string? AgentAlertStatus = null,
     string? AgentAlertName = null,
-    string? HandOffReason = null);
+    string? HandOffReason = null,
+    bool WhatsAppConsent = false);
 
-public sealed record SendWhatsAppRequest(string? Text);
+/// <param name="Consent">Staff confirm the lead agreed to be messaged on WhatsApp; needed for the first message to a lead who has not written to us.</param>
+public sealed record SendWhatsAppRequest(string? Text, bool? Consent = null);
 
 /// <param name="Code">The consultant from the agency profile's Agents tab.</param>
 /// <param name="Note">Optional words for the consultant, sent with the lead summary.</param>
@@ -117,6 +119,9 @@ public static class LeadErrorCodes
 
     /// <summary>A lead needs at least a name, a phone number or a first message (a note, when editing).</summary>
     public const string LeadEmpty = "lead_empty";
+
+    /// <summary>The first message on WhatsApp needs WhatsApp connected for the agency.</summary>
+    public const string WhatsAppNotConnected = "whatsapp_not_connected";
 }
 
 /// <summary>
@@ -377,9 +382,9 @@ public static class LeadEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["text"] = [ValidationCodes.TooLong] });
         }
 
-        if (lead.Channel != LeadChannel.Whatsapp || lead.Phone is null)
+        if (lead.Phone is null)
         {
-            return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.NotWhatsApp, "This lead did not write on WhatsApp.");
+            return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.NotWhatsApp, "This lead has no phone number.");
         }
 
         if (lead.OptedOut)
@@ -388,23 +393,52 @@ public static class LeadEndpoints
         }
 
         var now = time.GetUtcNow();
-        var lastFromLead = await assistant.LeadMessages.Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Lead)
-            .OrderByDescending(m => m.CreatedAt).Select(m => (DateTimeOffset?)m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-        if (lastFromLead is not { } last || now - last > SendWhatsAppHandler.Window)
+        var lastFromLead = await SendWhatsAppHandler.LastWrittenAsync(assistant, lead.Id, cancellationToken);
+        var windowOpen = lastFromLead is { } last && now - last <= SendWhatsAppHandler.Window;
+        var added = NewMessage(lead, MessageSide.Team, text, tenant, now);
+        if (windowOpen)
         {
-            return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.WindowClosed, "More than 24 hours have passed since the lead last wrote.");
+            // A normal reply: a person answers, so BaytReel stays silent from here.
+            lead.HandedOff = true;
+            lead.HandOffReason = "staff";
+        }
+        else
+        {
+            // The lead has not written to us in 24 hours (or ever): only the approved template can start the chat, and only
+            // with the lead's agreement. The Assistant then takes over when the lead answers.
+            if (text.Length > SendWhatsAppHandler.TemplateTextMaxLength)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["text"] = [ValidationCodes.TooLong] });
+            }
+
+            if (lead.WhatsAppConsentAt is null && request.Consent != true)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["consent"] = [ValidationCodes.Required] });
+            }
+
+            if (!await assistant.WhatsAppAccounts.AnyAsync(cancellationToken))
+            {
+                return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.WhatsAppNotConnected, "WhatsApp isn't connected for this agency.");
+            }
+
+            added.IsTemplate = true;
+            lead.Channel = LeadChannel.Whatsapp;
+            lead.WhatsAppConsentAt ??= now;
+            lead.WhatsAppConsentByUserId ??= tenant.UserId;
+            if (lead.HandOffReason == "staff")
+            {
+                lead.HandedOff = false;
+                lead.HandOffReason = null;
+            }
         }
 
-        var added = NewMessage(lead, MessageSide.Team, text, tenant, now);
         assistant.LeadMessages.Add(added);
-        lead.HandedOff = true;
-        lead.HandOffReason = "staff";
         lead.OwnerUserId ??= tenant.UserId;
         lead.LastActivityAt = now;
         lead.UpdatedAt = now;
         await using (var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken))
         {
-            audit.Record(core, "assistant.whatsapp_sent", "lead", lead.Id.ToString());
+            audit.Record(core, added.IsTemplate ? "assistant.whatsapp_first_message_sent" : "assistant.whatsapp_sent", "lead", lead.Id.ToString());
             await assistant.SaveChangesAsync(cancellationToken);
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -647,11 +681,11 @@ public static class LeadEndpoints
             messages.Select(m => new LeadMessageResponse(m.Id, m.Side, m.Text, m.CreatedAt, m.Automated, m.SendError, m.Transcribed, m.NewSession)).ToList(),
             new LeadSearch(lead.SearchState, lead.SearchError, wants, matches, new LeadDraft(lead.DraftText, lead.DraftError)),
             lead.CreatedAt, lead.LastActivityAt, lead.HandedOff, lead.OptedOut,
-            lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && messages.LastOrDefault(m => m.Side == MessageSide.Lead) is { } lastFromLead
+            lead.Channel == LeadChannel.Whatsapp && lead.Phone is not null && messages.LastOrDefault(m => m.Side == MessageSide.Lead && m.CreatedByUserId == null) is { } lastFromLead
                 ? lastFromLead.CreatedAt + SendWhatsAppHandler.Window
                 : null,
             await StoppedReasonAsync(lead, messages, assistant, cancellationToken),
-            lead.PreviousLeadId, lead.AgentAlertAt, lead.AgentAlertStatus, lead.AgentAlertName, lead.HandOffReason);
+            lead.PreviousLeadId, lead.AgentAlertAt, lead.AgentAlertStatus, lead.AgentAlertName, lead.HandOffReason, lead.WhatsAppConsentAt is not null);
     }
 
     /// <summary>

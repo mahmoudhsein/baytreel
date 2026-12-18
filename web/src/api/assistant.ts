@@ -103,6 +103,8 @@ export interface Lead {
   handOffReason?: string | null
   /** When WhatsApp stops allowing a free-form reply (24 hours after the lead last wrote); null when not a WhatsApp lead. */
   windowClosesAt?: string | null
+  /** Staff confirmed the customer agreed to WhatsApp messages (asked once, with the first message). */
+  whatsAppConsent?: boolean
 }
 
 export const getLeads = () => getJson<LeadsOverview>('/api/assistant/leads')
@@ -153,8 +155,8 @@ export const searchLead = (id: string) => postJson<Lead>(`/api/assistant/leads/$
 /** Records that staff copied the drafted reply to send it. */
 
 /** Staff answer a WhatsApp lead; the worker sends it and BaytReel stays silent on this chat from then on. */
-export const sendWhatsApp = (id: string, text: string) =>
-  postJson<Lead>(`/api/assistant/leads/${id}/send`, { text })
+export const sendWhatsApp = (id: string, text: string, consent?: boolean) =>
+  postJson<Lead>(`/api/assistant/leads/${id}/send`, consent ? { text, consent } : { text })
 
 export interface AreaRule {
   area: string
