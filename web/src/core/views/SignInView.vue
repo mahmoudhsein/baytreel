@@ -122,7 +122,6 @@ async function submitSignUp() {
           <li><AppIcon name="chat" /><span><b>Assistant</b> · {{ t('signIn.panelAssistant') }}</span></li>
         </ul>
       </div>
-      <p class="panel-note">{{ t('signIn.panelNote') }}</p>
     </aside>
 
     <section class="box">
@@ -442,11 +441,5 @@ async function submitSignUp() {
   align-items: center;
   gap: 14px;
   font-size: 16px;
-}
-
-.panel-note {
-  margin: 0;
-  color: var(--on-brand-soft);
-  font-size: 14px;
 }
 </style>
