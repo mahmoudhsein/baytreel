@@ -21,7 +21,6 @@
     },
     "listingsDetail": "Active on the agency's sources",
     "noAgency": "Your agency isn't set up on BaytReel yet. We'll let you know on WhatsApp when it is.",
-    "adminHint": "Agencies, listing sources, jobs and AI usage",
     "actions": {
       "addLead": "Add lead",
       "review": "Review findings",

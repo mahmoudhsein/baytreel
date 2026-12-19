@@ -113,20 +113,30 @@ async function submitSignUp() {
 <template>
   <div class="auth">
     <aside class="panel">
-      <p class="panel-brand"><span class="panel-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
+      <p class="panel-brand">
+        <span class="panel-mark" aria-hidden="true">B</span>{{ t('app.name') }}
+      </p>
       <div class="panel-body">
         <h2>{{ t('signIn.panelTitle') }}</h2>
         <ul>
-          <li><AppIcon name="check" /><span><b>Fix</b> · {{ t('signIn.panelFix') }}</span></li>
-          <li><AppIcon name="sparkle" /><span><b>Studio</b> · {{ t('signIn.panelStudio') }}</span></li>
-          <li><AppIcon name="chat" /><span><b>Assistant</b> · {{ t('signIn.panelAssistant') }}</span></li>
+          <li>
+            <AppIcon name="check" /><span><b>Fix</b> · {{ t('signIn.panelFix') }}</span>
+          </li>
+          <li>
+            <AppIcon name="sparkle" /><span><b>Studio</b> · {{ t('signIn.panelStudio') }}</span>
+          </li>
+          <li>
+            <AppIcon name="chat" /><span><b>Assistant</b> · {{ t('signIn.panelAssistant') }}</span>
+          </li>
         </ul>
       </div>
       <p class="panel-note">{{ t('signIn.panelNote') }}</p>
     </aside>
 
     <section class="box">
-      <p class="brand brand-small"><span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
+      <p class="brand brand-small">
+        <span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}
+      </p>
 
       <div class="tabs tabs-segmented" role="tablist">
         <button

@@ -226,12 +226,22 @@ const router = createRouter({
         section: 'settings',
       },
     },
-    {
-      path: '/admin',
-      name: 'admin',
+    // The old single admin page now opens its first section.
+    { path: '/admin', name: 'admin', redirect: { name: 'admin-agencies' } },
+    ...(
+      [
+        ['agencies', 'admin-agencies', 'agencies'],
+        ['sources', 'admin-sources', 'sources'],
+        ['jobs', 'admin-jobs', 'jobs'],
+        ['ai-usage', 'admin-ai-usage', 'aiUsage'],
+      ] as const
+    ).map(([path, name, section]) => ({
+      path: `/admin/${path}`,
+      name,
       component: () => import('@/core/views/AdminView.vue'),
-      meta: { requiresAdmin: true, titleKey: 'nav.admin' },
-    },
+      props: { section },
+      meta: { requiresAdmin: true, titleKey: `admin.tabs.${section}` },
+    })),
     {
       path: '/:path(.*)*',
       name: 'not-found',

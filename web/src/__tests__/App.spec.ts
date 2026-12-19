@@ -42,7 +42,30 @@ async function mountApp(me: Me | null, path = '/') {
         component: page,
         meta: { section: 'settings' },
       },
-      { path: '/admin', name: 'admin', component: page, meta: { titleKey: 'nav.admin' } },
+      {
+        path: '/admin/agencies',
+        name: 'admin-agencies',
+        component: page,
+        meta: { titleKey: 'admin.tabs.agencies' },
+      },
+      {
+        path: '/admin/sources',
+        name: 'admin-sources',
+        component: page,
+        meta: { titleKey: 'admin.tabs.sources' },
+      },
+      {
+        path: '/admin/jobs',
+        name: 'admin-jobs',
+        component: page,
+        meta: { titleKey: 'admin.tabs.jobs' },
+      },
+      {
+        path: '/admin/ai-usage',
+        name: 'admin-ai-usage',
+        component: page,
+        meta: { titleKey: 'admin.tabs.aiUsage' },
+      },
     ],
   })
   const auth = useAuthStore()
@@ -82,7 +105,7 @@ describe('App shell', () => {
 
     expect(wrapper.find('[data-test=page-title]').text()).toBe('Today')
     expect(wrapper.find('[data-test=agency]').text()).toContain('Demo Realty')
-    expect(wrapper.find('[data-test=admin-link]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=nav-admin-agencies]').exists()).toBe(false)
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'Listings', 'More'])
   })
 
@@ -159,15 +182,26 @@ describe('App shell', () => {
     i18n.global.locale.value = 'en'
   })
 
-  it('adds Admin for BaytReel staff', async () => {
-    const wrapper = await mountApp({ ...agent, isPlatformAdmin: true, agencies: [] }, '/admin')
+  it('adds one side-menu item per admin section for BaytReel staff', async () => {
+    const wrapper = await mountApp(
+      { ...agent, isPlatformAdmin: true, agencies: [] },
+      '/admin/sources',
+    )
 
-    expect(wrapper.find('[data-test=admin-link]').classes()).toContain('on')
+    expect(wrapper.find('[data-test=nav-admin-sources]').classes()).toContain('on')
+    expect(wrapper.find('[data-test=nav-admin-agencies]').classes()).not.toContain('on')
+    expect(wrapper.find('[data-test=page-title]').text()).toBe('Sources')
+    expect(
+      wrapper
+        .find('.staff')
+        .findAll('a')
+        .map((a) => a.text()),
+    ).toEqual(['Agencies', 'Sources', 'Jobs', 'Usage'])
     expect(wrapper.find('[data-test=nav-settings-profile]').exists()).toBe(false)
-    expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'Admin', 'More'])
+    expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'More'])
   })
 
-  it('leaves an agency page for Admin when staff end their last support view', async () => {
+  it('leaves an agency page for the first admin section when staff end their last support view', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 }))),
@@ -193,7 +227,7 @@ describe('App shell', () => {
     await wrapper.find('[data-test=end-support-view-a9]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('[data-test=page-title]').text()).toBe('Admin')
+    expect(wrapper.find('[data-test=page-title]').text()).toBe('Agencies')
     expect(wrapper.find('[data-test=agency]').exists()).toBe(false)
   })
 

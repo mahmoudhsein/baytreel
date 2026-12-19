@@ -103,7 +103,12 @@ describe('AgencyProfileView', () => {
 
   it('lists the agents with their phone in the Agents tab', async () => {
     signIn(me('staff'))
-    fetchMock.mockResolvedValueOnce(json(200, { ...profile, agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222', optedOut: true }] }))
+    fetchMock.mockResolvedValueOnce(
+      json(200, {
+        ...profile,
+        agents: [{ code: 'AB', name: 'Ali', phone: '+9613111222', optedOut: true }],
+      }),
+    )
     const wrapper = await mountView()
 
     await wrapper.find('[data-test=tab-recipients]').trigger('click')
@@ -129,15 +134,21 @@ describe('AgencyProfileView', () => {
     signIn(me('staff'))
     fetchMock.mockResolvedValueOnce(json(200, profile))
     const wrapper = await mountView()
-    expect((wrapper.find('[data-test=whatsapp-code]').element as HTMLSelectElement).value).toBe('+961')
-    expect((wrapper.find('[data-test=whatsapp]').element as HTMLInputElement).value).toBe('70000000')
+    expect((wrapper.find('[data-test=whatsapp-code]').element as HTMLSelectElement).value).toBe(
+      '+961',
+    )
+    expect((wrapper.find('[data-test=whatsapp]').element as HTMLInputElement).value).toBe(
+      '70000000',
+    )
 
     await wrapper.find('[data-test=whatsapp-code]').setValue('+971')
     await wrapper.find('[data-test=whatsapp]').setValue('050 123 4567')
     fetchMock.mockResolvedValueOnce(json(200, { ...profile, whatsAppNumber: '+971501234567' }))
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).whatsAppNumber).toBe('+97150 123 4567')
+    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).whatsAppNumber).toBe(
+      '+97150 123 4567',
+    )
   })
 
   it('confirms a save with a snackbar that goes after a few seconds, on any tab', async () => {

@@ -310,7 +310,8 @@ describe('AdminView', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  const mountView = () => mount(AdminView, { global: { plugins: [i18n] } })
+  const mountView = (section: 'agencies' | 'sources' | 'jobs' | 'aiUsage' = 'agencies') =>
+    mount(AdminView, { props: { section }, global: { plugins: [i18n] } })
 
   it('lists agencies with their listings and findings, and turns a product on', async () => {
     const wrapper = mountView()
@@ -327,8 +328,7 @@ describe('AdminView', () => {
   })
 
   it('shows source health and the API error when a sync is already queued', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     const text = wrapper.find('[data-test=sources]').text()
@@ -342,8 +342,7 @@ describe('AdminView', () => {
   })
 
   it('edits a source: its name and how many listings a test sync reads', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=edit-s1]').trigger('click')
@@ -359,8 +358,7 @@ describe('AdminView', () => {
   })
 
   it('deletes a source only after confirming', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=delete-s1]').trigger('click')
@@ -392,8 +390,7 @@ describe('AdminView', () => {
   })
 
   it('uploads the file of a file source from Edit, and syncs it only on Sync now; Sync now becomes Stop', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
     expect(wrapper.find('[data-test=file-s2]').text()).toBe('No file uploaded yet')
     expect(wrapper.find('[data-test=sync-s2]').attributes('disabled')).toBeDefined()
@@ -437,8 +434,7 @@ describe('AdminView', () => {
   })
 
   it('adds a file source with its file in one step', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=open-create-source]').trigger('click')
@@ -467,8 +463,7 @@ describe('AdminView', () => {
   })
 
   it('refuses a file over the size limit before uploading', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=edit-s2]').trigger('click')
@@ -485,8 +480,7 @@ describe('AdminView', () => {
   })
 
   it('adds a website by its address only, and it can sync straight away', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     expect(wrapper.find('[data-test=create-source]').exists()).toBe(false)
@@ -510,8 +504,7 @@ describe('AdminView', () => {
   })
 
   it('offers an API first: its address and key, nothing else', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
     await wrapper.find('[data-test=open-create-source]').trigger('click')
 
@@ -697,8 +690,7 @@ describe('AdminView', () => {
   })
 
   it('retries a dead job', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-jobs]').trigger('click')
+    const wrapper = mountView('jobs')
     await flushPromises()
     expect(wrapper.find('[data-test=jobs]').text()).toContain('core.sync_source')
 

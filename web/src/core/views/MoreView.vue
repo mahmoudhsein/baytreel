@@ -7,11 +7,20 @@ import ChangePasswordCard from '@/core/components/ChangePasswordCard.vue'
 import { useAuthStore } from '@/core/stores/auth'
 import { useAgencyStore } from '@/core/stores/agency'
 import { signOutSession } from '@/api/auth'
+import type { IconName } from '@/core/components/AppIcon.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const agencyStore = useAgencyStore()
 const router = useRouter()
+
+/** Admin sections BaytReel staff reach from here on a phone. */
+const adminItems: { name: string; icon: IconName; labelKey: string }[] = [
+  { name: 'admin-agencies', icon: 'users', labelKey: 'admin.tabs.agencies' },
+  { name: 'admin-sources', icon: 'link', labelKey: 'admin.tabs.sources' },
+  { name: 'admin-jobs', icon: 'refresh', labelKey: 'admin.tabs.jobs' },
+  { name: 'admin-ai-usage', icon: 'chart', labelKey: 'admin.tabs.aiUsage' },
+]
 
 async function signOut() {
   await signOutSession().catch(() => {})
@@ -47,9 +56,17 @@ async function signOut() {
       >
         <AppIcon name="gear" /><span class="spacer">{{ t('nav.profile') }}</span>
       </RouterLink>
-      <RouterLink v-if="auth.isPlatformAdmin" :to="{ name: 'admin' }" class="item">
-        <AppIcon name="shield" /><span class="spacer">{{ t('nav.admin') }}</span>
-      </RouterLink>
+      <template v-if="auth.isPlatformAdmin">
+        <RouterLink
+          v-for="item in adminItems"
+          :key="item.name"
+          :to="{ name: item.name }"
+          class="item"
+          :data-test="`more-${item.name}`"
+        >
+          <AppIcon :name="item.icon" /><span class="spacer">{{ t(item.labelKey) }}</span>
+        </RouterLink>
+      </template>
       <div class="item">
         <AppIcon name="globe" /><span class="spacer">{{ t('language.label') }}</span>
         <LanguageSwitch />
