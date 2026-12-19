@@ -71,9 +71,10 @@ describe('Today', () => {
     await flushPromises()
 
     expect(wrapper.find('.greeting').text()).toMatch(/Good (morning|afternoon|evening), Rana$/)
-    expect(wrapper.find('[data-test=task-review]').text()).toContain('17 findings to review')
-    expect(wrapper.find('[data-test=task-review]').text()).toContain('On 9 listings')
-    expect(wrapper.find('[data-test=task-export]').text()).toContain('3 approved fixes to export')
+    expect(wrapper.find('[data-test=waiting]').exists()).toBe(false)
+    const fix = wrapper.find('[data-test=fix-card]')
+    expect(fix.text()).toContain('17')
+    expect(fix.attributes('href')).toBe('/fix/review')
     expect(wrapper.find('[data-test=listings-card]').text()).toContain('24')
     // The agency is in the side menu already; it isn't repeated here.
     expect(wrapper.find('[data-test=agencies]').exists()).toBe(false)
