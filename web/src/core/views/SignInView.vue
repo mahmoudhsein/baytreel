@@ -384,8 +384,8 @@ async function submitSignUp() {
     justify-content: space-between;
     gap: 32px;
     padding: 56px;
-    background: var(--sea-strong);
-    color: var(--on-sea);
+    background: var(--brand-green);
+    color: var(--on-brand);
   }
 
   .brand-small {
@@ -441,7 +441,7 @@ async function submitSignUp() {
 
 .panel-note {
   margin: 0;
-  color: rgb(255 255 255 / 0.8);
+  color: var(--on-brand-soft);
   font-size: 14px;
 }
 </style>
