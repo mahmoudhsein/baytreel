@@ -310,12 +310,14 @@ textarea.input.code {
 }
 
 .btn:focus-visible {
-  outline: 2px solid var(--sea);
-  outline-offset: 2px;
+  outline: 3px solid color-mix(in srgb, var(--sea) 40%, transparent);
+  outline-offset: 1px;
+  border-color: var(--sea);
 }
 
 .btn:hover:not(:disabled) {
-  border-color: var(--soft);
+  border-color: color-mix(in srgb, var(--sea) 35%, var(--line));
+  background: color-mix(in srgb, var(--sea) 6%, var(--card));
 }
 
 .btn-primary {
