@@ -458,7 +458,7 @@
     "detailTitle": "Listing",
     "searchLabel": "Search by REF, area or title",
     "searchPlaceholder": "Search by REF, area or title",
-    "search": "Search",
+    "clearSearch": "Clear search",
     "filters": "Filters",
     "filter": {
       "all": "All",

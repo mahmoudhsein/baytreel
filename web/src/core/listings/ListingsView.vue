@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listListings, type ListingPage, type ListingQuery } from '@/api/listings'
@@ -93,10 +94,27 @@ watch(refQuery, (value) => {
   if (value !== search.value.trim()) search.value = value
 })
 
-/** Emptying the box (its × or deleting the text) shows every listing again, no Search press needed. */
-function onSearchInput() {
-  if (search.value.trim() === '' && refQuery.value) go({ ref: '', page: 1 })
+/** Typing searches by itself after a short pause; Enter and the clear button search at once. */
+const SEARCH_DELAY_MS = 250
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+
+function runSearch() {
+  clearTimeout(searchTimer)
+  const value = search.value.trim()
+  if (value !== refQuery.value) go({ ref: value, page: 1 })
 }
+
+function onSearchInput() {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(runSearch, SEARCH_DELAY_MS)
+}
+
+function clearSearch() {
+  search.value = ''
+  runSearch()
+}
+
+onBeforeUnmount(() => clearTimeout(searchTimer))
 
 const range = computed(() => {
   const r = result.value
@@ -115,21 +133,32 @@ const hasNext = computed(
 
 <template>
   <section class="stack">
-    <form class="row" role="search" @submit.prevent="go({ ref: search.trim(), page: 1 })">
+    <form class="search-box" role="search" @submit.prevent="runSearch">
       <label for="listing-search" class="visually-hidden">{{ t('listings.searchLabel') }}</label>
+      <AppIcon class="search-icon" name="search" flip aria-hidden="true" />
       <input
         id="listing-search"
         v-model="search"
         class="input"
-        type="search"
+        type="text"
+        inputmode="search"
+        enterkeyhint="search"
         dir="auto"
         autocomplete="off"
         :placeholder="t('listings.searchPlaceholder')"
-        :aria-label="t('listings.search')"
         data-test="search"
         @input="onSearchInput"
       />
-      <button class="btn" type="submit">{{ t('listings.search') }}</button>
+      <button
+        v-if="search"
+        class="icon-btn search-clear"
+        type="button"
+        :aria-label="t('listings.clearSearch')"
+        data-test="search-clear"
+        @click="clearSearch"
+      >
+        <AppIcon name="close" small />
+      </button>
     </form>
 
     <div class="row wrap upkeep">
@@ -196,6 +225,32 @@ const hasNext = computed(
 </template>
 
 <style scoped>
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-box .input {
+  padding-inline: 40px;
+}
+
+.search-icon {
+  position: absolute;
+  inset-inline-start: 12px;
+  color: var(--muted, currentColor);
+  pointer-events: none;
+}
+
+.search-clear {
+  position: absolute;
+  inset-inline-end: 4px;
+  inline-size: 32px;
+  block-size: 32px;
+  border: 0;
+  background: transparent;
+}
+
 .upkeep {
   gap: 8px 14px;
   align-items: center;
