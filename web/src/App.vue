@@ -311,7 +311,12 @@ function isActive(name: string) {
         </nav>
       </template>
       <div class="me">
-        <div class="row">
+        <RouterLink
+          :to="{ name: 'more' }"
+          class="row me-text"
+          :title="t('account.title')"
+          data-test="account-link"
+        >
           <span
             class="avatar"
             aria-hidden="true"
@@ -319,16 +324,9 @@ function isActive(name: string) {
             ><template v-if="initials">{{ initials }}</template
             ><AppIcon v-else name="user" small
           /></span>
-          <RouterLink
-            :to="{ name: 'more' }"
-            class="me-text"
-            :title="t('account.title')"
-            data-test="account-link"
-          >
-            <span v-if="auth.me?.name" class="me-name label">{{ auth.me.name }}</span>
-            <AppIcon name="sliders" small class="me-settings" />
-          </RouterLink>
-        </div>
+          <span class="me-name label">{{ auth.me?.name || auth.me?.email }}</span>
+          <AppIcon name="sliders" small class="me-settings" />
+        </RouterLink>
       </div>
     </aside>
 
