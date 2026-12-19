@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -383,15 +382,9 @@ async function submit() {
             :aria-invalid="!!formErrors.testLimit"
             data-test="source-limit"
           />
-          <InfoTip :text="t('admin.sources.testLimitHint')" />
           <p v-if="formErrors.testLimit" class="error-text">{{ t(formErrors.testLimit) }}</p>
         </div>
       </div>
-      <InfoTip :text="form.kind === 'file'
-            ? t('admin.sources.fileHint')
-            : form.kind === 'api'
-              ? t('admin.sources.apiHint')
-              : t('admin.sources.websiteHint')" />
       <div class="row">
         <button class="btn btn-primary" type="submit" :disabled="saving || uploadingId !== null">
           {{
@@ -594,7 +587,6 @@ async function submit() {
             :aria-invalid="!!editErrors.testLimit"
             data-test="edit-source-limit"
           />
-          <InfoTip :text="t('admin.sources.testLimitHint')" />
           <p v-if="editErrors.testLimit" class="error-text">{{ t(editErrors.testLimit) }}</p>
         </div>
         <div v-if="editing.source.kind === 'file'" class="field">
@@ -607,7 +599,6 @@ async function submit() {
             data-test="edit-source-file"
             @change="editForm.file = pickedFile($event)"
           />
-          <InfoTip :text="t('admin.sources.replaceFileHint')" />
         </div>
       </div>
       <div class="row">

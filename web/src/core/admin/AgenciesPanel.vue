@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -245,7 +244,6 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
             dir="ltr"
             :aria-invalid="!!formErrors.slug"
           />
-          <InfoTip :text="t('admin.agencies.slugHint')" />
           <p v-if="formErrors.slug" class="error-text">{{ t(formErrors.slug) }}</p>
         </div>
         <div class="field">
@@ -261,7 +259,6 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
             :aria-invalid="!!formErrors.maxUsers"
             data-test="agency-max-users"
           />
-          <InfoTip :text="t('admin.users.limitHint')" />
           <p v-if="formErrors.maxUsers" class="error-text">{{ t(formErrors.maxUsers) }}</p>
         </div>
       </div>
@@ -434,7 +431,6 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
           maxlength="500"
           :aria-invalid="!!supportError"
         ></textarea>
-        <InfoTip :text="t('admin.impersonation.reasonHint')" />
         <p v-if="supportError" class="error-text" role="alert">{{ t(supportError) }}</p>
       </div>
       <p class="muted small">{{ t('admin.impersonation.terms') }}</p>
