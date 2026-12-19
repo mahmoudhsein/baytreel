@@ -1466,5 +1466,26 @@
         }
       }
     }
+  },
+  "topbar": {
+    "search": {
+      "placeholder": "Search listings, REF#, leads...",
+      "label": "Search",
+      "none": "No results",
+      "listing": "Listing",
+      "lead": "Lead"
+    },
+    "bell": {
+      "label": "Notifications",
+      "labelCount": "Notifications, {n} new | Notifications, {n} new | Notifications, {n} new",
+      "none": "Nothing new right now.",
+      "leads": "{n} new WhatsApp leads | {n} new WhatsApp lead | {n} new WhatsApp leads",
+      "findings": "{n} findings to review | {n} finding to review | {n} findings to review"
+    },
+    "new": {
+      "title": "New",
+      "lead": "Add lead",
+      "post": "Create post"
+    }
   }
 }

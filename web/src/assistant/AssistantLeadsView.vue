@@ -143,7 +143,6 @@ onMounted(async () => {
     <template v-else-if="overview">
       <div class="list-pane card">
         <div class="list-head">
-          <h2>{{ t('assistant.leads.title') }}</h2>
           <button
             type="button"
             class="btn btn-primary"
