@@ -384,13 +384,19 @@ function isActive(name: string) {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
-  backdrop-filter: blur(6px);
+  background: var(--brand-green);
+  color: var(--on-brand);
+}
+
+.top :deep(.brand-mark) {
+  background: var(--on-brand);
+  color: var(--brand-green);
 }
 
 .top h1 {
   flex: 1;
   overflow: hidden;
+  color: inherit;
   font-size: 18px;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -416,8 +422,7 @@ function isActive(name: string) {
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
   padding: 6px 4px calc(10px + env(safe-area-inset-bottom, 0px));
-  border-block-start: 1px solid var(--line);
-  background: var(--card);
+  background: var(--brand-green);
   border-start-start-radius: 22px;
   border-start-end-radius: 22px;
 }
@@ -428,14 +433,19 @@ function isActive(name: string) {
   align-items: center;
   gap: 2px;
   padding: 4px 0;
-  color: var(--soft);
+  color: var(--on-brand-soft);
   font-size: 12px;
   text-decoration: none;
 }
 
 .tabbar a.on {
-  color: var(--sea);
-  font-weight: 600;
+  color: var(--on-brand);
+  font-weight: 700;
+}
+
+.tabbar a:focus-visible {
+  outline: 2px solid var(--on-brand);
+  outline-offset: 1px;
 }
 
 .side-top {
@@ -507,8 +517,8 @@ function isActive(name: string) {
   margin-inline-start: auto;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--navy-hover);
-  color: #fff;
+  background: var(--brand-active);
+  color: var(--on-brand);
   font-size: 12px;
   font-weight: 700;
 }
@@ -519,8 +529,8 @@ function isActive(name: string) {
 
 .nav a:hover,
 .group-head:hover {
-  background: var(--navy-hover);
-  color: #fff;
+  background: var(--brand-hover);
+  color: var(--on-brand);
 }
 
 .group-head {
@@ -540,8 +550,8 @@ function isActive(name: string) {
 }
 
 .group-head.on {
-  background: var(--navy-hover);
-  color: #fff;
+  background: var(--brand-active);
+  color: var(--on-brand);
   font-weight: 600;
 }
 
@@ -574,24 +584,24 @@ function isActive(name: string) {
 }
 
 .nav a.on {
-  background: var(--sea-strong);
-  color: var(--on-sea);
+  background: var(--brand-active);
+  color: var(--on-brand);
   font-weight: 600;
 }
 
 .nav a.on .count {
-  background: #ffffff33;
+  background: var(--brand-green-deep);
 }
 
 .nav a:focus-visible,
 .group-head:focus-visible {
-  outline: 2px solid #4fd1a8;
+  outline: 2px solid var(--on-brand);
   outline-offset: 1px;
 }
 
 .nav-heading {
   margin: 12px 10px 0;
-  color: #7f93ad;
+  color: var(--on-brand-soft);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -613,8 +623,8 @@ function isActive(name: string) {
   inline-size: 32px;
   block-size: 32px;
   border-radius: 50%;
-  background: var(--navy-hover);
-  color: #fff;
+  background: var(--brand-active);
+  color: var(--on-brand);
   font-size: 13px;
   font-weight: 600;
 }
@@ -668,25 +678,25 @@ function isActive(name: string) {
        opening or closing a group never changes the menu's inner width. */
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-color: var(--navy-hover) transparent;
+    scrollbar-color: var(--brand-active) transparent;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     padding: 22px 14px;
     border-start-end-radius: 26px;
     border-end-end-radius: 26px;
-    background: var(--navy);
-    color: var(--navy-soft);
-    /* The menu is dark in both themes: the shared tokens are re-pointed for what sits inside it. */
-    --ink: #e6edf6;
-    --soft: var(--navy-soft);
-    --line: #243652;
-    --card: var(--navy-hover);
-    --bg: var(--navy-hover);
-    --sea: #4fd1a8;
+    background: var(--brand-green);
+    color: var(--on-brand-soft);
+    /* The menu is green in both themes: the shared tokens are re-pointed for what sits inside it. */
+    --ink: var(--on-brand);
+    --soft: var(--on-brand-soft);
+    --line: var(--brand-line);
+    --card: var(--brand-green-deep);
+    --bg: var(--brand-green-deep);
+    --sea: var(--on-brand);
   }
 
   .side :deep(.brand) {
-    color: #fff;
+    color: var(--on-brand);
   }
 
   .side :deep(.brand-mark) {
@@ -698,8 +708,12 @@ function isActive(name: string) {
     display: none;
   }
 
+  /* Beside the sidebar the page header stays light; the green is only the phone top bar. */
   .top {
     padding: 12px 24px;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(6px);
+    color: var(--ink);
   }
 
   .top h1 {

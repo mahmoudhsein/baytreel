@@ -1,5 +1,5 @@
 /*
- * BaytReel design system, direction C "Slate & Mint" (Dec 2026): cool slate ground, dark navy side
+ * BaytReel design system, direction C "Slate & Mint" (Dec 2026): cool slate ground, dark green side
  * menu, one mint accent for main actions, coral for problems, amber for "likely"; Plus Jakarta Sans
  * for Latin and Cairo for Arabic. Logical CSS only, so
  * the Arabic layout is the English one mirrored. Phone first (390px); 820px+ adds the sidebar.
@@ -27,9 +27,14 @@
   --on-ok: #ffffff;
   --slate: #4b5b70;
   --slate-tint: #e8edf3;
-  --navy: #0f1b2d;
-  --navy-hover: #1a2a42;
-  --navy-soft: #9fb0c6;
+  /* The brand green: the sign-in panel, the side menu, the phone top bar and the tab bar. Defined once. */
+  --brand-green: #0a7d62;
+  --brand-green-deep: #086a53;
+  --on-brand: #ffffff;
+  --on-brand-soft: rgb(255 255 255 / 0.82);
+  --brand-hover: rgb(255 255 255 / 0.14);
+  --brand-active: rgb(255 255 255 / 0.24);
+  --brand-line: rgb(255 255 255 / 0.22);
 
   --font:
     'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Cairo Variable', 'Cairo', system-ui,
