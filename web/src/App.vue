@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
+import TopBarTools from '@/core/components/TopBarTools.vue'
 import AgencyContext from '@/core/components/AgencyContext.vue'
 import { resolveNavigation } from '@/router/guard'
 import { useAuthStore } from '@/core/stores/auth'
@@ -356,6 +357,7 @@ function isActive(name: string) {
           <span class="brand-mark" aria-hidden="true">B</span>
         </RouterLink>
         <h1 data-test="page-title">{{ title }}</h1>
+        <TopBarTools v-if="agency" />
       </header>
       <main class="content">
         <p v-if="auth.meUnavailable" class="banner banner-bad" role="alert">
