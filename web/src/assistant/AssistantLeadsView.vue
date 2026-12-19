@@ -125,6 +125,8 @@ async function save() {
 }
 
 onMounted(async () => {
+  // The Today page's Add lead button arrives with ?add=1.
+  if (route.query.add) adding.value = true
   try {
     overview.value = await getLeads()
   } catch (e) {

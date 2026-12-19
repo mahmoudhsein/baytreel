@@ -78,4 +78,63 @@ describe('Today', () => {
     // The agency is in the side menu already; it isn't repeated here.
     expect(wrapper.find('[data-test=agencies]').exists()).toBe(false)
   })
+
+  it('shows leads needing attention, quick actions and recent activity', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input) => {
+        const url = String(input)
+        if (url.startsWith('/api/listings'))
+          return json({ items: [], total: 4, page: 1, pageSize: 25 })
+        if (url === '/api/findings/summary') return json({ listings: 0, counts: [] })
+        if (url === '/api/assistant/leads')
+          return json({
+            counts: { new: 1, waiting: 0, closed: 0 },
+            items: [
+              {
+                id: 'l1',
+                number: 7,
+                name: 'Nadine',
+                channel: 'whatsapp',
+                status: 'new',
+                lastMessage: 'Is it still available?',
+                lastActivityAt: '2026-12-19T10:00:00Z',
+              },
+            ],
+          })
+        return json({})
+      }),
+    )
+    const auth = useAuthStore()
+    auth.signIn({
+      accessToken: 't',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      me: {
+        id: 'u1',
+        email: 'person@agency.com',
+        name: 'Rana Khoury',
+        language: 'en',
+        isPlatformAdmin: false,
+        agencies: [{ id: 'a1', name: 'Demo Realty', slug: 'demo', role: 'staff' }],
+      },
+    })
+    vi.spyOn(useAgencyStore(), 'has').mockImplementation((p) => p === 'assistant')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: page },
+        { path: '/listings', name: 'listings', component: page },
+        { path: '/assistant', name: 'assistant-leads', component: page },
+        { path: '/assistant/leads/:id', name: 'assistant-lead', component: page },
+      ],
+    })
+    const wrapper = mount(HomeView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=lead-l1]').text()).toContain('Nadine')
+    expect(wrapper.find('[data-test=action-add-lead]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=action-post]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=assistant-card]').text()).toContain('1')
+    expect(wrapper.find('[data-test=activity]').text()).toContain('Lead: Nadine')
+  })
 })

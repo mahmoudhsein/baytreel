@@ -29,7 +29,30 @@
     },
     "listingsDetail": "Active on the agency's sources",
     "noAgency": "Your agency isn't set up on BaytReel yet. We'll let you know on WhatsApp when it is.",
-    "adminHint": "Agencies, listing sources, jobs and AI usage"
+    "adminHint": "Agencies, listing sources, jobs and AI usage",
+    "actions": {
+      "addLead": "Add lead",
+      "review": "Review findings",
+      "post": "Create post"
+    },
+    "mini": {
+      "findings": "to review",
+      "drafts": "to review",
+      "leads": "new"
+    },
+    "leads": {
+      "title": "Leads needing attention",
+      "none": "No leads need you right now.",
+      "all": "See all {n}"
+    },
+    "activity": {
+      "title": "Recent activity",
+      "lead": "Lead: {name}",
+      "unnamed": "Lead #{n}",
+      "draft": "Draft: {title}",
+      "post": "Post: {title}",
+      "export": "Export ready, {n} fixes"
+    }
   },
   "products": {
     "fix": "BaytReel Fix",
