@@ -40,6 +40,7 @@ const paths = {
   mail: 'M3 6h18v12H3zM3 7l9 7 9-7',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   chevron: 'M6 9l6 6 6-6',
+  chat: 'M4 5h16v11H9l-5 4z',
   sparkle:
     'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
   instagram:
