@@ -99,7 +99,11 @@ const exportsNav: NavItem = {
 const draftsNav: NavItem = { name: 'studio-drafts', icon: 'mail', labelKey: 'nav.drafts' }
 const socialNav: NavItem = { name: 'studio-social', icon: 'image', labelKey: 'nav.social' }
 const leadsNav: NavItem = { name: 'assistant-leads', icon: 'user', labelKey: 'nav.leads' }
-const assistantSettingsNav: NavItem = { name: 'assistant-settings', icon: 'gear', labelKey: 'nav.assistantSettings' }
+const assistantSettingsNav: NavItem = {
+  name: 'assistant-settings',
+  icon: 'gear',
+  labelKey: 'nav.assistantSettings',
+}
 /** The agency's own pages, in menu order. */
 const agencyPages = computed<NavItem[]>(() =>
   auth.currentAgency
@@ -162,18 +166,27 @@ const sideLooseNav = computed<NavItem[]>(() =>
 )
 const openGroups = ref<Record<string, boolean>>({})
 const groupChildActive = (group: NavGroup) => group.items.some((i) => isActive(i.name))
+// Only one group is open at a time: opening one closes the others.
+function openOnly(id: string | null) {
+  for (const g of navGroups.value) openGroups.value[g.id] = g.id === id
+}
+function toggleGroup(id: string) {
+  openOnly(openGroups.value[id] ? null : id)
+}
 // A group opens by itself when the page shown is one of its children; the person can still close it.
 watch(
   navGroups,
   (groups) => {
-    for (const g of groups) if (groupChildActive(g)) openGroups.value[g.id] = true
+    const active = groups.find(groupChildActive)
+    if (active) openOnly(active.id)
   },
   { immediate: true },
 )
 watch(
   () => route.name,
   () => {
-    for (const g of navGroups.value) if (groupChildActive(g)) openGroups.value[g.id] = true
+    const active = navGroups.value.find(groupChildActive)
+    if (active) openOnly(active.id)
   },
 )
 
@@ -206,7 +219,6 @@ function isActive(name: string) {
   const section = route.meta.section
   return section === name || (name === 'more' && section === 'settings')
 }
-
 </script>
 
 <template>
@@ -230,63 +242,10 @@ function isActive(name: string) {
           <AppIcon name="sidebar" small />
         </button>
       </div>
-      <nav class="nav" :aria-label="t('nav.main')">
-        <RouterLink
-          v-for="item in [homeNav]"
-          :key="item.name"
-          :to="{ name: item.name }"
-          :class="{ on: isActive(item.name) }"
-          :title="collapsed ? t(item.labelKey) : undefined"
-          :data-test="`nav-${item.name}`"
-        >
-          <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
-        </RouterLink>
-      </nav>
-      <!-- The agency's pages live inside its box, so it's clear whose pages they are. -->
-      <AgencyContext :compact="collapsed">
-        <nav class="nav" :aria-label="t('nav.agency')">
-          <div
-            v-for="group in navGroups"
-            :key="group.id"
-            class="group"
-            :data-test="`nav-group-${group.id}`"
-          >
-            <button
-              v-if="!collapsed"
-              type="button"
-              class="group-head"
-              :class="{ on: groupChildActive(group) && !openGroups[group.id] }"
-              :aria-expanded="!!openGroups[group.id]"
-              :aria-controls="`nav-group-${group.id}-items`"
-              :data-test="`nav-${group.id}`"
-              @click="openGroups[group.id] = !openGroups[group.id]"
-            >
-              <AppIcon :name="group.icon" /><span class="label">{{ t(group.labelKey) }}</span>
-              <AppIcon name="chevron" small class="caret" :class="{ open: openGroups[group.id] }" />
-            </button>
-            <!-- Collapsed to icons there is no room for a heading: the pages show flat. -->
-            <div
-              v-show="openGroups[group.id] || collapsed"
-              :id="`nav-group-${group.id}-items`"
-              class="group-items"
-            >
-              <RouterLink
-                v-for="item in group.items"
-                :key="item.name"
-                :to="{ name: item.name }"
-                :class="{ on: isActive(item.name) }"
-                :title="collapsed ? t(item.labelKey) : undefined"
-                :data-test="`nav-${item.name}`"
-              >
-                <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
-                <span v-if="item.count" class="count num" :data-test="`count-${item.count}`">{{
-                  fixCounts[item.count]
-                }}</span>
-              </RouterLink>
-            </div>
-          </div>
+      <div class="side-scroll">
+        <nav class="nav" :aria-label="t('nav.main')">
           <RouterLink
-            v-for="item in sideLooseNav"
+            v-for="item in [homeNav]"
             :key="item.name"
             :to="{ name: item.name }"
             :class="{ on: isActive(item.name) }"
@@ -296,20 +255,80 @@ function isActive(name: string) {
             <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
           </RouterLink>
         </nav>
-      </AgencyContext>
-      <template v-if="auth.isPlatformAdmin">
-        <p class="nav-heading label">{{ t('nav.staff') }}</p>
-        <nav class="nav staff" :aria-label="t('nav.staff')">
-          <RouterLink
-            :to="{ name: staffNav.name }"
-            :class="{ on: isActive(staffNav.name) }"
-            :title="collapsed ? t(staffNav.labelKey) : undefined"
-            data-test="admin-link"
-          >
-            <AppIcon :name="staffNav.icon" /><span class="label">{{ t(staffNav.labelKey) }}</span>
-          </RouterLink>
-        </nav>
-      </template>
+        <!-- The agency's pages live inside its box, so it's clear whose pages they are. -->
+        <AgencyContext :compact="collapsed">
+          <nav class="nav" :aria-label="t('nav.agency')">
+            <div
+              v-for="group in navGroups"
+              :key="group.id"
+              class="group"
+              :data-test="`nav-group-${group.id}`"
+            >
+              <button
+                v-if="!collapsed"
+                type="button"
+                class="group-head"
+                :class="{ on: groupChildActive(group) && !openGroups[group.id] }"
+                :aria-expanded="!!openGroups[group.id]"
+                :aria-controls="`nav-group-${group.id}-items`"
+                :data-test="`nav-${group.id}`"
+                @click="toggleGroup(group.id)"
+              >
+                <AppIcon :name="group.icon" /><span class="label">{{ t(group.labelKey) }}</span>
+                <AppIcon
+                  name="chevron"
+                  small
+                  class="caret"
+                  :class="{ open: openGroups[group.id] }"
+                />
+              </button>
+              <!-- Collapsed to icons there is no room for a heading: the pages show flat. -->
+              <div
+                v-show="openGroups[group.id] || collapsed"
+                :id="`nav-group-${group.id}-items`"
+                class="group-items"
+              >
+                <RouterLink
+                  v-for="item in group.items"
+                  :key="item.name"
+                  :to="{ name: item.name }"
+                  :class="{ on: isActive(item.name) }"
+                  :title="collapsed ? t(item.labelKey) : undefined"
+                  :data-test="`nav-${item.name}`"
+                >
+                  <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
+                  <span v-if="item.count" class="count num" :data-test="`count-${item.count}`">{{
+                    fixCounts[item.count]
+                  }}</span>
+                </RouterLink>
+              </div>
+            </div>
+            <RouterLink
+              v-for="item in sideLooseNav"
+              :key="item.name"
+              :to="{ name: item.name }"
+              :class="{ on: isActive(item.name) }"
+              :title="collapsed ? t(item.labelKey) : undefined"
+              :data-test="`nav-${item.name}`"
+            >
+              <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
+            </RouterLink>
+          </nav>
+        </AgencyContext>
+        <template v-if="auth.isPlatformAdmin">
+          <p class="nav-heading label">{{ t('nav.staff') }}</p>
+          <nav class="nav staff" :aria-label="t('nav.staff')">
+            <RouterLink
+              :to="{ name: staffNav.name }"
+              :class="{ on: isActive(staffNav.name) }"
+              :title="collapsed ? t(staffNav.labelKey) : undefined"
+              data-test="admin-link"
+            >
+              <AppIcon :name="staffNav.icon" /><span class="label">{{ t(staffNav.labelKey) }}</span>
+            </RouterLink>
+          </nav>
+        </template>
+      </div>
       <div class="me">
         <RouterLink
           :to="{ name: 'more' }"
@@ -536,15 +555,15 @@ function isActive(name: string) {
 .group-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   inline-size: 100%;
-  padding: 8px 10px;
+  padding: 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   text-align: start;
   cursor: pointer;
 }
@@ -557,6 +576,10 @@ function isActive(name: string) {
 
 .group-head .label {
   flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .caret {
@@ -611,6 +634,7 @@ function isActive(name: string) {
 .me {
   display: grid;
   gap: 8px;
+  flex: none;
   margin-block-start: auto;
   padding: 8px;
   font-size: 14px;
@@ -676,11 +700,7 @@ function isActive(name: string) {
     block-size: 100vh;
     /* A classic scrollbar appears only when the groups are open tall enough: reserve its room (thin, dark) so
        opening or closing a group never changes the menu's inner width. */
-    overflow-x: hidden;
-    overflow-y: auto;
-    scrollbar-color: var(--brand-active) transparent;
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
+    overflow: hidden;
     padding: 22px 14px;
     border-start-end-radius: 26px;
     border-end-end-radius: 26px;
@@ -693,6 +713,20 @@ function isActive(name: string) {
     --card: var(--brand-green-deep);
     --bg: var(--brand-green-deep);
     --sea: var(--on-brand);
+  }
+
+  /* Only the menu items scroll; the brand row above and the user block below stay put. */
+  .side-scroll {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 12px;
+    min-block-size: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-color: var(--brand-active) transparent;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
   }
 
   .side :deep(.brand) {
