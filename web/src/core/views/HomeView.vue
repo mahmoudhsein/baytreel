@@ -286,20 +286,6 @@ const attentionTotal = computed(() => (newLeads.value ?? 0) + (waitingLeads.valu
         </ul>
       </div>
     </div>
-
-    <RouterLink
-      v-if="auth.isPlatformAdmin"
-      :to="{ name: 'admin' }"
-      class="card staff-link"
-      data-test="admin-card"
-    >
-      <span class="task-icon" aria-hidden="true"><AppIcon name="shield" small /></span>
-      <span class="task-text">
-        <strong>{{ t('nav.admin') }}</strong>
-        <span class="muted small">{{ t('home.adminHint') }}</span>
-      </span>
-      <AppIcon name="arrow" class="go" />
-    </RouterLink>
   </section>
 </template>
 
@@ -384,18 +370,13 @@ const attentionTotal = computed(() => (newLeads.value ?? 0) + (waitingLeads.valu
   border-block-start: 1px solid var(--line2);
 }
 
-.task,
-.staff-link {
+.task {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 10px 0;
   color: var(--ink);
   text-decoration: none;
-}
-
-.staff-link {
-  padding: 14px;
 }
 
 .task-icon {

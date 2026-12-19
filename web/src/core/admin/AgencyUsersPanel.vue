@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -186,7 +185,6 @@ async function remove(user: AgencyUser) {
         {{ t('admin.cancel') }}
       </button>
     </div>
-    <InfoTip :text="t('admin.users.intro')" />
     <p v-if="loading && !data" class="muted">{{ t('admin.loading') }}</p>
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-if="notice" class="banner banner-ok" role="status" data-test="users-notice">
@@ -211,7 +209,6 @@ async function remove(user: AgencyUser) {
             {{ t('admin.users.newCode') }}
           </button>
         </div>
-        <InfoTip :text="t('admin.users.codeHint')" />
         <div v-if="confirmingCode" class="confirm row wrap" role="group">
           <span class="small">{{ t('admin.users.newCodeConfirm') }}</span>
           <button
@@ -365,7 +362,6 @@ async function remove(user: AgencyUser) {
               {{ t('admin.users.saveLimit') }}
             </button>
           </div>
-          <InfoTip :text="t('admin.users.limitHint')" />
           <p v-if="limitError" class="error-text small" role="alert">{{ t(limitError) }}</p>
         </div>
       </form>

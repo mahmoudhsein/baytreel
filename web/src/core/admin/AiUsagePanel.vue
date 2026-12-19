@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -25,7 +24,6 @@ onMounted(async () => {
 
 <template>
   <div class="stack">
-    <InfoTip :text="t('admin.aiUsage.hint')" />
     <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <EmptyState v-else-if="rows.length === 0" icon="chart" :text="t('admin.aiUsage.empty')" />

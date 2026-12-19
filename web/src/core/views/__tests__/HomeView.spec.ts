@@ -64,7 +64,6 @@ describe('Today', () => {
         { path: '/listings', name: 'listings', component: page },
         { path: '/fix/review', name: 'fix-queue', component: page },
         { path: '/fix/exports', name: 'fix-exports', component: page },
-        { path: '/admin', name: 'admin', component: page },
       ],
     })
     const wrapper = mount(HomeView, { global: { plugins: [i18n, router] } })

@@ -31,13 +31,27 @@ const DEFAULT_OUTDATED_MONTHS = 6
 /** Shown (and offered by the picker) while no brand colour is set. */
 const DEFAULT_COLOUR = '#0c4a6e'
 /** Country codes offered next to the WhatsApp number; Lebanon first. */
-const COUNTRY_CODES = ['+961', '+971', '+966', '+974', '+965', '+962', '+20', '+90', '+357', '+44', '+1']
+const COUNTRY_CODES = [
+  '+961',
+  '+971',
+  '+966',
+  '+974',
+  '+965',
+  '+962',
+  '+20',
+  '+90',
+  '+357',
+  '+44',
+  '+1',
+]
 const DEFAULT_CODE = COUNTRY_CODES[0]!
 
 /** Splits a stored E.164 number into the country code the page offers and the rest. */
 function splitPhone(e164: string | null | undefined) {
   const number = (e164 ?? '').trim()
-  const code = [...COUNTRY_CODES].sort((a, b) => b.length - a.length).find((c) => number.startsWith(c))
+  const code = [...COUNTRY_CODES]
+    .sort((a, b) => b.length - a.length)
+    .find((c) => number.startsWith(c))
   return code ? { code, local: number.slice(code.length) } : { code: DEFAULT_CODE, local: number }
 }
 
@@ -93,7 +107,12 @@ function fill(profile: AgencyProfile) {
   const months = profile.outdatedAfterMonths ?? DEFAULT_OUTDATED_MONTHS
   form.outdatedCheck = months > 0
   form.outdatedMonths = months > 0 ? months : DEFAULT_OUTDATED_MONTHS
-  agents.value = (profile.agents ?? []).map((a) => ({ code: a.code, name: a.name ?? '', phone: a.phone, optedOut: !!a.optedOut }))
+  agents.value = (profile.agents ?? []).map((a) => ({
+    code: a.code,
+    name: a.name ?? '',
+    phone: a.phone,
+    optedOut: !!a.optedOut,
+  }))
   // With no consultants yet, start with an empty row so the first one can be typed straight in.
   if (!agents.value.length) agents.value.push({ code: '', name: '', phone: '', optedOut: false })
   loaded.value = profile
@@ -141,7 +160,11 @@ async function save() {
         outdatedAfterMonths: form.outdatedCheck ? Number(form.outdatedMonths) : 0,
         agents: agents.value
           .filter((a) => a.code.trim() || a.phone.trim())
-          .map((a) => ({ code: a.code.trim(), name: a.name.trim() || null, phone: a.phone.trim() })),
+          .map((a) => ({
+            code: a.code.trim(),
+            name: a.name.trim() || null,
+            phone: a.phone.trim(),
+          })),
       }),
     )
     showSaved()
@@ -284,7 +307,6 @@ async function save() {
                   class="input"
                   type="url"
                   dir="ltr"
-                 
                   :aria-invalid="!!fieldErrors.website"
                 />
                 <p v-if="fieldErrors.website" class="error-text">{{ t(fieldErrors.website) }}</p>
@@ -346,16 +368,51 @@ async function save() {
 
         <template v-else>
           <div>
-            <button type="button" class="btn btn-primary" data-test="add-agent" @click="agents.push({ code: '', name: '', phone: '', optedOut: false })">
+            <button
+              type="button"
+              class="btn btn-primary"
+              data-test="add-agent"
+              @click="agents.push({ code: '', name: '', phone: '', optedOut: false })"
+            >
               <AppIcon name="plus" small />{{ t('settings.profile.agents.add') }}
             </button>
           </div>
           <div v-for="(a, i) in agents" :key="i" class="row" data-test="agent-row">
-            <input v-model="a.code" class="input" dir="ltr" maxlength="20" :aria-label="t('settings.profile.agents.code')" :placeholder="t('settings.profile.agents.codePlaceholder')" />
-            <input v-model="a.name" class="input" dir="auto" maxlength="40" :aria-label="t('settings.profile.agents.name')" :placeholder="t('settings.profile.agents.namePlaceholder')" />
-            <input v-model="a.phone" class="input" type="tel" dir="ltr" :aria-label="t('settings.profile.agents.phone')" :placeholder="t('settings.profile.agents.phonePlaceholder')" />
-            <span v-if="a.optedOut" class="status-note">{{ t('settings.profile.agents.optedOut') }}</span>
-            <button v-if="a.code || a.name || a.phone" type="button" class="btn btn-danger" @click="agents.splice(i, 1)">{{ t('settings.profile.agents.remove') }}</button>
+            <input
+              v-model="a.code"
+              class="input"
+              dir="ltr"
+              maxlength="20"
+              :aria-label="t('settings.profile.agents.code')"
+              :placeholder="t('settings.profile.agents.codePlaceholder')"
+            />
+            <input
+              v-model="a.name"
+              class="input"
+              dir="auto"
+              maxlength="40"
+              :aria-label="t('settings.profile.agents.name')"
+              :placeholder="t('settings.profile.agents.namePlaceholder')"
+            />
+            <input
+              v-model="a.phone"
+              class="input"
+              type="tel"
+              dir="ltr"
+              :aria-label="t('settings.profile.agents.phone')"
+              :placeholder="t('settings.profile.agents.phonePlaceholder')"
+            />
+            <span v-if="a.optedOut" class="status-note">{{
+              t('settings.profile.agents.optedOut')
+            }}</span>
+            <button
+              v-if="a.code || a.name || a.phone"
+              type="button"
+              class="btn btn-danger"
+              @click="agents.splice(i, 1)"
+            >
+              {{ t('settings.profile.agents.remove') }}
+            </button>
           </div>
           <p v-if="fieldErrors.agents" class="error-text">{{ t(fieldErrors.agents) }}</p>
         </template>
@@ -366,7 +423,13 @@ async function save() {
         <span class="muted small" :class="{ pending: dirty }" data-test="unsaved">
           {{ dirty ? t('settings.profile.unsaved') : '' }}
         </span>
-        <button type="button" class="btn" :disabled="!dirty || saving" data-test="cancel" @click="cancel">
+        <button
+          type="button"
+          class="btn"
+          :disabled="!dirty || saving"
+          data-test="cancel"
+          @click="cancel"
+        >
           {{ t('settings.profile.cancel') }}
         </button>
         <button class="btn btn-primary" type="submit" :disabled="!dirty || saving" data-test="save">

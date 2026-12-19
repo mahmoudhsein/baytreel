@@ -116,7 +116,13 @@ const agencyPages = computed<NavItem[]>(() =>
       ]
     : [],
 )
-const staffNav: NavItem = { name: 'admin', icon: 'shield', labelKey: 'nav.admin' }
+/** BaytReel staff pages: one side-menu item per admin section. */
+const staffNavs: NavItem[] = [
+  { name: 'admin-agencies', icon: 'users', labelKey: 'admin.tabs.agencies' },
+  { name: 'admin-sources', icon: 'link', labelKey: 'admin.tabs.sources' },
+  { name: 'admin-jobs', icon: 'refresh', labelKey: 'admin.tabs.jobs' },
+  { name: 'admin-ai-usage', icon: 'chart', labelKey: 'admin.tabs.aiUsage' },
+]
 const settingsNav: NavItem = { name: 'settings-profile', icon: 'gear', labelKey: 'nav.settings' }
 
 /** Sidebar: the agency's pages and its settings sit inside the agency's box. */
@@ -191,11 +197,10 @@ watch(
   },
 )
 
-/** Phone tab bar: Today, the agency's pages, Admin for BaytReel staff, and More. */
+/** Phone tab bar: Today, the agency's pages and More (staff pages are listed under More). */
 const tabs = computed<NavItem[]>(() => [
   homeNav,
   ...agencyPages.value,
-  ...(auth.isPlatformAdmin ? [staffNav] : []),
   { name: 'more', icon: 'more', labelKey: 'nav.more' },
 ])
 
@@ -320,12 +325,14 @@ function isActive(name: string) {
           <p class="nav-heading label">{{ t('nav.staff') }}</p>
           <nav class="nav staff" :aria-label="t('nav.staff')">
             <RouterLink
-              :to="{ name: staffNav.name }"
-              :class="{ on: isActive(staffNav.name) }"
-              :title="collapsed ? t(staffNav.labelKey) : undefined"
-              data-test="admin-link"
+              v-for="item in staffNavs"
+              :key="item.name"
+              :to="{ name: item.name }"
+              :class="{ on: isActive(item.name) }"
+              :title="collapsed ? t(item.labelKey) : undefined"
+              :data-test="`nav-${item.name}`"
             >
-              <AppIcon :name="staffNav.icon" /><span class="label">{{ t(staffNav.labelKey) }}</span>
+              <AppIcon :name="item.icon" /><span class="label">{{ t(item.labelKey) }}</span>
             </RouterLink>
           </nav>
         </template>

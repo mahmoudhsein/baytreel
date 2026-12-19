@@ -36,7 +36,7 @@ describe('resolveNavigation', () => {
     const session = { isAuthenticated: true, hasAgency: false }
 
     expect(resolveNavigation(review, { ...session, isPlatformAdmin: true })).toEqual({
-      name: 'admin',
+      name: 'admin-agencies',
     })
     expect(resolveNavigation(review, { ...session, isPlatformAdmin: false })).toEqual({
       name: 'home',

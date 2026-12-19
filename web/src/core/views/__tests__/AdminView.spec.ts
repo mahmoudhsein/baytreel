@@ -96,16 +96,6 @@ const impersonation = {
   expiresAt: '2026-12-01T11:00:00Z',
 }
 
-/** Added by phone before sign-in moved to email. */
-const phoneOnlyUser = {
-  id: 'u9',
-  phoneNumber: '+96171557121',
-  name: 'Rami',
-  createdAt: '2026-11-30T10:00:00Z',
-  lastSignInAt: '2026-12-03T09:00:00Z',
-  agencies: [{ id: 'a1', name: 'Pilot agency', role: 'staff' }],
-}
-
 /** Answers like the API, by method and path. */
 const quote = {
   listings: 8595,
@@ -140,7 +130,7 @@ const engagement = {
 /** Bodies the fake API received, by request. */
 const bodies: Record<string, unknown> = {}
 
-function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
+function fakeApi(calls: string[]) {
   /** The agency's Fix cleanup as the server holds it. */
   let fix: Record<string, unknown> = {
     activeListings: 8595,
@@ -149,8 +139,6 @@ function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
     current: null,
     past: [],
   }
-  /** People still without a sign-in email. */
-  let withoutEmail = options.phoneOnly ? [phoneOnlyUser] : []
   /** The file name the last upload completed with; the file source lists it from then on. */
   let uploadedName: string | null = null
   /** The website added through the form. */
@@ -222,15 +210,6 @@ function fakeApi(calls: string[], options: { phoneOnly?: boolean } = {}) {
       return Promise.resolve(
         json(201, { ...agency, id: 'a2', name: body.name, members: 0, signUpCode: 'NEWA-7K4Q9M' }),
       )
-    }
-    if (key === 'GET /api/admin/users/without-email')
-      return Promise.resolve(json(200, withoutEmail))
-    if (key === 'PUT /api/admin/users/u9/email') {
-      const email = (JSON.parse(String(init?.body)) as { email: string }).email
-      if (email === 'taken@agency.com')
-        return Promise.resolve(json(409, { errorCode: 'email_taken' }))
-      withoutEmail = []
-      return Promise.resolve(json(200, { id: 'u9', email, name: 'Rami' }))
     }
     if (key === 'GET /api/admin/sources') {
       const file = uploadedName
@@ -331,7 +310,8 @@ describe('AdminView', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  const mountView = () => mount(AdminView, { global: { plugins: [i18n] } })
+  const mountView = (section: 'agencies' | 'sources' | 'jobs' | 'aiUsage' = 'agencies') =>
+    mount(AdminView, { props: { section }, global: { plugins: [i18n] } })
 
   it('lists agencies with their listings and findings, and turns a product on', async () => {
     const wrapper = mountView()
@@ -348,8 +328,7 @@ describe('AdminView', () => {
   })
 
   it('shows source health and the API error when a sync is already queued', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     const text = wrapper.find('[data-test=sources]').text()
@@ -363,8 +342,7 @@ describe('AdminView', () => {
   })
 
   it('edits a source: its name and how many listings a test sync reads', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=edit-s1]').trigger('click')
@@ -380,8 +358,7 @@ describe('AdminView', () => {
   })
 
   it('deletes a source only after confirming', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=delete-s1]').trigger('click')
@@ -413,8 +390,7 @@ describe('AdminView', () => {
   })
 
   it('uploads the file of a file source from Edit, and syncs it only on Sync now; Sync now becomes Stop', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
     expect(wrapper.find('[data-test=file-s2]').text()).toBe('No file uploaded yet')
     expect(wrapper.find('[data-test=sync-s2]').attributes('disabled')).toBeDefined()
@@ -458,8 +434,7 @@ describe('AdminView', () => {
   })
 
   it('adds a file source with its file in one step', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=open-create-source]').trigger('click')
@@ -488,8 +463,7 @@ describe('AdminView', () => {
   })
 
   it('refuses a file over the size limit before uploading', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     await wrapper.find('[data-test=edit-s2]').trigger('click')
@@ -506,8 +480,7 @@ describe('AdminView', () => {
   })
 
   it('adds a website by its address only, and it can sync straight away', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
 
     expect(wrapper.find('[data-test=create-source]').exists()).toBe(false)
@@ -531,8 +504,7 @@ describe('AdminView', () => {
   })
 
   it('offers an API first: its address and key, nothing else', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-sources]').trigger('click')
+    const wrapper = mountView('sources')
     await flushPromises()
     await wrapper.find('[data-test=open-create-source]').trigger('click')
 
@@ -591,40 +563,6 @@ describe('AdminView', () => {
     const created = wrapper.find('[data-test=agency-created]')
     expect(created.text()).toContain('New agency was created')
     expect(created.text()).toContain('NEWA-7K4Q9M')
-  })
-
-  it('shows nothing about sign-in emails once everyone has one', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(calls).toContain('GET /api/admin/users/without-email')
-    expect(wrapper.find('[data-test=sign-in-emails]').exists()).toBe(false)
-  })
-
-  it('gives a person added by phone a sign-in email', async () => {
-    vi.stubGlobal('fetch', fakeApi(calls, { phoneOnly: true }))
-    const wrapper = mountView()
-    await flushPromises()
-
-    const panel = wrapper.find('[data-test=sign-in-emails]')
-    const person = panel.find('[data-test=user-u9]')
-    expect(person.text()).toContain('Rami')
-    expect(person.text()).toContain('+96171557121')
-    expect(person.text()).toContain('Pilot agency')
-
-    await person.find('[data-test=email]').setValue('taken@agency.com')
-    await person.find('form').trigger('submit')
-    await flushPromises()
-    expect(person.text()).toContain('Another account already signs in with this email.')
-
-    await person.find('[data-test=email]').setValue('rami@agency.com')
-    await person.find('form').trigger('submit')
-    await flushPromises()
-    expect(calls).toContain('PUT /api/admin/users/u9/email')
-    expect(wrapper.find('[data-test=user-u9]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=sign-in-emails]').text()).toContain(
-      'Everyone can sign in by email now.',
-    )
   })
 
   it('opens a support view only with a reason', async () => {
@@ -752,8 +690,7 @@ describe('AdminView', () => {
   })
 
   it('retries a dead job', async () => {
-    const wrapper = mountView()
-    await wrapper.find('[data-test=tab-jobs]').trigger('click')
+    const wrapper = mountView('jobs')
     await flushPromises()
     expect(wrapper.find('[data-test=jobs]').text()).toContain('core.sync_source')
 

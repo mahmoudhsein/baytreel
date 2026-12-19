@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -268,7 +267,6 @@ const showForm = computed(() => !!data.value && (!data.value.current || editing.
             :aria-invalid="!!fieldErrors.agreedPriceUsd"
             data-test="engagement-price"
           />
-          <InfoTip :text="t('fix.engagement.priceHint', { quote: money(data.quote.priceUsd) })" />
           <p v-if="fieldErrors.agreedPriceUsd" class="error-text">
             {{ t(fieldErrors.agreedPriceUsd) }}
           </p>

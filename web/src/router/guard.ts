@@ -42,7 +42,7 @@ export function resolveNavigation(
   }
   // Staff without an agency (for example right after ending a support view) go to Admin.
   if (to.meta.requiresAgency && session.isAuthenticated && session.hasAgency === false) {
-    return { name: session.isPlatformAdmin ? 'admin' : 'home' }
+    return { name: session.isPlatformAdmin ? 'admin-agencies' : 'home' }
   }
   return true
 }
