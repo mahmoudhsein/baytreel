@@ -321,11 +321,12 @@ function isActive(name: string) {
           /></span>
           <RouterLink
             :to="{ name: 'more' }"
-            class="me-text label"
+            class="me-text"
             :title="t('account.title')"
             data-test="account-link"
           >
-            <span v-if="auth.me?.name">{{ auth.me.name }}</span>
+            <span v-if="auth.me?.name" class="me-name label">{{ auth.me.name }}</span>
+            <AppIcon name="sliders" small class="me-settings" />
           </RouterLink>
         </div>
       </div>
@@ -455,9 +456,35 @@ function isActive(name: string) {
   color: inherit;
   text-decoration: none;
   display: flex;
-  flex-direction: column;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   line-height: 1.35;
+  border-radius: 6px;
+}
+
+.me-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.me-settings {
+  flex: none;
+  color: var(--muted, currentColor);
+}
+
+.me-text:hover .me-settings,
+.me-text:focus-visible .me-settings {
+  color: inherit;
+}
+
+.me-text:focus-visible {
+  outline: 2px solid var(--sea, currentColor);
+  outline-offset: 2px;
 }
 
 .nav {
