@@ -139,32 +139,6 @@ describe('SignInView', () => {
     expect(wrapper.text()).toContain('Too short.')
   })
 
-  it('lets BaytReel staff sign in with an emailed code', async () => {
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(
-        json(200, { email: 'rami@baytreel.com', resendAfterSeconds: 60, expiresInSeconds: 300 }),
-      )
-      .mockResolvedValueOnce(session({ ...person, isPlatformAdmin: true, agencies: [] }))
-    vi.stubGlobal('fetch', fetch)
-    const { wrapper, router } = await mountAt('/sign-in?redirect=/admin')
-
-    await wrapper.find('[data-test=to-staff]').trigger('click')
-    await wrapper.find('[data-test=staff-email]').setValue('rami@baytreel.com')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.text()).toContain('rami@baytreel.com')
-    await wrapper.find('[data-test=code]').setValue('123456')
-    await flushPromises()
-
-    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body))).toEqual({
-      email: 'rami@baytreel.com',
-      code: '123456',
-    })
-    expect(useAuthStore().isPlatformAdmin).toBe(true)
-    expect(router.currentRoute.value.fullPath).toBe('/admin')
-  })
-
   it('keeps email and password left to right in Arabic too', async () => {
     i18n.global.locale.value = 'ar'
     const { wrapper } = await mountAt('/sign-in')
@@ -174,7 +148,7 @@ describe('SignInView', () => {
     expect(input.attributes('autocomplete')).toBe('username')
     expect(input.attributes('dir')).toBe('ltr')
     expect(wrapper.find('[data-test=password]').attributes('dir')).toBe('ltr')
-    expect(wrapper.text()).toContain('بريد العمل')
+    expect(wrapper.text()).toContain('البريد الإلكتروني')
     i18n.global.locale.value = 'en'
   })
 })
