@@ -154,7 +154,6 @@ async function submitSignUp() {
       <template v-if="step === 'password'">
         <div class="heading">
           <h1>{{ t('signIn.title') }}</h1>
-          <p class="soft">{{ t('signIn.welcome') }}</p>
         </div>
         <form class="stack" novalidate data-test="sign-in" @submit.prevent="submitPassword">
           <div class="field">
@@ -320,8 +319,9 @@ async function submitSignUp() {
   gap: 20px;
   inline-size: 100%;
   max-inline-size: 440px;
-  margin: auto;
-  padding: 32px 20px;
+  /* Top-aligned, so the tabs keep their place when the form below gets shorter or longer. */
+  margin: 0 auto auto;
+  padding: clamp(32px, 12vh, 120px) 20px 32px;
 }
 
 .brand-small {
@@ -361,8 +361,13 @@ async function submitSignUp() {
 .reveal {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 0;
+  inset-inline-end: 4px;
   margin: auto 0;
+  inline-size: 36px;
+  block-size: 36px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
 }
 
 /* Agency codes read left to right in both languages. */
