@@ -241,8 +241,13 @@ describe('listings', () => {
     await wrapper.find('[data-test=filter-findings]').trigger('click')
     await flushPromises()
 
+    vi.useFakeTimers()
     await wrapper.find('[data-test=search]').setValue(' rh199 ')
-    await wrapper.find('form').trigger('submit')
+    const calls = fetchMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(100)
+    expect(fetchMock.mock.calls.length).toBe(calls)
+    await vi.advanceTimersByTimeAsync(200)
+    vi.useRealTimers()
     await flushPromises()
     expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?hasFindings=true&q=rh199&page=1')
     expect(wrapper.find('[data-test=empty]').text()).toBe('No listings match.')
@@ -282,10 +287,20 @@ describe('listings', () => {
     const { wrapper, router } = await mountAt('/listings?ref=CS1071', ListingsView)
     expect((wrapper.find('[data-test=search]').element as HTMLInputElement).value).toBe('CS1071')
 
-    await wrapper.find('[data-test=search]').setValue('')
+    await wrapper.find('[data-test=search-clear]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.ref).toBeUndefined()
     expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?page=1')
+    expect(wrapper.find('[data-test=search-clear]').exists()).toBe(false)
+  })
+
+  it('searches at once on Enter', async () => {
+    fetchMock.mockImplementation(async () => json({ items: [], total: 0, page: 1, pageSize: 50 }))
+    const { wrapper } = await mountAt('/listings', ListingsView)
+    await wrapper.find('[data-test=search]').setValue('beit')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock.mock.lastCall![0]).toBe('/api/listings?q=beit&page=1')
   })
 
   it('shows a listing with facts, findings and its page on the website', async () => {

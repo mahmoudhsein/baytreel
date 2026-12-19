@@ -162,7 +162,6 @@
     "submit": "Sign in",
     "newHere": "New to BaytReel?",
     "createAccount": "Create account",
-    "welcome": "Welcome back. Enter your details to continue.",
     "panelTitle": "Your listings, cleaned up, posted and answered — from one office desk.",
     "panelFix": "Clean the whole catalogue once, then keep it tidy.",
     "panelStudio": "Turn any listing into a ready-to-post caption.",
@@ -458,7 +457,7 @@
     "detailTitle": "Listing",
     "searchLabel": "Search by REF, area or title",
     "searchPlaceholder": "Search by REF, area or title",
-    "search": "Search",
+    "clearSearch": "Clear search",
     "filters": "Filters",
     "filter": {
       "all": "All",

@@ -310,12 +310,14 @@ textarea.input.code {
 }
 
 .btn:focus-visible {
-  outline: 2px solid var(--sea);
-  outline-offset: 2px;
+  outline: 3px solid color-mix(in srgb, var(--sea) 40%, transparent);
+  outline-offset: 1px;
+  border-color: var(--sea);
 }
 
 .btn:hover:not(:disabled) {
-  border-color: var(--soft);
+  border-color: color-mix(in srgb, var(--sea) 35%, var(--line));
+  background: color-mix(in srgb, var(--sea) 6%, var(--card));
 }
 
 .btn-primary {
@@ -415,8 +417,13 @@ textarea.input.code {
 .tabs-segmented {
   flex-wrap: nowrap;
   padding: 4px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--line2);
+}
+
+.tabs-segmented .tab:focus-visible {
+  outline-offset: -2px;
 }
 
 .tabs-segmented .tab {
@@ -428,6 +435,7 @@ textarea.input.code {
 }
 
 .tabs-segmented .tab[aria-selected='true'] {
+  border-color: transparent;
   background: var(--card);
   color: var(--ink);
   box-shadow: var(--shadow-card);
