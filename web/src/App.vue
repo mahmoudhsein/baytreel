@@ -4,13 +4,11 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
-import LanguageSwitch from '@/core/components/LanguageSwitch.vue'
 import AgencyContext from '@/core/components/AgencyContext.vue'
 import { resolveNavigation } from '@/router/guard'
 import { useAuthStore } from '@/core/stores/auth'
 import { useAgencyStore } from '@/core/stores/agency'
 import { useFixCountsStore } from '@/core/stores/fixCounts'
-import { signOutSession } from '@/api/auth'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -209,12 +207,6 @@ function isActive(name: string) {
   return section === name || (name === 'more' && section === 'settings')
 }
 
-async function signOut() {
-  // Signing out here works even if the server can't be reached; the session then expires on its own.
-  await signOutSession().catch(() => {})
-  auth.signOut()
-  await router.replace({ name: 'sign-in' })
-}
 </script>
 
 <template>
@@ -323,7 +315,7 @@ async function signOut() {
           <span
             class="avatar"
             aria-hidden="true"
-            :title="collapsed ? (auth.me?.email ?? undefined) : undefined"
+            :title="collapsed ? (auth.me?.name ?? undefined) : undefined"
             ><template v-if="initials">{{ initials }}</template
             ><AppIcon v-else name="user" small
           /></span>
@@ -334,22 +326,7 @@ async function signOut() {
             data-test="account-link"
           >
             <span v-if="auth.me?.name">{{ auth.me.name }}</span>
-            <small class="muted"
-              ><bdi dir="ltr">{{ auth.me?.email }}</bdi></small
-            >
           </RouterLink>
-        </div>
-        <div class="row wrap me-actions">
-          <LanguageSwitch class="label" />
-          <button
-            type="button"
-            class="btn btn-ghost"
-            :title="collapsed ? t('nav.signOut') : undefined"
-            data-test="sign-out"
-            @click="signOut"
-          >
-            <AppIcon name="logout" small flip /><span class="label">{{ t('nav.signOut') }}</span>
-          </button>
         </div>
       </div>
     </aside>
@@ -483,13 +460,6 @@ async function signOut() {
   line-height: 1.35;
 }
 
-/* Emails are longer than the phone numbers that were here: cut them rather than widen the menu. */
-.me-text small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .nav {
   display: flex;
   flex-direction: column;
@@ -609,11 +579,6 @@ async function signOut() {
   margin-block-start: auto;
   padding: 8px;
   font-size: 14px;
-}
-
-.me-actions {
-  justify-content: space-between;
-  gap: 6px;
 }
 
 .avatar {
