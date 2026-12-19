@@ -112,8 +112,21 @@ async function submitSignUp() {
 
 <template>
   <div class="auth">
+    <aside class="panel">
+      <p class="panel-brand"><span class="panel-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
+      <div class="panel-body">
+        <h2>{{ t('signIn.panelTitle') }}</h2>
+        <ul>
+          <li><AppIcon name="check" /><span><b>Fix</b> · {{ t('signIn.panelFix') }}</span></li>
+          <li><AppIcon name="sparkle" /><span><b>Studio</b> · {{ t('signIn.panelStudio') }}</span></li>
+          <li><AppIcon name="chat" /><span><b>Assistant</b> · {{ t('signIn.panelAssistant') }}</span></li>
+        </ul>
+      </div>
+      <p class="panel-note">{{ t('signIn.panelNote') }}</p>
+    </aside>
+
     <section class="box">
-      <p class="brand"><span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
+      <p class="brand brand-small"><span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
 
       <div class="tabs tabs-segmented" role="tablist">
         <button
@@ -141,6 +154,7 @@ async function submitSignUp() {
       <template v-if="step === 'password'">
         <div class="heading">
           <h1>{{ t('signIn.title') }}</h1>
+          <p class="soft">{{ t('signIn.welcome') }}</p>
         </div>
         <form class="stack" novalidate data-test="sign-in" @submit.prevent="submitPassword">
           <div class="field">
@@ -292,30 +306,30 @@ async function submitSignUp() {
 <style scoped>
 .auth {
   display: grid;
-  place-items: center;
   min-height: 100vh;
-  padding: 24px 16px;
   background: var(--bg);
+}
+
+.panel {
+  display: none;
 }
 
 .box {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: 100%;
-  max-width: 400px;
-  padding: 24px;
-  border-radius: var(--radius);
-  background: var(--card);
-  box-shadow: var(--shadow-card);
+  gap: 20px;
+  inline-size: 100%;
+  max-inline-size: 440px;
+  margin: auto;
+  padding: 32px 20px;
 }
 
-.brand {
+.brand-small {
   margin: 0;
   font-size: 20px;
 }
 
-.brand-mark {
+.brand-small .brand-mark {
   inline-size: 32px;
   block-size: 32px;
   border-radius: 9px;
@@ -327,7 +341,7 @@ async function submitSignUp() {
 }
 
 .heading h1 {
-  font-size: 26px;
+  font-size: 28px;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
@@ -356,5 +370,78 @@ async function submitSignUp() {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* Wide screens: a dark green panel beside the form; on phones only the form remains. */
+@media (min-width: 820px) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 32px;
+    padding: 56px;
+    background: var(--sea-strong);
+    color: var(--on-sea);
+  }
+
+  .brand-small {
+    display: none;
+  }
+
+  .box {
+    padding: 56px 32px;
+  }
+}
+
+.panel-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.panel-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.14);
+  font-size: 20px;
+}
+
+.panel-body h2 {
+  max-inline-size: 18em;
+  margin: 0 0 40px;
+  font-size: clamp(28px, 3vw, 40px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.panel-body ul {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel-body li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 16px;
+}
+
+.panel-note {
+  margin: 0;
+  color: rgb(255 255 255 / 0.8);
+  font-size: 14px;
 }
 </style>
