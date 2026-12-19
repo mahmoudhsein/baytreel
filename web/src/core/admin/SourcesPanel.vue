@@ -267,6 +267,148 @@ async function submit() {
     <p v-if="uploadNotice" class="banner banner-ok" data-test="upload-notice">
       {{ t('admin.sources.uploaded', { name: uploadNotice }) }}
     </p>
+    <p v-if="createdNotice" class="banner banner-ok" data-test="source-created">
+      {{
+        createdNotice === 'file'
+          ? t('admin.sources.createdFile')
+          : createdNotice === 'api'
+            ? t('admin.sources.createdApi')
+            : t('admin.sources.created')
+      }}
+    </p>
+    <div v-if="agencies.length && !creating">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-test="open-create-source"
+        @click="openCreate"
+      >
+        <AppIcon name="plus" small />{{ t('admin.sources.add') }}
+      </button>
+    </div>
+    <form
+      v-if="agencies.length && creating"
+      class="card stack"
+      novalidate
+      data-test="create-source"
+      @submit.prevent="submit"
+    >
+      <h2>{{ t('admin.sources.create') }}</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="source-agency">{{ t('admin.sources.agency') }}</label>
+          <select id="source-agency" v-model="form.agencyId" class="input">
+            <option v-for="agency in agencies" :key="agency.id" :value="agency.id">
+              {{ agency.name }}
+            </option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="source-kind">{{ t('admin.sources.kind') }}</label>
+          <select id="source-kind" v-model="form.kind" class="input" data-test="source-kind">
+            <option value="api">{{ t('admin.sources.kinds.api') }}</option>
+            <option value="website">{{ t('admin.sources.kinds.website') }}</option>
+            <option value="file">{{ t('admin.sources.kinds.file') }}</option>
+          </select>
+        </div>
+        <template v-if="form.kind === 'api'">
+          <div class="field">
+            <label for="source-api-url">{{ t('admin.sources.apiUrl') }}</label>
+            <input
+              id="source-api-url"
+              v-model="form.apiUrl"
+              class="input"
+              dir="ltr"
+              inputmode="url"
+             
+              :aria-invalid="!!formErrors.apiUrl"
+              data-test="source-api-url"
+            />
+            <p v-if="formErrors.apiUrl" class="error-text">{{ t(formErrors.apiUrl) }}</p>
+          </div>
+          <div class="field">
+            <label for="source-api-key">{{ t('admin.sources.apiKey') }}</label>
+            <input
+              id="source-api-key"
+              v-model="form.apiKey"
+              class="input"
+              dir="ltr"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              :aria-invalid="!!formErrors.apiKey"
+              data-test="source-api-key"
+            />
+            <p v-if="formErrors.apiKey" class="error-text">{{ t(formErrors.apiKey) }}</p>
+          </div>
+        </template>
+        <div v-if="form.kind === 'website'" class="field">
+          <label for="source-url">{{ t('admin.sources.websiteUrl') }}</label>
+          <input
+            id="source-url"
+            v-model="form.websiteUrl"
+            class="input"
+            dir="ltr"
+            inputmode="url"
+           
+            :aria-invalid="!!formErrors.websiteUrl"
+            data-test="source-url"
+          />
+          <p v-if="formErrors.websiteUrl" class="error-text">{{ t(formErrors.websiteUrl) }}</p>
+        </div>
+        <div v-if="form.kind === 'file'" class="field">
+          <label for="source-file">{{ t('admin.sources.file') }}</label>
+          <input
+            id="source-file"
+            class="input"
+            type="file"
+            accept=".jsonl,application/x-ndjson"
+            :aria-invalid="!!formErrors.file"
+            data-test="source-file"
+            @change="form.file = pickedFile($event)"
+          />
+          <p v-if="formErrors.file" class="error-text">{{ t(formErrors.file) }}</p>
+        </div>
+        <div class="field">
+          <label for="source-limit">{{ t('admin.sources.testLimit') }}</label>
+          <input
+            id="source-limit"
+            v-model.number="form.testLimit"
+            class="input"
+            type="number"
+            min="1"
+            max="20000"
+            inputmode="numeric"
+           
+            :aria-invalid="!!formErrors.testLimit"
+            data-test="source-limit"
+          />
+          <InfoTip :text="t('admin.sources.testLimitHint')" />
+          <p v-if="formErrors.testLimit" class="error-text">{{ t(formErrors.testLimit) }}</p>
+        </div>
+      </div>
+      <InfoTip :text="form.kind === 'file'
+            ? t('admin.sources.fileHint')
+            : form.kind === 'api'
+              ? t('admin.sources.apiHint')
+              : t('admin.sources.websiteHint')" />
+      <div class="row">
+        <button class="btn btn-primary" type="submit" :disabled="saving || uploadingId !== null">
+          {{
+            uploadingId !== null ? t('admin.sources.uploading') : t('admin.sources.createButton')
+          }}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-test="cancel-create-source"
+          @click="creating = false"
+        >
+          {{ t('admin.cancel') }}
+        </button>
+      </div>
+    </form>
+
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <EmptyState v-else-if="sources.length === 0" icon="link" :text="t('admin.sources.empty')" />
     <div v-else class="table-wrap card">
@@ -503,148 +645,6 @@ async function submit() {
         </button>
       </div>
     </div>
-
-    <p v-if="createdNotice" class="banner banner-ok" data-test="source-created">
-      {{
-        createdNotice === 'file'
-          ? t('admin.sources.createdFile')
-          : createdNotice === 'api'
-            ? t('admin.sources.createdApi')
-            : t('admin.sources.created')
-      }}
-    </p>
-    <div v-if="agencies.length && !creating">
-      <button
-        type="button"
-        class="btn btn-primary"
-        data-test="open-create-source"
-        @click="openCreate"
-      >
-        <AppIcon name="plus" small />{{ t('admin.sources.add') }}
-      </button>
-    </div>
-    <form
-      v-if="agencies.length && creating"
-      class="card stack"
-      novalidate
-      data-test="create-source"
-      @submit.prevent="submit"
-    >
-      <h2>{{ t('admin.sources.create') }}</h2>
-      <div class="form-grid">
-        <div class="field">
-          <label for="source-agency">{{ t('admin.sources.agency') }}</label>
-          <select id="source-agency" v-model="form.agencyId" class="input">
-            <option v-for="agency in agencies" :key="agency.id" :value="agency.id">
-              {{ agency.name }}
-            </option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="source-kind">{{ t('admin.sources.kind') }}</label>
-          <select id="source-kind" v-model="form.kind" class="input" data-test="source-kind">
-            <option value="api">{{ t('admin.sources.kinds.api') }}</option>
-            <option value="website">{{ t('admin.sources.kinds.website') }}</option>
-            <option value="file">{{ t('admin.sources.kinds.file') }}</option>
-          </select>
-        </div>
-        <template v-if="form.kind === 'api'">
-          <div class="field">
-            <label for="source-api-url">{{ t('admin.sources.apiUrl') }}</label>
-            <input
-              id="source-api-url"
-              v-model="form.apiUrl"
-              class="input"
-              dir="ltr"
-              inputmode="url"
-             
-              :aria-invalid="!!formErrors.apiUrl"
-              data-test="source-api-url"
-            />
-            <p v-if="formErrors.apiUrl" class="error-text">{{ t(formErrors.apiUrl) }}</p>
-          </div>
-          <div class="field">
-            <label for="source-api-key">{{ t('admin.sources.apiKey') }}</label>
-            <input
-              id="source-api-key"
-              v-model="form.apiKey"
-              class="input"
-              dir="ltr"
-              type="password"
-              autocomplete="off"
-              spellcheck="false"
-              :aria-invalid="!!formErrors.apiKey"
-              data-test="source-api-key"
-            />
-            <p v-if="formErrors.apiKey" class="error-text">{{ t(formErrors.apiKey) }}</p>
-          </div>
-        </template>
-        <div v-if="form.kind === 'website'" class="field">
-          <label for="source-url">{{ t('admin.sources.websiteUrl') }}</label>
-          <input
-            id="source-url"
-            v-model="form.websiteUrl"
-            class="input"
-            dir="ltr"
-            inputmode="url"
-           
-            :aria-invalid="!!formErrors.websiteUrl"
-            data-test="source-url"
-          />
-          <p v-if="formErrors.websiteUrl" class="error-text">{{ t(formErrors.websiteUrl) }}</p>
-        </div>
-        <div v-if="form.kind === 'file'" class="field">
-          <label for="source-file">{{ t('admin.sources.file') }}</label>
-          <input
-            id="source-file"
-            class="input"
-            type="file"
-            accept=".jsonl,application/x-ndjson"
-            :aria-invalid="!!formErrors.file"
-            data-test="source-file"
-            @change="form.file = pickedFile($event)"
-          />
-          <p v-if="formErrors.file" class="error-text">{{ t(formErrors.file) }}</p>
-        </div>
-        <div class="field">
-          <label for="source-limit">{{ t('admin.sources.testLimit') }}</label>
-          <input
-            id="source-limit"
-            v-model.number="form.testLimit"
-            class="input"
-            type="number"
-            min="1"
-            max="20000"
-            inputmode="numeric"
-           
-            :aria-invalid="!!formErrors.testLimit"
-            data-test="source-limit"
-          />
-          <InfoTip :text="t('admin.sources.testLimitHint')" />
-          <p v-if="formErrors.testLimit" class="error-text">{{ t(formErrors.testLimit) }}</p>
-        </div>
-      </div>
-      <InfoTip :text="form.kind === 'file'
-            ? t('admin.sources.fileHint')
-            : form.kind === 'api'
-              ? t('admin.sources.apiHint')
-              : t('admin.sources.websiteHint')" />
-      <div class="row">
-        <button class="btn btn-primary" type="submit" :disabled="saving || uploadingId !== null">
-          {{
-            uploadingId !== null ? t('admin.sources.uploading') : t('admin.sources.createButton')
-          }}
-        </button>
-        <button
-          type="button"
-          class="btn"
-          data-test="cancel-create-source"
-          @click="creating = false"
-        >
-          {{ t('admin.cancel') }}
-        </button>
-      </div>
-    </form>
   </div>
 </template>
 

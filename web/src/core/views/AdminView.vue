@@ -5,7 +5,6 @@ import AgenciesPanel from '@/core/admin/AgenciesPanel.vue'
 import SourcesPanel from '@/core/admin/SourcesPanel.vue'
 import JobsPanel from '@/core/admin/JobsPanel.vue'
 import AiUsagePanel from '@/core/admin/AiUsagePanel.vue'
-import SignInEmailsPanel from '@/core/admin/SignInEmailsPanel.vue'
 
 const { t } = useI18n()
 const tabs = ['agencies', 'sources', 'jobs', 'aiUsage'] as const
@@ -30,7 +29,6 @@ const active = ref<Tab>('agencies')
       </button>
     </nav>
     <template v-if="active === 'agencies'">
-      <SignInEmailsPanel />
       <AgenciesPanel />
     </template>
     <SourcesPanel v-else-if="active === 'sources'" />

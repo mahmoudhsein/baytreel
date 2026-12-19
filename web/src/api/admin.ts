@@ -154,24 +154,6 @@ export const setUserLimit = (agencyId: string, maxUsers: number | null) =>
 export const createAgency = (input: CreateAgencyInput) =>
   postJson<AdminAgency>('/api/admin/agencies', input)
 
-/** Someone added before sign-in moved to email: they can't sign in until an admin gives them an email. */
-export interface UserWithoutEmail {
-  id: string
-  phoneNumber: string | null
-  name: string | null
-  createdAt: string
-  lastSignInAt: string | null
-  agencies: { id: string; name: string; role: MemberRole }[]
-}
-
-export const listUsersWithoutEmail = () =>
-  getJson<UserWithoutEmail[]>('/api/admin/users/without-email')
-
-export const setUserEmail = (userId: string, email: string) =>
-  putJson<{ id: string; email: string; name: string | null }>(`/api/admin/users/${userId}/email`, {
-    email,
-  })
-
 export async function setProduct(
   agencyId: string,
   product: Product,

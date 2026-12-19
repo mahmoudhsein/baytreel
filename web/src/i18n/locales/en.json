@@ -370,18 +370,6 @@
       "open": "Support"
     },
     "cancel": "Cancel",
-    "signInEmails": {
-      "title": "People to move to email sign-in",
-      "hint": "BaytReel now signs in by email. These people were added with a phone number and can’t sign in until you add their work email. They keep their agencies and history.",
-      "email": "Work email",
-      "save": "Save",
-      "saved": "Email saved. They can sign in with it now.",
-      "allDone": "Everyone can sign in by email now.",
-      "noName": "No name",
-      "noAgency": "Not in any agency",
-      "lastSignIn": "Last signed in {at}",
-      "neverSignedIn": "Never signed in"
-    },
     "users": {
       "title": "Users of {agency}",
       "intro": "Everyone here can sync, review, approve, export and share. People join with the agency code and sign in with their email and password.",

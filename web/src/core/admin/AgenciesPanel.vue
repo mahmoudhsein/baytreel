@@ -209,6 +209,84 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
         })
       }}
     </p>
+    <p v-if="createdNotice" class="banner banner-ok" data-test="agency-created">
+      {{ t('admin.agencies.created', { name: createdNotice.name }) }}
+      <bdi v-if="createdNotice.code" dir="ltr" class="code">{{ createdNotice.code }}</bdi>
+    </p>
+    <div v-if="!creating">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-test="open-create-agency"
+        @click="openCreate"
+      >
+        <AppIcon name="plus" small />{{ t('admin.agencies.add') }}
+      </button>
+    </div>
+    <form v-else class="card stack" novalidate data-test="create-agency" @submit.prevent="submit">
+      <h2>{{ t('admin.agencies.create') }}</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="agency-name">{{ t('admin.agencies.name') }}</label>
+          <input
+            id="agency-name"
+            v-model="form.name"
+            class="input"
+            :aria-invalid="!!formErrors.name"
+          />
+          <p v-if="formErrors.name" class="error-text">{{ t(formErrors.name) }}</p>
+        </div>
+        <div class="field">
+          <label for="agency-slug">{{ t('admin.agencies.slug') }}</label>
+          <input
+            id="agency-slug"
+            v-model="form.slug"
+            class="input"
+            dir="ltr"
+            :aria-invalid="!!formErrors.slug"
+          />
+          <InfoTip :text="t('admin.agencies.slugHint')" />
+          <p v-if="formErrors.slug" class="error-text">{{ t(formErrors.slug) }}</p>
+        </div>
+        <div class="field">
+          <label for="agency-max-users">{{ t('admin.users.limit') }}</label>
+          <input
+            id="agency-max-users"
+            v-model="form.maxUsers"
+            class="input"
+            type="number"
+            min="1"
+            inputmode="numeric"
+            dir="ltr"
+            :aria-invalid="!!formErrors.maxUsers"
+            data-test="agency-max-users"
+          />
+          <InfoTip :text="t('admin.users.limitHint')" />
+          <p v-if="formErrors.maxUsers" class="error-text">{{ t(formErrors.maxUsers) }}</p>
+        </div>
+      </div>
+      <fieldset class="products">
+        <legend>{{ t('admin.agencies.products') }}</legend>
+        <label v-for="product in PRODUCTS" :key="product">
+          <input v-model="form.products" type="checkbox" :value="product" />
+          {{ t(`products.${product}`) }}
+        </label>
+      </fieldset>
+      <div class="row">
+        <button class="btn btn-primary" type="submit" :disabled="saving">
+          {{ t('admin.agencies.createButton') }}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-test="cancel-create-agency"
+          @click="creating = false"
+        >
+          {{ t('admin.cancel') }}
+        </button>
+      </div>
+    </form>
+
     <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <EmptyState v-else-if="agencies.length === 0" icon="users" :text="t('admin.agencies.empty')" />
     <div v-else class="table-wrap card">
@@ -409,84 +487,6 @@ async function toggle(agency: AdminAgency, product: Product, enabled: boolean) {
     <p v-if="deletedNotice" class="banner banner-ok" data-test="agency-deleted">
       {{ t('admin.agencies.deleted', { name: deletedNotice }) }}
     </p>
-
-    <p v-if="createdNotice" class="banner banner-ok" data-test="agency-created">
-      {{ t('admin.agencies.created', { name: createdNotice.name }) }}
-      <bdi v-if="createdNotice.code" dir="ltr" class="code">{{ createdNotice.code }}</bdi>
-    </p>
-    <div v-if="!creating">
-      <button
-        type="button"
-        class="btn btn-primary"
-        data-test="open-create-agency"
-        @click="openCreate"
-      >
-        <AppIcon name="plus" small />{{ t('admin.agencies.add') }}
-      </button>
-    </div>
-    <form v-else class="card stack" novalidate data-test="create-agency" @submit.prevent="submit">
-      <h2>{{ t('admin.agencies.create') }}</h2>
-      <div class="form-grid">
-        <div class="field">
-          <label for="agency-name">{{ t('admin.agencies.name') }}</label>
-          <input
-            id="agency-name"
-            v-model="form.name"
-            class="input"
-            :aria-invalid="!!formErrors.name"
-          />
-          <p v-if="formErrors.name" class="error-text">{{ t(formErrors.name) }}</p>
-        </div>
-        <div class="field">
-          <label for="agency-slug">{{ t('admin.agencies.slug') }}</label>
-          <input
-            id="agency-slug"
-            v-model="form.slug"
-            class="input"
-            dir="ltr"
-            :aria-invalid="!!formErrors.slug"
-          />
-          <InfoTip :text="t('admin.agencies.slugHint')" />
-          <p v-if="formErrors.slug" class="error-text">{{ t(formErrors.slug) }}</p>
-        </div>
-        <div class="field">
-          <label for="agency-max-users">{{ t('admin.users.limit') }}</label>
-          <input
-            id="agency-max-users"
-            v-model="form.maxUsers"
-            class="input"
-            type="number"
-            min="1"
-            inputmode="numeric"
-            dir="ltr"
-            :aria-invalid="!!formErrors.maxUsers"
-            data-test="agency-max-users"
-          />
-          <InfoTip :text="t('admin.users.limitHint')" />
-          <p v-if="formErrors.maxUsers" class="error-text">{{ t(formErrors.maxUsers) }}</p>
-        </div>
-      </div>
-      <fieldset class="products">
-        <legend>{{ t('admin.agencies.products') }}</legend>
-        <label v-for="product in PRODUCTS" :key="product">
-          <input v-model="form.products" type="checkbox" :value="product" />
-          {{ t(`products.${product}`) }}
-        </label>
-      </fieldset>
-      <div class="row">
-        <button class="btn btn-primary" type="submit" :disabled="saving">
-          {{ t('admin.agencies.createButton') }}
-        </button>
-        <button
-          type="button"
-          class="btn"
-          data-test="cancel-create-agency"
-          @click="creating = false"
-        >
-          {{ t('admin.cancel') }}
-        </button>
-      </div>
-    </form>
   </div>
 </template>
 
