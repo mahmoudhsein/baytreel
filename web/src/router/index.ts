@@ -23,6 +23,12 @@ const router = createRouter({
       meta: { guestOnly: true, bare: true },
     },
     {
+      path: '/staff-sign-in',
+      name: 'staff-sign-in',
+      component: () => import('@/core/views/StaffSignInView.vue'),
+      meta: { guestOnly: true, bare: true },
+    },
+    {
       path: '/more',
       name: 'more',
       component: () => import('@/core/views/MoreView.vue'),

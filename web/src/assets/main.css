@@ -339,6 +339,10 @@ textarea.input.code {
   cursor: not-allowed;
 }
 
+.btn-wide {
+  inline-size: 100%;
+}
+
 .btn-link {
   padding: 4px 0;
   border: 0;
@@ -400,6 +404,28 @@ textarea.input.code {
   background: var(--ink);
   color: var(--bg);
   font-weight: 500;
+}
+
+/* Two-way switch (sign in / create account): a track with the chosen side raised. */
+.tabs-segmented {
+  flex-wrap: nowrap;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--line2);
+}
+
+.tabs-segmented .tab {
+  flex: 1;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--soft);
+  font-weight: 600;
+}
+
+.tabs-segmented .tab[aria-selected='true'] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
 }
 
 /* Listing facts as small tiles; an empty fact is hatched so it stands out (product design). */

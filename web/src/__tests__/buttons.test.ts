@@ -28,7 +28,7 @@ describe('button roles', () => {
   })
 
   it('has no one-off button classes', () => {
-    const allowed = new Set(['btn', 'btn-primary', 'btn-danger', 'btn-ghost', 'btn-link'])
+    const allowed = new Set(['btn', 'btn-primary', 'btn-danger', 'btn-ghost', 'btn-link', 'btn-wide'])
     for (const { path, template } of files) {
       for (const [, tag] of template.matchAll(/<(?:button|RouterLink|a)\b[^>]*?class="([^"]*)"/g)) {
         for (const name of (tag ?? '').split(/\s+/).filter((n) => n.startsWith('btn'))) {
