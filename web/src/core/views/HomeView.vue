@@ -37,7 +37,6 @@ interface Stats {
   openFindings: number
   listingsWithFindings: number
   confirmed: number
-  toExport: number | null
 }
 
 interface Activity {
@@ -58,7 +57,6 @@ const activity = computed(() =>
   [...productFeed.value, ...exportFeed.value].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5),
 )
 const stats = ref<Stats | null>(null)
-const loadingStats = ref(false)
 
 // What's waiting for this agency: loaded again when the agency changes; a failure just hides it.
 watch(
@@ -71,7 +69,6 @@ watch(
     exportFeed.value = []
     if (!id) return
     loadProducts(id)
-    loadingStats.value = true
     try {
       const [listings, summary, exports] = await Promise.all([
         listListings({ page: 1 }),
@@ -99,12 +96,9 @@ watch(
         confirmed: summary.counts
           .filter((c) => c.kind === 'confirmed')
           .reduce((n, c) => n + c.count, 0),
-        toExport: exports?.waiting ?? null,
       }
     } catch {
       stats.value = null
-    } finally {
-      if (agency.value?.id === id) loadingStats.value = false
     }
   },
   { immediate: true },
@@ -165,45 +159,6 @@ const leadName = (l: LeadSummary) => l.name?.trim() || t('home.activity.unnamed'
 
 const attentionShown = computed(() => attention.value.slice(0, 3))
 const attentionTotal = computed(() => (newLeads.value ?? 0) + (waitingLeads.value ?? 0))
-
-interface Task {
-  key: string
-  icon: IconName
-  to: { name: string }
-  title: string
-  detail: string
-}
-const tasks = computed<Task[]>(() => {
-  const s = stats.value
-  if (!s) return []
-  const list: Task[] = []
-  if (agencyStore.has('fix') && s.openFindings > 0) {
-    list.push({
-      key: 'review',
-      icon: 'check',
-      to: { name: 'fix-queue' },
-      title: t(
-        'home.tasks.review',
-        { n: formatNumber(s.openFindings, locale.value) },
-        s.openFindings,
-      ),
-      detail: t('home.tasks.reviewDetail', {
-        listings: formatNumber(s.listingsWithFindings, locale.value),
-        confirmed: formatNumber(s.confirmed, locale.value),
-      }),
-    })
-  }
-  if (s.toExport) {
-    list.push({
-      key: 'export',
-      icon: 'download',
-      to: { name: 'fix-exports' },
-      title: t('home.tasks.export', { n: formatNumber(s.toExport, locale.value) }, s.toExport),
-      detail: t('home.tasks.exportDetail'),
-    })
-  }
-  return list
-})
 </script>
 
 <template>
@@ -228,7 +183,7 @@ const tasks = computed<Task[]>(() => {
       <RouterLink
         v-if="agencyStore.has('assistant')"
         :to="{ name: 'assistant-leads', query: { add: '1' } }"
-        class="btn btn-primary"
+        class="btn"
         data-test="action-add-lead"
       >
         {{ t('home.actions.addLead') }}
@@ -289,28 +244,6 @@ const tasks = computed<Task[]>(() => {
     </div>
 
     <div v-if="agency" class="grid">
-      <div class="card" data-test="waiting">
-        <h2><AppIcon name="clock" />{{ t('home.waiting') }}</h2>
-        <ul v-if="tasks.length" class="tasks">
-          <li v-for="task in tasks" :key="task.key">
-            <RouterLink :to="task.to" class="task" :data-test="`task-${task.key}`">
-              <span class="task-icon" aria-hidden="true"><AppIcon :name="task.icon" small /></span>
-              <span class="task-text">
-                <strong>{{ task.title }}</strong>
-                <span class="muted small">{{ task.detail }}</span>
-              </span>
-              <AppIcon name="arrow" class="go" />
-            </RouterLink>
-          </li>
-        </ul>
-        <p v-else-if="stats" class="muted small" data-test="nothing-waiting">
-          {{ t('home.nothingWaiting') }}
-        </p>
-        <p v-else-if="loadingStats" class="muted small" data-test="loading">
-          {{ t('admin.loading') }}
-        </p>
-      </div>
-
       <div v-if="newLeads !== null" class="card" data-test="leads-attention">
         <h2><AppIcon name="chat" />{{ t('home.leads.title') }}</h2>
         <ul v-if="attentionShown.length" class="tasks">
@@ -407,14 +340,15 @@ const tasks = computed<Task[]>(() => {
   }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
   }
 }
 
-@media (min-width: 1100px) {
-  .grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+/* Cards in a row stretch to the same height; padding and top edges match. */
+.grid > .card {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  margin: 0;
 }
 
 .mini {

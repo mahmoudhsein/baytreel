@@ -19,14 +19,6 @@
       "afternoon": "Good afternoon, {name}",
       "evening": "Good evening, {name}"
     },
-    "waiting": "Waiting for you",
-    "nothingWaiting": "Nothing is waiting for you right now.",
-    "tasks": {
-      "review": "{n} findings to review | {n} finding to review | {n} findings to review",
-      "reviewDetail": "On {listings} listings",
-      "export": "{n} approved fixes to export | {n} approved fix to export | {n} approved fixes to export",
-      "exportDetail": "Download the file and apply it on the website."
-    },
     "listingsDetail": "Active on the agency's sources",
     "noAgency": "Your agency isn't set up on BaytReel yet. We'll let you know on WhatsApp when it is.",
     "adminHint": "Agencies, listing sources, jobs and AI usage",
