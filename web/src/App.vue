@@ -577,8 +577,6 @@ function isActive(name: string) {
 .group-head .label {
   flex: 1;
   min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -595,9 +593,19 @@ function isActive(name: string) {
   flex-direction: column;
   gap: 2px;
   margin-block-start: 2px;
-  margin-inline-start: 14px;
-  padding-inline-start: 8px;
+  margin-inline-start: 12px;
+  padding-inline-start: 6px;
   border-inline-start: 1px solid var(--line);
+}
+
+.group-items a {
+  gap: 8px;
+  padding-inline: 8px;
+  font-size: 14px;
+}
+
+.group-items a .label {
+  white-space: nowrap;
 }
 
 .collapsed .group-items {
@@ -656,7 +664,7 @@ function isActive(name: string) {
 @media (min-width: 820px) {
   .app {
     display: grid;
-    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-columns: 260px minmax(0, 1fr);
   }
 
   /* Collapsed: icons only, names as tooltips. */
