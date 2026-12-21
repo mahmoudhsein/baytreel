@@ -116,6 +116,28 @@ const disconnect = () =>
         <template v-else>{{ t('assistant.admin.zernio.noCall') }}</template>
       </p>
     </div>
+    <div v-if="status?.connected" class="stack small" data-test="zernio-trace">
+      <p data-test="zernio-last-send">
+        <strong>{{ t('assistant.admin.zernio.lastSend') }}:</strong>
+        <template v-if="status.lastSendAt">
+          {{ formatDateTime(status.lastSendAt, locale) }} ·
+          <template v-if="status.lastSendResult === 'sent'">{{ t('assistant.admin.zernio.sendSent') }}</template>
+          <template v-else>
+            {{ t('assistant.admin.zernio.sendFailed') }}
+            <bdi dir="ltr">{{ (status.lastSendResult ?? '').replace('failed:', '').replace(':', ' · ') }}</bdi>
+          </template>
+        </template>
+        <template v-else>{{ t('assistant.admin.zernio.noSend') }}</template>
+      </p>
+      <p v-if="status.lastLead" data-test="zernio-last-lead">
+        <strong>{{ t('assistant.admin.zernio.lastLead') }}:</strong>
+        {{ formatDateTime(status.lastLead.at, locale) }} ·
+        {{ t(`assistant.admin.zernio.search.${status.lastLead.searchState}`) }}
+        <bdi v-if="status.lastLead.searchError" dir="ltr">({{ status.lastLead.searchError }})</bdi> ·
+        {{ t(`assistant.admin.zernio.reply.${status.lastLead.reply}`) }}
+        <bdi v-if="status.lastLead.replyError" dir="ltr">({{ status.lastLead.replyError }})</bdi>
+      </p>
+    </div>
     <p v-if="saved" class="muted" role="status" data-test="zernio-saved">{{ t('assistant.admin.zernio.saved') }}</p>
 
     <div v-if="status" class="actions">

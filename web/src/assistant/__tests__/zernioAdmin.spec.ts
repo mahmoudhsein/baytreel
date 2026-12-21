@@ -14,6 +14,9 @@ const disconnected = {
   lastInboundAt: null,
   lastWebhookAt: null,
   lastWebhookResult: null,
+  lastSendAt: null,
+  lastSendResult: null,
+  lastLead: null,
 }
 const connected = { ...disconnected, connected: true, zernioAccountId: 'acc123', phoneNumber: '+96181056225' }
 
@@ -96,6 +99,21 @@ describe('Admin Zernio connection', () => {
     await flushPromises()
     const put = calls.find((c) => c.method === 'PUT')!
     expect(JSON.parse(put.body!).zernioAccountId).toBe('acc999')
+  })
+
+  it('shows the last send failure and what became of the newest lead', async () => {
+    serve(() =>
+      json({
+        ...connected,
+        lastSendAt: '2026-12-21T18:00:00Z',
+        lastSendResult: 'failed:400:template_required',
+        lastLead: { at: '2026-12-21T17:59:00Z', searchState: 'done', searchError: null, reply: 'failed', replyError: 'rejected' },
+      }),
+    )
+    const wrapper = mountIt()
+    await flushPromises()
+    expect(wrapper.find('[data-test="zernio-last-send"]').text()).toContain('400 · template_required')
+    expect(wrapper.find('[data-test="zernio-last-lead"]').text()).toContain('reply not sent')
   })
 
   it('disconnects', async () => {

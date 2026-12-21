@@ -231,6 +231,17 @@ export interface ZernioStatus {
   lastInboundAt: string | null
   lastWebhookAt: string | null
   lastWebhookResult: string | null
+  /** When BaytReel last tried to send through Zernio, and how it ended: `sent`, or `failed:<status>:<Zernio error code>`. */
+  lastSendAt: string | null
+  lastSendResult: string | null
+  /** The newest WhatsApp lead: how its search went and what became of the automatic reply. */
+  lastLead: {
+    at: string
+    searchState: 'none' | 'searching' | 'done' | 'failed'
+    searchError: string | null
+    reply: 'none' | 'pending' | 'sent' | 'failed'
+    replyError: string | null
+  } | null
 }
 
 const adminZernio = (agencyId: string) => `/api/admin/agencies/${agencyId}/zernio`

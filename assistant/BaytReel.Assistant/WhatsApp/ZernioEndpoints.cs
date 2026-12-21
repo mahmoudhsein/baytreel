@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Leads;
 using BaytReel.Core.Audit;
 using BaytReel.Core.Channels;
 using BaytReel.Core.Common;
@@ -34,7 +35,17 @@ public sealed record ZernioStatus(
     string WebhookUrl,
     DateTimeOffset? LastInboundAt,
     DateTimeOffset? LastWebhookAt,
-    string? LastWebhookResult);
+    string? LastWebhookResult,
+    DateTimeOffset? LastSendAt = null,
+    string? LastSendResult = null,
+    ZernioLastLead? LastLead = null);
+
+/// <summary>What became of the newest WhatsApp lead, so a missing reply can be traced: the search, then the automatic reply.</summary>
+/// <param name="SearchState"><c>none</c>, <c>searching</c>, <c>done</c> or <c>failed</c>.</param>
+/// <param name="SearchError">Why the search failed (for example <c>budget_exceeded</c>); null otherwise.</param>
+/// <param name="Reply"><c>none</c> (no automatic message yet), <c>pending</c>, <c>sent</c> or <c>failed</c>.</param>
+/// <param name="ReplyError">Why the newest automatic message was not sent; null otherwise.</param>
+public sealed record ZernioLastLead(DateTimeOffset At, string SearchState, string? SearchError, string Reply, string? ReplyError);
 
 public sealed record ConnectZernioRequest(string? ZernioAccountId, string? PhoneNumber);
 
@@ -100,6 +111,21 @@ public static class ZernioEndpoints
     private static async Task<ZernioStatus> StatusAsync(HttpContext http, AssistantDbContext assistant, WhatsAppOptions whatsApp, ZernioOptions zernio, CancellationToken cancellationToken)
     {
         var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        ZernioLastLead? last = null;
+        var lead = await assistant.Leads.AsNoTracking().Where(l => l.Channel == LeadChannel.Whatsapp)
+            .OrderByDescending(l => l.LastActivityAt).Select(l => new { l.Id, l.LastActivityAt, l.SearchState, l.SearchError }).FirstOrDefaultAsync(cancellationToken);
+        if (lead is not null)
+        {
+            var reply = await assistant.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Team && m.Automated)
+                .OrderByDescending(m => m.CreatedAt).Select(m => new { m.ExternalId, m.SendError }).FirstOrDefaultAsync(cancellationToken);
+            last = new ZernioLastLead(
+                lead.LastActivityAt,
+                lead.SearchState.ToString().ToLowerInvariant(),
+                lead.SearchError,
+                reply is null ? "none" : reply.SendError is not null ? "failed" : reply.ExternalId is not null ? "sent" : "pending",
+                reply?.SendError);
+        }
+
         return new ZernioStatus(
             account is not null,
             account?.ZernioAccountId,
@@ -109,7 +135,10 @@ public static class ZernioEndpoints
             WebhookUrl(http, whatsApp),
             account?.LastInboundAt,
             account?.LastWebhookAt,
-            account?.LastWebhookResult);
+            account?.LastWebhookResult,
+            account?.LastSendAt,
+            account?.LastSendResult,
+            last);
     }
 
     private static async Task<Results<Ok<ZernioStatus>, ProblemHttpResult>> Status(

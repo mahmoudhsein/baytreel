@@ -28,6 +28,12 @@ public class ZernioAccount : ITenantOwned
     /// <summary>How the last call ended: <c>accepted</c> or <c>ignored</c> (an event BaytReel does not use).</summary>
     public string? LastWebhookResult { get; set; }
 
+    /// <summary>When BaytReel last tried to send through Zernio.</summary>
+    public DateTimeOffset? LastSendAt { get; set; }
+
+    /// <summary>How it ended: <c>sent</c>, or <c>failed:&lt;http status&gt;:&lt;Zernio's error code&gt;</c>. Never a message text or a number.</summary>
+    public string? LastSendResult { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -43,5 +49,6 @@ public class ZernioAccountConfiguration : IEntityTypeConfiguration<ZernioAccount
         builder.Property(a => a.ZernioAccountId).IsRequired().HasMaxLength(64);
         builder.Property(a => a.PhoneNumber).HasMaxLength(20);
         builder.Property(a => a.LastWebhookResult).HasMaxLength(40);
+        builder.Property(a => a.LastSendResult).HasMaxLength(100);
     }
 }
