@@ -243,6 +243,8 @@ export interface ZernioStatus {
     searchError: string | null
     reply: 'none' | 'pending' | 'sent' | 'failed'
     replyError: string | null
+    /** Flags that stop BaytReel answering on its own: opted_out, handed_off:<reason>, pending. */
+    why: string | null
   } | null
 }
 

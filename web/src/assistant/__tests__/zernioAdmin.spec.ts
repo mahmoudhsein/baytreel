@@ -108,13 +108,14 @@ describe('Admin Zernio connection', () => {
         ...connected,
         lastSendAt: '2026-12-21T18:00:00Z',
         lastSendResult: 'failed:400:template_required',
-        lastLead: { at: '2026-12-21T17:59:00Z', searchState: 'done', searchError: null, reply: 'failed', replyError: 'rejected' },
+        lastLead: { at: '2026-12-21T17:59:00Z', searchState: 'done', searchError: null, reply: 'failed', replyError: 'rejected', why: 'handed_off:unsupported_message' },
       }),
     )
     const wrapper = mountIt()
     await flushPromises()
     expect(wrapper.find('[data-test="zernio-last-send"]').text()).toContain('400 · template_required')
     expect(wrapper.find('[data-test="zernio-last-lead"]').text()).toContain('reply not sent')
+    expect(wrapper.find('[data-test="zernio-lead-why"]').text()).toContain('handed_off:unsupported_message')
   })
 
   it('disconnects', async () => {

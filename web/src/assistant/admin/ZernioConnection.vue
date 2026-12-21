@@ -140,6 +140,7 @@ const disconnect = () =>
         <bdi v-if="status.lastLead.searchError" dir="ltr">({{ status.lastLead.searchError }})</bdi> ·
         {{ t(`assistant.admin.zernio.reply.${status.lastLead.reply}`) }}
         <bdi v-if="status.lastLead.replyError" dir="ltr">({{ status.lastLead.replyError }})</bdi>
+        <bdi v-if="status.lastLead.why" dir="ltr" data-test="zernio-lead-why">· {{ status.lastLead.why }}</bdi>
       </p>
     </div>
     <p v-if="saved" class="muted" role="status" data-test="zernio-saved">{{ t('assistant.admin.zernio.saved') }}</p>

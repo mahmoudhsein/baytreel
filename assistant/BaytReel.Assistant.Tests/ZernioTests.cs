@@ -530,6 +530,7 @@ public sealed class ZernioTests(ApiFixture fixture)
         var status = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options);
         Assert.Equal("searching", status!.LastLead!.SearchState);
         Assert.Equal("none", status.LastLead.Reply);
+        Assert.Equal("pending", status.LastLead.Why);
     }
 
     [Fact]
