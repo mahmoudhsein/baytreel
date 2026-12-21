@@ -234,6 +234,8 @@ export interface ZernioStatus {
   /** When BaytReel last tried to send through Zernio, and how it ended: `sent`, or `failed:<status>:<Zernio error code>`. */
   lastSendAt: string | null
   lastSendResult: string | null
+  /** The field names of the last message Zernio delivered (never values). */
+  lastPayloadShape: string | null
   /** The newest WhatsApp lead: how its search went and what became of the automatic reply. */
   lastLead: {
     at: string

@@ -16,6 +16,7 @@ const disconnected = {
   lastWebhookResult: null,
   lastSendAt: null,
   lastSendResult: null,
+  lastPayloadShape: null,
   lastLead: null,
 }
 const connected = { ...disconnected, connected: true, zernioAccountId: 'acc123', phoneNumber: '+96181056225' }

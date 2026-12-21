@@ -115,6 +115,10 @@ const disconnect = () =>
         </template>
         <template v-else>{{ t('assistant.admin.zernio.noCall') }}</template>
       </p>
+      <p v-if="status.lastPayloadShape" class="small" data-test="zernio-shape">
+        <strong>{{ t('assistant.admin.zernio.payloadShape') }}:</strong>
+        <bdi dir="ltr">{{ status.lastPayloadShape }}</bdi>
+      </p>
     </div>
     <div v-if="status?.connected" class="stack small" data-test="zernio-trace">
       <p data-test="zernio-last-send">

@@ -484,6 +484,11 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_inbound_at");
 
+                    b.Property<string>("LastPayloadShape")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("last_payload_shape");
+
                     b.Property<DateTimeOffset?>("LastSendAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_send_at");

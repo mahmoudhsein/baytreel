@@ -38,7 +38,8 @@ public sealed record ZernioStatus(
     string? LastWebhookResult,
     DateTimeOffset? LastSendAt = null,
     string? LastSendResult = null,
-    ZernioLastLead? LastLead = null);
+    ZernioLastLead? LastLead = null,
+    string? LastPayloadShape = null);
 
 /// <summary>What became of the newest WhatsApp lead, so a missing reply can be traced: the search, then the automatic reply.</summary>
 /// <param name="SearchState"><c>none</c>, <c>searching</c>, <c>done</c> or <c>failed</c>.</param>
@@ -138,7 +139,8 @@ public static class ZernioEndpoints
             account?.LastWebhookResult,
             account?.LastSendAt,
             account?.LastSendResult,
-            last);
+            last,
+            account?.LastPayloadShape);
     }
 
     private static async Task<Results<Ok<ZernioStatus>, ProblemHttpResult>> Status(
