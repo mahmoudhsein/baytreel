@@ -1451,7 +1451,17 @@
         "saved": "Saved",
         "result": {
           "accepted": "Accepted",
-          "ignored": "Ignored (not a message from a lead)"
+          "ignored": "Ignored (not a message from a lead)",
+          "ignored_event": "Ignored: this event is not a received message (check the webhook is set to message.received)",
+          "ignored_other_platform": "Ignored: not a WhatsApp message",
+          "ignored_from_business": "Ignored: the message was sent by the business number",
+          "ignored_no_sender": "Ignored: no sender in the message",
+          "ignored_no_phone": "Ignored: the sender has no phone number",
+          "ignored_no_message": "Ignored: no message in the call",
+          "stored": "Message stored as a lead message",
+          "duplicate": "Ignored: this message was already stored",
+          "agent_number": "Ignored: the sender is one of the agency's agent or alert numbers, which never become leads",
+          "invalid_number": "Ignored: the sender's number is not valid"
         }
       }
     }

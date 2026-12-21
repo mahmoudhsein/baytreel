@@ -155,7 +155,7 @@ public sealed class WhatsAppInboundHandler(
         }
     }
 
-    private Task HandleMessageAsync(WhatsAppAccount account, JsonElement message, int index, CancellationToken cancellationToken)
+    private async Task HandleMessageAsync(WhatsAppAccount account, JsonElement message, int index, CancellationToken cancellationToken)
     {
         var id = message.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
         var from = message.TryGetProperty("from", out var fromElement) ? fromElement.GetString() : null;
@@ -174,10 +174,10 @@ public sealed class WhatsAppInboundHandler(
 
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(from))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return ProcessAsync(new InboundMessage(id, from, type, text, audioRef), index, now => account.LastInboundAt = now, cancellationToken);
+        await ProcessAsync(new InboundMessage(id, from, type, text, audioRef), index, now => account.LastInboundAt = now, cancellationToken);
     }
 
     /// <summary>
@@ -191,26 +191,28 @@ public sealed class WhatsAppInboundHandler(
 
     /// <summary>Makes or continues the lead for one message the lead sent and starts what follows. Shared by every provider.</summary>
     /// <param name="markInbound">Told when the message was stored, so the provider's account row shows the last message.</param>
-    public async Task ProcessAsync(InboundMessage inbound, int index, Action<DateTimeOffset> markInbound, CancellationToken cancellationToken)
+    /// <returns>What happened, for the admin's diagnostics: <c>stored</c>, <c>duplicate</c>, <c>invalid_number</c> or <c>agent_number</c> (the sender is one of the agency's own agent or alert numbers, which never become leads).</returns>
+    public async Task<string> ProcessAsync(InboundMessage inbound, int index, Action<DateTimeOffset> markInbound, CancellationToken cancellationToken)
     {
         var id = inbound.Id;
         var type = inbound.Type;
         var text = inbound.Text;
         if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
         {
-            return;
+            return "duplicate";
         }
 
         var digits = new string(inbound.From.Where(char.IsDigit).ToArray());
         if (!PhoneNumberNormalizer.TryNormalize("+" + digits, "LB", out var phone))
         {
             logger.LogWarning("Ignored a WhatsApp message from a number that is not valid");
-            return;
+            return "invalid_number";
         }
 
         if (await HandleAgentMessageAsync(phone, type == "text" ? text : null, cancellationToken))
         {
-            return;
+            logger.LogInformation("WhatsApp message from one of the agency's agent or alert numbers: not a lead");
+            return "agent_number";
         }
 
         // A voice note is read like text: the audio is fetched, turned into words and dropped; only the words are kept.
@@ -325,7 +327,7 @@ public sealed class WhatsAppInboundHandler(
         {
             // The same message arrived twice at once: the other run stored it.
             assistant.ChangeTracker.Clear();
-            return;
+            return "duplicate";
         }
 
         if (search)
@@ -340,6 +342,8 @@ public sealed class WhatsAppInboundHandler(
         {
             await autoReplies.EnqueueSendAsync(reply, cancellationToken);
         }
+
+        return "stored";
     }
 
     /// <summary>Largest voice note taken, in bytes (a few minutes of a WhatsApp voice note).</summary>

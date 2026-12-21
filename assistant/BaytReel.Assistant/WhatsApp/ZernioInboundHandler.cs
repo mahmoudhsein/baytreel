@@ -10,7 +10,8 @@ namespace BaytReel.Assistant.WhatsApp;
 public sealed record ZernioInbound(string StorageKey);
 
 /// <summary>What a Zernio <c>message.received</c> payload carries that BaytReel uses.</summary>
-public sealed record ZernioMessage(string AccountId, WhatsAppInboundHandler.InboundMessage? Message);
+/// <param name="Ignored">Why there is no message: <c>no_message</c>, <c>other_platform</c>, <c>from_business</c>, <c>no_sender</c> or <c>no_phone</c>.</param>
+public sealed record ZernioMessage(string AccountId, WhatsAppInboundHandler.InboundMessage? Message, string? Ignored = null);
 
 public static class ZernioPayload
 {
@@ -53,21 +54,25 @@ public static class ZernioPayload
 
         if (!root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
         {
-            return new ZernioMessage(accountId, null);
+            return new ZernioMessage(accountId, null, "no_message");
         }
 
         var platform = Text(message, "platform");
         var direction = Text(message, "direction")?.ToLowerInvariant();
-        if ((platform is not null && !platform.Equals("whatsapp", StringComparison.OrdinalIgnoreCase))
-            || direction is "outgoing" or "outbound" or "sent")
+        if (platform is not null && !platform.Equals("whatsapp", StringComparison.OrdinalIgnoreCase))
         {
-            return new ZernioMessage(accountId, null);
+            return new ZernioMessage(accountId, null, "other_platform");
+        }
+
+        if (direction is "outgoing" or "outbound" or "sent")
+        {
+            return new ZernioMessage(accountId, null, "from_business");
         }
 
         var id = Text(message, "platformMessageId") ?? Text(message, "id");
         if (string.IsNullOrWhiteSpace(id) || !message.TryGetProperty("sender", out var sender) || sender.ValueKind != JsonValueKind.Object)
         {
-            return new ZernioMessage(accountId, null);
+            return new ZernioMessage(accountId, null, "no_sender");
         }
 
         // The phone number: sender.phoneNumber (E.164), else sender.id when it is one. A business-scoped user id is not a number.
@@ -80,7 +85,7 @@ public static class ZernioPayload
 
         if (string.IsNullOrWhiteSpace(from))
         {
-            return new ZernioMessage(accountId, null);
+            return new ZernioMessage(accountId, null, "no_phone");
         }
 
         string? type = null;
@@ -142,7 +147,9 @@ public sealed class ZernioInboundHandler(AssistantDbContext assistant, IObjectSt
             return;
         }
 
-        await shared.ProcessAsync(message, 0, now => account.LastInboundAt = now, cancellationToken);
-        // ProcessAsync saves the lead's changes (it holds the same context), which includes the account's last-message time.
+        var outcome = await shared.ProcessAsync(message, 0, now => account.LastInboundAt = now, cancellationToken);
+        // What became of the message, for the admin's panel; saved with the account's last-message time.
+        account.LastWebhookResult = outcome;
+        await assistant.SaveChangesAsync(cancellationToken);
     }
 }

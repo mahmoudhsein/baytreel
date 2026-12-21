@@ -489,15 +489,16 @@ public static class ZernioEndpoints
         {
             // Other events (webhook.test, delivery receipts, posts) are not used: answer so Zernio does not retry them.
             var eventName = ZernioPayload.EventOf(doc.RootElement);
-            if (eventName != ZernioPayload.MessageReceived)
-            {
-                logger.LogInformation("Zernio webhook: event {Event} is not used, so it was ignored", eventName ?? "(none)");
-                return Results.Ok();
-            }
-
             var parsed = ZernioPayload.Parse(doc.RootElement);
             if (parsed is null || !await router.EnterAsync(Channel, parsed.AccountId, Product.Assistant, cancellationToken))
             {
+                // Another event for an account we don't know is not an error worth a 404: nothing to retry.
+                if (eventName != ZernioPayload.MessageReceived)
+                {
+                    logger.LogInformation("Zernio webhook: event {Event} is not used, so it was ignored", eventName ?? "(none)");
+                    return Results.Ok();
+                }
+
                 logger.LogWarning("Zernio webhook: no agency for Zernio account {Account}, or Assistant is off for it", parsed?.AccountId ?? "(none in the payload)");
                 return Results.NotFound();
             }
@@ -508,6 +509,16 @@ public static class ZernioEndpoints
                 return Results.NotFound();
             }
 
+            var now = time.GetUtcNow();
+            if (eventName != ZernioPayload.MessageReceived || parsed.Message is null)
+            {
+                var reason = eventName != ZernioPayload.MessageReceived ? "ignored_event" : $"ignored_{parsed.Ignored}";
+                logger.LogInformation("Zernio webhook: ignored ({Reason}, event {Event})", reason, eventName ?? "(none)");
+                await assistant.ZernioAccounts.ExecuteUpdateAsync(
+                    u => u.SetProperty(a => a.LastWebhookAt, now).SetProperty(a => a.LastWebhookResult, reason), cancellationToken);
+                return Results.Ok();
+            }
+
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()[..32];
             var eventId = http.Request.Headers["X-Zernio-Event-Id"].ToString();
             if (string.IsNullOrWhiteSpace(eventId))
@@ -516,14 +527,8 @@ public static class ZernioEndpoints
             }
 
             var dedupe = string.IsNullOrWhiteSpace(eventId) ? hash : new string(eventId.Where(char.IsAsciiLetterOrDigit).Take(64).ToArray());
-            var now = time.GetUtcNow();
             await assistant.ZernioAccounts.ExecuteUpdateAsync(
-                u => u.SetProperty(a => a.LastWebhookAt, now).SetProperty(a => a.LastWebhookResult, parsed.Message is null ? "ignored" : "accepted"), cancellationToken);
-            if (parsed.Message is null)
-            {
-                logger.LogInformation("Zernio webhook: the message was not from a lead's phone number on WhatsApp, so it was ignored");
-                return Results.Ok();
-            }
+                u => u.SetProperty(a => a.LastWebhookAt, now).SetProperty(a => a.LastWebhookResult, "accepted"), cancellationToken);
 
             var storageKey = StorageKeys.For(account.AgencyId, "assistant", "zernio", $"{hash}.json");
             await storage.PutAsync(storageKey, new MemoryStream(bytes), "application/json", cancellationToken);

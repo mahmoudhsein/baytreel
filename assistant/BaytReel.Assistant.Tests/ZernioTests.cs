@@ -474,6 +474,33 @@ public sealed class ZernioTests(ApiFixture fixture)
         Assert.Equal("+9613555777", lead.Phone);
     }
 
+    [Fact]
+    public async Task TheAdminSeesWhatBecameOfTheLastCall()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        var admin = await _factory.AdminClientAsync();
+        var anonymous = _factory.CreateClient();
+
+        var other = JsonSerializer.Serialize(new { id = "e", @event = "message.delivered", account = new { accountId } });
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.SendAsync(Post(other, SignV1(other)))).StatusCode);
+        Assert.Equal("ignored_event", (await admin.GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options))!.LastWebhookResult);
+
+        var echo = Payload(accountId, "m40", "+96103555123", "hi", direction: "outgoing");
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.SendAsync(Post(echo, SignV1(echo)))).StatusCode);
+        Assert.Equal("ignored_from_business", (await admin.GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options))!.LastWebhookResult);
+
+        var real = Payload(accountId, "m41", "+96103555123", "hello");
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.SendAsync(Post(real, SignV1(real)))).StatusCode);
+        Assert.Equal("accepted", (await admin.GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options))!.LastWebhookResult);
+
+        await ReceiveAsync(agency, real);
+        Assert.Equal("stored", (await admin.GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options))!.LastWebhookResult);
+        await ReceiveAsync(agency, real);
+        Assert.Equal("duplicate", (await admin.GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options))!.LastWebhookResult);
+    }
+
     private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler, IHttpClientFactory
     {
         public List<(string Url, string? Authorization, string? IdempotencyKey, string Body)> Requests { get; } = [];
