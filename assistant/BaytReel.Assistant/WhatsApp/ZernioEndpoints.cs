@@ -468,7 +468,10 @@ public static class ZernioEndpoints
         // Anyone can reach this address: nothing is read, stored or routed before the signature matches.
         if (!ValidSignature(http.Request.Headers, bytes, secret))
         {
-            logger.LogWarning("Zernio webhook: signature did not match");
+            logger.LogWarning(
+                "Zernio webhook: signature did not match (v1 header: {V1}, v2 headers: {V2}); the webhook secret in Zernio and on the server are probably different",
+                http.Request.Headers.ContainsKey("X-Zernio-Signature"),
+                http.Request.Headers.ContainsKey("webhook-signature"));
             return Results.StatusCode(StatusCodes.Status401Unauthorized);
         }
 
@@ -485,15 +488,17 @@ public static class ZernioEndpoints
         using (doc)
         {
             // Other events (webhook.test, delivery receipts, posts) are not used: answer so Zernio does not retry them.
-            if (ZernioPayload.EventOf(doc.RootElement) != ZernioPayload.MessageReceived)
+            var eventName = ZernioPayload.EventOf(doc.RootElement);
+            if (eventName != ZernioPayload.MessageReceived)
             {
+                logger.LogInformation("Zernio webhook: event {Event} is not used, so it was ignored", eventName ?? "(none)");
                 return Results.Ok();
             }
 
             var parsed = ZernioPayload.Parse(doc.RootElement);
             if (parsed is null || !await router.EnterAsync(Channel, parsed.AccountId, Product.Assistant, cancellationToken))
             {
-                logger.LogWarning("Zernio webhook: no agency for this account, or Assistant is off for it");
+                logger.LogWarning("Zernio webhook: no agency for Zernio account {Account}, or Assistant is off for it", parsed?.AccountId ?? "(none in the payload)");
                 return Results.NotFound();
             }
 
@@ -505,12 +510,18 @@ public static class ZernioEndpoints
 
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()[..32];
             var eventId = http.Request.Headers["X-Zernio-Event-Id"].ToString();
+            if (string.IsNullOrWhiteSpace(eventId))
+            {
+                eventId = http.Request.Headers["webhook-id"].ToString();
+            }
+
             var dedupe = string.IsNullOrWhiteSpace(eventId) ? hash : new string(eventId.Where(char.IsAsciiLetterOrDigit).Take(64).ToArray());
             var now = time.GetUtcNow();
             await assistant.ZernioAccounts.ExecuteUpdateAsync(
                 u => u.SetProperty(a => a.LastWebhookAt, now).SetProperty(a => a.LastWebhookResult, parsed.Message is null ? "ignored" : "accepted"), cancellationToken);
             if (parsed.Message is null)
             {
+                logger.LogInformation("Zernio webhook: the message was not from a lead's phone number on WhatsApp, so it was ignored");
                 return Results.Ok();
             }
 
@@ -553,24 +564,41 @@ public static class ZernioEndpoints
         }
 
         var signed = Encoding.UTF8.GetBytes($"{id}.{timestamp}.").Concat(body).ToArray();
-        var expected = HMACSHA256.HashData(key, signed);
-        foreach (var part in v2.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        // Standard Webhooks: a secret given as "whsec_<base64>" keys the HMAC with the decoded bytes; any other secret is used as text.
+        var keys = new List<byte[]> { key };
+        if (secret.StartsWith("whsec_", StringComparison.Ordinal))
         {
-            if (!part.StartsWith("v1,", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
             try
             {
-                if (CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(part[3..]), expected))
-                {
-                    return true;
-                }
+                keys.Insert(0, Convert.FromBase64String(secret["whsec_".Length..]));
             }
             catch (FormatException)
             {
-                // A malformed entry never matches; the next one may.
+                // Not base64 after all: the secret is used as text.
+            }
+        }
+
+        foreach (var candidate in keys)
+        {
+            var expected = HMACSHA256.HashData(candidate, signed);
+            foreach (var part in v2.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!part.StartsWith("v1,", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(part[3..]), expected))
+                    {
+                        return true;
+                    }
+                }
+                catch (FormatException)
+                {
+                    // A malformed entry never matches; the next one may.
+                }
             }
         }
 

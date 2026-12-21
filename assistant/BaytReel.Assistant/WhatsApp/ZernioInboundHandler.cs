@@ -16,15 +16,30 @@ public static class ZernioPayload
 {
     public const string MessageReceived = "message.received";
 
-    /// <summary>The event name, or null when the payload has none.</summary>
-    public static string? EventOf(JsonElement root) => Text(root, "event");
+    /// <summary>The event name (<c>event</c> in a v1 payload, <c>type</c> in a v2 one), or null when the payload has none.</summary>
+    public static string? EventOf(JsonElement root) => Text(root, "event") ?? Text(root, "type");
+
+    /// <summary>
+    /// The object that holds <c>message</c> and <c>account</c>: the payload itself (v1), or <c>data.object</c> / <c>data</c> (v2,
+    /// whose top level is only <c>id</c>, <c>type</c> and <c>data</c>).
+    /// </summary>
+    private static JsonElement Body(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("message", out _) || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+        {
+            return root;
+        }
+
+        return data.TryGetProperty("object", out var inner) && inner.ValueKind == JsonValueKind.Object ? inner : data;
+    }
 
     /// <summary>
     /// The Zernio account id and, when the payload is a WhatsApp message a lead sent, the message. Messages the business sent
     /// (an echo of our own reply, or a reply typed in the WhatsApp Business app) and messages from other platforms give no message.
     /// </summary>
-    public static ZernioMessage? Parse(JsonElement root)
+    public static ZernioMessage? Parse(JsonElement payload)
     {
+        var root = Body(payload);
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("account", out var account) || account.ValueKind != JsonValueKind.Object)
         {
             return null;

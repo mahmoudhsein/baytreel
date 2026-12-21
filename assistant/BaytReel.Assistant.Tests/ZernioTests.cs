@@ -445,6 +445,35 @@ public sealed class ZernioTests(ApiFixture fixture)
             return Task.FromResult(sp.GetRequiredService<BaytReel.Core.Security.SecretProtector>().Protect($"{agency.Id:N}|{expires}"));
         });
 
+    [Fact]
+    public async Task AV2Payload_WithTypeAndDataObject_IsRoutedAndRead()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        var v1 = JsonDocument.Parse(Payload(accountId, "m30", "+96103555777", "hello from v2")).RootElement;
+        var v2 = JsonSerializer.Serialize(new { id = "evt_1", type = "message.received", apiVersion = 2, createdAt = "2026-12-21T10:00:00Z", data = new { @object = v1 } });
+        // v2 signing: a whsec_ secret keys the HMAC with its decoded bytes.
+        var secret = "whsec_" + Convert.ToBase64String(Encoding.UTF8.GetBytes("raw-key-bytes-for-v2"));
+        const string id = "msg_v2";
+        const string timestamp = "1766300001";
+        var signature = Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes("raw-key-bytes-for-v2"), Encoding.UTF8.GetBytes($"{id}.{timestamp}.{v2}")));
+        var headers = new Microsoft.AspNetCore.Http.HeaderDictionary
+        {
+            ["webhook-id"] = id,
+            ["webhook-timestamp"] = timestamp,
+            ["webhook-signature"] = $"v1,{signature}",
+        };
+
+        Assert.True(ZernioEndpoints.ValidSignature(headers, Encoding.UTF8.GetBytes(v2), secret));
+        Assert.False(ZernioEndpoints.ValidSignature(headers, Encoding.UTF8.GetBytes(v2), "whsec_" + Convert.ToBase64String("other"u8.ToArray())));
+        using var doc = JsonDocument.Parse(v2);
+        Assert.Equal(ZernioPayload.MessageReceived, ZernioPayload.EventOf(doc.RootElement));
+        await ReceiveAsync(agency, v2);
+        var lead = Assert.Single(await LeadsAsync(agency));
+        Assert.Equal("+9613555777", lead.Phone);
+    }
+
     private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler, IHttpClientFactory
     {
         public List<(string Url, string? Authorization, string? IdempotencyKey, string Body)> Requests { get; } = [];
