@@ -532,6 +532,32 @@ public sealed class ZernioTests(ApiFixture fixture)
         Assert.Equal("none", status.LastLead.Reply);
     }
 
+    [Fact]
+    public async Task AMessage_WhoseWordsAreInAnotherField_IsStillRead_AndAnUnreadableOneShowsItsShape()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        using var other = JsonDocument.Parse("""
+            {"event":"message.received","account":{"accountId":"a1"},"message":{"id":"1","platform":"whatsapp","sender":{"id":"96103555001"},"body":"apartment in Achrafieh"}}
+            """);
+        Assert.Equal("text", ZernioPayload.Parse(other.RootElement)!.Message!.Type);
+        Assert.Equal("apartment in Achrafieh", ZernioPayload.Parse(other.RootElement)!.Message!.Text);
+
+        var unreadable = JsonSerializer.Serialize(new
+        {
+            @event = "message.received",
+            account = new { accountId },
+            message = new { id = "m60", platform = "whatsapp", direction = "incoming", content = new { kind = "x" }, sender = new { id = "96103555002", phoneNumber = "+96103555002" } },
+        });
+        await ReceiveAsync(agency, unreadable);
+
+        var status = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options);
+        Assert.Equal("stored_unsupported", status!.LastWebhookResult);
+        Assert.Contains("content:object", status.LastPayloadShape);
+        Assert.DoesNotContain("96103555002", status.LastPayloadShape);
+    }
+
     private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK, string? answer = null) : HttpMessageHandler, IHttpClientFactory
     {
         public List<(string Url, string? Authorization, string? IdempotencyKey, string Body)> Requests { get; } = [];

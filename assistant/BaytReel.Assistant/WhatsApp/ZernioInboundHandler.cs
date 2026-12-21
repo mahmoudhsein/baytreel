@@ -104,13 +104,55 @@ public static class ZernioPayload
             }
         }
 
-        var text = Text(message, "text")?.Trim();
+        var text = TextOf(message);
         if (type is null && !string.IsNullOrEmpty(text))
         {
             type = "text";
         }
 
         return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef));
+    }
+
+    /// <summary>The words of the message: <c>text</c>, else <c>body</c>, <c>content</c> or <c>caption</c>; a text given as an object uses its <c>body</c>.</summary>
+    private static string? TextOf(JsonElement message)
+    {
+        foreach (var name in new[] { "text", "body", "content", "message", "caption" })
+        {
+            if (!message.TryGetProperty(name, out var value))
+            {
+                continue;
+            }
+
+            var found = value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : value.ValueKind == JsonValueKind.Object ? Text(value, "body") ?? Text(value, "text") : null;
+            if (!string.IsNullOrWhiteSpace(found))
+            {
+                return found.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// What the message object looks like, for the admin when a message cannot be read: the names of its fields, the attachment
+    /// types and the kind of each value, never a value itself.
+    /// </summary>
+    public static string Shape(JsonElement payload)
+    {
+        var root = Body(payload);
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
+        {
+            return "no message object";
+        }
+
+        var fields = message.EnumerateObject().Select(p => $"{p.Name}:{p.Value.ValueKind.ToString().ToLowerInvariant()}");
+        var attachments = message.TryGetProperty("attachments", out var list) && list.ValueKind == JsonValueKind.Array
+            ? string.Join(",", list.EnumerateArray().Select(a => a.ValueKind == JsonValueKind.Object ? Text(a, "type") ?? "?" : "?"))
+            : "-";
+        var shape = $"{string.Join(" ", fields)} | attachments: {attachments}";
+        return shape.Length <= 300 ? shape : shape[..300];
     }
 
     private static string? Text(JsonElement element, string name) =>
@@ -148,8 +190,9 @@ public sealed class ZernioInboundHandler(AssistantDbContext assistant, IObjectSt
         }
 
         var outcome = await shared.ProcessAsync(message, 0, now => account.LastInboundAt = now, cancellationToken);
+        account.LastPayloadShape = ZernioPayload.Shape(doc.RootElement);
         // What became of the message, for the admin's panel; saved with the account's last-message time.
-        account.LastWebhookResult = outcome;
+        account.LastWebhookResult = outcome == "stored" && message.Type != "audio" && string.IsNullOrEmpty(message.Text) ? "stored_unsupported" : outcome;
         await assistant.SaveChangesAsync(cancellationToken);
     }
 }
