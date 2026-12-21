@@ -1462,6 +1462,23 @@
           "duplicate": "Ignored: this message was already stored",
           "agent_number": "Ignored: the sender is one of the agency's agent or alert numbers, which never become leads",
           "invalid_number": "Ignored: the sender's number is not valid"
+        },
+        "lastSend": "Last send to Zernio",
+        "sendSent": "Sent",
+        "sendFailed": "Failed",
+        "noSend": "Nothing has been sent yet",
+        "lastLead": "Newest lead",
+        "search": {
+          "none": "no search yet",
+          "searching": "searching, or waiting for the worker",
+          "done": "search done",
+          "failed": "search failed"
+        },
+        "reply": {
+          "none": "no automatic reply",
+          "pending": "reply waiting to be sent",
+          "sent": "reply sent",
+          "failed": "reply not sent"
         }
       }
     }

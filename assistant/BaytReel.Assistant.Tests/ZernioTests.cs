@@ -243,7 +243,7 @@ public sealed class ZernioTests(ApiFixture fixture)
         await InScopeAsync(agency.Id, async sp =>
         {
             var channel = new ZernioChannel(
-                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }));
+                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }), _factory.Time);
             var id = await channel.SendTextAsync("+96181056225", "hello", default);
             Assert.Equal("m-1", id);
             await channel.SendTemplateAsync("+96181056225", "agent_lead_alert", "en", ["a", "b"], default);
@@ -251,6 +251,9 @@ public sealed class ZernioTests(ApiFixture fixture)
         });
 
         Assert.Equal(2, stub.Requests.Count);
+        var afterSend = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options);
+        Assert.Equal("sent", afterSend!.LastSendResult);
+        Assert.NotNull(afterSend.LastSendAt);
         var (text, template) = (stub.Requests[0], stub.Requests[1]);
         Assert.Equal("https://api.example.test/v2/messages", text.Url);
         Assert.Equal("Bearer sk_test_key", text.Authorization);
@@ -276,12 +279,13 @@ public sealed class ZernioTests(ApiFixture fixture)
             var db = sp.GetRequiredService<AssistantDbContext>();
             var options = Options.Create(new ZernioOptions { ApiKey = "sk_test_key" });
             var limited = await Assert.ThrowsAsync<ChannelSendException>(() =>
-                new ZernioChannel(db, new ZernioStub(HttpStatusCode.TooManyRequests), options).SendTextAsync("+96181056225", "x", default));
+                new ZernioChannel(db, new ZernioStub(HttpStatusCode.TooManyRequests), options, _factory.Time).SendTextAsync("+96181056225", "x", default));
             var closed = await Assert.ThrowsAsync<ChannelSendException>(() =>
-                new ZernioChannel(db, new ZernioStub(HttpStatusCode.BadRequest), options).SendTextAsync("+96181056225", "x", default));
+                new ZernioChannel(db, new ZernioStub(HttpStatusCode.BadRequest), options, _factory.Time).SendTextAsync("+96181056225", "x", default));
             var unconfigured = await Assert.ThrowsAsync<ChannelSendException>(() =>
-                new ZernioChannel(db, new ZernioStub(), Options.Create(new ZernioOptions())).SendTextAsync("+96181056225", "x", default));
+                new ZernioChannel(db, new ZernioStub(), Options.Create(new ZernioOptions()), _factory.Time).SendTextAsync("+96181056225", "x", default));
             Assert.True(limited.Transient);
+            Assert.StartsWith("failed:400:", (await db.ZernioAccounts.AsNoTracking().SingleAsync()).LastSendResult);
             Assert.False(closed.Transient);
             Assert.Equal("not_connected", unconfigured.Code);
             return 0;
@@ -298,7 +302,7 @@ public sealed class ZernioTests(ApiFixture fixture)
         await InScopeAsync(agency.Id, async sp =>
         {
             var channel = new ZernioChannel(
-                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }));
+                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }), _factory.Time);
             Assert.Null(await channel.DownloadMediaAsync("https://evil.example/steal", 1000, default));
             Assert.Empty(stub.Requests);
             Assert.NotNull(await channel.DownloadMediaAsync("https://api.example.test/v1/whatsapp/media/abc", 1000, default));
@@ -501,7 +505,34 @@ public sealed class ZernioTests(ApiFixture fixture)
         Assert.Equal("duplicate", (await admin.GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options))!.LastWebhookResult);
     }
 
-    private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler, IHttpClientFactory
+    [Fact]
+    public async Task TheAdminSeesWhyASendFailed_WithZernioErrorCode_AndTheNewestLead()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        await ReceiveAsync(agency, Payload(accountId, "m50", "+96103555888", "apartment for sale in Achrafieh"));
+
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(
+                sp.GetRequiredService<AssistantDbContext>(),
+                new ZernioStub(HttpStatusCode.BadRequest, """{"error":{"code":"template_required","message":"to +96103555888 needs a template"}}"""),
+                Options.Create(new ZernioOptions { ApiKey = "sk_test_key" }),
+                _factory.Time);
+            await Assert.ThrowsAsync<ChannelSendException>(() => channel.SendTextAsync("+96103555888", "x", default));
+            return 0;
+        });
+
+        var raw = await (await _factory.AdminClientAsync()).GetStringAsync(AdminPath(agency));
+        Assert.Contains("failed:400:template_required", raw);
+        Assert.DoesNotContain("96103555888", raw);
+        var status = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options);
+        Assert.Equal("searching", status!.LastLead!.SearchState);
+        Assert.Equal("none", status.LastLead.Reply);
+    }
+
+    private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK, string? answer = null) : HttpMessageHandler, IHttpClientFactory
     {
         public List<(string Url, string? Authorization, string? IdempotencyKey, string Body)> Requests { get; } = [];
 
@@ -514,7 +545,7 @@ public sealed class ZernioTests(ApiFixture fixture)
                 request.Headers.Authorization?.ToString(),
                 request.Headers.TryGetValues("Idempotency-Key", out var key) ? key.Single() : null,
                 request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken)));
-            return new HttpResponseMessage(status) { Content = new StringContent("""{"conversationId":"c-1","messageId":"m-1"}""") };
+            return new HttpResponseMessage(status) { Content = new StringContent(answer ?? """{"conversationId":"c-1","messageId":"m-1"}""") };
         }
     }
 }

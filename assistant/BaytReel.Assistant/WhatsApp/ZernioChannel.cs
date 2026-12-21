@@ -42,7 +42,7 @@ public sealed class ZernioOptions
 /// Sends and fetches through Zernio's API, for the agency's connected WhatsApp account. The key is read only here and never
 /// logged. Free-form text only goes inside the 24-hour window after the lead wrote; templates start anything else.
 /// </summary>
-public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFactory httpClients, IOptions<ZernioOptions> options) : IMessagingChannel
+public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFactory httpClients, IOptions<ZernioOptions> options, TimeProvider time) : IMessagingChannel
 {
     public const string HttpClientName = "zernio";
 
@@ -171,6 +171,7 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            await RecordAsync("failed:unreachable", cancellationToken);
             throw new ChannelSendException("unavailable", true, "WhatsApp couldn't be reached.");
         }
 
@@ -181,6 +182,7 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
             {
                 // 429 and 5xx are worth another try; 4xx (bad key, window closed, template missing) are not.
                 var transient = (int)response.StatusCode is 429 or >= 500;
+                await RecordAsync($"failed:{(int)response.StatusCode}:{ErrorCode(body)}", cancellationToken);
                 throw new ChannelSendException(transient ? "unavailable" : "rejected", transient, $"WhatsApp answered {(int)response.StatusCode}.");
             }
 
@@ -190,12 +192,14 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
                 var root = json.RootElement;
                 if (root.TryGetProperty("messageId", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } messageId)
                 {
+                    await RecordAsync("sent", cancellationToken);
                     return messageId;
                 }
 
                 if (root.TryGetProperty("messageIds", out var ids) && ids.ValueKind == JsonValueKind.Array && ids.GetArrayLength() > 0
                     && ids[0].GetString() is { Length: > 0 } first)
                 {
+                    await RecordAsync("sent", cancellationToken);
                     return first;
                 }
             }
@@ -204,8 +208,37 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
                 // Falls through to the same error as an answer with no id.
             }
 
+            await RecordAsync("failed:no_message_id", cancellationToken);
             throw new ChannelSendException("rejected", false, "WhatsApp gave no message id.");
         }
+    }
+
+    /// <summary>Zernio's machine-readable error code (<c>error.code</c>), cut down to safe characters; never its message, which can name the number.</summary>
+    private static string ErrorCode(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            if (json.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
+                && error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String)
+            {
+                var text = new string((code.GetString() ?? string.Empty).Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.').Take(60).ToArray());
+                return text.Length > 0 ? text : "unknown";
+            }
+        }
+        catch (JsonException)
+        {
+            // Not JSON (an HTML error page, say): there is no code to show.
+        }
+
+        return "unknown";
+    }
+
+    /// <summary>Shown to the platform admin in the agency's panel; the write is independent of the caller's own saves.</summary>
+    private async Task RecordAsync(string result, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        await assistant.ZernioAccounts.ExecuteUpdateAsync(u => u.SetProperty(a => a.LastSendAt, now).SetProperty(a => a.LastSendResult, result), cancellationToken);
     }
 }
 
