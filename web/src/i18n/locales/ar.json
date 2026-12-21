@@ -108,7 +108,8 @@
     "draft_writing": "ما زالت المسودة قيد الكتابة. حاول بعد قليل.",
     "zernio_not_configured": "لم يتم إعداد Zernio على الخادم: أضف مفتاح الـ API ومعرّف الملف أولاً.",
     "zernio_connect_failed": "تعذّر على Zernio بدء الربط. حاول مرة أخرى.",
-    "zernio_account_in_use": "حساب Zernio هذا موصول بوكالة أخرى."
+    "zernio_account_in_use": "حساب Zernio هذا موصول بوكالة أخرى.",
+    "zernio_connect_expired": "لم يبدأ هذا الربط من هنا أو استغرق وقتاً طويلاً. اضغط «ربط واتساب» مرة أخرى."
   },
   "validation": {
     "required": "مطلوب.",
@@ -1384,7 +1385,9 @@
       },
       "whatsapp": {
         "connected": "واتساب متصل",
-        "notConnected": "واتساب غير متصل"
+        "notConnected": "واتساب غير متصل",
+        "connect": "ربط واتساب",
+        "disconnect": "فصل واتساب"
       }
     },
     "admin": {

@@ -108,7 +108,8 @@
     "draft_writing": "This draft is still being written. Try again in a moment.",
     "zernio_not_configured": "Zernio is not set up on the server: add its API key and profile ID first.",
     "zernio_connect_failed": "Zernio could not start the connection. Try again.",
-    "zernio_account_in_use": "This Zernio account is already connected to another agency."
+    "zernio_account_in_use": "This Zernio account is already connected to another agency.",
+    "zernio_connect_expired": "This connection was not started here, or it took too long. Press Connect WhatsApp again."
   },
   "validation": {
     "required": "Required.",
@@ -1384,7 +1385,9 @@
       },
       "whatsapp": {
         "connected": "WhatsApp connected",
-        "notConnected": "WhatsApp not connected"
+        "notConnected": "WhatsApp not connected",
+        "connect": "Connect WhatsApp",
+        "disconnect": "Disconnect WhatsApp"
       }
     },
     "admin": {
