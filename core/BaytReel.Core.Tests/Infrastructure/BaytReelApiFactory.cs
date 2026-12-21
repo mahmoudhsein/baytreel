@@ -19,6 +19,9 @@ public sealed class BaytReelApiFactory(
     /// <summary>A platform admin (listed in Admin:Emails); each factory has its own, since an address can only get a new code once a minute.</summary>
     public string AdminEmail { get; } = TestEmails.Next();
 
+    /// <summary>The secret the tests sign Zernio webhook calls with (Assistant:Zernio:WebhookSecret).</summary>
+    public const string ZernioWebhookSecret = "zernio-test-secret";
+
     public ApiFixture Fixture => fixture;
 
     public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
@@ -49,6 +52,8 @@ public sealed class BaytReelApiFactory(
         builder.UseSetting("Admin:Emails:0", AdminEmail);
         builder.UseSetting("Storage:ServiceUrl", fixture.StorageUrl);
         builder.UseSetting("Storage:Region", "us-east-1");
+        builder.UseSetting("Assistant:Zernio:WebhookSecret", ZernioWebhookSecret);
+        builder.UseSetting("Assistant:Zernio:WebBaseUrl", "https://app.example.test");
         builder.UseSetting("Storage:Bucket", ApiFixture.StorageBucket);
         builder.UseSetting("Storage:AccessKey", ApiFixture.StorageAccessKey);
         builder.UseSetting("Storage:SecretKey", ApiFixture.StorageSecretKey);

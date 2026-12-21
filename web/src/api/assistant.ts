@@ -217,3 +217,28 @@ export const connectWhatsApp = (
   body: { phoneNumberId: string; businessAccountId: string; accessToken: string; appSecret: string },
 ) => putJson<WhatsAppStatus>(adminWhatsApp(agencyId), body)
 export const disconnectWhatsApp = (agencyId: string) => deleteJson(adminWhatsApp(agencyId))
+
+/** A platform admin's WhatsApp connection through Zernio for one agency. */
+export interface ZernioStatus {
+  connected: boolean
+  zernioAccountId: string | null
+  phoneNumber: string | null
+  /** The server has Zernio's API key / webhook secret (never shown). */
+  apiConfigured: boolean
+  webhookConfigured: boolean
+  /** The one address Zernio is told to call for every agency. */
+  webhookUrl: string
+  lastInboundAt: string | null
+  lastWebhookAt: string | null
+  lastWebhookResult: string | null
+}
+
+const adminZernio = (agencyId: string) => `/api/admin/agencies/${agencyId}/zernio`
+
+export const getZernio = (agencyId: string) => getJson<ZernioStatus>(adminZernio(agencyId))
+export const connectZernio = (agencyId: string, body: { zernioAccountId: string; phoneNumber: string }) =>
+  putJson<ZernioStatus>(adminZernio(agencyId), body)
+export const disconnectZernio = (agencyId: string) => deleteJson(adminZernio(agencyId))
+/** Starts Zernio's WhatsApp connection (the number keeps working in the WhatsApp Business app); open the returned address. */
+export const zernioConnectLink = (agencyId: string, redirectUrl: string) =>
+  postJson<{ authUrl: string }>(`${adminZernio(agencyId)}/connect-link`, { redirectUrl })

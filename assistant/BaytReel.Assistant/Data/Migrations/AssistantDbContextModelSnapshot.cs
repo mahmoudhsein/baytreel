@@ -52,10 +52,6 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("auto_reply_pending");
 
-                    b.Property<bool>("ClosingSent")
-                        .HasColumnType("boolean")
-                        .HasColumnName("closing_sent");
-
                     b.Property<string>("Channel")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -65,6 +61,10 @@ namespace BaytReel.Assistant.Data.Migrations
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("closed_at");
+
+                    b.Property<bool>("ClosingSent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("closing_sent");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -88,14 +88,14 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("follow_up_on");
 
-                    b.Property<bool>("HandedOff")
-                        .HasColumnType("boolean")
-                        .HasColumnName("handed_off");
-
                     b.Property<string>("HandOffReason")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("hand_off_reason");
+
+                    b.Property<bool>("HandedOff")
+                        .HasColumnType("boolean")
+                        .HasColumnName("handed_off");
 
                     b.Property<DateTimeOffset>("LastActivityAt")
                         .HasColumnType("timestamp with time zone")
@@ -243,21 +243,9 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("button_url");
 
-                    b.Property<bool>("NewSession")
-                        .HasColumnType("boolean")
-                        .HasColumnName("new_session");
-
-                    b.Property<bool>("Transcribed")
-                        .HasColumnType("boolean")
-                        .HasColumnName("transcribed");
-
                     b.Property<bool>("ConfirmsOptOut")
                         .HasColumnType("boolean")
                         .HasColumnName("confirms_opt_out");
-
-                    b.Property<bool>("IsTemplate")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_template");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -272,6 +260,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("external_id");
 
+                    b.Property<bool>("IsTemplate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_template");
+
                     b.Property<Guid>("LeadId")
                         .HasColumnType("uuid")
                         .HasColumnName("lead_id");
@@ -280,6 +272,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("media_url");
+
+                    b.Property<bool>("NewSession")
+                        .HasColumnType("boolean")
+                        .HasColumnName("new_session");
 
                     b.Property<string>("SendError")
                         .HasMaxLength(60)
@@ -298,6 +294,10 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("text");
 
+                    b.Property<bool>("Transcribed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transcribed");
+
                     b.HasKey("Id")
                         .HasName("pk_lead_messages");
 
@@ -315,7 +315,6 @@ namespace BaytReel.Assistant.Data.Migrations
             modelBuilder.Entity("BaytReel.Assistant.Settings.AssistantSettings", b =>
                 {
                     b.Property<Guid>("AgencyId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
@@ -402,7 +401,6 @@ namespace BaytReel.Assistant.Data.Migrations
             modelBuilder.Entity("BaytReel.Assistant.WhatsApp.WhatsAppAccount", b =>
                 {
                     b.Property<Guid>("AgencyId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("agency_id");
 
@@ -470,6 +468,50 @@ namespace BaytReel.Assistant.Data.Migrations
                         .HasName("pk_whatsapp_accounts");
 
                     b.ToTable("whatsapp_accounts", "assistant");
+                });
+
+            modelBuilder.Entity("BaytReel.Assistant.WhatsApp.ZernioAccount", b =>
+                {
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agency_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("LastInboundAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_inbound_at");
+
+                    b.Property<DateTimeOffset?>("LastWebhookAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_webhook_at");
+
+                    b.Property<string>("LastWebhookResult")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("last_webhook_result");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone_number");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ZernioAccountId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("zernio_account_id");
+
+                    b.HasKey("AgencyId")
+                        .HasName("pk_zernio_accounts");
+
+                    b.ToTable("zernio_accounts", "assistant");
                 });
 
             modelBuilder.Entity("BaytReel.Assistant.Leads.LeadMatch", b =>

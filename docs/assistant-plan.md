@@ -126,6 +126,15 @@ A lead logged from a phone call has a shorter flow. **Add** asks for phone, name
 ## Technical notes (short)
 New `assistant` module and schema per the architecture; leads and messages tables with the agency's row security; search is a normal database search (words, filters and later meaning-based matching), not the AI; AI tasks `assistant.understand` and `assistant.reply` with a check on the result. Details in architecture §7.
 
+## WhatsApp through Zernio
+
+WhatsApp now goes through [Zernio](https://zernio.com), which holds the Meta connection (coexistence: the agency's number keeps working in the WhatsApp Business app). The direct Meta Cloud API path stays as a fallback for an agency that has no Zernio account; an agency with one uses Zernio only (`ProviderChannel`). Everything above the channel (leads, search, replies, alerts, templates) is unchanged.
+
+- **One webhook for all agencies:** `POST /api/assistant/zernio/webhook`. The call is signed (`X-Zernio-Signature`, hex HMAC-SHA256 of the body, or the v2 `webhook-signature`) with one platform secret (`Assistant:Zernio:WebhookSecret`). It is checked before anything is read; the payload is then filed, a job `assistant.zernio_inbound` queued and the call answered at once. The agency is found by the Zernio account id in the payload (`account.accountId`), stored as the key of the agency's `zernio` row in `core.channel_routes`. Only `message.received` is used; messages the business sent (an echo, or a reply typed in the WhatsApp Business app), other platforms, and senders without a phone number are ignored. A voice note is fetched from its attachment address with the API key (only from Zernio's own host).
+- **Sending:** `POST {Assistant:Zernio:ApiBaseUrl}/messages` with `accountId`, `to` and `message` / `interactive` (card) / `template` / `attachmentUrl` (image), `Authorization: Bearer <API key>` and an `Idempotency-Key`. 429 and 5xx are retried by the job; other 4xx are not.
+- **Server configuration** (environment variables, set with `deploy/azure/azure-secrets.ps1`, never in code, the database or chat): `Assistant__Zernio__ApiKey`, `Assistant__Zernio__WebhookSecret`, `Assistant__Zernio__ProfileId`, `Assistant__Zernio__WebBaseUrl`, and `Assistant__WhatsApp__PublicBaseUrl` for the address shown in Admin. Once, register the webhook at Zernio with that address, the same secret and the `message.received` event.
+- **Per agency (Admin > the agency > WhatsApp):** the Zernio account id and number, saved by hand, or through **Connect with WhatsApp**, which sends the admin to Zernio's connect page (`onboarding=business_app`) and saves the account id Zernio returns. The panel shows what the server has (API key, secret), the webhook address, the last call and the first message received. Templates `lead_first_message` and `agent_lead_alert` must be approved under the WhatsApp Business account Zernio uses.
+
 ## Agent alerts on WhatsApp
 
 Agents never sign in. In the agency profile (Agents tab) the agency lists each agent's REF code and WhatsApp phone.

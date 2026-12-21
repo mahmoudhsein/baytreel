@@ -1,0 +1,366 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Leads;
+using BaytReel.Assistant.WhatsApp;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Products;
+using BaytReel.Core.Storage;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Assistant.Tests;
+
+/// <summary>WhatsApp through Zernio: one webhook for all agencies, found by the Zernio account id.</summary>
+[Collection(AssistantCollection.Name)]
+public sealed class ZernioTests(ApiFixture fixture)
+{
+    private const string Webhook = "/api/assistant/zernio/webhook";
+
+    private readonly BaytReelApiFactory _factory = fixture.Factory;
+
+    private static string AccountId() => Guid.NewGuid().ToString("N")[..24];
+
+    private static string AdminPath(TestAgency agency) => $"/api/admin/agencies/{agency.Id}/zernio";
+
+    private async Task<ZernioStatus> ConnectAsync(TestAgency agency, string accountId)
+    {
+        var response = await (await _factory.AdminClientAsync()).PutAsJsonAsync(AdminPath(agency), new { zernioAccountId = accountId, phoneNumber = "+961 81 056 225" });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<ZernioStatus>(JsonDefaults.Options))!;
+    }
+
+    private static string Payload(string accountId, string messageId, string from, string? text, string direction = "incoming", object[]? attachments = null, string platform = "whatsapp") =>
+        JsonSerializer.Serialize(new
+        {
+            id = Guid.NewGuid().ToString(),
+            @event = "message.received",
+            message = new
+            {
+                id = messageId,
+                platform,
+                platformMessageId = "wamid." + messageId,
+                direction,
+                text,
+                attachments = attachments ?? [],
+                sender = new { id = from.TrimStart('+'), phoneNumber = from },
+            },
+            account = new { accountId, platform = "whatsapp" },
+            timestamp = "2026-12-21T10:00:00Z",
+        });
+
+    private static string SignV1(string body) =>
+        Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(BaytReelApiFactory.ZernioWebhookSecret), Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+
+    private static HttpRequestMessage Post(string body, string? signature)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, Webhook) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        if (signature is not null)
+        {
+            request.Headers.Add("X-Zernio-Signature", signature);
+        }
+
+        return request;
+    }
+
+    private async Task<T> InScopeAsync<T>(Guid agencyId, Func<IServiceProvider, Task<T>> action)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
+        return await action(scope.ServiceProvider);
+    }
+
+    /// <summary>Stores the payload like the webhook does and runs the inbound handler.</summary>
+    private async Task ReceiveAsync(TestAgency agency, string body)
+    {
+        var key = StorageKeys.For(agency.Id, "assistant", "zernio", $"{Guid.NewGuid():N}.json");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            await sp.GetRequiredService<IObjectStorage>().PutAsync(key, new MemoryStream(Encoding.UTF8.GetBytes(body)), "application/json", default);
+            await sp.GetRequiredService<ZernioInboundHandler>().HandleAsync(new ZernioInbound(key), new JobContext(Guid.NewGuid(), ZernioInboundHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+    }
+
+    private Task<List<Lead>> LeadsAsync(TestAgency agency) =>
+        InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().Leads.AsNoTracking().ToListAsync());
+
+    [Fact]
+    public async Task Connecting_SavesTheAccount_AndGivesOneWebhookAddress()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+
+        var status = await ConnectAsync(agency, AccountId());
+
+        Assert.True(status.Connected);
+        Assert.Equal("+96181056225", status.PhoneNumber);
+        Assert.EndsWith(Webhook, status.WebhookUrl);
+        Assert.True(status.WebhookConfigured);
+        var staff = await agency.Owner.GetFromJsonAsync<StaffWhatsAppStatus>("/api/assistant/whatsapp/status", JsonDefaults.Options);
+        Assert.True(staff!.Connected);
+    }
+
+    [Fact]
+    public async Task Connecting_NeedsAValidAccountId_AndOneAgencyPerAccount()
+    {
+        var one = await _factory.CreateAgencyAsync(Product.Assistant);
+        var two = await _factory.CreateAgencyAsync(Product.Assistant);
+        var admin = await _factory.AdminClientAsync();
+        var taken = AccountId();
+        await ConnectAsync(one, taken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(AdminPath(two), new { zernioAccountId = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(AdminPath(two), new { zernioAccountId = "bad id!" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(AdminPath(two), new { zernioAccountId = taken })).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheWebhook_RefusesABadSignature_AndAcceptsV1AndV2Signatures()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        var anonymous = _factory.CreateClient();
+        var body = Payload(accountId, "m1", "+96103555111", "hello");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.SendAsync(Post(body, "00"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.SendAsync(Post(body, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.SendAsync(Post(body, SignV1(body)))).StatusCode);
+
+        var v2 = Post(body, null);
+        const string id = "msg_1";
+        const string timestamp = "1766300000";
+        var signature = Convert.ToBase64String(HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes(BaytReelApiFactory.ZernioWebhookSecret), Encoding.UTF8.GetBytes($"{id}.{timestamp}.{body}")));
+        v2.Headers.Add("webhook-id", id);
+        v2.Headers.Add("webhook-timestamp", timestamp);
+        v2.Headers.Add("webhook-signature", $"v1,{signature}");
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.SendAsync(v2)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheWebhook_AnswersAnUnknownAccount404_AndOtherEventsOk()
+    {
+        var anonymous = _factory.CreateClient();
+        var unknown = Payload(AccountId(), "m2", "+96103555111", "hello");
+        var test = JsonSerializer.Serialize(new { id = "x", @event = "webhook.test", message = "This is a test webhook from Zernio" });
+
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.SendAsync(Post(unknown, SignV1(unknown)))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.SendAsync(Post(test, SignV1(test)))).StatusCode);
+    }
+
+    [Fact]
+    public async Task ADisconnectedAgency_StopsAnsweringTheWebhook()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        (await (await _factory.AdminClientAsync()).DeleteAsync(AdminPath(agency))).EnsureSuccessStatusCode();
+        var body = Payload(accountId, "m3", "+96103555111", "hello");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateClient().SendAsync(Post(body, SignV1(body)))).StatusCode);
+    }
+
+    [Fact]
+    public async Task AMessage_RoutesToItsOwnAgency_AndBecomesALead_StoredOnce()
+    {
+        var one = await _factory.CreateAgencyAsync(Product.Assistant);
+        var two = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountOne = AccountId();
+        await ConnectAsync(one, accountOne);
+        await ConnectAsync(two, AccountId());
+        var body = Payload(accountOne, "m4", "+96103555222", "3ayez shi2a bel Achrafieh");
+
+        await ReceiveAsync(one, body);
+        await ReceiveAsync(one, body);
+
+        var leads = await LeadsAsync(one);
+        var lead = Assert.Single(leads);
+        Assert.Equal((LeadChannel.Whatsapp, "+9613555222"), (lead.Channel, lead.Phone));
+        Assert.Empty(await LeadsAsync(two));
+        var status = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(one), JsonDefaults.Options);
+        Assert.NotNull(status!.LastInboundAt);
+    }
+
+    [Fact]
+    public async Task AMessage_TheBusinessSent_OrFromAnotherPlatform_OrForAnotherAccount_IsIgnored()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+
+        await ReceiveAsync(agency, Payload(accountId, "m5", "+96103555333", "hi", direction: "outgoing"));
+        await ReceiveAsync(agency, Payload(accountId, "m6", "+96103555333", "hi", platform: "instagram"));
+        await ReceiveAsync(agency, Payload(AccountId(), "m7", "+96103555333", "hi"));
+
+        Assert.Empty(await LeadsAsync(agency));
+    }
+
+    [Fact]
+    public async Task AVoiceNote_IsReadFromTheAttachment_AndAPicture_IsHandedOff()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        using var doc = JsonDocument.Parse(Payload(accountId, "m8", "+96103555444", null, attachments:
+            [new { type = "audio", url = "https://api.zernio.com/v1/whatsapp/media/abc", payload = new { voice = true } }]));
+        var parsed = ZernioPayload.Parse(doc.RootElement);
+
+        Assert.Equal(("audio", "https://api.zernio.com/v1/whatsapp/media/abc"), (parsed!.Message!.Type, parsed.Message.AudioRef));
+        using var picture = JsonDocument.Parse(Payload(accountId, "m9", "+96103555444", "look", attachments: [new { type = "image", url = "https://api.zernio.com/x" }]));
+        var image = ZernioPayload.Parse(picture.RootElement)!.Message!;
+        Assert.Equal(("image", null), (image.Type, image.Text));
+    }
+
+    [Fact]
+    public async Task ASenderWithoutAPhoneNumber_IsNotALead()
+    {
+        using var doc = JsonDocument.Parse("""
+            {"event":"message.received","account":{"accountId":"a1"},"message":{"id":"1","platform":"whatsapp","text":"hi","sender":{"id":"US.13491208655302741918"}}}
+            """);
+
+        Assert.Null(ZernioPayload.Parse(doc.RootElement)!.Message);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Sending_GoesThroughZernio_WithTheKeyFromConfiguration()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        var stub = new ZernioStub();
+
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(
+                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }));
+            var id = await channel.SendTextAsync("+96181056225", "hello", default);
+            Assert.Equal("m-1", id);
+            await channel.SendTemplateAsync("+96181056225", "agent_lead_alert", "en", ["a", "b"], default);
+            return 0;
+        });
+
+        Assert.Equal(2, stub.Requests.Count);
+        var (text, template) = (stub.Requests[0], stub.Requests[1]);
+        Assert.Equal("https://api.example.test/v2/messages", text.Url);
+        Assert.Equal("Bearer sk_test_key", text.Authorization);
+        Assert.False(string.IsNullOrEmpty(text.IdempotencyKey));
+        using var textJson = JsonDocument.Parse(text.Body);
+        Assert.Equal(accountId, textJson.RootElement.GetProperty("accountId").GetString());
+        Assert.Equal("96181056225", textJson.RootElement.GetProperty("to").GetString());
+        Assert.Equal("hello", textJson.RootElement.GetProperty("message").GetString());
+        using var templateJson = JsonDocument.Parse(template.Body);
+        var element = templateJson.RootElement.GetProperty("template").GetProperty("elements")[0];
+        Assert.Equal("agent_lead_alert", element.GetProperty("name").GetString());
+        Assert.Equal("b", element.GetProperty("components")[0].GetProperty("parameters")[1].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task Sending_Failures_AreTransientOnlyWhenWorthRetrying()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, AccountId());
+
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            var options = Options.Create(new ZernioOptions { ApiKey = "sk_test_key" });
+            var limited = await Assert.ThrowsAsync<ChannelSendException>(() =>
+                new ZernioChannel(db, new ZernioStub(HttpStatusCode.TooManyRequests), options).SendTextAsync("+96181056225", "x", default));
+            var closed = await Assert.ThrowsAsync<ChannelSendException>(() =>
+                new ZernioChannel(db, new ZernioStub(HttpStatusCode.BadRequest), options).SendTextAsync("+96181056225", "x", default));
+            var unconfigured = await Assert.ThrowsAsync<ChannelSendException>(() =>
+                new ZernioChannel(db, new ZernioStub(), Options.Create(new ZernioOptions())).SendTextAsync("+96181056225", "x", default));
+            Assert.True(limited.Transient);
+            Assert.False(closed.Transient);
+            Assert.Equal("not_connected", unconfigured.Code);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task MediaFromAnotherHost_NeverGetsTheKey()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, AccountId());
+        var stub = new ZernioStub();
+
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(
+                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }));
+            Assert.Null(await channel.DownloadMediaAsync("https://evil.example/steal", 1000, default));
+            Assert.Empty(stub.Requests);
+            Assert.NotNull(await channel.DownloadMediaAsync("https://api.example.test/v1/whatsapp/media/abc", 1000, default));
+            return 0;
+        });
+        Assert.Equal("Bearer sk_test_key", stub.Requests.Single().Authorization);
+    }
+
+    [Fact]
+    public async Task TheConnectLink_NeedsTheServerConfiguration_AndAWebAddress()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var admin = await _factory.AdminClientAsync();
+
+        // The test server has a webhook secret and web address but no API key.
+        var unconfigured = await admin.PostAsJsonAsync($"{AdminPath(agency)}/connect-link", new { redirectUrl = "https://app.example.test/admin" });
+
+        Assert.Equal(HttpStatusCode.Conflict, unconfigured.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.PostAsJsonAsync($"{AdminPath(agency)}/connect-link", new { redirectUrl = "https://app.example.test/admin" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task AgencyStaff_CannotReadOrChangeTheZernioConnection_AndAnotherAgencyCannotSeeIt()
+    {
+        var one = await _factory.CreateAgencyAsync(Product.Assistant);
+        var two = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(one, AccountId());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await one.Owner.GetAsync(AdminPath(one))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await one.Owner.PutAsJsonAsync(AdminPath(one), new { zernioAccountId = AccountId() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await one.Owner.DeleteAsync(AdminPath(one))).StatusCode);
+        var seenByTwo = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(two), JsonDefaults.Options);
+        Assert.False(seenByTwo!.Connected);
+    }
+
+    [Fact]
+    public async Task TheProviderChannel_UsesZernio_WhenTheAgencyHasAZernioAccount()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, AccountId());
+
+        await InScopeAsync(agency.Id, sp =>
+        {
+            Assert.IsType<ProviderChannel>(sp.GetRequiredService<IMessagingChannel>());
+            return Task.FromResult(0);
+        });
+    }
+
+    private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler, IHttpClientFactory
+    {
+        public List<(string Url, string? Authorization, string? IdempotencyKey, string Body)> Requests { get; } = [];
+
+        public HttpClient CreateClient(string name) => new(this);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add((
+                request.RequestUri!.ToString(),
+                request.Headers.Authorization?.ToString(),
+                request.Headers.TryGetValues("Idempotency-Key", out var key) ? key.Single() : null,
+                request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken)));
+            return new HttpResponseMessage(status) { Content = new StringContent("""{"conversationId":"c-1","messageId":"m-1"}""") };
+        }
+    }
+}

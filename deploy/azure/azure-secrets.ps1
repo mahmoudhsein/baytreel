@@ -113,6 +113,15 @@ Write-Host ''
 Write-Host 'Anthropic (console.anthropic.com > API keys; set a monthly limit on the key for staging)'
 Read-Setting 'Anthropic__ApiKey' 'API key (paste with right-click)' -Secret 'anthropic-api-key' -MinLength 40
 
+Write-Host ''
+Write-Host 'WhatsApp through Zernio (zernio.com > Settings > API keys; the webhook secret is the "secret" you give Zernio when you create'
+Write-Host 'the webhook, any long random text; the profile ID is the Zernio profile the agencies'' numbers are connected under).'
+Read-Setting 'Assistant__Zernio__ApiKey' 'Zernio API key (paste with right-click)' -Secret 'zernio-api-key' -MinLength 20
+Read-Setting 'Assistant__Zernio__WebhookSecret' 'Zernio webhook secret (paste with right-click)' -Secret 'zernio-webhook-secret' -MinLength 16
+Read-Setting 'Assistant__Zernio__ProfileId' 'Zernio profile ID'
+Read-Setting 'Assistant__Zernio__WebBaseUrl' 'Web address of the app (for the connect link)'
+Read-Setting 'Assistant__WhatsApp__PublicBaseUrl' 'Public address of the API (shown as the webhook address)'
+
 if ($vars.Count -eq 0) {
     Write-Host 'Nothing changed.'
     exit 0

@@ -11,6 +11,7 @@ import {
 } from '@/api/assistant'
 import { errorMessageKey, applyApiError } from '@/api/errors'
 import { formatDateTime } from '@/core/format'
+import ZernioConnection from './ZernioConnection.vue'
 
 /**
  * A platform admin's WhatsApp (Meta) setup for one agency: number details, the two values to paste into Meta,
@@ -100,6 +101,7 @@ const disconnect = () =>
 
 <template>
   <section class="stack panel" data-test="wa-panel">
+    <ZernioConnection :agency-id="agencyId" />
     <div class="card stack">
       <div class="row">
         <h2 class="spacer">{{ t('assistant.admin.whatsapp.title', { agency: agencyName }) }}</h2>

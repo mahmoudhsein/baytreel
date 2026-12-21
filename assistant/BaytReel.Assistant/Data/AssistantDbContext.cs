@@ -23,6 +23,8 @@ public sealed class AssistantDbContext(DbContextOptions<AssistantDbContext> opti
 
     public DbSet<WhatsAppAccount> WhatsAppAccounts => Set<WhatsAppAccount>();
 
+    public DbSet<ZernioAccount> ZernioAccounts => Set<ZernioAccount>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);

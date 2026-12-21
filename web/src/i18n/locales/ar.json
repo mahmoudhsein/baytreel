@@ -105,7 +105,10 @@
     "microphone_denied": "لا يستطيع BaytReel استخدام الميكروفون. اسمح به في المتصفح أو اختر ملفًا صوتيًا.",
     "draft_not_approved": "تُنشأ المنشورات للعقارات الموافَق عليها فقط.",
     "post_writing": "لا تزال النصوص قيد الكتابة. حاول بعد قليل.",
-    "draft_writing": "ما زالت المسودة قيد الكتابة. حاول بعد قليل."
+    "draft_writing": "ما زالت المسودة قيد الكتابة. حاول بعد قليل.",
+    "zernio_not_configured": "لم يتم إعداد Zernio على الخادم: أضف مفتاح الـ API ومعرّف الملف أولاً.",
+    "zernio_connect_failed": "تعذّر على Zernio بدء الربط. حاول مرة أخرى.",
+    "zernio_account_in_use": "حساب Zernio هذا موصول بوكالة أخرى."
   },
   "validation": {
     "required": "مطلوب.",
@@ -1426,6 +1429,26 @@
           "not_verified": "لم تؤكد Meta عنوان الاستدعاء بعد. أضفه في Meta مع رمز التحقق.",
           "bad_signature": "Meta تتصل بالويب هوك لكن سر التطبيق لا يطابق. احفظ سر التطبيق الصحيح.",
           "not_receiving": "لم يصل أي شيء من Meta إلى BaytReel بعد. أرسل رسالة إلى الرقم من هاتف."
+        }
+      },
+      "zernio": {
+        "title": "واتساب عبر Zernio",
+        "accountId": "معرّف حساب Zernio",
+        "phone": "رقم واتساب",
+        "save": "حفظ",
+        "connect": "الربط مع واتساب",
+        "disconnect": "فصل",
+        "webhookUrl": "عنوان الـ Webhook",
+        "stepKey": "مفتاح Zernio على الخادم",
+        "stepSecret": "سرّ الـ Webhook على الخادم",
+        "stepSaved": "تم حفظ الحساب",
+        "stepMessage": "وصلت أول رسالة",
+        "lastCall": "آخر اتصال من Zernio",
+        "noCall": "لم يصل أي اتصال من Zernio إلى BaytReel بعد",
+        "saved": "تم الحفظ",
+        "result": {
+          "accepted": "مقبول",
+          "ignored": "تم تجاهله (ليس رسالة من عميل محتمل)"
         }
       }
     }
