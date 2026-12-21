@@ -344,7 +344,7 @@ public sealed class FindMatchesHandler(
             found = askOnly
                 ? []
                 : await search.SearchAsync(
-                    new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesStored), cancellationToken);
+                    new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesStored, wants.BedroomsMax), cancellationToken);
             string? note = null;
             if (found.Count == 0 && !askOnly)
             {
@@ -599,7 +599,7 @@ public sealed class FindMatchesHandler(
 
             if (earlier?.Bedrooms == rooms)
             {
-                wants = wants with { Bedrooms = rooms + 1 };
+                wants = wants with { Bedrooms = rooms + 1, BedroomsMax = null };
             }
         }
 
@@ -641,7 +641,8 @@ public sealed class FindMatchesHandler(
             now.Category ?? earlier.Category,
             now.Area ?? earlier.Area,
             now.MaxPrice ?? earlier.MaxPrice,
-            now.Bedrooms ?? earlier.Bedrooms);
+            now.Bedrooms ?? earlier.Bedrooms,
+            now.Bedrooms is null ? earlier.BedroomsMax : now.BedroomsMax);
 
     public static bool IsNewSearch(LeadWants earlier, LeadWants now) =>
         (now.DealType is not null && earlier.DealType is not null && now.DealType != earlier.DealType)
@@ -659,7 +660,7 @@ public sealed class FindMatchesHandler(
         if (wants.Bedrooms is not null)
         {
             steps.Add((new(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, null, MatchesStored),
-                "No listing has exactly the requested number of bedrooms. These are the closest in the same area and deal type; say plainly that they are alternatives with a different number of bedrooms."));
+                "No listing has the requested number of bedrooms. These are the closest in the same area and deal type; say plainly that they are alternatives with a different number of bedrooms."));
         }
 
         if (wants.MaxPrice is not null)
@@ -699,7 +700,8 @@ public sealed class FindMatchesHandler(
         Clean(answer.Category, 80),
         Clean(answer.Area, 200),
         answer.MaxPrice is > 0 ? answer.MaxPrice : null,
-        answer.Bedrooms is >= 0 and <= 50 ? answer.Bedrooms : null);
+        answer.Bedrooms is >= 0 and <= 50 ? answer.Bedrooms : null,
+        answer.Bedrooms is >= 0 and <= 50 && answer.BedroomsMax is { } top && top > answer.Bedrooms && top <= 50 ? top : null);
 
     private static string? Clean(string? value, int max) => string.IsNullOrWhiteSpace(value) ? null : value.Trim() is { } t && t.Length > max ? t[..max] : value.Trim();
 }

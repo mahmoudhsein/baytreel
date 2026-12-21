@@ -157,7 +157,29 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             var price = m.PriceAmount is { } amount
                 ? $"${amount:N0}" + (m.PricePeriod == BaytReel.Core.Listings.PricePeriod.Monthly ? (arabic ? " شهريًا" : " per month") : string.Empty)
                 : null;
-            var body = string.Join("\n", new[] { m.Title, string.Join(" · ", new[] { m.Ref, price }.Where(x => !string.IsNullOrWhiteSpace(x))), m.Location }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            var facts = new List<string>();
+            if (m.Bedrooms is { } beds)
+            {
+                facts.Add(arabic ? $"{beds} غرف نوم" : beds == 1 ? "1 bedroom" : $"{beds} bedrooms");
+            }
+
+            if (m.SizeSqm is > 0 and { } size)
+            {
+                facts.Add($"{size} m²");
+            }
+
+            if (price is not null)
+            {
+                facts.Add(price);
+            }
+
+            var body = string.Join("\n", new[]
+            {
+                CardTitle(m, arabic),
+                string.Join(" · ", facts),
+                m.Location,
+                string.IsNullOrWhiteSpace(m.Ref) ? null : $"REF {m.Ref}",
+            }.Where(x => !string.IsNullOrWhiteSpace(x)));
             var card = Add(lead, body, i + 1);
             card.MediaUrl = IsWebLink(m.PhotoUrl) ? m.PhotoUrl : null;
             if (IsWebLink(m.ListingUrl))
@@ -170,6 +192,32 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         }
 
         return cards;
+    }
+
+    /// <summary>
+    /// A short title from the listing's own fields ("Apartment for sale"), not the portal's long title with its REF and
+    /// Arabic copy. Only a listing with no kind falls back to the first part of its title.
+    /// </summary>
+    public static string? CardTitle(BaytReel.Core.Search.PropertyMatch m, bool arabic)
+    {
+        if (!string.IsNullOrWhiteSpace(m.Category))
+        {
+            var deal = m.DealType switch
+            {
+                "sale" => arabic ? "للبيع" : "for sale",
+                "rent" => arabic ? "للإيجار" : "for rent",
+                _ => null,
+            };
+            return deal is null ? m.Category.Trim() : $"{m.Category.Trim()} {deal}";
+        }
+
+        if (string.IsNullOrWhiteSpace(m.Title))
+        {
+            return null;
+        }
+
+        var first = m.Title.Split('/', 2)[0].Split(" - ", 2)[0].Trim();
+        return first.Length > 60 ? first[..60].TrimEnd() + "…" : first;
     }
 
     private static bool IsWebLink(string? url) =>

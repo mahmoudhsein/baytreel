@@ -84,6 +84,24 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         JsonSerializer.Serialize(new { dealType = deal, category, area, maxPrice = price, bedrooms });
 
     [Fact]
+    public async Task ABedroomRange_AcceptsEveryCountInIt()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "R1", "sale", "Apartment", "Batroun", 300_000, 3);
+        await SeedAsync(agency.Id, "R2", "sale", "Apartment", "Batroun", 310_000, 4);
+        await SeedAsync(agency.Id, "R3", "sale", "Apartment", "Batroun", 320_000, 2);
+        AnswerSearch(JsonSerializer.Serialize(new { dealType = "sale", category = "Apartment", area = "Batroun", maxPrice = 400_000, bedrooms = 2, bedroomsMax = 3 }), "Two fit.");
+
+        var created = await ReadAsync(await agency.Owner.PostAsJsonAsync(
+            "/api/assistant/leads", new { name = "Nadine", phone = "03 123 456", message = "2 or 3 bedrooms in Batroun, max 400k" }));
+        await RunAsync(agency.Id, created.Id, created.Messages.Single().Id);
+
+        var lead = await ReadAsync(await agency.Owner.GetAsync($"/api/assistant/leads/{created.Id}"));
+        Assert.Equal(new LeadWants("sale", "Apartment", "Batroun", 400_000, 2, 3), lead.Search.Wants);
+        Assert.Equal(["R1", "R3"], lead.Search.Matches.Select(m => m.Ref).OrderBy(r => r));
+    }
+
+    [Fact]
     public async Task AddingALeadWithARequest_StartsASearch_ThatFindsTheFittingListings()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);

@@ -663,7 +663,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(2, team.Count);
         Assert.Equal((null, null), (team[0].ButtonUrl, team[0].MediaUrl));
         Assert.Equal(("https://agency.example/property/CS2001", "View listing", "https://cdn.example.com/CS2001.jpg"), (team[1].ButtonUrl, team[1].ButtonLabel, team[1].MediaUrl));
-        Assert.Contains("CS2001 · $250,000", team[1].Text);
+        Assert.Equal("Apartment for sale\n2 bedrooms · $250,000\nZalka, Metn\nREF CS2001", team[1].Text);
 
         var channel = new FakeChannel();
         await RunSendAsync(agency, team[1].Id, channel);
