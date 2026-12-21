@@ -101,7 +101,7 @@ public static class WhatsAppEndpoints
     private static async Task<Ok<StaffWhatsAppStatus>> StaffStatus(AssistantDbContext assistant, CancellationToken cancellationToken)
     {
         var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        return TypedResults.Ok(new StaffWhatsAppStatus(account?.WebhookVerifiedAt is not null));
+        return TypedResults.Ok(new StaffWhatsAppStatus(account?.WebhookVerifiedAt is not null || await assistant.ZernioAccounts.AnyAsync(cancellationToken)));
     }
 
     private static async Task<Results<Ok<WhatsAppStatus>, ProblemHttpResult>> Status(

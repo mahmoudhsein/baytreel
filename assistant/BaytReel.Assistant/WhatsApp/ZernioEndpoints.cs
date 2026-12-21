@@ -1,0 +1,436 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using BaytReel.Assistant.Data;
+using BaytReel.Core.Audit;
+using BaytReel.Core.Channels;
+using BaytReel.Core.Common;
+using BaytReel.Core.Data;
+using BaytReel.Core.Features.Admin;
+using BaytReel.Core.Jobs;
+using BaytReel.Core.Products;
+using BaytReel.Core.Storage;
+using BaytReel.Core.Tenancy;
+using BaytReel.Core.Web;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace BaytReel.Assistant.WhatsApp;
+
+/// <param name="ApiConfigured">The server has Zernio's API key (never shown).</param>
+/// <param name="WebhookUrl">The one address Zernio is told to call for every agency.</param>
+public sealed record ZernioStatus(
+    bool Connected,
+    string? ZernioAccountId,
+    string? PhoneNumber,
+    bool ApiConfigured,
+    bool WebhookConfigured,
+    string WebhookUrl,
+    DateTimeOffset? LastInboundAt,
+    DateTimeOffset? LastWebhookAt,
+    string? LastWebhookResult);
+
+public sealed record ConnectZernioRequest(string? ZernioAccountId, string? PhoneNumber);
+
+public sealed record ZernioConnectLinkRequest(string? RedirectUrl);
+
+public sealed record ZernioConnectLink(string AuthUrl);
+
+public static class ZernioErrorCodes
+{
+    /// <summary>The server has no Zernio API key.</summary>
+    public const string NotConfigured = "zernio_not_configured";
+
+    /// <summary>Zernio refused to start the connection or could not be reached.</summary>
+    public const string ConnectFailed = "zernio_connect_failed";
+
+    public const string AccountInUse = "zernio_account_in_use";
+}
+
+/// <summary>Logger category for the Zernio webhook.</summary>
+public sealed class ZernioLog;
+
+/// <summary>
+/// WhatsApp through Zernio: one webhook address for every agency (Zernio calls it for each message to a connected number), found
+/// agency by the Zernio account id in the payload (<c>core.channel_routes</c>, channel <c>zernio</c>). The webhook checks Zernio's
+/// signature with the platform's secret, files the payload in the agency's storage, queues a job and answers at once.
+/// A platform admin connects an agency by giving the Zernio account id (or sending the agency through Zernio's connect link).
+/// </summary>
+public static class ZernioEndpoints
+{
+    public const string Channel = "zernio";
+
+    private const int MaxBodyBytes = 1024 * 1024;
+
+    public static IEndpointRouteBuilder MapZernioEndpoints(this IEndpointRouteBuilder app)
+    {
+        var admin = app.MapGroup("/api/admin/agencies/{agencyId:guid}/zernio").WithTags("Admin").RequirePlatformAdmin();
+        admin.MapGet("", Status).WithName("AdminZernio");
+        admin.MapPut("", Connect).WithName("AdminConnectZernio");
+        admin.MapPost("/connect-link", ConnectLink).WithName("AdminZernioConnectLink");
+        admin.MapDelete("", Disconnect).WithName("AdminDisconnectZernio");
+        app.MapPost("/api/assistant/zernio/webhook", Receive).AllowAnonymous().WithTags("Assistant").WithName("AssistantZernioReceive");
+        return app;
+    }
+
+    private static string WebhookUrl(HttpContext http, WhatsAppOptions options) =>
+        $"{(string.IsNullOrWhiteSpace(options.PublicBaseUrl) ? $"{http.Request.Scheme}://{http.Request.Host}" : options.PublicBaseUrl.TrimEnd('/'))}/api/assistant/zernio/webhook";
+
+    private static async Task<ZernioStatus> StatusAsync(HttpContext http, AssistantDbContext assistant, WhatsAppOptions whatsApp, ZernioOptions zernio, CancellationToken cancellationToken)
+    {
+        var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return new ZernioStatus(
+            account is not null,
+            account?.ZernioAccountId,
+            account?.PhoneNumber,
+            zernio.Configured,
+            !string.IsNullOrWhiteSpace(zernio.WebhookSecret),
+            WebhookUrl(http, whatsApp),
+            account?.LastInboundAt,
+            account?.LastWebhookAt,
+            account?.LastWebhookResult);
+    }
+
+    private static async Task<Results<Ok<ZernioStatus>, ProblemHttpResult>> Status(
+        Guid agencyId, AdminAgencyScope scope, HttpContext http, AssistantDbContext assistant, IOptions<WhatsAppOptions> whatsApp, IOptions<ZernioOptions> zernio, CancellationToken cancellationToken)
+    {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        return TypedResults.Ok(await StatusAsync(http, assistant, whatsApp.Value, zernio.Value, cancellationToken));
+    }
+
+    private static async Task<Results<Ok<ZernioStatus>, ValidationProblem, ProblemHttpResult>> Connect(
+        Guid agencyId,
+        AdminAgencyScope scope,
+        ConnectZernioRequest request,
+        HttpContext http,
+        AssistantDbContext assistant,
+        CoreDbContext core,
+        IOptions<WhatsAppOptions> whatsApp,
+        IOptions<ZernioOptions> zernio,
+        AuditLog audit,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        var errors = new Dictionary<string, string[]>();
+        var accountId = request.ZernioAccountId?.Trim() ?? string.Empty;
+        if (accountId.Length == 0)
+        {
+            errors["zernioAccountId"] = [ValidationCodes.Required];
+        }
+        else if (accountId.Length > 64 || !accountId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        {
+            errors["zernioAccountId"] = [ValidationCodes.Unsupported];
+        }
+
+        string? phone = null;
+        if (!string.IsNullOrWhiteSpace(request.PhoneNumber))
+        {
+            if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, "LB", out var normalized))
+            {
+                errors["phoneNumber"] = [ValidationCodes.InvalidPhone];
+            }
+            else
+            {
+                phone = normalized;
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var now = time.GetUtcNow();
+        var account = await assistant.ZernioAccounts.SingleOrDefaultAsync(cancellationToken);
+        var created = account is null;
+        if (account is null)
+        {
+            account = new ZernioAccount { ZernioAccountId = accountId, PhoneNumber = phone, CreatedAt = now, UpdatedAt = now };
+            assistant.ZernioAccounts.Add(account);
+        }
+        else if (account.ZernioAccountId != accountId)
+        {
+            account.LastInboundAt = null;
+            account.LastWebhookAt = null;
+            account.LastWebhookResult = null;
+        }
+
+        account.ZernioAccountId = accountId;
+        account.PhoneNumber = phone;
+        account.UpdatedAt = now;
+
+        // The agency's route: a Zernio account id belongs to one agency (the route key is unique across agencies).
+        var route = await core.ChannelRoutes.SingleOrDefaultAsync(r => r.Channel == Channel, cancellationToken);
+        if (route is null)
+        {
+            core.ChannelRoutes.Add(new ChannelRoute { Id = Guid.CreateVersion7(now), Channel = Channel, Key = accountId, CreatedAt = now });
+        }
+        else
+        {
+            route.Key = accountId;
+        }
+
+        try
+        {
+            await using var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken);
+            await assistant.SaveChangesAsync(cancellationToken);
+            audit.Record(core, created ? "assistant.zernio_connected" : "assistant.zernio_updated", "zernio_account", account.AgencyId.ToString(),
+                after: new { account.ZernioAccountId }, byPlatformAdmin: true);
+            await core.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // The unique (channel, key) of the route: another agency already has this Zernio account.
+            return Problems.WithCode(StatusCodes.Status409Conflict, ZernioErrorCodes.AccountInUse, "That Zernio account is connected to another agency.");
+        }
+
+        return TypedResults.Ok(await StatusAsync(http, assistant, whatsApp.Value, zernio.Value, cancellationToken));
+    }
+
+    /// <summary>
+    /// Starts Zernio's WhatsApp connection for the agency (coexistence: the number keeps working in the WhatsApp Business app)
+    /// and returns the address to open. Zernio sends the browser back to <c>redirectUrl</c> with <c>accountId</c>.
+    /// </summary>
+    private static async Task<Results<Ok<ZernioConnectLink>, ValidationProblem, ProblemHttpResult>> ConnectLink(
+        Guid agencyId,
+        AdminAgencyScope scope,
+        ZernioConnectLinkRequest request,
+        IOptions<ZernioOptions> zernio,
+        IHttpClientFactory httpClients,
+        ILogger<ZernioLog> logger,
+        CancellationToken cancellationToken)
+    {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        var settings = zernio.Value;
+        if (!settings.Configured || string.IsNullOrWhiteSpace(settings.ProfileId))
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, ZernioErrorCodes.NotConfigured, "Zernio isn't configured on this server.");
+        }
+
+        // The admin comes back to the web app only: the address must start with the configured web address.
+        if (!Uri.TryCreate(request.RedirectUrl, UriKind.Absolute, out var redirect)
+            || !Uri.TryCreate(settings.WebBaseUrl, UriKind.Absolute, out var web)
+            || redirect.Scheme is not ("http" or "https")
+            || !string.Equals(redirect.GetLeftPart(UriPartial.Authority), web.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["redirectUrl"] = [ValidationCodes.InvalidUrl] });
+        }
+
+        var url = $"{settings.ConnectBaseUrl.TrimEnd('/')}/connect/whatsapp?profileId={Uri.EscapeDataString(settings.ProfileId)}"
+            + $"&redirect_url={Uri.EscapeDataString(redirect.ToString())}&onboarding=business_app";
+        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", settings.ApiKey);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(settings.Timeout);
+        try
+        {
+            using var response = await httpClients.CreateClient(ZernioChannel.HttpClientName).SendAsync(message, timeout.Token);
+            if (response.IsSuccessStatusCode)
+            {
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+                if (json.RootElement.TryGetProperty("authUrl", out var auth) && auth.GetString() is { Length: > 0 } authUrl
+                    && Uri.TryCreate(authUrl, UriKind.Absolute, out var parsed) && parsed.Scheme == Uri.UriSchemeHttps)
+                {
+                    return TypedResults.Ok(new ZernioConnectLink(authUrl));
+                }
+            }
+            else
+            {
+                logger.LogWarning("Zernio refused the connect link ({Status})", (int)response.StatusCode);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Zernio's connect link could not be made ({Reason})", e.GetType().Name);
+        }
+
+        return Problems.WithCode(StatusCodes.Status502BadGateway, ZernioErrorCodes.ConnectFailed, "Zernio could not start the connection.");
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> Disconnect(
+        Guid agencyId, AdminAgencyScope scope, AssistantDbContext assistant, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
+    {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        var account = await assistant.ZernioAccounts.SingleOrDefaultAsync(cancellationToken);
+        if (account is null)
+        {
+            return TypedResults.NoContent();
+        }
+
+        assistant.ZernioAccounts.Remove(account);
+        core.ChannelRoutes.RemoveRange(await core.ChannelRoutes.Where(r => r.Channel == Channel).ToListAsync(cancellationToken));
+        await using var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken);
+        await assistant.SaveChangesAsync(cancellationToken);
+        audit.Record(core, "assistant.zernio_disconnected", "zernio_account", account.AgencyId.ToString(), byPlatformAdmin: true);
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> Receive(
+        HttpContext http,
+        ChannelRouter router,
+        AssistantDbContext assistant,
+        IObjectStorage storage,
+        IJobQueue jobs,
+        IOptions<ZernioOptions> options,
+        ILogger<ZernioLog> logger,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var secret = options.Value.WebhookSecret;
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            logger.LogWarning("Zernio webhook: no webhook secret is configured, so nothing is accepted");
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        using var body = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int read;
+        while ((read = await http.Request.Body.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (body.Length + read > MaxBodyBytes)
+            {
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            }
+
+            body.Write(buffer, 0, read);
+        }
+
+        var bytes = body.ToArray();
+        // Anyone can reach this address: nothing is read, stored or routed before the signature matches.
+        if (!ValidSignature(http.Request.Headers, bytes, secret))
+        {
+            logger.LogWarning("Zernio webhook: signature did not match");
+            return Results.StatusCode(StatusCodes.Status401Unauthorized);
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(bytes);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest();
+        }
+
+        using (doc)
+        {
+            // Other events (webhook.test, delivery receipts, posts) are not used: answer so Zernio does not retry them.
+            if (ZernioPayload.EventOf(doc.RootElement) != ZernioPayload.MessageReceived)
+            {
+                return Results.Ok();
+            }
+
+            var parsed = ZernioPayload.Parse(doc.RootElement);
+            if (parsed is null || !await router.EnterAsync(Channel, parsed.AccountId, Product.Assistant, cancellationToken))
+            {
+                logger.LogWarning("Zernio webhook: no agency for this account, or Assistant is off for it");
+                return Results.NotFound();
+            }
+
+            var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            if (account is null)
+            {
+                return Results.NotFound();
+            }
+
+            var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()[..32];
+            var eventId = http.Request.Headers["X-Zernio-Event-Id"].ToString();
+            var dedupe = string.IsNullOrWhiteSpace(eventId) ? hash : new string(eventId.Where(char.IsAsciiLetterOrDigit).Take(64).ToArray());
+            var now = time.GetUtcNow();
+            await assistant.ZernioAccounts.ExecuteUpdateAsync(
+                u => u.SetProperty(a => a.LastWebhookAt, now).SetProperty(a => a.LastWebhookResult, parsed.Message is null ? "ignored" : "accepted"), cancellationToken);
+            if (parsed.Message is null)
+            {
+                return Results.Ok();
+            }
+
+            var storageKey = StorageKeys.For(account.AgencyId, "assistant", "zernio", $"{hash}.json");
+            await storage.PutAsync(storageKey, new MemoryStream(bytes), "application/json", cancellationToken);
+            await jobs.EnqueueAsync(
+                new ZernioInbound(storageKey),
+                new EnqueueOptions { IdempotencyKey = $"assistant-zernio:{dedupe}", Priority = JobPriority.Interactive },
+                cancellationToken);
+            return Results.Ok();
+        }
+    }
+
+    /// <summary>
+    /// Zernio's v1 signature (<c>X-Zernio-Signature</c>: hex HMAC-SHA256 of the body) or its v2 one (<c>webhook-signature</c>:
+    /// <c>v1,</c> and the base64 HMAC-SHA256 of <c>{webhook-id}.{webhook-timestamp}.{body}</c>), compared in constant time.
+    /// </summary>
+    public static bool ValidSignature(IHeaderDictionary headers, byte[] body, string secret)
+    {
+        var key = Encoding.UTF8.GetBytes(secret);
+        var v1 = headers["X-Zernio-Signature"].ToString();
+        if (!string.IsNullOrEmpty(v1))
+        {
+            try
+            {
+                return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(v1.Trim()), HMACSHA256.HashData(key, body));
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        var v2 = headers["webhook-signature"].ToString();
+        var id = headers["webhook-id"].ToString();
+        var timestamp = headers["webhook-timestamp"].ToString();
+        if (string.IsNullOrEmpty(v2) || id.Length == 0 || timestamp.Length == 0)
+        {
+            return false;
+        }
+
+        var signed = Encoding.UTF8.GetBytes($"{id}.{timestamp}.").Concat(body).ToArray();
+        var expected = HMACSHA256.HashData(key, signed);
+        foreach (var part in v2.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!part.StartsWith("v1,", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(part[3..]), expected))
+                {
+                    return true;
+                }
+            }
+            catch (FormatException)
+            {
+                // A malformed entry never matches; the next one may.
+            }
+        }
+
+        return false;
+    }
+}

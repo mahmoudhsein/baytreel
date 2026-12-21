@@ -416,7 +416,7 @@ public static class LeadEndpoints
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["consent"] = [ValidationCodes.Required] });
             }
 
-            if (!await assistant.WhatsAppAccounts.AnyAsync(cancellationToken))
+            if (!await assistant.WhatsAppAccounts.AnyAsync(cancellationToken) && !await assistant.ZernioAccounts.AnyAsync(cancellationToken))
             {
                 return Problems.WithCode(StatusCodes.Status409Conflict, LeadErrorCodes.WhatsAppNotConnected, "WhatsApp isn't connected for this agency.");
             }

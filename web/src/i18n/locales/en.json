@@ -105,7 +105,10 @@
     "microphone_denied": "BaytReel can't use the microphone. Allow it in your browser, or choose an audio file.",
     "draft_not_approved": "Posts are made for approved listings only.",
     "post_writing": "The captions are still being written. Try again in a moment.",
-    "draft_writing": "This draft is still being written. Try again in a moment."
+    "draft_writing": "This draft is still being written. Try again in a moment.",
+    "zernio_not_configured": "Zernio is not set up on the server: add its API key and profile ID first.",
+    "zernio_connect_failed": "Zernio could not start the connection. Try again.",
+    "zernio_account_in_use": "This Zernio account is already connected to another agency."
   },
   "validation": {
     "required": "Required.",
@@ -1426,6 +1429,26 @@
           "not_verified": "Meta has not confirmed the callback URL yet. Add it in Meta with the verify token.",
           "bad_signature": "Meta calls the webhook but the app secret does not match. Save the right app secret.",
           "not_receiving": "Nothing has reached BaytReel from Meta yet. Send a message to the number from a phone."
+        }
+      },
+      "zernio": {
+        "title": "WhatsApp through Zernio",
+        "accountId": "Zernio account ID",
+        "phone": "WhatsApp number",
+        "save": "Save",
+        "connect": "Connect with WhatsApp",
+        "disconnect": "Disconnect",
+        "webhookUrl": "Webhook URL",
+        "stepKey": "Zernio API key on the server",
+        "stepSecret": "Webhook secret on the server",
+        "stepSaved": "Account saved",
+        "stepMessage": "First message received",
+        "lastCall": "Last call from Zernio",
+        "noCall": "No call from Zernio has reached BaytReel yet",
+        "saved": "Saved",
+        "result": {
+          "accepted": "Accepted",
+          "ignored": "Ignored (not a message from a lead)"
         }
       }
     }

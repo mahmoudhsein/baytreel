@@ -160,7 +160,12 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // Back from Zernio's WhatsApp connect page: open that agency's WhatsApp panel, which saves the new account.
+  const returned = new URLSearchParams(window.location.search).get('zernioAgency')
+  if (returned && agencies.value.some((a) => a.id === returned)) waFor.value = returned
+})
 
 async function submit() {
   saving.value = true

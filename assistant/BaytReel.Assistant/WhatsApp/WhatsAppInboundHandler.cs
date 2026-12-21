@@ -83,7 +83,7 @@ public sealed class WhatsAppInboundHandler(
     /// A message from an agent's (or the office alert) number is not a lead: it never creates one. STOP turns their alerts off and
     /// START back on, each confirmed with one line (they just wrote, so the window is open). Returns true when the sender is one.
     /// </summary>
-    private async Task<bool> HandleAgentMessageAsync(string phone, string? type, JsonElement message, CancellationToken cancellationToken)
+    private async Task<bool> HandleAgentMessageAsync(string phone, string? text, CancellationToken cancellationToken)
     {
         var profile = await core.AgencyProfiles.SingleOrDefaultAsync(cancellationToken);
         if (profile is null)
@@ -99,13 +99,8 @@ public sealed class WhatsAppInboundHandler(
             return false;
         }
 
-        string? text = null;
-        if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
-        {
-            text = body.GetString()?.Trim().ToLowerInvariant();
-        }
-
-        bool? optOut = text is null ? null : OptOutWords.Contains(text) ? true : OptInWords.Contains(text) ? false : null;
+        var word = text?.Trim().ToLowerInvariant();
+        bool? optOut = word is null ? null : OptOutWords.Contains(word) ? true : OptInWords.Contains(word) ? false : null;
         if (optOut is not { } stop)
         {
             return true;
@@ -160,37 +155,62 @@ public sealed class WhatsAppInboundHandler(
         }
     }
 
-    private async Task HandleMessageAsync(WhatsAppAccount account, JsonElement message, int index, CancellationToken cancellationToken)
+    private Task HandleMessageAsync(WhatsAppAccount account, JsonElement message, int index, CancellationToken cancellationToken)
     {
         var id = message.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
         var from = message.TryGetProperty("from", out var fromElement) ? fromElement.GetString() : null;
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(from))
+        var type = message.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+        string? text = null;
+        if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
         {
-            return;
+            text = body.GetString()?.Trim();
         }
 
+        string? audioRef = null;
+        if (type == "audio")
+        {
+            audioRef = message.TryGetProperty("audio", out var audio) && audio.TryGetProperty("id", out var audioId) ? audioId.GetString() : null;
+        }
+
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(from))
+        {
+            return Task.CompletedTask;
+        }
+
+        return ProcessAsync(new InboundMessage(id, from, type, text, audioRef), index, now => account.LastInboundAt = now, cancellationToken);
+    }
+
+    /// <summary>
+    /// What every provider reduces a lead's message to before it becomes a lead message.
+    /// </summary>
+    /// <param name="Id">The provider's id for the message; stored once, so a repeated delivery is ignored.</param>
+    /// <param name="From">The lead's phone number, digits with or without a leading +.</param>
+    /// <param name="Type"><c>text</c>, <c>audio</c> (a voice note) or anything else (a picture, a location...).</param>
+    /// <param name="AudioRef">What the channel needs to download the voice note (<see cref="IMessagingChannel.DownloadMediaAsync"/>).</param>
+    public sealed record InboundMessage(string Id, string From, string? Type, string? Text, string? AudioRef);
+
+    /// <summary>Makes or continues the lead for one message the lead sent and starts what follows. Shared by every provider.</summary>
+    /// <param name="markInbound">Told when the message was stored, so the provider's account row shows the last message.</param>
+    public async Task ProcessAsync(InboundMessage inbound, int index, Action<DateTimeOffset> markInbound, CancellationToken cancellationToken)
+    {
+        var id = inbound.Id;
+        var type = inbound.Type;
+        var text = inbound.Text;
         if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
         {
             return;
         }
 
-        var digits = new string(from.Where(char.IsDigit).ToArray());
+        var digits = new string(inbound.From.Where(char.IsDigit).ToArray());
         if (!PhoneNumberNormalizer.TryNormalize("+" + digits, "LB", out var phone))
         {
             logger.LogWarning("Ignored a WhatsApp message from a number that is not valid");
             return;
         }
 
-        var type = message.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
-        if (await HandleAgentMessageAsync(phone, type, message, cancellationToken))
+        if (await HandleAgentMessageAsync(phone, type == "text" ? text : null, cancellationToken))
         {
             return;
-        }
-
-        string? text = null;
-        if (type == "text" && message.TryGetProperty("text", out var textElement) && textElement.TryGetProperty("body", out var body))
-        {
-            text = body.GetString()?.Trim();
         }
 
         // A voice note is read like text: the audio is fetched, turned into words and dropped; only the words are kept.
@@ -198,8 +218,7 @@ public sealed class WhatsAppInboundHandler(
         var voiceFailed = false;
         if (type == "audio")
         {
-            var mediaId = message.TryGetProperty("audio", out var audio) && audio.TryGetProperty("id", out var audioId) ? audioId.GetString() : null;
-            text = mediaId is null ? null : await TranscribeAsync(mediaId, cancellationToken);
+            text = inbound.AudioRef is null ? null : await TranscribeAsync(inbound.AudioRef, cancellationToken);
             transcribed = text is not null;
             voiceFailed = text is null;
         }
@@ -259,7 +278,7 @@ public sealed class WhatsAppInboundHandler(
         assistant.LeadMessages.Add(stored);
         lead.LastActivityAt = now;
         lead.UpdatedAt = now;
-        account.LastInboundAt = now;
+        markInbound(now);
 
         LeadMessage? reply = null;
         var search = false;
