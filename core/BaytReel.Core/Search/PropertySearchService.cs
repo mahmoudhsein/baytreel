@@ -10,8 +10,9 @@ namespace BaytReel.Core.Search;
 /// <param name="Category">The kind of property as the agency writes it ("Apartment"); matched whole, ignoring case.</param>
 /// <param name="Area">Words from the location ("Achrafieh"); matched anywhere in the listing's location or title.</param>
 /// <param name="MaxPrice">Whole US dollars, the most the lead will pay.</param>
-/// <param name="Bedrooms">Exactly this many bedrooms.</param>
-public sealed record PropertySearchQuery(string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, int Take = 3);
+/// <param name="Bedrooms">Exactly this many bedrooms, or at least this many when <paramref name="BedroomsMax"/> is set.</param>
+/// <param name="BedroomsMax">The most bedrooms accepted, for a range ("2 or 3").</param>
+public sealed record PropertySearchQuery(string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, int Take = 3, int? BedroomsMax = null);
 
 /// <param name="PhotoUrl">The first photo, where the agency's source shows it.</param>
 /// <param name="ListingUrl">The listing's page on the agency's own website, when a source has it.</param>
@@ -27,7 +28,8 @@ public sealed record PropertyMatch(
     PricePeriod? PricePeriod,
     int? Bedrooms,
     string? PhotoUrl,
-    string? ListingUrl);
+    string? ListingUrl,
+    int? SizeSqm = null);
 
 /// <summary>One listing's own record as a lead may be told it: nothing is added to what the agency's data holds.</summary>
 public sealed record PropertyDetails(PropertyMatch Match, string? Description, int? Bathrooms, int? SizeSqm, IReadOnlyList<string> PhotoUrls);
@@ -89,7 +91,7 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
 
         // The bedroom count lives in the listing's attribute bag, so it is checked here, not in SQL.
         return found
-            .Where(m => query.Bedrooms is null || m.Bedrooms == query.Bedrooms)
+            .Where(m => query.Bedrooms is null || (m.Bedrooms is { } beds && beds >= query.Bedrooms && beds <= (query.BedroomsMax ?? query.Bedrooms)))
             .Take(take)
             .ToList();
     }
@@ -129,7 +131,7 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
             .ToListAsync(cancellationToken);
         return rows.Select(r => new PropertyMatch(
                 r.Listing.Id, r.Listing.Ref, r.Listing.Title, r.Listing.DealType, r.Listing.Category, r.Listing.Location,
-                r.Listing.PriceAmount, r.Listing.PriceCurrency, r.Listing.PricePeriod, BedroomsOf(r.Listing), r.Photo, r.Url))
+                r.Listing.PriceAmount, r.Listing.PriceCurrency, r.Listing.PricePeriod, BedroomsOf(r.Listing), r.Photo, r.Url, IntAttribute(r.Listing.Attributes, "size_sqm")))
             .ToList();
     }
 

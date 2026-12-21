@@ -12,7 +12,7 @@ namespace BaytReel.Assistant.Leads;
 /// <param name="AreaAlternative">A second, different area the lead's word could equally mean (Dbayeh or Dibbiyeh from an unclear spelling); null when the area is clear.</param>
 /// <param name="Language">"arabic" when the lead writes Arabic, Lebanese dialect or Arabizi; "english" otherwise.</param>
 public sealed record UnderstoodRequest(
-    string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, string? Intent = null, string? Reference = null, int? Position = null, string? Language = null, string? Adjustment = null, string? AreaAlternative = null);
+    string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, string? Intent = null, string? Reference = null, int? Position = null, string? Language = null, string? Adjustment = null, string? AreaAlternative = null, int? BedroomsMax = null);
 
 /// <summary>
 /// The request-reading task (<c>assistant.understand</c>, architecture §7.3 step 1): turns what a lead wrote or said, in
@@ -23,7 +23,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v10";
+    public const string PromptVersion = "v11";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -38,7 +38,9 @@ public static class UnderstandRequestTask
           they wrote it in Arabic. One place only; the first they name. Null when not stated.
         - maxPrice: the most they will pay, in whole US dollars. "400k" and "400,000$" are 400000; "1.2 million" is 1200000.
           For rent, the most per month as a number. Null when they give no budget. Never guess a budget.
-        - bedrooms: the number of bedrooms they want. Null when not stated.
+        - bedrooms: the number of bedrooms they want. Null when not stated. When they accept a range ("2 or 3 bedrooms", "2 to 3"),
+          the lower number.
+        - bedroomsMax: the higher number of a range they accept ("2 or 3" is bedrooms 2, bedroomsMax 3). Null for one number or none.
         - intent: what they want from the agency right now. "search" when they describe what they are looking for or ask what
           is available; "optout" only when they clearly ask the agency to stop messaging them or to leave them alone ("please stop messaging me",
           "don't contact me again", "وقف ترسل لي", "mat b3tou ktir", "bala ma tkellmouni"). NOT when they say stop about something
@@ -86,6 +88,7 @@ public static class UnderstandRequestTask
                 ["area"] = new { type = new[] { "string", "null" } },
                 ["maxPrice"] = new { type = new[] { "integer", "null" } },
                 ["bedrooms"] = new { type = new[] { "integer", "null" } },
+                ["bedroomsMax"] = new { type = new[] { "integer", "null" } },
                 ["intent"] = new { type = "string", @enum = new[] { "search", "optout", "chat", "greeting", "identity", "details", "visit", "person", "negotiation", "other" } },
                 ["reference"] = new { type = new[] { "string", "null" } },
                 ["position"] = new { type = new[] { "integer", "null" } },
@@ -93,7 +96,7 @@ public static class UnderstandRequestTask
                 ["areaAlternative"] = new { type = new[] { "string", "null" } },
                 ["adjustment"] = new { anyOf = new object[] { new { type = "string", @enum = new[] { "cheaper", "bigger" } }, new { type = "null" } } },
             },
-            ["required"] = new[] { "dealType", "category", "area", "maxPrice", "bedrooms", "intent", "reference", "position", "language", "adjustment", "areaAlternative" },
+            ["required"] = new[] { "dealType", "category", "area", "maxPrice", "bedrooms", "bedroomsMax", "intent", "reference", "position", "language", "adjustment", "areaAlternative" },
             ["additionalProperties"] = false,
         }))!,
     };
