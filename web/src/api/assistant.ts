@@ -242,3 +242,20 @@ export const disconnectZernio = (agencyId: string) => deleteJson(adminZernio(age
 /** Starts Zernio's WhatsApp connection (the number keeps working in the WhatsApp Business app); open the returned address. */
 export const zernioConnectLink = (agencyId: string, redirectUrl: string) =>
   postJson<{ authUrl: string }>(`${adminZernio(agencyId)}/connect-link`, { redirectUrl })
+
+/** What agency staff see of their own WhatsApp connection through Zernio. */
+export interface StaffZernioStatus {
+  connected: boolean
+  phoneNumber: string | null
+  /** The server can start Zernio's connect page; without it the Connect button is hidden. */
+  canConnect: boolean
+}
+
+export const getZernioStatus = () => getJson<StaffZernioStatus>('/api/assistant/zernio/status')
+/** The agency starts connecting its own number; open the returned address (Zernio's page), which returns to `redirectUrl`. */
+export const startZernioConnect = (redirectUrl: string) =>
+  postJson<{ authUrl: string }>('/api/assistant/zernio/connect-link', { redirectUrl })
+/** Saves what Zernio returned after the connect page; `state` is the `zernioState` of the return address. */
+export const finishZernioConnect = (body: { state: string; zernioAccountId: string; phoneNumber: string | null }) =>
+  postJson<StaffZernioStatus>('/api/assistant/zernio/connect', body)
+export const disconnectZernioOwn = () => deleteJson('/api/assistant/zernio')

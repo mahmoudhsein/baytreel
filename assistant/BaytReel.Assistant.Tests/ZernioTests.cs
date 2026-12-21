@@ -347,6 +347,104 @@ public sealed class ZernioTests(ApiFixture fixture)
         });
     }
 
+    [Fact]
+    public async Task TheAgency_CanSeeItsOwnStatus_AndNeverTheAccountId()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        var before = await agency.Owner.GetFromJsonAsync<StaffZernioStatus>("/api/assistant/zernio/status", JsonDefaults.Options);
+        Assert.False(before!.Connected);
+
+        await ConnectAsync(agency, accountId);
+        var raw = await agency.Owner.GetStringAsync("/api/assistant/zernio/status");
+
+        Assert.DoesNotContain(accountId, raw);
+        Assert.Contains("\"connected\":true", raw);
+        Assert.Contains("+96181056225", raw);
+    }
+
+    [Fact]
+    public async Task TheAgencyConnectLink_NeedsTheServerConfiguration_AndAWebAddress()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+
+        // The test server has no Zernio API key, so the link cannot be made.
+        var response = await agency.Owner.PostAsJsonAsync("/api/assistant/zernio/connect-link", new { redirectUrl = "https://app.example.test/assistant/settings" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TheAgency_SavesTheAccountZernioReturned_OnlyWithATokenItWasGiven()
+    {
+        var one = await _factory.CreateAgencyAsync(Product.Assistant);
+        var two = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        var state = await StateForAsync(one, 60);
+
+        // No token, a token that is not ours, and another agency's token are all refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await one.Owner.PostAsJsonAsync("/api/assistant/zernio/connect", new { zernioAccountId = accountId })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await one.Owner.PostAsJsonAsync("/api/assistant/zernio/connect", new { state = "nope", zernioAccountId = accountId })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await two.Owner.PostAsJsonAsync("/api/assistant/zernio/connect", new { state, zernioAccountId = accountId })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await one.Owner.PostAsJsonAsync("/api/assistant/zernio/connect", new { state = await StateForAsync(one, -1), zernioAccountId = accountId })).StatusCode);
+
+        var ok = await one.Owner.PostAsJsonAsync("/api/assistant/zernio/connect", new { state, zernioAccountId = accountId, phoneNumber = "+961 81 056 225" });
+
+        Assert.True(ok.IsSuccessStatusCode, await ok.Content.ReadAsStringAsync());
+        var staff = await one.Owner.GetFromJsonAsync<StaffZernioStatus>("/api/assistant/zernio/status", JsonDefaults.Options);
+        Assert.Equal((true, "+96181056225"), (staff!.Connected, staff.PhoneNumber));
+        var admin = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(one), JsonDefaults.Options);
+        Assert.Equal(accountId, admin!.ZernioAccountId);
+        // The webhook now finds the agency by that account.
+        var body = Payload(accountId, "m20", "+96103555999", "hello");
+        Assert.Equal(HttpStatusCode.OK, (await _factory.CreateClient().SendAsync(Post(body, SignV1(body)))).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheAgency_CannotTakeAnAccountAnotherAgencyHas()
+    {
+        var one = await _factory.CreateAgencyAsync(Product.Assistant);
+        var two = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(one, accountId);
+
+        var response = await two.Owner.PostAsJsonAsync("/api/assistant/zernio/connect", new { state = await StateForAsync(two, 60), zernioAccountId = accountId });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TheAgency_CanDisconnect_AndTheWebhookStops()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+
+        (await agency.Owner.DeleteAsync("/api/assistant/zernio")).EnsureSuccessStatusCode();
+
+        var staff = await agency.Owner.GetFromJsonAsync<StaffZernioStatus>("/api/assistant/zernio/status", JsonDefaults.Options);
+        Assert.False(staff!.Connected);
+        var body = Payload(accountId, "m21", "+96103555999", "hello");
+        Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateClient().SendAsync(Post(body, SignV1(body)))).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheAgencyZernioEndpoints_AnswerAnAgencyWithoutAssistant404()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync("/api/assistant/zernio/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.DeleteAsync("/api/assistant/zernio")).StatusCode);
+    }
+
+    /// <summary>The sealed token the connect link would carry, made like the server makes it.</summary>
+    private Task<string> StateForAsync(TestAgency agency, int minutes) =>
+        InScopeAsync(agency.Id, sp =>
+        {
+            var expires = _factory.Time.GetUtcNow().AddMinutes(minutes).ToUnixTimeSeconds();
+            return Task.FromResult(sp.GetRequiredService<BaytReel.Core.Security.SecretProtector>().Protect($"{agency.Id:N}|{expires}"));
+        });
+
     private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler, IHttpClientFactory
     {
         public List<(string Url, string? Authorization, string? IdempotencyKey, string Body)> Requests { get; } = [];

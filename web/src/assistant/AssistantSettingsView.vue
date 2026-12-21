@@ -4,8 +4,13 @@ import { useI18n } from 'vue-i18n'
 import {
   getSettings,
   getTeam,
+  disconnectZernioOwn,
+  finishZernioConnect,
   getWhatsAppStatus,
+  getZernioStatus,
+  startZernioConnect,
   updateSettings,
+  type StaffZernioStatus,
   type AreaRule,
   type AssistantSettings,
   type TeamMember,
@@ -20,6 +25,56 @@ const errorKey = ref<string | null>(null)
 const team = ref<TeamMember[]>([])
 // Staff only learn whether WhatsApp works; the Meta details are a platform admin's.
 const whatsAppConnected = ref<boolean | null>(null)
+// The agency's own connection through Zernio: the button, the number and Disconnect.
+const zernio = ref<StaffZernioStatus | null>(null)
+const connectBusy = ref(false)
+const connectErrorKey = ref<string | null>(null)
+
+/** Zernio's connect page returns here with the new account in the address; the sealed token says which agency started it. */
+async function finishConnectIfReturned() {
+  const params = new URLSearchParams(window.location.search)
+  const state = params.get('zernioState')
+  if (!state) return
+  const accountId = params.get('accountId')
+  const failed = params.get('error') !== null || params.get('connected') !== 'whatsapp' || !accountId
+  window.history.replaceState({}, '', window.location.pathname)
+  if (failed || !accountId) {
+    connectErrorKey.value = 'errors.zernio_connect_failed'
+    return
+  }
+  try {
+    zernio.value = await finishZernioConnect({ state, zernioAccountId: accountId, phoneNumber: params.get('username') })
+  } catch (e) {
+    connectErrorKey.value = errorMessageKey(e)
+  }
+}
+
+async function connectWhatsApp() {
+  connectBusy.value = true
+  connectErrorKey.value = null
+  try {
+    const link = await startZernioConnect(`${window.location.origin}${window.location.pathname}`)
+    window.location.assign(link.authUrl)
+  } catch (e) {
+    connectErrorKey.value = errorMessageKey(e)
+  } finally {
+    connectBusy.value = false
+  }
+}
+
+async function disconnectWhatsApp() {
+  connectBusy.value = true
+  connectErrorKey.value = null
+  try {
+    await disconnectZernioOwn()
+    zernio.value = await getZernioStatus()
+    whatsAppConnected.value = false
+  } catch (e) {
+    connectErrorKey.value = errorMessageKey(e)
+  } finally {
+    connectBusy.value = false
+  }
+}
 
 // Replies and routing.
 const busy = ref(false)
@@ -73,7 +128,11 @@ onMounted(async () => {
     team.value = members
     showSettings(s)
     // The status is secondary: if it cannot be read, the page simply shows no status.
-    whatsAppConnected.value = await getWhatsAppStatus().then((w) => w.connected, () => null)
+    await finishConnectIfReturned()
+    zernio.value = await getZernioStatus().catch(() => null) // secondary: without it the page just has no Connect button
+    whatsAppConnected.value = zernio.value?.connected
+      ? true
+      : await getWhatsAppStatus().then((w) => w.connected, () => null)
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -87,11 +146,37 @@ onMounted(async () => {
     <p v-if="errorKey" class="error-text" role="alert" data-test="settings-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else>
-      <p v-if="whatsAppConnected !== null" data-test="wa-status">
-        <span class="badge" :class="whatsAppConnected ? 'badge-ok' : 'badge-amber'">
-          {{ t(whatsAppConnected ? 'assistant.settings.whatsapp.connected' : 'assistant.settings.whatsapp.notConnected') }}
-        </span>
-      </p>
+      <div v-if="whatsAppConnected !== null || zernio" class="card form" data-test="wa-card">
+        <p v-if="whatsAppConnected !== null" data-test="wa-status">
+          <span class="badge" :class="whatsAppConnected ? 'badge-ok' : 'badge-amber'">
+            {{ t(whatsAppConnected ? 'assistant.settings.whatsapp.connected' : 'assistant.settings.whatsapp.notConnected') }}
+          </span>
+          <bdi v-if="zernio?.phoneNumber" dir="ltr" data-test="wa-phone">{{ zernio.phoneNumber }}</bdi>
+        </p>
+        <p v-if="connectErrorKey" class="error-text" role="alert" data-test="wa-connect-error">{{ t(connectErrorKey) }}</p>
+        <div v-if="zernio" class="actions">
+          <button
+            v-if="!zernio.connected && zernio.canConnect"
+            type="button"
+            class="btn btn-primary"
+            :disabled="connectBusy"
+            data-test="wa-connect"
+            @click="connectWhatsApp"
+          >
+            {{ t('assistant.settings.whatsapp.connect') }}
+          </button>
+          <button
+            v-if="zernio.connected"
+            type="button"
+            class="btn btn-danger"
+            :disabled="connectBusy"
+            data-test="wa-disconnect"
+            @click="disconnectWhatsApp"
+          >
+            {{ t('assistant.settings.whatsapp.disconnect') }}
+          </button>
+        </div>
+      </div>
       <form class="card form" data-test="settings-form" @submit.prevent="saveSettings">
         <div class="field">
           <label for="s-name">{{ t('assistant.settings.replies.assistantName') }}</label>
@@ -134,6 +219,12 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .settings {
   display: flex;
   flex-direction: column;

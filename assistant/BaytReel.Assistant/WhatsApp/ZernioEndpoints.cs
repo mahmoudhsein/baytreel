@@ -9,6 +9,7 @@ using BaytReel.Core.Data;
 using BaytReel.Core.Features.Admin;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
+using BaytReel.Core.Security;
 using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Web;
@@ -41,6 +42,12 @@ public sealed record ZernioConnectLinkRequest(string? RedirectUrl);
 
 public sealed record ZernioConnectLink(string AuthUrl);
 
+/// <summary>What the agency's own staff see: whether WhatsApp is connected, the number, and whether the Connect button can work.</summary>
+public sealed record StaffZernioStatus(bool Connected, string? PhoneNumber, bool CanConnect);
+
+/// <summary>What the web app sends back after Zernio's connect page: the <c>zernioState</c> it was given and the account Zernio returned.</summary>
+public sealed record StaffConnectZernioRequest(string? State, string? ZernioAccountId, string? PhoneNumber);
+
 public static class ZernioErrorCodes
 {
     /// <summary>The server has no Zernio API key.</summary>
@@ -50,6 +57,9 @@ public static class ZernioErrorCodes
     public const string ConnectFailed = "zernio_connect_failed";
 
     public const string AccountInUse = "zernio_account_in_use";
+
+    /// <summary>The connect link the agency came back with is not ours, is for another agency, or has expired.</summary>
+    public const string ConnectExpired = "zernio_connect_expired";
 }
 
 /// <summary>Logger category for the Zernio webhook.</summary>
@@ -74,6 +84,12 @@ public static class ZernioEndpoints
         admin.MapPut("", Connect).WithName("AdminConnectZernio");
         admin.MapPost("/connect-link", ConnectLink).WithName("AdminZernioConnectLink");
         admin.MapDelete("", Disconnect).WithName("AdminDisconnectZernio");
+        // The agency connects its own number: Zernio's connect page, then back here with the new account id.
+        var staff = app.MapGroup("/api/assistant/zernio").WithTags("Assistant").RequireAgency().RequireProduct(Product.Assistant);
+        staff.MapGet("/status", StaffStatus).WithName("AssistantZernioStatus");
+        staff.MapPost("/connect-link", StaffConnectLink).WithName("AssistantZernioConnectLink");
+        staff.MapPost("/connect", StaffConnect).WithName("AssistantZernioConnect");
+        staff.MapDelete("", StaffDisconnect).WithName("AssistantZernioDisconnect");
         app.MapPost("/api/assistant/zernio/webhook", Receive).AllowAnonymous().WithTags("Assistant").WithName("AssistantZernioReceive");
         return app;
     }
@@ -154,6 +170,196 @@ public static class ZernioEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
+        if (!await SaveAsync(assistant, core, audit, time, accountId, phone, byPlatformAdmin: true, cancellationToken))
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, ZernioErrorCodes.AccountInUse, "That Zernio account is connected to another agency.");
+        }
+
+        return TypedResults.Ok(await StatusAsync(http, assistant, whatsApp.Value, zernio.Value, cancellationToken));
+    }
+
+    /// <summary>
+    /// Starts Zernio's WhatsApp connection for the agency (coexistence: the number keeps working in the WhatsApp Business app)
+    /// and returns the address to open. Zernio sends the browser back to <c>redirectUrl</c> with <c>accountId</c>.
+    /// </summary>
+    private static async Task<Results<Ok<ZernioConnectLink>, ValidationProblem, ProblemHttpResult>> ConnectLink(
+        Guid agencyId,
+        AdminAgencyScope scope,
+        ZernioConnectLinkRequest request,
+        IOptions<ZernioOptions> zernio,
+        IHttpClientFactory httpClients,
+        ILogger<ZernioLog> logger,
+        CancellationToken cancellationToken)
+    {
+        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
+        {
+            return Problems.NotFound();
+        }
+
+        return await StartConnectAsync(request.RedirectUrl, null, zernio.Value, httpClients, logger, cancellationToken);
+    }
+
+    /// <summary>The Zernio connect page's address. <paramref name="state"/> is added to the return address when given.</summary>
+    private static async Task<Results<Ok<ZernioConnectLink>, ValidationProblem, ProblemHttpResult>> StartConnectAsync(
+        string? redirectUrl, string? state, ZernioOptions settings, IHttpClientFactory httpClients, ILogger<ZernioLog> logger, CancellationToken cancellationToken)
+    {
+        if (!settings.Configured || string.IsNullOrWhiteSpace(settings.ProfileId))
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, ZernioErrorCodes.NotConfigured, "Zernio isn't configured on this server.");
+        }
+
+        // The person comes back to the web app only: the address must start with the configured web address.
+        if (!Uri.TryCreate(redirectUrl, UriKind.Absolute, out var redirect)
+            || !Uri.TryCreate(settings.WebBaseUrl, UriKind.Absolute, out var web)
+            || redirect.Scheme is not ("http" or "https")
+            || !string.Equals(redirect.GetLeftPart(UriPartial.Authority), web.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["redirectUrl"] = [ValidationCodes.InvalidUrl] });
+        }
+
+        // The admin's address already says which agency to reopen; the agency's own carries the sealed token instead.
+        var returnTo = state is null ? redirect.ToString() : $"{redirect.GetLeftPart(UriPartial.Path)}?zernioState={Uri.EscapeDataString(state)}";
+
+        var url = $"{settings.ConnectBaseUrl.TrimEnd('/')}/connect/whatsapp?profileId={Uri.EscapeDataString(settings.ProfileId)}"
+            + $"&redirect_url={Uri.EscapeDataString(returnTo)}&onboarding=business_app";
+        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", settings.ApiKey);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(settings.Timeout);
+        try
+        {
+            using var response = await httpClients.CreateClient(ZernioChannel.HttpClientName).SendAsync(message, timeout.Token);
+            if (response.IsSuccessStatusCode)
+            {
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+                if (json.RootElement.TryGetProperty("authUrl", out var auth) && auth.GetString() is { Length: > 0 } authUrl
+                    && Uri.TryCreate(authUrl, UriKind.Absolute, out var parsed) && parsed.Scheme == Uri.UriSchemeHttps)
+                {
+                    return TypedResults.Ok(new ZernioConnectLink(authUrl));
+                }
+            }
+            else
+            {
+                logger.LogWarning("Zernio refused the connect link ({Status})", (int)response.StatusCode);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Zernio's connect link could not be made ({Reason})", e.GetType().Name);
+        }
+
+        return Problems.WithCode(StatusCodes.Status502BadGateway, ZernioErrorCodes.ConnectFailed, "Zernio could not start the connection.");
+    }
+
+    private static bool ValidAccountId(string id) => id.Length is > 0 and <= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    private const int ConnectStateMinutes = 60;
+
+    private static async Task<Ok<StaffZernioStatus>> StaffStatus(AssistantDbContext assistant, IOptions<ZernioOptions> zernio, CancellationToken cancellationToken)
+    {
+        var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var settings = zernio.Value;
+        return TypedResults.Ok(new StaffZernioStatus(account is not null, account?.PhoneNumber, settings.Configured && !string.IsNullOrWhiteSpace(settings.ProfileId)));
+    }
+
+    /// <summary>
+    /// The agency's own Connect button. The return address carries a sealed, time-limited token naming this agency, so only a
+    /// connection this agency started can be saved for it.
+    /// </summary>
+    private static async Task<Results<Ok<ZernioConnectLink>, ValidationProblem, ProblemHttpResult>> StaffConnectLink(
+        ZernioConnectLinkRequest request,
+        ITenantContext tenant,
+        SecretProtector secrets,
+        IOptions<ZernioOptions> zernio,
+        IHttpClientFactory httpClients,
+        ILogger<ZernioLog> logger,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var expires = time.GetUtcNow().AddMinutes(ConnectStateMinutes).ToUnixTimeSeconds();
+        var state = secrets.Protect($"{tenant.AgencyId:N}|{expires}");
+        return await StartConnectAsync(request.RedirectUrl, state, zernio.Value, httpClients, logger, cancellationToken);
+    }
+
+    /// <summary>Saves the account Zernio returned, for the agency named in the sealed token. The agency never types an id.</summary>
+    private static async Task<Results<Ok<StaffZernioStatus>, ValidationProblem, ProblemHttpResult>> StaffConnect(
+        StaffConnectZernioRequest request,
+        ITenantContext tenant,
+        SecretProtector secrets,
+        AssistantDbContext assistant,
+        CoreDbContext core,
+        IOptions<ZernioOptions> zernio,
+        AuditLog audit,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var accountId = request.ZernioAccountId?.Trim() ?? string.Empty;
+        if (!ValidAccountId(accountId))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["zernioAccountId"] = [accountId.Length == 0 ? ValidationCodes.Required : ValidationCodes.Unsupported] });
+        }
+
+        if (!StateIsFor(request.State, tenant.AgencyId, secrets, time))
+        {
+            return Problems.WithCode(StatusCodes.Status400BadRequest, ZernioErrorCodes.ConnectExpired, "This connection was not started here, or it expired. Start it again.");
+        }
+
+        // The number Zernio shows for the connection (a display name when it isn't a phone number, which is then left out).
+        string? phone = PhoneNumberNormalizer.TryNormalize(request.PhoneNumber ?? string.Empty, "LB", out var normalized) ? normalized : null;
+        if (!await SaveAsync(assistant, core, audit, time, accountId, phone, byPlatformAdmin: false, cancellationToken))
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, ZernioErrorCodes.AccountInUse, "That Zernio account is connected to another agency.");
+        }
+
+        var settings = zernio.Value;
+        return TypedResults.Ok(new StaffZernioStatus(true, phone, settings.Configured && !string.IsNullOrWhiteSpace(settings.ProfileId)));
+    }
+
+    private static bool StateIsFor(string? state, Guid? agencyId, SecretProtector secrets, TimeProvider time)
+    {
+        if (string.IsNullOrEmpty(state) || agencyId is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var parts = secrets.Unprotect(state).Split('|');
+            return parts.Length == 2 && parts[0] == agencyId.Value.ToString("N")
+                && long.TryParse(parts[1], out var expires) && time.GetUtcNow().ToUnixTimeSeconds() <= expires;
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<NoContent> StaffDisconnect(
+        AssistantDbContext assistant, CoreDbContext core, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var account = await assistant.ZernioAccounts.SingleOrDefaultAsync(cancellationToken);
+        if (account is null)
+        {
+            return TypedResults.NoContent();
+        }
+
+        assistant.ZernioAccounts.Remove(account);
+        core.ChannelRoutes.RemoveRange(await core.ChannelRoutes.Where(r => r.Channel == Channel).ToListAsync(cancellationToken));
+        await using var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken);
+        await assistant.SaveChangesAsync(cancellationToken);
+        audit.Record(core, "assistant.zernio_disconnected", "zernio_account", account.AgencyId.ToString());
+        await core.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// Saves the agency's Zernio account and its route. False when another agency already has that Zernio account (the route key is unique
+    /// across agencies). Shared by the admin's manual entry and the agency's own connect flow.
+    /// </summary>
+    private static async Task<bool> SaveAsync(
+        AssistantDbContext assistant, CoreDbContext core, AuditLog audit, TimeProvider time, string accountId, string? phone, bool byPlatformAdmin, CancellationToken cancellationToken)
+    {
         var now = time.GetUtcNow();
         var account = await assistant.ZernioAccounts.SingleOrDefaultAsync(cancellationToken);
         var created = account is null;
@@ -189,81 +395,18 @@ public static class ZernioEndpoints
             await using var transaction = await core.BeginSharedTransactionAsync(assistant, cancellationToken);
             await assistant.SaveChangesAsync(cancellationToken);
             audit.Record(core, created ? "assistant.zernio_connected" : "assistant.zernio_updated", "zernio_account", account.AgencyId.ToString(),
-                after: new { account.ZernioAccountId }, byPlatformAdmin: true);
+                after: new { account.ZernioAccountId }, byPlatformAdmin: byPlatformAdmin);
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
             // The unique (channel, key) of the route: another agency already has this Zernio account.
-            return Problems.WithCode(StatusCodes.Status409Conflict, ZernioErrorCodes.AccountInUse, "That Zernio account is connected to another agency.");
+            return false;
         }
 
-        return TypedResults.Ok(await StatusAsync(http, assistant, whatsApp.Value, zernio.Value, cancellationToken));
-    }
 
-    /// <summary>
-    /// Starts Zernio's WhatsApp connection for the agency (coexistence: the number keeps working in the WhatsApp Business app)
-    /// and returns the address to open. Zernio sends the browser back to <c>redirectUrl</c> with <c>accountId</c>.
-    /// </summary>
-    private static async Task<Results<Ok<ZernioConnectLink>, ValidationProblem, ProblemHttpResult>> ConnectLink(
-        Guid agencyId,
-        AdminAgencyScope scope,
-        ZernioConnectLinkRequest request,
-        IOptions<ZernioOptions> zernio,
-        IHttpClientFactory httpClients,
-        ILogger<ZernioLog> logger,
-        CancellationToken cancellationToken)
-    {
-        if (!await scope.EnterAsync(agencyId, Product.Assistant, cancellationToken))
-        {
-            return Problems.NotFound();
-        }
-
-        var settings = zernio.Value;
-        if (!settings.Configured || string.IsNullOrWhiteSpace(settings.ProfileId))
-        {
-            return Problems.WithCode(StatusCodes.Status409Conflict, ZernioErrorCodes.NotConfigured, "Zernio isn't configured on this server.");
-        }
-
-        // The admin comes back to the web app only: the address must start with the configured web address.
-        if (!Uri.TryCreate(request.RedirectUrl, UriKind.Absolute, out var redirect)
-            || !Uri.TryCreate(settings.WebBaseUrl, UriKind.Absolute, out var web)
-            || redirect.Scheme is not ("http" or "https")
-            || !string.Equals(redirect.GetLeftPart(UriPartial.Authority), web.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["redirectUrl"] = [ValidationCodes.InvalidUrl] });
-        }
-
-        var url = $"{settings.ConnectBaseUrl.TrimEnd('/')}/connect/whatsapp?profileId={Uri.EscapeDataString(settings.ProfileId)}"
-            + $"&redirect_url={Uri.EscapeDataString(redirect.ToString())}&onboarding=business_app";
-        using var message = new HttpRequestMessage(HttpMethod.Get, url);
-        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", settings.ApiKey);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(settings.Timeout);
-        try
-        {
-            using var response = await httpClients.CreateClient(ZernioChannel.HttpClientName).SendAsync(message, timeout.Token);
-            if (response.IsSuccessStatusCode)
-            {
-                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
-                if (json.RootElement.TryGetProperty("authUrl", out var auth) && auth.GetString() is { Length: > 0 } authUrl
-                    && Uri.TryCreate(authUrl, UriKind.Absolute, out var parsed) && parsed.Scheme == Uri.UriSchemeHttps)
-                {
-                    return TypedResults.Ok(new ZernioConnectLink(authUrl));
-                }
-            }
-            else
-            {
-                logger.LogWarning("Zernio refused the connect link ({Status})", (int)response.StatusCode);
-            }
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning("Zernio's connect link could not be made ({Reason})", e.GetType().Name);
-        }
-
-        return Problems.WithCode(StatusCodes.Status502BadGateway, ZernioErrorCodes.ConnectFailed, "Zernio could not start the connection.");
+        return true;
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> Disconnect(
