@@ -46,7 +46,8 @@ public sealed record ZernioStatus(
 /// <param name="SearchError">Why the search failed (for example <c>budget_exceeded</c>); null otherwise.</param>
 /// <param name="Reply"><c>none</c> (no automatic message yet), <c>pending</c>, <c>sent</c> or <c>failed</c>.</param>
 /// <param name="ReplyError">Why the newest automatic message was not sent; null otherwise.</param>
-public sealed record ZernioLastLead(DateTimeOffset At, string SearchState, string? SearchError, string Reply, string? ReplyError);
+/// <param name="Why">The flags that decide whether BaytReel answers on its own: <c>opted_out</c>, <c>handed_off:&lt;reason&gt;</c>, <c>unreadable_message</c> or <c>pending</c>; null when none applies.</param>
+public sealed record ZernioLastLead(DateTimeOffset At, string SearchState, string? SearchError, string Reply, string? ReplyError, string? Why = null);
 
 public sealed record ConnectZernioRequest(string? ZernioAccountId, string? PhoneNumber);
 
@@ -114,7 +115,7 @@ public static class ZernioEndpoints
         var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         ZernioLastLead? last = null;
         var lead = await assistant.Leads.AsNoTracking().Where(l => l.Channel == LeadChannel.Whatsapp)
-            .OrderByDescending(l => l.LastActivityAt).Select(l => new { l.Id, l.LastActivityAt, l.SearchState, l.SearchError }).FirstOrDefaultAsync(cancellationToken);
+            .OrderByDescending(l => l.LastActivityAt).Select(l => new { l.Id, l.LastActivityAt, l.SearchState, l.SearchError, l.OptedOut, l.HandedOff, l.HandOffReason, l.AutoReplyPending }).FirstOrDefaultAsync(cancellationToken);
         if (lead is not null)
         {
             var reply = await assistant.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Team && m.Automated)
@@ -124,7 +125,8 @@ public static class ZernioEndpoints
                 lead.SearchState.ToString().ToLowerInvariant(),
                 lead.SearchError,
                 reply is null ? "none" : reply.SendError is not null ? "failed" : reply.ExternalId is not null ? "sent" : "pending",
-                reply?.SendError);
+                reply?.SendError,
+                lead.OptedOut ? "opted_out" : lead.HandedOff ? $"handed_off:{lead.HandOffReason ?? "staff"}" : lead.AutoReplyPending ? "pending" : null);
         }
 
         return new ZernioStatus(
