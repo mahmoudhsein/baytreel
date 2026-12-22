@@ -6,7 +6,6 @@ import { i18n } from '@/i18n'
 import type { Draft } from '@/api/studio'
 import StudioDraftView from '../StudioDraftView.vue'
 import StudioNewNoteView from '../StudioNewNoteView.vue'
-import { studioFeatures } from '../features'
 
 const page = { template: '<div />' }
 
