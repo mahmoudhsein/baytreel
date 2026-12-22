@@ -648,6 +648,7 @@
       "uploading": "Uploading…",
       "photoFailed": "Couldn't upload",
       "removePhoto": "Remove",
+      "another": "Another listing",
       "photosHint": "JPEG, PNG or WebP, up to 10 MB each.",
       "voice": "Voice note",
       "record": "Record",

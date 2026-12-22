@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { createDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { studioFeatures } from './features'
+import StudioDraftView from './StudioDraftView.vue'
 
 /** The fastest way to a draft: type what the agent knows, and Studio writes the listing for review. */
 const { t } = useI18n()
-const router = useRouter()
 
 const note = ref('')
 const busy = ref(false)
+/** Set once Create has made the draft; its suggested listing then shows on this page. */
+const draftId = ref<string | null>(null)
+const photoInput = ref<HTMLInputElement | null>(null)
 const errorKey = ref<string | null>(null)
 const noteErrorKey = ref<string | null>(null)
 
@@ -113,13 +114,6 @@ function stopRecording() {
   recorder?.stop()
 }
 
-async function chooseAudio(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (file) await setVoice(file)
-}
-
 async function dropVoice() {
   const current = voice.value
   voice.value = null
@@ -137,6 +131,15 @@ async function dropPhoto(item: Picked) {
   if (item.id) await removePhoto(item.id).catch(() => {})
 }
 
+/** Clears the page for the next listing. */
+function startOver() {
+  draftId.value = null
+  note.value = ''
+  voice.value = null
+  picked.value.forEach((p) => URL.revokeObjectURL(p.preview))
+  picked.value = []
+}
+
 async function submit() {
   errorKey.value = noteErrorKey.value = null
   busy.value = true
@@ -146,7 +149,7 @@ async function submit() {
       picked.value.flatMap((p) => (p.id && p.state === 'ok' ? [p.id] : [])),
       voice.value?.id,
     )
-    await router.push({ name: 'studio-draft', params: { id: draft.id } })
+    draftId.value = draft.id
   } catch (e) {
     noteErrorKey.value = fieldErrorKeys(e).note ?? null
     if (!noteErrorKey.value) errorKey.value = errorMessageKey(e)
@@ -157,53 +160,58 @@ async function submit() {
 </script>
 
 <template>
-  <form class="note card" novalidate data-test="note-form" @submit.prevent="submit">
-    <div class="field main">
-      <label for="note">{{ t('studio.note.label') }}</label>
-      <textarea
-        id="note"
-        v-model="note"
-        class="input"
-        rows="6"
-        maxlength="4000"
-       
-        :aria-invalid="noteErrorKey ? 'true' : undefined"
-        data-test="note-input"
-      ></textarea>
-      <p v-if="noteErrorKey" class="error-text" data-test="note-error">{{ t(noteErrorKey) }}</p>
-    </div>
-    <div v-if="studioFeatures.voiceNotes" class="field side" data-test="note-voice">
-      <label class="with-tip">{{ t('studio.note.voice') }}<InfoTip :text="t('studio.note.voiceHint')" /></label>
-      <div class="voice">
-        <button
-          v-if="canRecord && !recording"
-          type="button"
-          class="btn"
-          :disabled="voiceBusy"
-          data-test="voice-record"
-          @click="startRecording"
-        >
-          <AppIcon name="plus" small />{{ t('studio.note.record') }}
+  <div class="new" :class="{ 'with-draft': draftId }">
+    <form class="note card" novalidate data-test="note-form" @submit.prevent="submit">
+      <div class="field">
+        <label for="note">{{ t('studio.note.label') }}</label>
+        <textarea
+          id="note"
+          v-model="note"
+          class="input"
+          rows="3"
+          maxlength="4000"
+          :readonly="!!draftId"
+          :aria-invalid="noteErrorKey ? 'true' : undefined"
+          data-test="note-input"
+        ></textarea>
+        <p v-if="noteErrorKey" class="error-text" data-test="note-error">{{ t(noteErrorKey) }}</p>
+      </div>
+      <div class="tools">
+        <template v-if="studioFeatures.voiceNotes && !draftId">
+          <button
+            v-if="canRecord && !recording"
+            type="button"
+            class="btn"
+            :disabled="voiceBusy"
+            data-test="voice-record"
+            @click="startRecording"
+          >
+            <AppIcon name="mic" small />{{ t('studio.note.record') }}
+          </button>
+          <button v-if="recording" type="button" class="btn btn-danger" data-test="voice-stop" @click="stopRecording">
+            {{ t('studio.note.stop') }}
+          </button>
+          <span v-if="recording" class="muted" data-test="voice-clock">{{ t('studio.note.recording', { time: clock }) }}</span>
+          <span v-else-if="voiceBusy" class="muted">{{ t('studio.note.uploading') }}</span>
+        </template>
+        <button v-if="!draftId" type="button" class="btn" data-test="note-photo-add" @click="photoInput?.click()">
+          <AppIcon name="image" small />{{ t('studio.note.addPhotos') }}
         </button>
-        <button v-if="recording" type="button" class="btn btn-danger" data-test="voice-stop" @click="stopRecording">
-          {{ t('studio.note.stop') }}
-        </button>
-        <span v-if="recording" class="muted" data-test="voice-clock">{{ t('studio.note.recording', { time: clock }) }}</span>
-        <span v-else-if="voiceBusy" class="muted">{{ t('studio.note.uploading') }}</span>
+        <input
+          ref="photoInput"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          multiple
+          hidden
+          data-test="note-photo-input"
+          @change="addFiles"
+        />
       </div>
       <div v-if="voice" class="voice" data-test="voice-ready">
         <audio :src="voice.url" controls></audio>
-        <span class="notice">{{ t('studio.note.voiceReady') }}</span>
-        <button type="button" class="btn btn-danger" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
+        <button v-if="!draftId" type="button" class="btn btn-danger" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
       </div>
-      <label v-if="studioFeatures.audioUpload" class="choose">
-        <InfoTip :text="t('studio.note.chooseAudio')" />
-        <input type="file" accept="audio/*" class="input" data-test="voice-input" @change="chooseAudio" />
-      </label>
       <p v-if="voiceErrorKey" class="error-text" role="alert" data-test="voice-error">{{ t(voiceErrorKey) }}</p>
-    </div>
-    <div class="field side">
-      <label for="photos" class="with-tip">{{ t('studio.note.photos') }}<InfoTip :text="t('studio.note.photosHint')" /></label>
       <ul v-if="picked.length" class="thumbs" data-test="note-photos">
         <li v-for="p in picked" :key="p.key" class="thumb" :class="p.state">
           <img :src="p.preview" alt="" />
@@ -211,18 +219,21 @@ async function submit() {
           <span v-else-if="p.state === 'failed'" class="tag bad" :title="t(p.errorKey ?? 'errors.generic')">
             {{ t('studio.note.photoFailed') }}
           </span>
-          <button type="button" class="x" :aria-label="t('studio.note.removePhoto')" data-test="note-photo-remove" @click="dropPhoto(p)">×</button>
+          <button v-if="!draftId" type="button" class="x" :aria-label="t('studio.note.removePhoto')" data-test="note-photo-remove" @click="dropPhoto(p)">×</button>
         </li>
       </ul>
-      <input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple class="input" data-test="note-photo-input" @change="addFiles" />
-    </div>
-    <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
-    <div class="actions">
-      <button type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
-        <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
-      </button>
-    </div>
-  </form>
+      <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
+      <div class="actions">
+        <button v-if="draftId" type="button" class="btn" data-test="note-again" @click="startOver">
+          {{ t('studio.note.another') }}
+        </button>
+        <button v-else type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
+          <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
+        </button>
+      </div>
+    </form>
+    <StudioDraftView v-if="draftId" :key="draftId" :draft-id="draftId" embedded class="suggestion" data-test="note-suggestion" />
+  </div>
 </template>
 
 <style scoped>
@@ -231,11 +242,6 @@ async function submit() {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-}
-
-.choose {
-  display: grid;
-  gap: 4px;
 }
 
 .thumbs {
@@ -296,37 +302,30 @@ async function submit() {
   cursor: pointer;
 }
 
-.note {
+.new {
   display: grid;
   gap: 16px;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
 }
 
-.note .error-text,
-.note .actions {
-  grid-column: 1 / -1;
+.note {
+  display: grid;
+  gap: 12px;
 }
 
-/* Desktop: the note takes the left column; voice note and photos stack on the right. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Once the draft exists it sits beside the note on wide screens, below it on a phone. */
 @media (min-width: 900px) {
-  .note {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: start;
+  .new.with-draft {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     column-gap: 24px;
-    padding: 24px;
-  }
-
-  .note .main {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-  }
-
-  .note .side {
-    grid-column: 2;
-  }
-
-  .note textarea.input {
-    min-height: 320px;
   }
 }
 
