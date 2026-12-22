@@ -158,7 +158,7 @@ async function submit() {
 
 <template>
   <form class="note card" novalidate data-test="note-form" @submit.prevent="submit">
-    <div class="field">
+    <div class="field main">
       <label for="note">{{ t('studio.note.label') }}</label>
       <textarea
         id="note"
@@ -172,8 +172,8 @@ async function submit() {
       ></textarea>
       <p v-if="noteErrorKey" class="error-text" data-test="note-error">{{ t(noteErrorKey) }}</p>
     </div>
-    <div v-if="studioFeatures.voiceNotes" class="field" data-test="note-voice">
-      <label>{{ t('studio.note.voice') }}</label>
+    <div v-if="studioFeatures.voiceNotes" class="field side" data-test="note-voice">
+      <label class="with-tip">{{ t('studio.note.voice') }}<InfoTip :text="t('studio.note.voiceHint')" /></label>
       <div class="voice">
         <button
           v-if="canRecord && !recording"
@@ -201,10 +201,9 @@ async function submit() {
         <input type="file" accept="audio/*" class="input" data-test="voice-input" @change="chooseAudio" />
       </label>
       <p v-if="voiceErrorKey" class="error-text" role="alert" data-test="voice-error">{{ t(voiceErrorKey) }}</p>
-      <InfoTip :text="t('studio.note.voiceHint')" />
     </div>
-    <div class="field">
-      <label for="photos">{{ t('studio.note.photos') }}</label>
+    <div class="field side">
+      <label for="photos" class="with-tip">{{ t('studio.note.photos') }}<InfoTip :text="t('studio.note.photosHint')" /></label>
       <ul v-if="picked.length" class="thumbs" data-test="note-photos">
         <li v-for="p in picked" :key="p.key" class="thumb" :class="p.state">
           <img :src="p.preview" alt="" />
@@ -216,12 +215,13 @@ async function submit() {
         </li>
       </ul>
       <input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple class="input" data-test="note-photo-input" @change="addFiles" />
-      <InfoTip :text="t('studio.note.photosHint')" />
     </div>
     <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
-    <button type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
-      <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
-    </button>
+    <div class="actions">
+      <button type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
+        <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
+      </button>
+    </div>
   </form>
 </template>
 
@@ -297,10 +297,37 @@ async function submit() {
 }
 
 .note {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-inline-size: 40rem;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
+}
+
+.note .error-text,
+.note .actions {
+  grid-column: 1 / -1;
+}
+
+/* Desktop: the note takes the left column; voice note and photos stack on the right. */
+@media (min-width: 900px) {
+  .note {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    column-gap: 24px;
+    padding: 24px;
+  }
+
+  .note .main {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .note .side {
+    grid-column: 2;
+  }
+
+  .note textarea.input {
+    min-height: 320px;
+  }
 }
 
 .note p {
