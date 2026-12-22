@@ -909,8 +909,12 @@ website or CRM; the output is an export the agency applies, which the next night
    values; missing facts stay empty and are flagged, never invented.
 4. **Check.** Shared checks (§4.8) and a duplicate search against the agency's existing listings
    ("this looks like CD143282, already online").
-5. **Approve.** Staff see the email beside the draft, edits, approves or rejects. Approved
-   listings are exported (copy-ready text per language, CSV row in the agency's CRM format) or, if the
+5. **Create listing.** Staff see the email beside the draft, edit, and press one button, **Create listing**, or reject.
+   It runs the shared checks (missing-field checks ask only for fields the agency uses, `FieldsInUse`) and a duplicate
+   search against the agency's synced listings (`DraftPreCheck`); only empty required facts stop it, everything else shows
+   as warnings next to the fields. The draft becomes `ready`; nothing is written to the synced listings (BaytReel cannot
+   publish to the agency's site yet). Ready listings are shown as copy-ready text per language and a CSV row (fixed columns
+   for now), exported (copy-ready text per language, CSV row in the agency's CRM format) or, if the
    agency's CRM has an API, pushed later through the same CRM connector as the `api` source (§4.5).
 
 The same pipeline starts from a **note**: pasted text, a voice note recorded in the web app (homereel

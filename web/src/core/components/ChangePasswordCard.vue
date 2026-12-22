@@ -79,7 +79,7 @@ async function save() {
         </p>
       </div>
       <div class="field">
-        <label for="next-password">{{ t('account.newPassword') }}</label>
+        <label for="next-password" class="with-tip">{{ t('account.newPassword') }}<InfoTip :text="t('signUp.passwordHint')" /></label>
         <input
           id="next-password"
           v-model="form.next"
@@ -89,7 +89,6 @@ async function save() {
           autocomplete="new-password"
           data-test="new-password"
         />
-        <InfoTip :text="t('signUp.passwordHint')" />
         <p v-if="fieldErrors.newPassword" class="error-text small">
           {{ t(fieldErrors.newPassword) }}
         </p>

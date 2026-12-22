@@ -146,25 +146,31 @@ public sealed class DraftFlowTests(ApiFixture fixture)
         Assert.Equal(1, list!.Counts.ToReview);
         Assert.Equal("Apartment in Badaro", Assert.Single(list.Items).Title);
 
-        var approved = await ReadAsync(await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/approve", null));
-        Assert.Equal("approved", approved.Status);
+        var made = (await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/create-listing", null)).EnsureSuccessStatusCode();
+        var result = (await made.Content.ReadFromJsonAsync<CreateListingResponse>(JsonDefaults.Options))!;
+        Assert.Equal("ready", result.Draft.Status);
+        Assert.Empty(result.Duplicates);
+        // BaytReel can't publish to the agency's site, so the synced listings page is untouched.
+        Assert.Equal(0, (await agency.Owner.GetFromJsonAsync<JsonElement>("/api/listings", JsonDefaults.Options)).GetProperty("total").GetInt32());
         await (await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/reject", null)).AssertProblemAsync(HttpStatusCode.Conflict, StudioErrorCodes.DraftClosed);
-        // An approved draft can still be corrected, but not emptied of its required facts.
+        // A ready draft can still be corrected, but not emptied of its required facts.
         await (await agency.Owner.PutAsJsonAsync($"/api/studio/drafts/{created.Id}", new { title = "x" })).AssertProblemAsync(HttpStatusCode.Conflict, StudioErrorCodes.DraftIncomplete);
         var corrected = await ReadAsync(await agency.Owner.PutAsJsonAsync(
             $"/api/studio/drafts/{created.Id}", new { title = "Corrected title", dealType = "sale", category = "Apartment", location = "Badaro", priceAmount = 200000 }));
-        Assert.Equal(("approved", "Corrected title", 200000L), (corrected.Status, corrected.Title, corrected.PriceAmount));
+        Assert.Equal(("ready", "Corrected title", 200000L), (corrected.Status, corrected.Title, corrected.PriceAmount));
+        // Pressing the button again re-runs the checks on the corrected draft.
+        Assert.Equal("ready", (await (await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/create-listing", null)).Content.ReadFromJsonAsync<CreateListingResponse>(JsonDefaults.Options))!.Draft.Status);
         list = await agency.Owner.GetFromJsonAsync<DraftsOverview>("/api/studio/drafts", JsonDefaults.Options);
-        Assert.Equal((0, 1), (list!.Counts.ToReview, list.Counts.Approved));
+        Assert.Equal((0, 1), (list!.Counts.ToReview, list.Counts.Ready));
 
         await using var scope = _factory.Services.CreateAsyncScope();
         await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
         var actions = await db.AuditLog.Where(a => a.AgencyId == agency.Id && a.EntityType == "draft").Select(a => a.Action).ToListAsync();
-        Assert.Equal(["studio.draft_approved", "studio.draft_created", "studio.draft_edited", "studio.draft_edited"], actions.Order());
+        Assert.Equal(["studio.draft_created", "studio.draft_edited", "studio.draft_edited", "studio.draft_ready", "studio.draft_ready"], actions.Order());
     }
 
     [Fact]
-    public async Task ADraftMissingRequiredFacts_CannotBeApproved_AndRejectingKeepsItOutOfTheInbox()
+    public async Task ADraftMissingRequiredFacts_CannotBecomeAListing_AndRejectingKeepsItOutOfTheInbox()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
         var created = await ReadAsync(await agency.Owner.PostAsJsonAsync("/api/studio/drafts", new { note = "villa beit mery 3 floors" }));
@@ -175,7 +181,10 @@ public sealed class DraftFlowTests(ApiFixture fixture)
 
         var draft = await ReadAsync(await agency.Owner.GetAsync($"/api/studio/drafts/{created.Id}"));
         Assert.Equal(["deal_type", "price_amount"], draft.Missing);
-        await (await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/approve", null)).AssertProblemAsync(HttpStatusCode.Conflict, StudioErrorCodes.DraftIncomplete);
+        var refused = await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/create-listing", null);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var errors = (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Equal(["dealType", "priceAmount"], errors.EnumerateObject().Select(p => p.Name).Order());
 
         Assert.Equal("rejected", (await ReadAsync(await agency.Owner.PostAsync($"/api/studio/drafts/{created.Id}/reject", null))).Status);
         var list = await agency.Owner.GetFromJsonAsync<DraftsOverview>("/api/studio/drafts", JsonDefaults.Options);
@@ -223,7 +232,7 @@ public sealed class DraftFlowTests(ApiFixture fixture)
 
         await (await other.Owner.GetAsync($"/api/studio/drafts/{created.Id}")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         await (await other.Owner.PutAsJsonAsync($"/api/studio/drafts/{created.Id}", new { title = "x" })).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
-        await (await other.Owner.PostAsync($"/api/studio/drafts/{created.Id}/approve", null)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+        await (await other.Owner.PostAsync($"/api/studio/drafts/{created.Id}/create-listing", null)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         await (await other.Owner.PostAsync($"/api/studio/drafts/{created.Id}/reject", null)).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         await (await other.Owner.DeleteAsync($"/api/studio/drafts/{created.Id}")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         Assert.Empty((await other.Owner.GetFromJsonAsync<DraftsOverview>("/api/studio/drafts", JsonDefaults.Options))!.Items);

@@ -1,8 +1,10 @@
 using System.Text.Json;
 using BaytReel.Core.Audit;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
@@ -28,7 +30,7 @@ public sealed class StudioInboxOptions
 }
 
 /// <summary>How many drafts wait in each state. Exported arrives with exports.</summary>
-public sealed record DraftCounts(int ToReview, int Held, int Approved, int Exported);
+public sealed record DraftCounts(int ToReview, int Held, int Ready, int Exported);
 
 /// <param name="InboxAddress">The address agents forward to; null while the agency has none yet.</param>
 public sealed record DraftsOverview(string? InboxAddress, DraftCounts Counts, IReadOnlyList<DraftSummary> Items);
@@ -52,7 +54,7 @@ public sealed record UpdateDraftRequest(
     string? DescriptionEn,
     string? DescriptionAr);
 
-/// <param name="Missing">Required facts still empty; approval waits for them.</param>
+/// <param name="Missing">Required facts still empty; Create listing waits for them.</param>
 /// <param name="WriterFailed">The note could not be read automatically; the fields are for staff to fill in.</param>
 public sealed record DraftResponse(
     Guid Id,
@@ -79,25 +81,33 @@ public sealed record DraftResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? DecidedAt);
 
+/// <summary>One thing the checks noticed on the draft; <c>Field</c> is the listing field it is about ("price_amount", "attributes.bedrooms"), if any.</summary>
+public sealed record CheckWarning(string CheckCode, string Kind, string? Field, string? CurrentValue, string? SuggestedValue, Dictionary<string, string> Params);
+
+/// <summary>An existing listing that looks like this one.</summary>
+public sealed record DuplicateListing(Guid ListingId, string? Ref, string? Title);
+
+public sealed record CreateListingResponse(DraftResponse Draft, IReadOnlyList<CheckWarning> Warnings, IReadOnlyList<DuplicateListing> Duplicates);
+
 public static class StudioErrorCodes
 {
-    /// <summary>Only a draft waiting for review can be edited, approved or rejected.</summary>
+    /// <summary>Only a draft waiting for review (or a ready one) can be edited; only one waiting for review can get its listing or be rejected.</summary>
     public const string DraftClosed = "draft_closed";
 
     /// <summary>A draft still being written can't be deleted yet.</summary>
     public const string DraftWriting = "draft_writing";
 
-    /// <summary>Required facts are empty, so the draft can't be approved yet.</summary>
+    /// <summary>Required facts are empty, so the listing can't be created yet.</summary>
     public const string DraftIncomplete = "draft_incomplete";
 }
 
 /// <summary>
-/// Studio's drafts (architecture §6.1): a note becomes a draft listing that staff edit, approve or reject.
+/// Studio's drafts (architecture §6.1): a note becomes a draft that staff edit, then turn into a listing with Create listing, or reject.
 /// Everything staff do is audited; nothing is published.
 /// </summary>
 public static class DraftEndpoints
 {
-    /// <summary>Facts a listing needs before it can be approved.</summary>
+    /// <summary>Facts a listing needs before it can be created.</summary>
     public static readonly string[] Required = ["deal_type", "category", "location", "price_amount"];
 
     public static IEndpointRouteBuilder MapDraftEndpoints(this IEndpointRouteBuilder app)
@@ -108,7 +118,7 @@ public static class DraftEndpoints
         group.MapGet("/{id:guid}", Get).WithName("StudioDraft");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("StudioUpdateDraft");
         group.MapDelete("/{id:guid}", Remove).RequireAgency(MemberRole.Staff).WithName("StudioRemoveDraft");
-        group.MapPost("/{id:guid}/approve", Approve).RequireAgency(MemberRole.Staff).WithName("StudioApproveDraft");
+        group.MapPost("/{id:guid}/create-listing", CreateListing).RequireAgency(MemberRole.Staff).WithName("StudioCreateListing");
         group.MapPost("/{id:guid}/release", Release).RequireAgency(MemberRole.Staff).WithName("StudioReleaseDraft");
         group.MapPost("/{id:guid}/reject", Reject).RequireAgency(MemberRole.Staff).WithName("StudioRejectDraft");
         return app;
@@ -140,7 +150,7 @@ public static class DraftEndpoints
         var items = drafts.Select(d => new DraftSummary(
             d.Id, d.Title ?? FirstLine(d.Note), names.GetValueOrDefault(d.CreatedByUserId) ?? d.SenderEmail ?? string.Empty, Wire(d.Status), d.CreatedAt)).ToList();
         return TypedResults.Ok(new DraftsOverview(
-            address, new DraftCounts(Count(DraftStatus.ToReview, DraftStatus.Writing), Count(DraftStatus.Held), Count(DraftStatus.Approved), 0), items));
+            address, new DraftCounts(Count(DraftStatus.ToReview, DraftStatus.Writing), Count(DraftStatus.Held), Count(DraftStatus.Ready), 0), items));
     }
 
     private static async Task<Results<Ok<DraftResponse>, ValidationProblem>> Create(
@@ -254,8 +264,8 @@ public static class DraftEndpoints
             return Problems.NotFound();
         }
 
-        // Staff can keep correcting a draft after approving it; it stays approved as long as the required facts stay filled.
-        if (draft.Status is not (DraftStatus.ToReview or DraftStatus.Approved))
+        // Staff can keep correcting a draft after Create listing; it stays ready as long as the required facts stay filled.
+        if (draft.Status is not (DraftStatus.ToReview or DraftStatus.Ready))
         {
             return Closed();
         }
@@ -299,9 +309,9 @@ public static class DraftEndpoints
         draft.AttributesJson = JsonSerializer.Serialize(attributes.Valid, JsonDefaults.Options);
         draft.DescriptionEn = Blank(request.DescriptionEn);
         draft.DescriptionAr = Blank(request.DescriptionAr);
-        if (draft.Status == DraftStatus.Approved && MissingFacts(draft).Count > 0)
+        if (draft.Status == DraftStatus.Ready && MissingFacts(draft).Count > 0)
         {
-            return Problems.WithCode(StatusCodes.Status409Conflict, StudioErrorCodes.DraftIncomplete, "An approved listing keeps its required facts.");
+            return Problems.WithCode(StatusCodes.Status409Conflict, StudioErrorCodes.DraftIncomplete, "A ready listing keeps its required facts.");
         }
 
         draft.UpdatedAt = time.GetUtcNow();
@@ -309,8 +319,15 @@ public static class DraftEndpoints
         return TypedResults.Ok(await ResponseAsync(draft, studio, storage, cancellationToken));
     }
 
-    private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Approve(
-        Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+    /// <summary>
+    /// The one step from draft to a listing ready for the agency's site: checks the draft (shared rules and a duplicate
+    /// search against the agency's synced listings), then marks it ready. Only missing required facts stop it; everything
+    /// else comes back as warnings for staff to read next to the fields. Nothing is written to the synced listings:
+    /// BaytReel cannot publish to the agency's site yet, so staff copy the text. Pressing it again re-runs the checks.
+    /// </summary>
+    private static async Task<Results<Ok<CreateListingResponse>, ValidationProblem, ProblemHttpResult>> CreateListing(
+        Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, DraftPreCheck preCheck,
+        AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
         var draft = await studio.Drafts.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
         if (draft is null)
@@ -318,18 +335,77 @@ public static class DraftEndpoints
             return Problems.NotFound();
         }
 
-        if (draft.Status != DraftStatus.ToReview)
+        if (draft.Status is not (DraftStatus.ToReview or DraftStatus.Ready))
         {
             return Closed();
         }
 
-        if (MissingFacts(draft).Count > 0)
+        var missing = MissingFacts(draft);
+        if (missing.Count > 0)
         {
-            return Problems.WithCode(StatusCodes.Status409Conflict, StudioErrorCodes.DraftIncomplete, "Fill in the missing facts before approving.");
+            return TypedResults.ValidationProblem(missing.ToDictionary(Field, _ => new[] { ValidationCodes.Required }));
         }
 
-        return await DecideAsync(draft, DraftStatus.Approved, "studio.draft_approved", studio, core, storage, tenant, audit, time, cancellationToken);
+        var now = time.GetUtcNow();
+        var attributes = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(draft.AttributesJson, JsonDefaults.Options) ?? [];
+        // Never stored: the draft's id is not a listing id, so it is compared with every synced listing.
+        var candidate = new Listing
+        {
+            AgencyId = tenant.AgencyId!.Value,
+            Id = draft.Id,
+            Vertical = RealEstateVertical.VerticalId,
+            ContentHash = string.Empty,
+            Title = draft.Title,
+            Description = draft.DescriptionEn,
+            DealType = draft.DealType,
+            Category = draft.Category,
+            Location = draft.Location,
+            PriceAmount = draft.PriceAmount,
+            PriceCurrency = "USD",
+            PricePeriod = draft.DealType == "rent" ? PricePeriod.Monthly : PricePeriod.Total,
+            Attributes = attributes,
+            FirstSeenAt = now,
+            LastSeenAt = now,
+            UpdatedAt = now,
+        };
+        var result = await preCheck.RunAsync(candidate, cancellationToken);
+        // The draft's photos are kept here, not on the candidate, so "no photos" would be wrong for a draft that has them.
+        var hasPhotos = await studio.DraftPhotos.AnyAsync(p => p.DraftId == draft.Id, cancellationToken);
+        result = result with { Findings = result.Findings.Where(f => !(hasPhotos && f.Field == FieldsInUse.Photos)).ToList() };
+
+        var before = Snapshot(draft);
+        var first = draft.Status != DraftStatus.Ready;
+        draft.Status = DraftStatus.Ready;
+        if (first)
+        {
+            draft.DecidedByUserId = tenant.UserId;
+            draft.DecidedAt = now;
+        }
+
+        draft.UpdatedAt = now;
+        await using (var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken))
+        {
+            await studio.SaveChangesAsync(cancellationToken);
+            audit.Record(
+                core, "studio.draft_ready", "draft", draft.Id.ToString(), before: before,
+                after: new { Snapshot = Snapshot(draft), Warnings = result.Findings.Count, Duplicates = result.Duplicates.Count });
+            await core.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return TypedResults.Ok(new CreateListingResponse(
+            await ResponseAsync(draft, studio, storage, cancellationToken),
+            result.Findings.Select(f => new CheckWarning(f.CheckCode, f.Kind.ToString().ToLowerInvariant(), f.Field, f.CurrentValue, f.SuggestedValue, f.Params)).ToList(),
+            result.Duplicates.Select(x => new DuplicateListing(x.ListingId, x.Ref, x.Title)).ToList()));
     }
+
+    /// <summary>The form field a required fact is edited in.</summary>
+    private static string Field(string fact) => fact switch
+    {
+        "deal_type" => "dealType",
+        "price_amount" => "priceAmount",
+        _ => fact,
+    };
 
     /// <summary>Staff accept a held email: it is written like any other note.</summary>
     private static async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> Release(
@@ -454,7 +530,7 @@ public static class DraftEndpoints
 
     private static string Wire(DraftStatus status) => status switch
     {
-        DraftStatus.Approved => "approved",
+        DraftStatus.Ready => "ready",
         DraftStatus.Held => "held",
         _ => "to_review",
     };
@@ -495,7 +571,7 @@ public static class DraftEndpoints
         var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == d.Id).OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync(cancellationToken);
         var voice = await studio.VoiceNotes.AsNoTracking().SingleOrDefaultAsync(v => v.DraftId == d.Id, cancellationToken);
         return new DraftResponse(
-            d.Id, d.Source, d.SenderEmail, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Approved => "approved", DraftStatus.Rejected => "rejected", DraftStatus.Held => "held", _ => "to_review" },
+            d.Id, d.Source, d.SenderEmail, d.Note, d.Status switch { DraftStatus.Writing => "writing", DraftStatus.Ready => "ready", DraftStatus.Rejected => "rejected", DraftStatus.Held => "held", _ => "to_review" },
             d.Title, d.TitleAr, d.DealType, d.Category, d.Location, d.PriceAmount,
             JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.AttributesJson, JsonDefaults.Options) ?? [],
             d.DescriptionEn, d.DescriptionAr, MissingFacts(d), d.WriterError is not null, d.WriterError, d.WriterDetail, voice?.Transcript,

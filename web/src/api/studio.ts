@@ -1,6 +1,6 @@
 import { ApiError, deleteJson, getJson, postJson, putJson } from './client'
 
-export type DraftStatus = 'to_review' | 'held' | 'approved' | 'exported'
+export type DraftStatus = 'to_review' | 'held' | 'ready' | 'exported'
 
 /** One draft in the Studio inbox. */
 export interface DraftSummary {
@@ -14,7 +14,7 @@ export interface DraftSummary {
 export interface DraftsOverview {
   /** Where agents forward listings; null while the agency has no inbox address yet. */
   inboxAddress: string | null
-  counts: { toReview: number; held: number; approved: number; exported: number }
+  counts: { toReview: number; held: number; ready: number; exported: number }
   items: DraftSummary[]
 }
 
@@ -27,7 +27,7 @@ export interface DraftPhoto {
   url: string
 }
 
-export type DraftState = 'writing' | 'to_review' | 'held' | 'approved' | 'rejected'
+export type DraftState = 'writing' | 'to_review' | 'held' | 'ready' | 'rejected'
 
 /** A draft listing written from a note; facts the note doesn't state are null. */
 export interface Draft {
@@ -47,7 +47,7 @@ export interface Draft {
   attributes: Record<string, string | number | boolean>
   descriptionEn: string | null
   descriptionAr: string | null
-  /** Required facts still empty (deal_type, category, location, price_amount); approval waits for them. */
+  /** Required facts still empty (deal_type, category, location, price_amount); Create listing waits for them. */
   missing: string[]
   /** The note couldn't be read automatically; the fields are for staff to fill in. */
   writerFailed: boolean
@@ -82,7 +82,33 @@ export const createDraft = (note: string, photoIds: string[] = [], voiceNoteId?:
 export const getDraft = (id: string) => getJson<Draft>(`/api/studio/drafts/${id}`)
 export const updateDraft = (id: string, edit: DraftEdit) =>
   putJson<Draft>(`/api/studio/drafts/${id}`, edit)
-export const approveDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/approve`, {})
+
+/** Something the checks noticed on a draft; `field` is the listing field it is about ("price_amount", "attributes.bedrooms"). */
+export interface CheckWarning {
+  checkCode: string
+  kind: 'confirmed' | 'likely' | 'verify'
+  field: string | null
+  currentValue: string | null
+  suggestedValue: string | null
+  params: Record<string, string>
+}
+
+/** A listing already in the agency's list that looks like the draft. */
+export interface DuplicateListing {
+  listingId: string
+  ref: string | null
+  title: string | null
+}
+
+export interface CreateListingResult {
+  draft: Draft
+  warnings: CheckWarning[]
+  duplicates: DuplicateListing[]
+}
+
+/** Checks the draft and marks it ready; only missing required facts refuse it, anything else comes back as warnings. */
+export const createListing = (id: string) =>
+  postJson<CreateListingResult>(`/api/studio/drafts/${id}/create-listing`, {})
 export const releaseDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/release`, {})
 export const rejectDraft = (id: string) => postJson<Draft>(`/api/studio/drafts/${id}/reject`, {})
 

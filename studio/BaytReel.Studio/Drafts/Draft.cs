@@ -9,10 +9,11 @@ public enum DraftStatus
     /// <summary>The note is being turned into a listing.</summary>
     Writing,
 
-    /// <summary>Ready for staff to check, edit, approve or reject.</summary>
+    /// <summary>Ready for staff to check, edit, create the listing or reject.</summary>
     ToReview,
 
-    Approved,
+    /// <summary>Staff pressed Create listing: the checks passed and the listing text is ready to copy into the agency's site. Nothing is written to the synced listings.</summary>
+    Ready,
 
     Rejected,
 
@@ -22,7 +23,7 @@ public enum DraftStatus
 
 /// <summary>
 /// A new listing written from an agent's note, waiting for a person (architecture §6.1). Facts that
-/// the note doesn't state stay empty; nothing is published or exported until staff approve.
+/// the note doesn't state stay empty; nothing is marked ready until staff press Create listing.
 /// </summary>
 public class Draft : ITenantOwned
 {

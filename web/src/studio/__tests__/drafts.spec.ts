@@ -29,7 +29,7 @@ const router = createRouter({
   ],
 })
 
-const counts = { toReview: 0, held: 0, approved: 0, exported: 0 }
+const counts = { toReview: 0, held: 0, ready: 0, exported: 0 }
 
 describe('Studio drafts', () => {
   beforeEach(() => {
@@ -47,7 +47,7 @@ describe('Studio drafts', () => {
     expect(wrapper.find('[data-test=drafts-inbox]').exists()).toBe(false)
     expect(wrapper.findAll('.chip').map((c) => c.text())).toEqual([
       'To review 0',
-      'Approved 0',
+      'Ready 0',
       'Exported 0',
     ])
   })
@@ -55,10 +55,10 @@ describe('Studio drafts', () => {
   it('shows the forwarding address with a copy button and lists drafts by filter', async () => {
     respond({
       inboxAddress: 'demo@in.baytreel.com',
-      counts: { ...counts, toReview: 1, approved: 1 },
+      counts: { ...counts, toReview: 1, ready: 1 },
       items: [
         { id: '1', title: 'Apartment in Badaro', from: 'Rami H.', status: 'to_review', receivedAt: '2026-12-10T10:00:00Z' },
-        { id: '2', title: 'Villa in Beit Mery', from: 'Karim J.', status: 'approved', receivedAt: '2026-12-09T10:00:00Z' },
+        { id: '2', title: 'Villa in Beit Mery', from: 'Karim J.', status: 'ready', receivedAt: '2026-12-09T10:00:00Z' },
       ],
     })
     const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n, router] } })
@@ -67,7 +67,7 @@ describe('Studio drafts', () => {
     expect(wrapper.find('[data-test=drafts-inbox]').text()).toContain('demo@in.baytreel.com')
     expect(wrapper.findAll('[data-test=drafts-list] li')).toHaveLength(2)
 
-    await wrapper.find('[data-test=drafts-filter-approved]').trigger('click')
+    await wrapper.find('[data-test=drafts-filter-ready]').trigger('click')
     const rows = wrapper.findAll('[data-test=drafts-list] li')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('Villa in Beit Mery')

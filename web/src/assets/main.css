@@ -214,6 +214,14 @@ h2 {
   font-weight: 500;
 }
 
+/* A label with its info icon right beside it, not centred under the field. */
+.field > label.with-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+}
+
 .input {
   width: 100%;
   min-height: 44px;
