@@ -177,9 +177,13 @@ describe('Studio social', () => {
     await wrapper.find('[data-test=new-check-facebook_post]').setValue(true)
     await wrapper.find('[data-test=new-check-instagram_post]').setValue(false)
     expect(wrapper.find('[data-test=new-format-instagram_story]').classes()).toContain('on')
+    // The language is picked before generating; English is on, Arabic can be added.
+    await wrapper.find('[data-test=new-lang-check-ar]').setValue(true)
+    expect(wrapper.find('[data-test=new-language-ar]').classes()).toContain('on')
     await wrapper.find('[data-test=new-generate]').trigger('click')
     await flushPromises()
 
+    expect(router.currentRoute.value.query.lang).toBe('en,ar')
     expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/posts', body: { draftId: 'd1', formats: ['instagram_story', 'facebook_post'] } })
     expect(router.currentRoute.value.name).toBe('studio-post')
   })

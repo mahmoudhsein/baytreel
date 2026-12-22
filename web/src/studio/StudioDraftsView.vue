@@ -44,8 +44,6 @@ async function remove() {
 const filters = computed(() => {
   const c = overview.value?.counts
   return [
-    { status: 'to_review' as const, label: 'studio.drafts.filterToReview', count: c?.toReview ?? 0 },
-    { status: 'ready' as const, label: 'studio.drafts.filterReady', count: c?.ready ?? 0 },
     { status: 'exported' as const, label: 'studio.drafts.filterExported', count: c?.exported ?? 0 },
   ]
 })
@@ -122,13 +120,14 @@ onMounted(async () => {
             class="card item"
             :data-test="`draft-${d.id}`"
           >
+            <span class="mark" aria-hidden="true"><AppIcon name="mail" /></span>
             <span class="text">
-              <b>{{ d.title }}</b>
+              <b class="name">{{ d.title }}</b>
               <span class="muted small">
                 {{ d.from ? `${d.from} · ` : '' }}{{ formatDateTime(d.receivedAt, locale) }}
               </span>
             </span>
-            <span class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
+            <span v-if="d.status !== 'to_review' && d.status !== 'ready'" class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
           </RouterLink>
           <RowDeleteButton
             :label="t('studio.drafts.delete')"
@@ -216,8 +215,24 @@ onMounted(async () => {
 
 .listing-row .item {
   inline-size: 100%;
+  min-block-size: 68px;
+  transition: box-shadow 0.15s, border-color 0.15s;
   padding-inline-end: 56px;
 }
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item .mark {
+  flex: none;
+}
+
+.item:hover {
+  border-color: color-mix(in srgb, var(--sea) 40%, var(--line));
+}
+
 .item {
   color: inherit;
   text-decoration: none;

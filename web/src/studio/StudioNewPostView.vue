@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -16,9 +15,9 @@ import EmptyState from '@/core/components/EmptyState.vue'
 
 /**
  * Start a post for one approved listing (architecture §6.2): the user picks what to make (Instagram post,
- * Instagram story, Facebook post; one or more) and presses Generate. The texts are written in English and Arabic.
+ * Instagram story, Facebook post; one or more) and the language(s) of the text, then presses Generate.
  */
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const draftId = String(route.params.draftId)
@@ -29,11 +28,12 @@ const errorKey = ref<string | null>(null)
 const busy = ref(false)
 const chosen = ref<PostFormat[]>(['instagram_post'])
 
-/** The shape of each format's picture, as width over height, for the little preview. */
-const shapes: Record<PostFormat, { ratio: string; label: string; icon: 'instagram' | 'facebook' }> = {
-  instagram_post: { ratio: '4 / 5', label: '4:5', icon: 'instagram' },
-  instagram_story: { ratio: '9 / 16', label: '9:16', icon: 'instagram' },
-  facebook_post: { ratio: '1.91 / 1', label: '1.91:1', icon: 'facebook' },
+const LANGUAGES = ['en', 'ar'] as const
+type Language = (typeof LANGUAGES)[number]
+const languages = ref<Language[]>([locale.value === 'ar' ? 'ar' : 'en'])
+
+function toggleLanguage(l: Language) {
+  languages.value = languages.value.includes(l) ? languages.value.filter((x) => x !== l) : LANGUAGES.filter((x) => x === l || languages.value.includes(x))
 }
 
 const formats = computed(() => POST_FORMATS.filter((f) => chosen.value.includes(f)))
@@ -45,12 +45,12 @@ function toggle(format: PostFormat) {
 }
 
 async function generate() {
-  if (busy.value || formats.value.length === 0) return
+  if (busy.value || formats.value.length === 0 || languages.value.length === 0) return
   errorKey.value = null
   busy.value = true
   try {
     const post = await createPost(draftId, formats.value)
-    await router.push({ name: 'studio-post', params: { id: post.id } })
+    await router.push({ name: 'studio-post', params: { id: post.id }, query: { lang: languages.value.join(',') } })
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -91,11 +91,11 @@ onMounted(async () => {
 
       <h2>{{ t('studio.newPost.choose') }}</h2>
 
-      <div class="options" role="group" :aria-label="t('studio.newPost.choose')" data-test="new-formats">
+      <div class="choices" role="group" :aria-label="t('studio.newPost.choose')" data-test="new-formats">
         <label
           v-for="f in POST_FORMATS"
           :key="f"
-          class="option"
+          class="choice"
           :class="{ on: chosen.includes(f) }"
           :data-test="`new-format-${f}`"
         >
@@ -107,15 +107,29 @@ onMounted(async () => {
             :data-test="`new-check-${f}`"
             @change="toggle(f)"
           />
-          <span class="tick" aria-hidden="true"><AppIcon v-if="chosen.includes(f)" name="check" small /></span>
-          <span class="shape-box" aria-hidden="true">
-            <span class="shape" :class="{ wide: f === 'facebook_post' }" :style="{ aspectRatio: shapes[f].ratio }"><AppIcon name="image" small /></span>
-          </span>
-          <span class="info">
-            <span class="name"><AppIcon :name="shapes[f].icon" small />{{ t(`studio.post.format.${f}`) }}</span>
-            <InfoTip :text="t(`studio.social.formatHint.${f}`)" />
-            <bdi class="ratio" dir="ltr">{{ shapes[f].label }}</bdi>
-          </span>
+          <AppIcon v-if="chosen.includes(f)" name="check" small />{{ t(`studio.post.format.${f}`) }}
+        </label>
+      </div>
+
+      <h2>{{ t('studio.newPost.language') }}</h2>
+
+      <div class="choices" role="group" :aria-label="t('studio.newPost.language')" data-test="new-languages">
+        <label
+          v-for="l in LANGUAGES"
+          :key="l"
+          class="choice"
+          :class="{ on: languages.includes(l) }"
+          :data-test="`new-language-${l}`"
+        >
+          <input
+            type="checkbox"
+            class="visually-hidden"
+            :checked="languages.includes(l)"
+            :disabled="busy"
+            :data-test="`new-lang-check-${l}`"
+            @change="toggleLanguage(l)"
+          />
+          <AppIcon v-if="languages.includes(l)" name="check" small />{{ t(l === 'en' ? 'studio.draft.english' : 'studio.draft.arabic') }}
         </label>
       </div>
 
@@ -123,7 +137,7 @@ onMounted(async () => {
       <button
         type="button"
         class="btn btn-primary"
-        :disabled="busy || formats.length === 0"
+        :disabled="busy || formats.length === 0 || languages.length === 0"
         data-test="new-generate"
         @click="generate"
       >
@@ -188,117 +202,5 @@ p {
   flex-direction: column;
   min-inline-size: 0;
   overflow-wrap: anywhere;
-}
-
-.options {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-}
-
-.option {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 14px;
-  border: 2px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--card, #fff);
-  cursor: pointer;
-  transition:
-    border-color 0.15s,
-    background 0.15s;
-}
-
-.option:hover {
-  border-color: color-mix(in srgb, var(--sea) 45%, var(--line));
-}
-
-.option.on {
-  border-color: var(--sea);
-  background: var(--sea-tint);
-}
-
-.option:has(input:focus-visible) {
-  outline: 2px solid color-mix(in srgb, var(--sea) 50%, transparent);
-  outline-offset: 2px;
-}
-
-.tick {
-  position: absolute;
-  inset-block-start: 10px;
-  inset-inline-end: 10px;
-  display: grid;
-  place-items: center;
-  inline-size: 22px;
-  block-size: 22px;
-  border: 2px solid var(--line);
-  border-radius: 50%;
-  color: #fff;
-}
-
-.option.on .tick {
-  border-color: var(--sea);
-  background: var(--sea);
-}
-
-.shape-box {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 64px;
-  block-size: 84px;
-}
-
-.shape {
-  display: grid;
-  place-items: center;
-  max-inline-size: 100%;
-  max-block-size: 100%;
-  block-size: 72px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, var(--sea-tint), color-mix(in srgb, var(--sea) 28%, var(--bg)));
-  color: var(--sea);
-}
-
-.shape.wide {
-  block-size: auto;
-  inline-size: 64px;
-}
-
-.info {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-inline-size: 0;
-}
-
-.name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-inline-end: 30px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.name :deep(svg) {
-  flex: none;
-}
-
-.hint {
-  line-height: 1.4;
-}
-
-.ratio {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--sea) 10%, transparent);
-  color: var(--sea);
-  font-size: 12px;
-  font-weight: 600;
 }
 </style>

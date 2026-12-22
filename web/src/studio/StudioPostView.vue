@@ -25,7 +25,12 @@ const fieldErrors = ref<Record<string, string>>({})
 const busy = ref(false)
 const saved = ref(false)
 const copied = ref(false)
-const language = ref<'en' | 'ar'>('en')
+/** The languages picked before generating (`?lang=en,ar`); both when the link carries none. */
+const languages = computed<('en' | 'ar')[]>(() => {
+  const picked = String(route.query.lang ?? '').split(',').filter((l): l is 'en' | 'ar' => l === 'en' || l === 'ar')
+  return picked.length ? picked : ['en', 'ar']
+})
+const language = ref<'en' | 'ar'>(languages.value[0]!)
 const cover = ref<string | null>(null)
 const format = ref<PostFormat>('instagram_post')
 const form = reactive({ captionEn: '', captionAr: '', storyEn: '', storyAr: '', facebookEn: '', facebookAr: '' })
@@ -296,8 +301,8 @@ onBeforeUnmount(() => clearTimeout(timer))
           </details>
           <div class="head">
             <nav class="tabs" role="tablist">
-              <button type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
-              <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
+              <button v-if="languages.includes('en')" type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
+              <button v-if="languages.includes('ar')" type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
             </nav>
             <span class="tools">
               <button
