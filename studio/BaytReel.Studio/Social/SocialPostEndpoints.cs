@@ -91,7 +91,7 @@ public static class SocialPostEndpoints
 
     private static async Task<Ok<PostsOverview>> List(StudioDbContext studio, IObjectStorage storage, CancellationToken cancellationToken)
     {
-        var approved = await studio.Drafts.AsNoTracking().Where(d => d.Status == DraftStatus.Approved)
+        var approved = await studio.Drafts.AsNoTracking().Where(d => d.Status == DraftStatus.Ready)
             .OrderByDescending(d => d.DecidedAt).ThenByDescending(d => d.Id).Take(50).ToListAsync(cancellationToken);
         var posts = await studio.SocialPosts.AsNoTracking().OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id).Take(50).ToListAsync(cancellationToken);
         var draftIds = approved.Select(d => d.Id).Concat(posts.Select(p => p.DraftId)).Distinct().ToList();
@@ -125,7 +125,7 @@ public static class SocialPostEndpoints
             return Problems.NotFound();
         }
 
-        if (draft.Status != DraftStatus.Approved)
+        if (draft.Status != DraftStatus.Ready)
         {
             return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.DraftNotApproved, "Make posts for approved listings only.");
         }

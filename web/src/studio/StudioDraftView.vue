@@ -4,21 +4,28 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  approveDraft,
+  createListing,
   getDraft,
   rejectDraft,
   releaseDraft,
   removePhoto,
   updateDraft,
+  type CheckWarning,
   type Draft,
   type DraftEdit,
+  type DuplicateListing,
 } from '@/api/studio'
+import type { Finding } from '@/api/listings'
+import { findingMessage } from '@/core/listings/findings'
+import { listingCsv, listingText } from './listingText'
 import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 
 /**
- * A draft listing next to the note it came from (architecture §6.1). Staff edit, approve or reject.
- * Facts the note doesn't state stay empty and marked; approval waits for the required ones.
+ * A draft listing next to the note it came from (architecture §6.1). Staff edit, then press Create listing
+ * (checks, duplicate search, text ready to copy) or reject. Facts the note doesn't state stay empty and marked; Create
+ * listing waits for the required ones. BaytReel can't publish to the agency's site yet, so nothing is written to the
+ * synced listings: the result stays here as text to copy and a CSV row.
  */
 const { t, te } = useI18n()
 const route = useRoute()
@@ -32,6 +39,9 @@ const fieldErrors = ref<Record<string, string>>({})
 const busy = ref(false)
 const saved = ref(false)
 const language = ref<'en' | 'ar'>('en')
+/** What the last Create listing found; cleared when the draft is saved or changed. */
+const checks = ref<{ warnings: CheckWarning[]; duplicates: DuplicateListing[] } | null>(null)
+const copied = ref(false)
 
 interface Form {
   title: string
@@ -87,9 +97,9 @@ const writerMessage = computed(() => {
   const code = draft.value?.writerError ?? ''
   return te(`studio.draft.${code}`) ? t(`studio.draft.${code}`) : t('studio.draft.writerFailed')
 })
-/** A draft can be corrected before and after it is approved; an approved one keeps its required facts. */
-const editable = computed(() => draft.value?.status === 'to_review' || draft.value?.status === 'approved')
-const approved = computed(() => draft.value?.status === 'approved')
+/** A draft can be corrected before and after Create listing; a ready one keeps its required facts. */
+const editable = computed(() => draft.value?.status === 'to_review' || draft.value?.status === 'ready')
+const ready = computed(() => draft.value?.status === 'ready')
 const writing = computed(() => draft.value?.status === 'writing')
 /** Required facts empty in the form right now (the server checks what is saved). */
 const missing = computed(() => {
@@ -149,6 +159,7 @@ async function run<T>(work: () => Promise<T>): Promise<T | undefined> {
 }
 
 async function save() {
+  checks.value = null
   const result = await run(() => updateDraft(id, toEdit()))
   if (result) {
     fill(result)
@@ -156,12 +167,97 @@ async function save() {
   }
 }
 
-async function approve() {
+/** Saves the edits, then checks the draft and marks it ready; only an empty required fact stops it. */
+async function create() {
+  checks.value = null
+  saved.value = false
+  if (missing.value.length) {
+    errorKey.value = null
+    fieldErrors.value = Object.fromEntries(
+      missing.value.map((f) => [f === 'deal_type' ? 'dealType' : f === 'price_amount' ? 'priceAmount' : f, 'validation.required']),
+    )
+    return
+  }
   const result = await run(async () => {
     await updateDraft(id, toEdit())
-    return approveDraft(id)
+    return createListing(id)
   })
-  if (result) fill(result)
+  if (result) {
+    fill(result.draft)
+    checks.value = { warnings: result.warnings, duplicates: result.duplicates }
+  }
+}
+
+/** Which listing fields each form input stands for, to show a warning next to the input it is about. */
+const fieldOf: Record<string, string[]> = {
+  dealType: ['deal_type'],
+  category: ['category'],
+  location: ['location'],
+  price: ['price_amount'],
+  bedrooms: ['attributes.bedrooms'],
+  bathrooms: ['attributes.bathrooms'],
+  size: ['attributes.size_sqm'],
+  floor: ['attributes.floor'],
+  payment: ['attributes.payment_terms'],
+  title: ['title'],
+  description: ['description'],
+}
+const placed = new Set(Object.values(fieldOf).flat())
+
+function sentence(w: CheckWarning): string {
+  const finding: Finding = {
+    id: '',
+    listingId: '',
+    listingRef: null,
+    listingTitle: null,
+    checkCode: w.checkCode,
+    checkVersion: 1,
+    kind: w.kind,
+    severity: 'polish',
+    source: 'rule',
+    field: w.field,
+    currentValue: w.currentValue,
+    suggestedValue: w.suggestedValue,
+    params: w.params,
+    confidence: null,
+    status: 'open',
+    createdAt: '',
+  }
+  return findingMessage(finding, t, te)
+}
+/** Warnings for one input, as sentences. */
+const warn = (input: string) =>
+  (checks.value?.warnings ?? []).filter((w) => w.field && fieldOf[input]?.includes(w.field)).map(sentence)
+/** Warnings about no field, or one the form has no input for. */
+const generalWarnings = computed(() =>
+  (checks.value?.warnings ?? []).filter((w) => !w.field || !placed.has(w.field)).map(sentence),
+)
+const duplicateText = (d: DuplicateListing) =>
+  t('studio.draft.duplicate', {
+    listing: t('studio.draft.duplicateListing', { ref: d.ref ?? '', title: d.title ?? '' }).trim(),
+  })
+
+const readyText = computed(() => (draft.value ? listingText(draft.value, language.value, t) : ''))
+
+async function copyText() {
+  try {
+    await navigator.clipboard.writeText(readyText.value)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2000)
+  } catch {
+    // Clipboard can be blocked; the text stays on screen to copy by hand.
+  }
+}
+
+function downloadCsv() {
+  if (!draft.value) return
+  // The byte order mark makes Excel read the Arabic as UTF-8.
+  const url = URL.createObjectURL(new Blob(['\ufeff', listingCsv(draft.value)], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `listing-${id}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 async function reject() {
@@ -253,18 +349,25 @@ onBeforeUnmount(() => clearTimeout(timer))
           <AppIcon name="clock" />{{ t('studio.draft.writing') }}
         </p>
         <template v-else>
-          <p v-if="draft.status === 'approved'" class="banner banner-ok" data-test="draft-approved">
-            <AppIcon name="check" />{{ t('studio.draft.approved') }}
+          <p v-if="ready" class="banner banner-ok" data-test="draft-ready">
+            <AppIcon name="check" />{{ t('studio.draft.ready') }}
           </p>
           <RouterLink
-            v-if="draft.status === 'approved'"
+            v-if="ready"
             :to="{ name: 'studio-post-new', params: { draftId: draft.id } }"
             class="btn"
             data-test="draft-make-post"
           >
             <AppIcon name="image" small />{{ t('studio.social.make') }}
           </RouterLink>
-          <p v-else-if="draft.status === 'rejected'" class="banner" data-test="draft-rejected">
+          <ul v-if="checks && (checks.duplicates.length || generalWarnings.length)" class="checks" data-test="draft-checks">
+            <li v-for="d in checks.duplicates" :key="d.listingId" class="notice warn" data-test="draft-duplicate">
+              {{ duplicateText(d) }}
+              <RouterLink :to="{ path: `/listings/${d.listingId}` }">{{ d.ref ?? d.title }}</RouterLink>
+            </li>
+            <li v-for="(m, i) in generalWarnings" :key="i" class="notice warn" data-test="draft-warning">{{ m }}</li>
+          </ul>
+          <p v-if="draft.status === 'rejected'" class="banner" data-test="draft-rejected">
             {{ t('studio.draft.rejected') }}
           </p>
           <div v-else-if="draft.status === 'held'" class="card stack" data-test="draft-held">
@@ -289,7 +392,7 @@ onBeforeUnmount(() => clearTimeout(timer))
             </p>
           </template>
 
-          <form v-if="draft.status !== 'held'" class="card stack" novalidate data-test="draft-form" @submit.prevent="save">
+          <form v-if="draft.status !== 'held'" class="card stack" novalidate data-test="draft-form" @submit.prevent="ready ? create() : save()">
             <fieldset class="stack" :disabled="!editable || busy">
               <div class="form-grid">
                 <div class="field">
@@ -299,39 +402,51 @@ onBeforeUnmount(() => clearTimeout(timer))
                     <option value="sale">{{ t('studio.draft.sale') }}</option>
                     <option value="rent">{{ t('studio.draft.rent') }}</option>
                   </select>
+                  <p v-if="fieldErrors.dealType" class="error-text">{{ t(fieldErrors.dealType) }}</p>
+                  <p v-for="(m, i) in warn('dealType')" :key="i" class="notice warn" data-test="warn-dealType">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="category">{{ t('studio.draft.category') }}</label>
                   <input id="category" v-model="form.category" class="input" :class="{ empty: !form.category }" data-test="f-category" />
+                  <p v-if="fieldErrors.category" class="error-text">{{ t(fieldErrors.category) }}</p>
+                  <p v-for="(m, i) in warn('category')" :key="i" class="notice warn" data-test="warn-category">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="location">{{ t('studio.draft.location') }}</label>
                   <input id="location" v-model="form.location" class="input" :class="{ empty: !form.location }" data-test="f-location" />
+                  <p v-if="fieldErrors.location" class="error-text">{{ t(fieldErrors.location) }}</p>
+                  <p v-for="(m, i) in warn('location')" :key="i" class="notice warn" data-test="warn-location">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="price">{{ t('studio.draft.price') }}</label>
                   <input id="price" v-model="form.price" class="input" dir="ltr" inputmode="numeric" :class="{ empty: !form.price }" :aria-invalid="fieldErrors.priceAmount ? 'true' : undefined" data-test="f-price" />
                   <p v-if="fieldErrors.priceAmount" class="error-text">{{ t(fieldErrors.priceAmount) }}</p>
+                  <p v-for="(m, i) in warn('price')" :key="i" class="notice warn" data-test="warn-price">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="bedrooms">{{ t('studio.draft.bedrooms') }}</label>
                   <input id="bedrooms" v-model="form.bedrooms" class="input" dir="ltr" inputmode="numeric" data-test="f-bedrooms" />
+                  <p v-for="(m, i) in warn('bedrooms')" :key="i" class="notice warn" data-test="warn-bedrooms">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="bathrooms">{{ t('studio.draft.bathrooms') }}</label>
                   <input id="bathrooms" v-model="form.bathrooms" class="input" dir="ltr" inputmode="numeric" data-test="f-bathrooms" />
+                  <p v-for="(m, i) in warn('bathrooms')" :key="i" class="notice warn" data-test="warn-bathrooms">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="size">{{ t('studio.draft.size') }}</label>
                   <input id="size" v-model="form.size" class="input" dir="ltr" inputmode="numeric" data-test="f-size" />
+                  <p v-for="(m, i) in warn('size')" :key="i" class="notice warn" data-test="warn-size">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="floor">{{ t('studio.draft.floor') }}</label>
                   <input id="floor" v-model="form.floor" class="input" dir="ltr" inputmode="numeric" data-test="f-floor" />
+                  <p v-for="(m, i) in warn('floor')" :key="i" class="notice warn" data-test="warn-floor">{{ m }}</p>
                 </div>
                 <div class="field wide">
                   <label for="payment">{{ t('studio.draft.payment') }}</label>
                   <input id="payment" v-model="form.payment" class="input" data-test="f-payment" />
+                  <p v-for="(m, i) in warn('payment')" :key="i" class="notice warn" data-test="warn-payment">{{ m }}</p>
                 </div>
               </div>
               <p v-if="fieldErrors.attributes" class="error-text">{{ t(fieldErrors.attributes) }}</p>
@@ -344,10 +459,12 @@ onBeforeUnmount(() => clearTimeout(timer))
                 <div class="field">
                   <label for="title">{{ t('studio.draft.title_en') }}</label>
                   <input id="title" v-model="form.title" class="input" dir="ltr" data-test="f-title" />
+                  <p v-for="(m, i) in warn('title')" :key="i" class="notice warn" data-test="warn-title">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="descEn">{{ t('studio.draft.description') }}</label>
                   <textarea id="descEn" v-model="form.descriptionEn" class="input" dir="ltr" data-test="f-descEn"></textarea>
+                  <p v-for="(m, i) in warn('description')" :key="i" class="notice warn" data-test="warn-description">{{ m }}</p>
                 </div>
               </template>
               <template v-else>
@@ -364,16 +481,33 @@ onBeforeUnmount(() => clearTimeout(timer))
 
             <p v-if="errorKey" class="error-text" role="alert" data-test="draft-error">{{ t(errorKey) }}</p>
             <p v-if="saved && !errorKey" class="notice" data-test="draft-saved">{{ t('studio.draft.saved') }}</p>
-            <InfoTip v-if="approved" data-test="draft-approved-hint" :text="t('studio.draft.approvedHint')" />
+            <InfoTip v-if="ready" data-test="draft-ready-hint" :text="t('studio.draft.readyHint')" />
             <div v-if="editable" class="actions">
-              <button v-if="!approved" type="button" class="btn btn-danger" :disabled="busy" data-test="draft-reject" @click="reject">{{ t('studio.draft.reject') }}</button>
+              <button v-if="!ready" type="button" class="btn btn-danger" :disabled="busy" data-test="draft-reject" @click="reject">{{ t('studio.draft.reject') }}</button>
               <span class="grow"></span>
-              <button type="submit" class="btn" :class="{ 'btn-primary': approved }" :disabled="busy || (approved && missing.length > 0)" data-test="draft-save">{{ t('studio.draft.save') }}</button>
-              <button v-if="!approved" type="button" class="btn btn-primary" :disabled="busy || missing.length > 0" data-test="draft-approve" @click="approve">
-                <AppIcon name="check" small />{{ t('studio.draft.approve') }}
+              <button type="submit" class="btn" :class="{ 'btn-primary': ready }" :disabled="busy || (ready && missing.length > 0)" data-test="draft-save">{{ t('studio.draft.save') }}</button>
+              <button v-if="!ready" type="button" class="btn btn-primary" :disabled="busy" data-test="draft-create" @click="create">
+                <AppIcon name="check" small />{{ t('studio.draft.create') }}
               </button>
             </div>
           </form>
+
+          <div v-if="ready" class="card stack" data-test="draft-listing-text">
+            <b>{{ t('studio.draft.listingText') }}</b>
+            <nav class="tabs" role="tablist">
+              <button type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="text-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
+              <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="text-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
+            </nav>
+            <pre class="listing-text" :dir="language === 'ar' ? 'rtl' : 'ltr'" data-test="draft-text">{{ readyText }}</pre>
+            <div class="actions">
+              <button type="button" class="btn" data-test="draft-copy" @click="copyText">
+                <AppIcon name="copy" small />{{ copied ? t('studio.draft.copied') : t('studio.draft.copy') }}
+              </button>
+              <button type="button" class="btn" data-test="draft-csv" @click="downloadCsv">
+                <AppIcon name="download" small />{{ t('studio.draft.downloadCsv') }}
+              </button>
+            </div>
+          </div>
         </template>
       </div>
     </div>
@@ -485,6 +619,29 @@ fieldset {
     transparent 0 6px,
     color-mix(in srgb, var(--amber) 12%, transparent) 6px 12px
   );
+}
+
+.warn {
+  color: var(--amber);
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listing-text {
+  margin: 0;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--line);
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
 }
 
 .actions {

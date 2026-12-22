@@ -116,6 +116,7 @@ public static class CoreServiceCollectionExtensions
             services.AddSingleton(rule);
         }
 
+        services.AddScoped<DraftPreCheck>();
         services.AddJobHandler<CheckListings, CheckRunner>(CheckRunner.JobType, JobPriority.Bulk, maxAttempts: 3);
     }
 

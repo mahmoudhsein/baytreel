@@ -88,20 +88,30 @@ describe('Studio draft review', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('shows the note beside the draft and approves it after saving the edits', async () => {
+  it('shows the note beside the draft and creates the listing after saving the edits, with checks beside the fields', async () => {
     const calls = stub([
       [200, draft],
       [200, { ...draft, priceAmount: 205000 }],
-      [200, { ...draft, priceAmount: 205000, status: 'approved' }],
+      [
+        200,
+        {
+          draft: { ...draft, priceAmount: 205000, status: 'ready' },
+          warnings: [
+            { checkCode: 'missing_field', kind: 'confirmed', field: 'attributes.bathrooms', currentValue: null, suggestedValue: null, params: {} },
+          ],
+          duplicates: [{ listingId: 'l9', ref: 'CD143282', title: 'Flat in Badaro' }],
+        },
+      ],
     ])
     const { wrapper } = await open()
 
     expect(wrapper.find('[data-test=draft-note]').text()).toContain('badaro 2 bed')
     expect((wrapper.find('[data-test=f-price]').element as HTMLInputElement).value).toBe('210000')
     expect(wrapper.find('[data-test=draft-missing]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=draft-approve]').exists()).toBe(false)
 
     await wrapper.find('[data-test=f-price]').setValue('205000')
-    await wrapper.find('[data-test=draft-approve]').trigger('click')
+    await wrapper.find('[data-test=draft-create]').trigger('click')
     await flushPromises()
 
     const put = calls.find((c) => c.method === 'PUT')!
@@ -111,17 +121,27 @@ describe('Studio draft review', () => {
       size_sqm: 130,
       floor: 4,
     })
-    expect(calls[calls.length - 1]!.url).toContain('/approve')
-    expect(wrapper.find('[data-test=draft-approved]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=draft-approve]').exists()).toBe(false)
+    expect(calls[calls.length - 1]!.url).toContain('/create-listing')
+    expect(wrapper.find('[data-test=draft-ready]').exists()).toBe(true)
+    // A warning sits next to its field; a possible duplicate is listed with a link; nothing blocked.
+    expect(wrapper.find('[data-test=warn-bathrooms]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-duplicate]').text()).toContain('CD143282')
+    // The copy-ready text carries the facts the draft has.
+    const text = wrapper.find('[data-test=draft-text]').text()
+    expect(text).toContain('2-bedroom apartment for sale in Badaro')
+    expect(text).toContain('205,000')
+    expect(wrapper.find('[data-test=draft-csv]').exists()).toBe(true)
   })
 
-  it('blocks approval while a required fact is empty and says which', async () => {
-    stub([[200, { ...draft, dealType: null, priceAmount: null, missing: ['deal_type', 'price_amount'] }]])
+  it('refuses Create listing while a required fact is empty and marks those fields', async () => {
+    const calls = stub([[200, { ...draft, dealType: null, priceAmount: null, missing: ['deal_type', 'price_amount'] }]])
     const { wrapper } = await open()
 
     expect(wrapper.find('[data-test=draft-missing]').text()).toContain('sale or rent, price')
-    expect(wrapper.find('[data-test=draft-approve]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test=draft-create]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.error-text').length).toBe(2)
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
   it('tells staff when the note could not be read and leaves the form to fill in', async () => {
@@ -160,23 +180,22 @@ describe('Studio draft photos', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('lets staff correct an approved draft and remove its photos, without approve or reject', async () => {
+  it('lets staff correct a ready draft and remove its photos, without reject', async () => {
     stub([
       [
         200,
         {
           ...draft,
-          status: 'approved',
+          status: 'ready',
           photos: [{ id: 'p1', status: 'ready', url: 'https://files.example/p1.jpg' }],
         },
       ],
     ])
     const { wrapper } = await open()
 
-    expect(wrapper.find('[data-test=draft-approved-hint]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-ready-hint]').exists()).toBe(true)
     expect(wrapper.find('[data-test=draft-save]').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('[data-test=draft-photo-remove]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=draft-approve]').exists()).toBe(false)
     expect(wrapper.find('[data-test=draft-reject]').exists()).toBe(false)
   })
 

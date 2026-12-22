@@ -56,7 +56,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
 
         if (approve)
         {
-            (await agency.Owner.PostAsync($"/api/studio/drafts/{draft.Id}/approve", null)).EnsureSuccessStatusCode();
+            (await agency.Owner.PostAsync($"/api/studio/drafts/{draft.Id}/create-listing", null)).EnsureSuccessStatusCode();
         }
 
         return draft.Id;
