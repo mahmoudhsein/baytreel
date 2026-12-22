@@ -23,7 +23,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v11";
+    public const string PromptVersion = "v12";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -49,7 +49,7 @@ public static class UnderstandRequestTask
           price talk: an acknowledgement, thanks, or a follow-up ("ok", "tayeb", "tayeb bisayda?", "hmm", "and then?", "really?");
           "identity" when they ask whether they are talking to a person, a robot, a bot or an AI ("enta insen?", "are you a bot?", "هل أنا عم إحكي مع روبوت؟"); "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
           "details" when they ask for more details, photos, pictures or the link of one of the listings
-          already sent to them ("tell me more about the first one", "send photos of CS1083", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing; "person" when they ask to
+          already sent to them ("tell me more about the first one", "send photos of CS1083", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing, also in Arabizi or when the message answers a listing just sent ("bde shuf hyde", "badde zour el she2a", "can I see this one?", "بدي شوفها"); "person" when they ask to
           talk to a person, an agent or to be called; "negotiation" when they talk about lowering the price, a discount,
           payment terms, a contract, paperwork or legal matters; "other" only for something clearly not about finding a property (a complaint, a job request, spam, abuse); a short or
           vague message inside an ongoing property conversation is "chat", never "other".

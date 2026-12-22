@@ -19,13 +19,19 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     // No notice goes to a lead just because staff are needed: the lead is flagged for the REF agent (or the shared list) and
     // the chat carries on. Only when the lead asked for something directly (a visit, a person, a price talk) is there one
     // short, natural line, once, so they are not left in silence.
-    public const string VisitEn = "Sure, we'll arrange the visit with you.";
+    // The visit line never names a listing and never asks for a day or time: it only promises a follow-up, in the lead's
+    // own script (Latin letters for Arabizi, Arabic letters for Arabic).
+    public const string VisitEn = "Of course! Someone from the agency will follow up with you shortly.";
 
-    public const string VisitAr = "تكرم، منرتّب معك الزيارة.";
+    public const string VisitAr = "أكيد! رح يتواصل معك حدا من الوكالة بأقرب وقت.";
+
+    public const string VisitArabizi = "Akid, tekram! Fi 7ada mn el agency rah yet2akad ma3ak ba2reb wa2et.";
 
     public const string PersonEn = "Sure, someone will reach out to you.";
 
     public const string PersonAr = "تكرم، رح يحكيك حدا.";
+
+    public const string PersonArabizi = "Tekram, fi 7ada rah ykellmak.";
 
     public const string FreshStartEn = "Welcome back! Let's start a new search.";
 
@@ -101,7 +107,11 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             return null;
         }
 
-        var text = reason == "visit" ? (arabic ? VisitAr : VisitEn) : (arabic ? PersonAr : PersonEn);
+        // Arabic spoken but typed in Latin letters (Arabizi) is answered in Latin letters, not Arabic script.
+        var latin = arabic && !IsArabic(requestText);
+        var text = reason == "visit"
+            ? (latin ? VisitArabizi : arabic ? VisitAr : VisitEn)
+            : (latin ? PersonArabizi : arabic ? PersonAr : PersonEn);
         return Add(lead, text);
     }
 
