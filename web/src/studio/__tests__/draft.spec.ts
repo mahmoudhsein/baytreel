@@ -110,7 +110,7 @@ describe('Studio draft review', () => {
     expect(wrapper.find('[data-test=draft-approve]').exists()).toBe(false)
 
     await wrapper.find('[data-test=f-price]').setValue('205000')
-    await wrapper.find('[data-test=draft-create]').trigger('click')
+    await wrapper.find('[data-test=draft-form]').trigger('submit')
     await flushPromises()
 
     const put = calls.find((c) => c.method === 'PUT')!
@@ -132,12 +132,12 @@ describe('Studio draft review', () => {
     expect(wrapper.find('[data-test=draft-csv]').exists()).toBe(true)
   })
 
-  it('refuses Create listing while a required fact is empty and marks those fields', async () => {
+  it('refuses Save while a required fact is empty and marks those fields', async () => {
     const calls = stub([[200, { ...draft, dealType: null, priceAmount: null, missing: ['deal_type', 'price_amount'] }]])
     const { wrapper } = await open()
 
     expect(wrapper.find('[data-test=draft-missing]').text()).toContain('sale or rent, price')
-    await wrapper.find('[data-test=draft-create]').trigger('click')
+    await wrapper.find('[data-test=draft-form]').trigger('submit')
     await flushPromises()
     expect(wrapper.findAll('.error-text').length).toBe(2)
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
@@ -160,15 +160,13 @@ describe('Studio draft review', () => {
     wrapper.unmount()
   })
 
-  it('rejects a draft and returns to the list', async () => {
-    const calls = stub([[200, draft], [200, { ...draft, status: 'rejected' }]])
-    const { wrapper, router } = await open()
+  it('has no Create listing or Reject button; Save is enough', async () => {
+    stub([[200, draft]])
+    const { wrapper } = await open()
 
-    await wrapper.find('[data-test=draft-reject]').trigger('click')
-    await flushPromises()
-
-    expect(calls[calls.length - 1]!.url).toContain('/reject')
-    expect(router.currentRoute.value.name).toBe('studio-drafts')
+    expect(wrapper.find('[data-test=draft-create]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=draft-reject]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=draft-save]').exists()).toBe(true)
   })
 })
 

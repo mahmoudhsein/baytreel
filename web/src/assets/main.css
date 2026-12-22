@@ -421,6 +421,39 @@ textarea.input.code {
   font-weight: 500;
 }
 
+/* Choice chips (pick one or more): white when off, green with a check when on. Wrap a visually hidden input. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.choice.on {
+  border-color: var(--sea);
+  background: var(--sea);
+  color: #fff;
+}
+
+.choice:has(input:focus-visible) {
+  outline: 3px solid color-mix(in srgb, var(--sea) 40%, transparent);
+  outline-offset: 1px;
+}
+
 /* Two-way switch (sign in / create account): a track with the chosen side raised. */
 .tabs-segmented {
   flex-wrap: nowrap;

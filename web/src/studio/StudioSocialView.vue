@@ -90,7 +90,7 @@ onMounted(async () => {
                   <b>{{ p.title }}</b>
                   <span class="muted small">{{ formatDateTime(p.createdAt, locale) }}</span>
                 </span>
-                <span class="badge">{{ t(`studio.social.status.${p.status}`) }}</span>
+                <span v-if="p.status !== 'ready'" class="badge">{{ t(`studio.social.status.${p.status}`) }}</span>
               </RouterLink>
               <RowDeleteButton
                 :label="t('studio.social.delete')"

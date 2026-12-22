@@ -619,8 +619,6 @@
       "inboxLabel": "Agents forward new listings to",
       "copy": "Copy",
       "copied": "Copied",
-      "filterToReview": "To review",
-      "filterReady": "Ready",
       "filterExported": "Exported",
       "status": {
         "to_review": "To review",
@@ -800,6 +798,7 @@
       "photosBlocked": "The photos couldn't be loaded to make the video. Please try again in a moment. If it keeps happening, tell BaytReel support."
     },
     "newPost": {
+      "language": "Language",
       "title": "New post",
       "for": "Making a post for",
       "choose": "What do you want to make?",

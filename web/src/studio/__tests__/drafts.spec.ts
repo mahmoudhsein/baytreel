@@ -46,8 +46,6 @@ describe('Studio drafts', () => {
     expect(wrapper.find('[data-test=drafts-empty]').text()).toContain('New listings')
     expect(wrapper.find('[data-test=drafts-inbox]').exists()).toBe(false)
     expect(wrapper.findAll('.chip').map((c) => c.text())).toEqual([
-      'To review 0',
-      'Ready 0',
       'Exported 0',
     ])
   })
@@ -67,10 +65,8 @@ describe('Studio drafts', () => {
     expect(wrapper.find('[data-test=drafts-inbox]').text()).toContain('demo@in.baytreel.com')
     expect(wrapper.findAll('[data-test=drafts-list] li')).toHaveLength(2)
 
-    await wrapper.find('[data-test=drafts-filter-ready]').trigger('click')
-    const rows = wrapper.findAll('[data-test=drafts-list] li')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]!.text()).toContain('Villa in Beit Mery')
+    expect(wrapper.find('[data-test=drafts-list]').text()).not.toContain('To review')
+    expect(wrapper.find('[data-test=drafts-list]').text()).not.toContain('Ready')
   })
 
   it('shows an error when the drafts cannot be loaded', async () => {

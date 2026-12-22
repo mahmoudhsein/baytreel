@@ -22,9 +22,9 @@ import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 
 /**
- * A draft listing next to the note it came from (architecture §6.1). Staff edit, then press Create listing
- * (checks, duplicate search, text ready to copy) or reject. Facts the note doesn't state stay empty and marked; Create
- * listing waits for the required ones. BaytReel can't publish to the agency's site yet, so nothing is written to the
+ * A draft listing next to the note it came from (architecture §6.1). Staff edit, then press Save (which also runs the
+ * checks and duplicate search and prepares the text to copy); a draft they don't want is deleted from the list. Facts
+ * the note doesn't state stay empty and marked; Save waits for the required ones. BaytReel can't publish to the agency's site yet, so nothing is written to the
  * synced listings: the result stays here as text to copy and a CSV row.
  */
 const props = defineProps<{
@@ -164,16 +164,7 @@ async function run<T>(work: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-async function save() {
-  checks.value = null
-  const result = await run(() => updateDraft(id, toEdit()))
-  if (result) {
-    fill(result)
-    saved.value = true
-  }
-}
-
-/** Saves the edits, then checks the draft and marks it ready; only an empty required fact stops it. */
+/** Save: stores the edits, then checks the draft and marks it ready; only an empty required fact stops it. */
 async function create() {
   checks.value = null
   saved.value = false
@@ -191,6 +182,7 @@ async function create() {
   if (result) {
     fill(result.draft)
     checks.value = { warnings: result.warnings, duplicates: result.duplicates }
+    saved.value = true
   }
 }
 
@@ -398,7 +390,7 @@ onBeforeUnmount(() => clearTimeout(timer))
             </p>
           </template>
 
-          <form v-if="draft.status !== 'held'" class="card stack" novalidate data-test="draft-form" @submit.prevent="ready ? create() : save()">
+          <form v-if="draft.status !== 'held'" class="card stack" novalidate data-test="draft-form" @submit.prevent="create">
             <fieldset class="stack" :disabled="!editable || busy">
               <div class="form-grid">
                 <div class="field">
@@ -413,19 +405,19 @@ onBeforeUnmount(() => clearTimeout(timer))
                 </div>
                 <div class="field">
                   <label for="category">{{ t('studio.draft.category') }}</label>
-                  <input id="category" v-model="form.category" class="input" :class="{ empty: !form.category }" data-test="f-category" />
+                  <input id="category" v-model="form.category" class="input" :class="{ blank: !form.category }" data-test="f-category" />
                   <p v-if="fieldErrors.category" class="error-text">{{ t(fieldErrors.category) }}</p>
                   <p v-for="(m, i) in warn('category')" :key="i" class="notice warn" data-test="warn-category">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="location">{{ t('studio.draft.location') }}</label>
-                  <input id="location" v-model="form.location" class="input" :class="{ empty: !form.location }" data-test="f-location" />
+                  <input id="location" v-model="form.location" class="input" :class="{ blank: !form.location }" data-test="f-location" />
                   <p v-if="fieldErrors.location" class="error-text">{{ t(fieldErrors.location) }}</p>
                   <p v-for="(m, i) in warn('location')" :key="i" class="notice warn" data-test="warn-location">{{ m }}</p>
                 </div>
                 <div class="field">
                   <label for="price">{{ t('studio.draft.price') }}</label>
-                  <input id="price" v-model="form.price" class="input" dir="ltr" inputmode="numeric" :class="{ empty: !form.price }" :aria-invalid="fieldErrors.priceAmount ? 'true' : undefined" data-test="f-price" />
+                  <input id="price" v-model="form.price" class="input" dir="ltr" inputmode="numeric" :class="{ blank: !form.price }" :aria-invalid="fieldErrors.priceAmount ? 'true' : undefined" data-test="f-price" />
                   <p v-if="fieldErrors.priceAmount" class="error-text">{{ t(fieldErrors.priceAmount) }}</p>
                   <p v-for="(m, i) in warn('price')" :key="i" class="notice warn" data-test="warn-price">{{ m }}</p>
                 </div>
@@ -449,7 +441,7 @@ onBeforeUnmount(() => clearTimeout(timer))
                   <input id="floor" v-model="form.floor" class="input" dir="ltr" inputmode="numeric" data-test="f-floor" />
                   <p v-for="(m, i) in warn('floor')" :key="i" class="notice warn" data-test="warn-floor">{{ m }}</p>
                 </div>
-                <div class="field wide">
+                <div class="field">
                   <label for="payment">{{ t('studio.draft.payment') }}</label>
                   <input id="payment" v-model="form.payment" class="input" data-test="f-payment" />
                   <p v-for="(m, i) in warn('payment')" :key="i" class="notice warn" data-test="warn-payment">{{ m }}</p>
@@ -489,12 +481,8 @@ onBeforeUnmount(() => clearTimeout(timer))
             <p v-if="saved && !errorKey" class="notice" data-test="draft-saved">{{ t('studio.draft.saved') }}</p>
             <InfoTip v-if="ready" data-test="draft-ready-hint" :text="t('studio.draft.readyHint')" />
             <div v-if="editable" class="actions">
-              <button v-if="!ready" type="button" class="btn btn-danger" :disabled="busy" data-test="draft-reject" @click="reject">{{ t('studio.draft.reject') }}</button>
               <span class="grow"></span>
-              <button type="submit" class="btn" :class="{ 'btn-primary': ready }" :disabled="busy || (ready && missing.length > 0)" data-test="draft-save">{{ t('studio.draft.save') }}</button>
-              <button v-if="!ready" type="button" class="btn btn-primary" :disabled="busy" data-test="draft-create" @click="create">
-                <AppIcon name="check" small />{{ t('studio.draft.create') }}
-              </button>
+              <button type="submit" class="btn btn-primary" :disabled="busy" data-test="draft-save">{{ t('studio.draft.save') }}</button>
             </div>
           </form>
 
@@ -570,6 +558,10 @@ blockquote {
   overflow-wrap: anywhere;
 }
 
+.form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+}
+
 fieldset {
   min-inline-size: 0;
   margin: 0;
@@ -618,12 +610,8 @@ fieldset {
   cursor: pointer;
 }
 
-.wide {
-  grid-column: 1 / -1;
-}
-
-/* A fact the note didn't give is hatched so it stands out (product design). */
-.input.empty {
+/* A fact the note didn't give is hatched so it stands out (product design). Not `.empty`: that is the global empty-state box. */
+.input.blank {
   background-image: repeating-linear-gradient(
     135deg,
     transparent 0 6px,
