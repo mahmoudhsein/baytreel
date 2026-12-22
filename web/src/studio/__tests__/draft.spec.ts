@@ -233,12 +233,10 @@ describe('Studio draft photos', () => {
 
 describe('Studio voice notes', () => {
   beforeEach(() => {
-    studioFeatures.audioUpload = true
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
   afterEach(() => {
-    studioFeatures.audioUpload = false
     vi.unstubAllGlobals()
   })
 
@@ -267,31 +265,6 @@ describe('Studio voice notes', () => {
 
     expect(wrapper.find('[data-test=draft-writer-failed]').text()).toContain("aren't switched on")
     expect(wrapper.find('[data-test=draft-form]').exists()).toBe(true)
-  })
-
-  it('uploads a chosen audio file and sends its id with the draft', async () => {
-    const calls = stub([
-      [200, { id: 'v1', uploadUrl: 'https://files.example/put', contentType: 'audio/webm' }],
-      [200, {}],
-      [200, { id: 'v1', url: 'https://files.example/v1.webm' }],
-      [200, { ...draft, status: 'writing' }],
-    ])
-    const router = makeRouter()
-    await router.push('/studio/new')
-    const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
-    expect(wrapper.find('[data-test=voice-record]').exists()).toBe(false) // no microphone here
-
-    const input = wrapper.find('[data-test=voice-input]')
-    const file = new File([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])], 'memo.webm', { type: 'audio/webm' })
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-    await input.trigger('change')
-    await flushPromises()
-    expect(wrapper.find('[data-test=voice-ready]').exists()).toBe(true)
-    expect(calls[0]!.body).toEqual({ contentType: 'audio/webm', sizeBytes: 4 })
-
-    await wrapper.find('[data-test=note-form]').trigger('submit')
-    await flushPromises()
-    expect(calls[3]!.body).toEqual({ note: '', photoIds: [], voiceNoteId: 'v1' })
   })
 })
 
@@ -358,8 +331,9 @@ describe('Studio new note', () => {
     await flushPromises()
 
     expect(calls[0]).toMatchObject({ method: 'POST', body: { note: 'villa beit mery 3 floors' } })
-    expect(router.currentRoute.value.name).toBe('studio-draft')
-    expect(router.currentRoute.value.params.id).toBe('d1')
+    // The suggested listing opens on the same page.
+    expect(router.currentRoute.value.name).toBe('studio-new')
+    expect(wrapper.find('[data-test=note-suggestion]').exists()).toBe(true)
   })
 
   it('uploads chosen photos straight away and sends their ids with the note', async () => {
@@ -406,13 +380,14 @@ describe('Studio new note', () => {
     expect(wrapper.find('[data-test=note-error]').text()).toBe('Required.')
   })
 
-  it('keeps voice recording but hides choosing an audio file', async () => {
+  it('has one note box with record and add-photos beside it, and no separate voice section', async () => {
     stub([])
     const router = makeRouter()
     await router.push('/studio/new')
     const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
     await flushPromises()
-    expect(wrapper.find('[data-test=note-voice]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=note-photo-add]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=note-voice]').exists()).toBe(false)
     expect(wrapper.find('[data-test=voice-input]').exists()).toBe(false)
   })
 })

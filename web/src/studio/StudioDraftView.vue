@@ -27,10 +27,16 @@ import AppIcon from '@/core/components/AppIcon.vue'
  * listing waits for the required ones. BaytReel can't publish to the agency's site yet, so nothing is written to the
  * synced listings: the result stays here as text to copy and a CSV row.
  */
+const props = defineProps<{
+  /** Set when the draft is shown inside New listing; otherwise the id comes from the route. */
+  draftId?: string
+  /** Inside New listing: no back link and no source card (the note is the input beside it). */
+  embedded?: boolean
+}>()
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const id = String(route.params.id)
+const id = props.draftId ?? String(route.params.id)
 
 const draft = ref<Draft | null>(null)
 const loading = ref(true)
@@ -306,15 +312,15 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <section class="draft">
-    <RouterLink :to="{ name: 'studio-drafts' }" class="back" data-test="draft-back">
+    <RouterLink v-if="!embedded" :to="{ name: 'studio-drafts' }" class="back" data-test="draft-back">
       <AppIcon name="back" small flip />{{ t('studio.draft.back') }}
     </RouterLink>
     <p v-if="errorKey && !draft" class="error-text" role="alert" data-test="draft-load-error">
       {{ t(errorKey) }}
     </p>
     <p v-else-if="loading" class="muted">…</p>
-    <div v-else-if="draft" class="split">
-      <div class="card source">
+    <div v-else-if="draft" class="split" :class="{ single: embedded }">
+      <div v-if="!embedded" class="card source">
         <b>{{ t('studio.draft.noteLabel') }}</b>
         <span class="untrusted"><AppIcon name="shield" small />{{ t('studio.draft.noteBadge') }}</span>
         <blockquote v-if="draft.note" dir="auto" data-test="draft-note">{{ draft.note }}</blockquote>
@@ -534,6 +540,10 @@ onBeforeUnmount(() => clearTimeout(timer))
   gap: 14px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   align-items: start;
+}
+
+.split.single {
+  grid-template-columns: 1fr;
 }
 
 .source,
