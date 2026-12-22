@@ -835,7 +835,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Fact]
-    public async Task TheHandOffNotice_FollowsTheLeadsLanguage_EvenWhenWrittenInArabizi()
+    public async Task TheHandOffNotice_FollowsTheLeadsScript_LatinLettersForArabizi_ArabicLettersForArabic()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -844,7 +844,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.k1", "96103555884", "badde zour el she2a bokra", Understood("visit", "arabic"), "ok");
 
         Assert.Equal("visit", lead.HandOffReason);
-        Assert.Equal(AutoReplies.VisitAr, messages.Single(m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(AutoReplies.VisitArabizi, messages.Single(m => m.Side == MessageSide.Team).Text);
+
+        var (arabicLead, arabicMessages) = await AskAsync(agency, phoneId, "wamid.k2", "96103555885", "بدي شوف الشقة بكرا", Understood("visit", "arabic"), "ok");
+        Assert.Equal("visit", arabicLead.HandOffReason);
+        Assert.Equal(AutoReplies.VisitAr, arabicMessages.Single(m => m.Side == MessageSide.Team).Text);
     }
 
     [Fact]
