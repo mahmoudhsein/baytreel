@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { createDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
+import { createDraft, rejectDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { studioFeatures } from './features'
@@ -15,6 +15,20 @@ const busy = ref(false)
 /** Set once Create has made the draft; its suggested listing then shows on this page. */
 const draftId = ref<string | null>(null)
 const photoInput = ref<HTMLInputElement | null>(null)
+const noteBox = ref<HTMLTextAreaElement | null>(null)
+const excerpt = computed(() => {
+  const text = note.value.trim().replace(/\s+/g, ' ')
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text || '…'
+})
+
+/** The box grows with what is typed, up to a limit, then scrolls. */
+function grow() {
+  const el = noteBox.value
+  if (!el) return
+  el.style.blockSize = 'auto'
+  el.style.blockSize = `${Math.min(el.scrollHeight, 320)}px`
+}
+onMounted(grow)
 const errorKey = ref<string | null>(null)
 const noteErrorKey = ref<string | null>(null)
 
@@ -131,14 +145,14 @@ async function dropPhoto(item: Picked) {
   if (item.id) await removePhoto(item.id).catch(() => {})
 }
 
-/** Clears the page for the next listing. */
-function startOver() {
+/** Back to the note with its text, photos and recording kept. The earlier suggestion is discarded when Create runs again. */
+async function editNote() {
+  discard = draftId.value
   draftId.value = null
-  note.value = ''
-  voice.value = null
-  picked.value.forEach((p) => URL.revokeObjectURL(p.preview))
-  picked.value = []
+  await nextTick()
+  grow()
 }
+let discard: string | null = null
 
 async function submit() {
   errorKey.value = noteErrorKey.value = null
@@ -150,6 +164,9 @@ async function submit() {
       voice.value?.id,
     )
     draftId.value = draft.id
+    // The suggestion made from the earlier wording is replaced, not kept as a second draft.
+    if (discard) await rejectDraft(discard).catch(() => {})
+    discard = null
   } catch (e) {
     noteErrorKey.value = fieldErrorKeys(e).note ?? null
     if (!noteErrorKey.value) errorKey.value = errorMessageKey(e)
@@ -160,42 +177,70 @@ async function submit() {
 </script>
 
 <template>
-  <div class="new" :class="{ 'with-draft': draftId }">
-    <form class="note card" novalidate data-test="note-form" @submit.prevent="submit">
-      <div class="field">
-        <label for="note">{{ t('studio.note.label') }}</label>
-        <textarea
-          id="note"
-          v-model="note"
-          class="input"
-          rows="3"
-          maxlength="4000"
-          :readonly="!!draftId"
-          :aria-invalid="noteErrorKey ? 'true' : undefined"
-          data-test="note-input"
-        ></textarea>
-        <p v-if="noteErrorKey" class="error-text" data-test="note-error">{{ t(noteErrorKey) }}</p>
+  <div class="new">
+    <div v-if="draftId" class="strip card" data-test="note-strip">
+      <span class="excerpt" dir="auto"><b>{{ t('studio.note.yourNote') }}</b> {{ excerpt }}</span>
+      <button type="button" class="btn" data-test="note-edit" @click="editNote">{{ t('studio.note.edit') }}</button>
+    </div>
+    <form v-else class="composer card" novalidate data-test="note-form" @submit.prevent="submit">
+      <label for="note" class="sr-only">{{ t('studio.note.label') }}</label>
+      <textarea
+        id="note"
+        ref="noteBox"
+        v-model="note"
+        class="input"
+        rows="4"
+        maxlength="4000"
+        :aria-invalid="noteErrorKey ? 'true' : undefined"
+        data-test="note-input"
+        @input="grow"
+      ></textarea>
+      <p v-if="noteErrorKey" class="error-text" data-test="note-error">{{ t(noteErrorKey) }}</p>
+      <ul v-if="picked.length" class="thumbs" data-test="note-photos">
+        <li v-for="p in picked" :key="p.key" class="thumb" :class="p.state">
+          <img :src="p.preview" alt="" />
+          <span v-if="p.state === 'uploading'" class="tag">{{ t('studio.note.uploading') }}</span>
+          <span v-else-if="p.state === 'failed'" class="tag bad" :title="t(p.errorKey ?? 'errors.generic')">
+            {{ t('studio.note.photoFailed') }}
+          </span>
+          <button type="button" class="x" :aria-label="t('studio.note.removePhoto')" data-test="note-photo-remove" @click="dropPhoto(p)">×</button>
+        </li>
+      </ul>
+      <div v-if="voice" class="voice" data-test="voice-ready">
+        <audio :src="voice.url" controls></audio>
+        <button type="button" class="icon-btn" :aria-label="t('studio.note.removePhoto')" data-test="voice-remove" @click="dropVoice">
+          <AppIcon name="close" small />
+        </button>
       </div>
-      <div class="tools">
-        <template v-if="studioFeatures.voiceNotes && !draftId">
-          <button
-            v-if="canRecord && !recording"
-            type="button"
-            class="btn"
-            :disabled="voiceBusy"
-            data-test="voice-record"
-            @click="startRecording"
-          >
-            <AppIcon name="mic" small />{{ t('studio.note.record') }}
-          </button>
-          <button v-if="recording" type="button" class="btn btn-danger" data-test="voice-stop" @click="stopRecording">
-            {{ t('studio.note.stop') }}
-          </button>
-          <span v-if="recording" class="muted" data-test="voice-clock">{{ t('studio.note.recording', { time: clock }) }}</span>
-          <span v-else-if="voiceBusy" class="muted">{{ t('studio.note.uploading') }}</span>
-        </template>
-        <button v-if="!draftId" type="button" class="btn" data-test="note-photo-add" @click="photoInput?.click()">
-          <AppIcon name="image" small />{{ t('studio.note.addPhotos') }}
+      <p v-if="voiceErrorKey" class="error-text" role="alert" data-test="voice-error">{{ t(voiceErrorKey) }}</p>
+      <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
+      <div class="bar">
+        <button
+          v-if="studioFeatures.voiceNotes && canRecord && !recording"
+          type="button"
+          class="icon-btn"
+          :disabled="voiceBusy"
+          :aria-label="t('studio.note.record')"
+          :title="t('studio.note.record')"
+          data-test="voice-record"
+          @click="startRecording"
+        >
+          <AppIcon name="mic" />
+        </button>
+        <button v-if="recording" type="button" class="btn btn-danger" data-test="voice-stop" @click="stopRecording">
+          {{ t('studio.note.stop') }}
+        </button>
+        <span v-if="recording" class="muted" data-test="voice-clock">{{ t('studio.note.recording', { time: clock }) }}</span>
+        <span v-else-if="voiceBusy" class="muted">{{ t('studio.note.uploading') }}</span>
+        <button
+          type="button"
+          class="icon-btn"
+          :aria-label="t('studio.note.addPhotos')"
+          :title="t('studio.note.addPhotos')"
+          data-test="note-photo-add"
+          @click="photoInput?.click()"
+        >
+          <AppIcon name="image" />
         </button>
         <input
           ref="photoInput"
@@ -206,33 +251,13 @@ async function submit() {
           data-test="note-photo-input"
           @change="addFiles"
         />
-      </div>
-      <div v-if="voice" class="voice" data-test="voice-ready">
-        <audio :src="voice.url" controls></audio>
-        <button v-if="!draftId" type="button" class="btn btn-danger" data-test="voice-remove" @click="dropVoice">{{ t('studio.note.removePhoto') }}</button>
-      </div>
-      <p v-if="voiceErrorKey" class="error-text" role="alert" data-test="voice-error">{{ t(voiceErrorKey) }}</p>
-      <ul v-if="picked.length" class="thumbs" data-test="note-photos">
-        <li v-for="p in picked" :key="p.key" class="thumb" :class="p.state">
-          <img :src="p.preview" alt="" />
-          <span v-if="p.state === 'uploading'" class="tag">{{ t('studio.note.uploading') }}</span>
-          <span v-else-if="p.state === 'failed'" class="tag bad" :title="t(p.errorKey ?? 'errors.generic')">
-            {{ t('studio.note.photoFailed') }}
-          </span>
-          <button v-if="!draftId" type="button" class="x" :aria-label="t('studio.note.removePhoto')" data-test="note-photo-remove" @click="dropPhoto(p)">×</button>
-        </li>
-      </ul>
-      <p v-if="errorKey" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
-      <div class="actions">
-        <button v-if="draftId" type="button" class="btn" data-test="note-again" @click="startOver">
-          {{ t('studio.note.another') }}
-        </button>
-        <button v-else type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
+        <span class="grow"></span>
+        <button type="submit" class="btn btn-primary" :disabled="busy || uploading || voiceBusy || recording" data-test="note-submit">
           <AppIcon name="sparkle" small />{{ t('studio.note.submit') }}
         </button>
       </div>
     </form>
-    <StudioDraftView v-if="draftId" :key="draftId" :draft-id="draftId" embedded class="suggestion" data-test="note-suggestion" />
+    <StudioDraftView v-if="draftId" :key="draftId" :draft-id="draftId" embedded data-test="note-suggestion" />
   </div>
 </template>
 
@@ -305,28 +330,67 @@ async function submit() {
 .new {
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  align-content: start;
 }
 
-.note {
+/* Before Create: one centered card, like a chat composer. */
+.composer,
+.strip {
   display: grid;
   gap: 12px;
+  inline-size: 100%;
+  max-inline-size: 640px;
+  margin-inline: auto;
 }
 
-.tools {
+.composer textarea.input {
+  min-block-size: 112px;
+  max-block-size: 320px;
+  resize: none;
+}
+
+.bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-/* Once the draft exists it sits beside the note on wide screens, below it on a phone. */
-@media (min-width: 900px) {
-  .new.with-draft {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    column-gap: 24px;
-  }
+.grow {
+  flex: 1;
+}
+
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice audio {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 36px;
+}
+
+/* After Create: the note shrinks to a thin strip and the listing takes the full width below. */
+.strip {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  max-inline-size: none;
+  padding-block: 8px;
+}
+
+.excerpt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .note p {

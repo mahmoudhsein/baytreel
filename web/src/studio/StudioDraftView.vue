@@ -320,11 +320,11 @@ onBeforeUnmount(() => clearTimeout(timer))
     </p>
     <p v-else-if="loading" class="muted">…</p>
     <div v-else-if="draft" class="split" :class="{ single: embedded }">
-      <div v-if="!embedded" class="card source">
-        <b>{{ t('studio.draft.noteLabel') }}</b>
-        <span class="untrusted"><AppIcon name="shield" small />{{ t('studio.draft.noteBadge') }}</span>
-        <blockquote v-if="draft.note" dir="auto" data-test="draft-note">{{ draft.note }}</blockquote>
-        <template v-if="draft.voiceNote">
+      <div v-if="!embedded || draft.photos.length" class="card source">
+        <b v-if="!embedded">{{ t('studio.draft.noteLabel') }}</b>
+        <span v-if="!embedded" class="untrusted"><AppIcon name="shield" small />{{ t('studio.draft.noteBadge') }}</span>
+        <blockquote v-if="draft.note && !embedded" dir="auto" data-test="draft-note">{{ draft.note }}</blockquote>
+        <template v-if="draft.voiceNote && !embedded">
           <b>{{ t('studio.draft.voiceNote') }}</b>
           <audio :src="draft.voiceNote.url" controls data-test="draft-audio"></audio>
           <template v-if="draft.transcript">

@@ -335,6 +335,30 @@ describe('Studio new note', () => {
     expect(wrapper.find('[data-test=note-suggestion]').exists()).toBe(true)
   })
 
+  it('collapses the note to a strip after Create and lets the agent edit it', async () => {
+    const calls = stub([
+      [200, { ...draft, status: 'writing' }],
+      [200, { ...draft, status: 'writing' }],
+      [200, { ...draft, status: 'writing' }],
+      [200, { ...draft, status: 'rejected' }],
+    ])
+    const router = makeRouter()
+    await router.push('/studio/new')
+    const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
+    await wrapper.find('[data-test=note-input]').setValue('villa beit mery')
+    await wrapper.find('[data-test=note-form]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-test=note-form]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=note-strip]').text()).toContain('villa beit mery')
+
+    await wrapper.find('[data-test=note-edit]').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('[data-test=note-input]').element as HTMLTextAreaElement).value).toBe('villa beit mery')
+    await wrapper.find('[data-test=note-form]').trigger('submit')
+    await flushPromises()
+    expect(calls.some((c) => c.url.endsWith('/api/studio/drafts/d1/reject'))).toBe(true)
+  })
+
   it('uploads chosen photos straight away and sends their ids with the note', async () => {
     URL.createObjectURL = vi.fn<() => string>(() => 'blob:x')
     URL.revokeObjectURL = vi.fn<() => void>()
