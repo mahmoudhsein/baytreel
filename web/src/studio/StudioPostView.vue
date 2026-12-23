@@ -172,6 +172,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <p v-if="writing" class="banner banner-sea" data-test="post-writing">
         <AppIcon name="clock" />{{ t('studio.post.writing') }}
       </p>
+      <div v-if="formats.length > 1 || languages.length > 1" class="tab-row">
       <nav v-if="formats.length > 1" class="tabs" role="tablist" data-test="post-formats">
         <button
           v-for="f in formats"
@@ -184,10 +185,11 @@ onBeforeUnmount(() => clearTimeout(timer))
           @click="format = f"
         >{{ t(`studio.post.format.${f}`) }}</button>
       </nav>
-      <nav v-if="languages.length > 1" class="tabs" role="tablist" data-test="post-languages">
+      <nav v-if="languages.length > 1" class="tabs lang-tabs" role="tablist" data-test="post-languages">
         <button v-if="languages.includes('en')" type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
         <button v-if="languages.includes('ar')" type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
       </nav>
+      </div>
       <div class="cols">
       <div class="media">
       <div class="cover" :style="{ aspectRatio: ratio }" data-test="post-cover">
@@ -254,6 +256,17 @@ onBeforeUnmount(() => clearTimeout(timer))
 </template>
 
 <style scoped>
+.tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.lang-tabs {
+  margin-inline-start: auto;
+}
+
 .post {
   container: post / inline-size;
   display: flex;
