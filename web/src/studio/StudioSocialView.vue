@@ -184,7 +184,7 @@ onMounted(async () => {
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: minmax(0, 46rem);
+  grid-template-columns: minmax(0, 64rem);
   gap: 14px;
   align-items: start;
 }
@@ -226,8 +226,8 @@ h2 {
 }
 
 .list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
   gap: 10px;
   margin: 0;
   padding: 0;
