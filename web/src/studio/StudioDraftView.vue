@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import InfoTip from '@/core/components/InfoTip.vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -17,7 +16,6 @@ import {
 } from '@/api/studio'
 import type { Finding } from '@/api/listings'
 import { findingMessage } from '@/core/listings/findings'
-import { listingCsv, listingText } from './listingText'
 import { errorMessageKey, applyApiError } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 
@@ -33,6 +31,7 @@ const props = defineProps<{
   /** Inside New listing: no back link and no source card (the note is the input beside it). */
   embedded?: boolean
 }>()
+const emit = defineEmits<{ ready: [draftId: string | null] }>()
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -47,7 +46,6 @@ const saved = ref(false)
 const language = ref<'en' | 'ar'>('en')
 /** What the last Create listing found; cleared when the draft is saved or changed. */
 const checks = ref<{ warnings: CheckWarning[]; duplicates: DuplicateListing[] } | null>(null)
-const copied = ref(false)
 
 interface Form {
   title: string
@@ -235,28 +233,8 @@ const duplicateText = (d: DuplicateListing) =>
     listing: t('studio.draft.duplicateListing', { ref: d.ref ?? '', title: d.title ?? '' }).trim(),
   })
 
-const readyText = computed(() => (draft.value ? listingText(draft.value, language.value, t) : ''))
-
-async function copyText() {
-  try {
-    await navigator.clipboard.writeText(readyText.value)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 2000)
-  } catch {
-    // Clipboard can be blocked; the text stays on screen to copy by hand.
-  }
-}
-
-function downloadCsv() {
-  if (!draft.value) return
-  // The byte order mark makes Excel read the Arabic as UTF-8.
-  const url = URL.createObjectURL(new Blob(['\ufeff', listingCsv(draft.value)], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `listing-${id}.csv`
-  link.click()
-  URL.revokeObjectURL(url)
-}
+/** Inside New listing the Post button sits on the note strip, so the parent hears when the draft is ready. */
+watch(ready, (value) => emit('ready', value ? id : null), { immediate: true })
 
 async function reject() {
   const result = await run(() => rejectDraft(id))
@@ -347,11 +325,8 @@ onBeforeUnmount(() => clearTimeout(timer))
           <AppIcon name="clock" />{{ t('studio.draft.writing') }}
         </p>
         <template v-else>
-          <p v-if="ready" class="banner banner-ok" data-test="draft-ready">
-            <AppIcon name="check" />{{ t('studio.draft.ready') }}
-          </p>
           <RouterLink
-            v-if="ready"
+            v-if="ready && !embedded"
             :to="{ name: 'studio-post-new', params: { draftId: draft.id } }"
             class="btn"
             data-test="draft-make-post"
@@ -479,29 +454,12 @@ onBeforeUnmount(() => clearTimeout(timer))
 
             <p v-if="errorKey" class="error-text" role="alert" data-test="draft-error">{{ t(errorKey) }}</p>
             <p v-if="saved && !errorKey" class="notice" data-test="draft-saved">{{ t('studio.draft.saved') }}</p>
-            <InfoTip v-if="ready" data-test="draft-ready-hint" :text="t('studio.draft.readyHint')" />
             <div v-if="editable" class="actions">
               <span class="grow"></span>
               <button type="submit" class="btn btn-primary" :disabled="busy" data-test="draft-save">{{ t('studio.draft.save') }}</button>
             </div>
           </form>
 
-          <div v-if="ready" class="card stack" data-test="draft-listing-text">
-            <b>{{ t('studio.draft.listingText') }}</b>
-            <nav class="tabs" role="tablist">
-              <button type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="text-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
-              <button type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="text-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
-            </nav>
-            <pre class="listing-text" :dir="language === 'ar' ? 'rtl' : 'ltr'" data-test="draft-text">{{ readyText }}</pre>
-            <div class="actions">
-              <button type="button" class="btn" data-test="draft-copy" @click="copyText">
-                <AppIcon name="copy" small />{{ copied ? t('studio.draft.copied') : t('studio.draft.copy') }}
-              </button>
-              <button type="button" class="btn" data-test="draft-csv" @click="downloadCsv">
-                <AppIcon name="download" small />{{ t('studio.draft.downloadCsv') }}
-              </button>
-            </div>
-          </div>
         </template>
       </div>
     </div>
@@ -669,16 +627,6 @@ fieldset {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.listing-text {
-  margin: 0;
-  padding: 10px 12px;
-  border-inline-start: 3px solid var(--line);
-  background: var(--bg);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
 }
 
 .actions {
