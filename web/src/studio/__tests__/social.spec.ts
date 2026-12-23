@@ -36,6 +36,7 @@ function makeRouter() {
 const post: Post = {
   id: 'p1',
   draftId: 'd1',
+  listingId: null,
   status: 'ready',
   formats: ['instagram_post'],
   captionEn: '2 bedrooms in Badaro. #Badaro',
@@ -127,13 +128,13 @@ describe('Studio social', () => {
 
     await wrapper.find('[data-test=social-source-listings]').trigger('click')
     await flushPromises()
-    expect(calls[1].url).toBe('/api/studio/posts/listings')
+    expect(calls[1]?.url).toBe('/api/studio/posts/listings')
     expect(wrapper.find('[data-test=social-my-listings]').text()).toContain('Sea view flat')
 
     await wrapper.find('[data-test=social-listing-search]').setValue('sea')
     await vi.advanceTimersByTimeAsync(400)
     await flushPromises()
-    expect(calls[2].url).toBe('/api/studio/posts/listings?search=sea')
+    expect(calls[2]?.url).toBe('/api/studio/posts/listings?search=sea')
 
     await wrapper.find('[data-test=social-make-listing-l1]').trigger('click')
     await flushPromises()
@@ -352,7 +353,7 @@ describe('Studio social', () => {
     setActivePinia(createPinia())
     const overview: PostsOverview = {
       listings: [],
-      posts: [{ id: 'p1', draftId: 'd1', title: 'Flat', status: 'ready', cover: null, createdAt: '2026-12-10T10:00:00Z', formats: ['instagram_post', 'instagram_story'], languages: ['en', 'ar'] }],
+      posts: [{ id: 'p1', draftId: 'd1', listingId: null, title: 'Flat', status: 'ready', cover: null, createdAt: '2026-12-10T10:00:00Z', formats: ['instagram_post', 'instagram_story'], languages: ['en', 'ar'] }],
     }
     const calls = stub([[200, overview], [204, null]])
     const router = makeRouter()
