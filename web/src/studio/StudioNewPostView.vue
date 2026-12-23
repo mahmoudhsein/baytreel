@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-inline-size: 46rem;
+  max-inline-size: 64rem;
 }
 
 .chosen {
@@ -367,10 +367,15 @@ h3 {
 }
 
 .captions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 12px 16px;
   margin-block-start: 4px;
+}
+
+/* The heading, the notices and the empty message span the whole row. */
+.captions > :not(.field) {
+  grid-column: 1 / -1;
 }
 
 .head {

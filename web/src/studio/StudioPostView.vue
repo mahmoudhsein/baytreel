@@ -188,6 +188,8 @@ onBeforeUnmount(() => clearTimeout(timer))
         <button v-if="languages.includes('en')" type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
         <button v-if="languages.includes('ar')" type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
       </nav>
+      <div class="cols">
+      <div class="media">
       <div class="cover" :style="{ aspectRatio: ratio }" data-test="post-cover">
         <img v-if="coverUrl" :src="coverUrl" alt="" />
         <span v-else class="none"><AppIcon name="image" />{{ t('studio.post.noPhotos') }}</span>
@@ -212,6 +214,8 @@ onBeforeUnmount(() => clearTimeout(timer))
           </button>
         </li>
       </ul>
+      </div>
+      <div class="side">
       <div v-if="format !== 'instagram_story'" class="text" data-test="post-caption">
         <p class="caption-text" :dir="language === 'ar' ? 'rtl' : 'ltr'">{{ caption }}</p>
         <button
@@ -243,12 +247,15 @@ onBeforeUnmount(() => clearTimeout(timer))
           <p v-if="!coverUrl" class="muted" data-test="post-reel-hint">{{ t('studio.post.reelNeedsPhotos') }}</p>
         </template>
       </template>
+      </div>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped>
 .post {
+  container: post / inline-size;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -327,6 +334,38 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 .preview {
   max-inline-size: 30rem;
+}
+
+.cols {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.media,
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-inline-size: 0;
+}
+
+.side .btn {
+  align-self: flex-start;
+}
+
+/* Wide screens: the preview on one side, the caption and the actions on the other. */
+@container post (min-width: 44rem) {
+  .preview {
+    max-inline-size: none;
+  }
+
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
 }
 
 .text {
