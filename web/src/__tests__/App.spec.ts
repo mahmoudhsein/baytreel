@@ -347,6 +347,7 @@ describe('App shell', () => {
     expect(wrapper.findAll('#nav-group-studio-items a').map((a) => a.text())).toEqual([
       'Drafts',
       'Social',
+      'Recent posts',
     ])
     expect(wrapper.find('[data-test=nav-studio-drafts]').classes()).toContain('on')
     // Fix stays closed: nothing of it is showing.
