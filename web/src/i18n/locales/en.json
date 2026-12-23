@@ -621,7 +621,6 @@
       "inboxLabel": "Agents forward new listings to",
       "copy": "Copy",
       "copied": "Copied",
-      "filterExported": "Exported",
       "status": {
         "to_review": "To review",
         "held": "Held for review",
@@ -629,7 +628,6 @@
         "exported": "Exported"
       },
       "empty": "New listings that agents send by email or note will show up here, ready for you to check.",
-      "emptyFiltered": "Nothing here at the moment.",
       "loadFailed": "We couldn't load the drafts.",
       "new": "Add",
       "open": "Open",
@@ -814,10 +812,10 @@
       "photosBlocked": "The photos couldn't be loaded to make the video. Please try again in a moment. If it keeps happening, tell BaytReel support."
     },
     "newPost": {
+      "settings": "Post settings",
+      "whereFor": "Where for",
       "language": "Language",
       "title": "New post",
-      "for": "Making a post for",
-      "choose": "What do you want to make?",
       "generate": "Generate",
       "generating": "Generating…",
       "notFound": "This listing is not ready for a post. Create its listing from the draft first.",

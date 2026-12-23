@@ -46,9 +46,7 @@ describe('Studio drafts', () => {
 
     expect(wrapper.find('[data-test=drafts-empty]').text()).toContain('New listings')
     expect(wrapper.find('[data-test=drafts-inbox]').exists()).toBe(false)
-    expect(wrapper.findAll('.chip').map((c) => c.text())).toEqual([
-      'Exported 0',
-    ])
+    expect(wrapper.findAll('.chip')).toHaveLength(0)
   })
 
   it('shows the forwarding address with a copy button and lists drafts by filter', async () => {
@@ -65,8 +63,7 @@ describe('Studio drafts', () => {
 
     expect(wrapper.find('[data-test=drafts-inbox]').text()).toContain('demo@in.baytreel.com')
     expect(wrapper.findAll('[data-test=drafts-list] li')).toHaveLength(2)
-    expect(wrapper.find('[data-test=draft-post-2]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=draft-post-1]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=draft-post-2]').exists()).toBe(false)
 
     expect(wrapper.find('[data-test=drafts-list]').text()).not.toContain('To review')
     expect(wrapper.find('[data-test=drafts-list]').text()).not.toContain('Ready')
