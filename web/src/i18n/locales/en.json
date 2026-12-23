@@ -776,10 +776,9 @@
         "facebook_post": "Facebook"
       },
       "share": "Share",
-      "shareHint": "Opens your phone’s share menu with the photos and the caption. The caption is copied too: paste it if the app leaves it empty.",
       "share_shared": "Shared. If the app left the caption empty, paste it: it is copied.",
       "share_unsupported": "This browser can’t share photos. The cover was downloaded and the caption copied. Post from there.",
-      "share_blocked": "The photos couldn’t be loaded to share. Try again in a moment, or download the cover."
+      "share_blocked": "The photos couldn’t be loaded to share. Try again in a moment."
     },
     "reel": {
       "title": "Reel",
@@ -808,7 +807,8 @@
       "generating": "Generating…",
       "notFound": "This listing is not ready for a post. Create its listing from the draft first.",
       "back": "Back to social",
-      "selected": "Selected"
+      "selected": "Selected",
+      "nothingChosen": "Choose a platform and a language to see the caption."
     }
   },
   "fix": {

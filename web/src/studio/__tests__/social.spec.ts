@@ -121,8 +121,8 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=social-no-listings]').exists()).toBe(true)
   })
 
-  it('shows the captions and the frame, and saves edits with the chosen cover', async () => {
-    const calls = stub([[200, post], [200, { ...post, captionEn: 'Edited' }]])
+  it('shows the cover in its frame with the caption under it, as one card, without a download button', async () => {
+    stub([[200, post]])
     const router = makeRouter()
     await router.push('/studio/social/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
@@ -130,19 +130,11 @@ describe('Studio social', () => {
 
     expect(wrapper.find('[data-test=post-cover]').text()).toContain('Demo Realty')
     expect(wrapper.find('[data-test=post-cover]').text()).toContain('$210,000')
-    expect((wrapper.find('[data-test=post-text-instagram_post-en]').element as HTMLTextAreaElement).value).toContain('Badaro')
-
-    await wrapper.findAll('[data-test=post-photo]')[1]!.trigger('click')
-    await wrapper.find('[data-test=post-text-instagram_post-en]').setValue('Edited')
-    await wrapper.find('[data-test=post-save]').trigger('click')
-    await flushPromises()
-
-    expect(calls[1]).toMatchObject({
-      method: 'PUT',
-      url: '/api/studio/posts/p1',
-      body: { captionEn: 'Edited', captionAr: 'غرفتا نوم في بدارو #بدارو', storyEn: null, facebookEn: null, coverPhotoId: 'ph2' },
-    })
-    expect(wrapper.find('[data-test=post-saved]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=post-caption]').text()).toContain('Badaro')
+    expect(wrapper.findAll('.card')).toHaveLength(1)
+    expect(wrapper.find('[data-test=post-download]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=post-info]').exists()).toBe(false)
+    expect(wrapper.find('textarea').exists()).toBe(false)
   })
 
   it('hides the reel button for now', async () => {
@@ -161,33 +153,55 @@ describe('Studio social', () => {
     studioFeatures.reels = false
   })
 
-  it('lets staff choose formats on the new-post page, then generates', async () => {
+  it('lets staff choose formats on the new-post page, follows the caption live, then generates', async () => {
     setActivePinia(createPinia())
     const overview: PostsOverview = {
       listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
       posts: [],
     }
-    const calls = stub([[200, overview], [200, { ...post, status: 'writing' }], [200, { ...post, status: 'writing' }]])
+    const ready: Post = { ...post, formats: ['instagram_post', 'instagram_story', 'facebook_post'], storyEn: 'Story text', facebookEn: 'Facebook text', facebookAr: 'نص فيسبوك' }
+    const calls = stub([[200, overview], [200, ready], [200, ready]])
     const router = makeRouter()
     await router.push('/studio/social/new/d1')
     const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-test=new-listing]').text()).toContain('Flat')
-    expect((wrapper.find('[data-test=new-check-instagram_post]').element as HTMLInputElement).checked).toBe(true)
-    await wrapper.find('[data-test=new-check-instagram_story]').setValue(true)
+    expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/posts', body: { draftId: 'd1', formats: ['instagram_post', 'instagram_story', 'facebook_post'] } })
+    expect((wrapper.find('[data-test=new-text-instagram_post-en]').element as HTMLTextAreaElement).value).toContain('Badaro')
+    expect(wrapper.find('[data-test=new-text-facebook_post-en]').exists()).toBe(false)
     await wrapper.find('[data-test=new-check-facebook_post]').setValue(true)
+    expect((wrapper.find('[data-test=new-text-facebook_post-en]').element as HTMLTextAreaElement).value).toBe('Facebook text')
     await wrapper.find('[data-test=new-check-instagram_post]').setValue(false)
-    expect(wrapper.find('[data-test=new-format-instagram_story]').classes()).toContain('on')
-    // The language is picked before generating; English is on, Arabic can be added.
+    expect(wrapper.find('[data-test=new-text-instagram_post-en]').exists()).toBe(false)
     await wrapper.find('[data-test=new-lang-check-ar]').setValue(true)
     expect(wrapper.find('[data-test=new-language-ar]').classes()).toContain('on')
+    expect((wrapper.find('[data-test=new-text-facebook_post-ar]').element as HTMLTextAreaElement).value).toBe('نص فيسبوك')
+    await wrapper.find('[data-test=new-text-facebook_post-en]').setValue('Edited Facebook')
     await wrapper.find('[data-test=new-generate]').trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.query.lang).toBe('en,ar')
-    expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/posts', body: { draftId: 'd1', formats: ['instagram_story', 'facebook_post'] } })
+    expect(calls[2]).toMatchObject({ method: 'PUT', url: '/api/studio/posts/p1', body: { facebookEn: 'Edited Facebook', facebookAr: 'نص فيسبوك', storyEn: 'Story text' } })
     expect(router.currentRoute.value.name).toBe('studio-post')
+    expect(router.currentRoute.value.query).toMatchObject({ lang: 'en,ar', formats: 'facebook_post' })
+    wrapper.unmount()
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  })
+
+  it('removes the unused post when leaving without Generate', async () => {
+    const overview: PostsOverview = {
+      listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
+      posts: [],
+    }
+    const calls = stub([[200, overview], [200, post], [204, null]])
+    const router = makeRouter()
+    await router.push('/studio/social/new/d1')
+    const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    wrapper.unmount()
+    await flushPromises()
+
+    expect(calls[2]).toMatchObject({ method: 'DELETE', url: '/api/studio/posts/p1' })
   })
 
   it('disables Generate when no format is chosen, and says so for a listing that is not approved', async () => {
@@ -195,13 +209,14 @@ describe('Studio social', () => {
       listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
       posts: [],
     }
-    stub([[200, overview]])
+    stub([[200, overview], [200, post]])
     const router = makeRouter()
     await router.push('/studio/social/new/d1')
     const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
     await wrapper.find('[data-test=new-check-instagram_post]').setValue(false)
     expect(wrapper.find('[data-test=new-generate]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test=new-no-caption]').exists()).toBe(true)
 
     stub([[200, overview]])
     await router.push('/studio/social/new/other')
@@ -211,22 +226,19 @@ describe('Studio social', () => {
   })
 
   it('shows a tab for each chosen format with its own text', async () => {
-    stub([[200, { ...post, formats: ['instagram_story', 'facebook_post'], captionEn: null, captionAr: null, storyEn: 'Badaro\n$210,000', facebookEn: 'A longer Facebook text' }]])
+    stub([[200, { ...post, formats: ['instagram_post', 'instagram_story', 'facebook_post'], storyEn: 'Badaro\n$210,000', facebookEn: 'A longer Facebook text' }]])
     const written: string[] = []
     vi.stubGlobal('navigator', { clipboard: { writeText: (text: string) => { written.push(text); return Promise.resolve() } } })
     const router = makeRouter()
-    await router.push('/studio/social/p1')
+    await router.push('/studio/social/p1?formats=instagram_story,facebook_post')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-test=post-format-instagram_post]').exists()).toBe(false)
-    expect((wrapper.find('[data-test=post-text-instagram_story-en]').element as HTMLTextAreaElement).value).toContain('$210,000')
-    expect(wrapper.find('[data-test=post-story-preview]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=post-info]').attributes('title')).toContain('1080 × 1920')
+    expect(wrapper.find('[data-test=post-story-preview]').text()).toContain('$210,000')
 
     await wrapper.find('[data-test=post-format-facebook_post]').trigger('click')
-    expect((wrapper.find('[data-test=post-text-facebook_post-en]').element as HTMLTextAreaElement).value).toBe('A longer Facebook text')
-    expect(wrapper.find('[data-test=post-info]').attributes('title')).toContain('1200 × 630')
+    expect(wrapper.find('[data-test=post-caption]').text()).toBe('A longer Facebook text')
     await wrapper.find('[data-test=post-copy]').trigger('click')
     await flushPromises()
     expect(written).toEqual(['A longer Facebook text'])
@@ -248,15 +260,19 @@ describe('Studio social', () => {
     expect(written).toEqual(['غرفتا نوم في بدارو #بدارو'])
   })
 
-  it('explains when the captions could not be written and leaves the box to fill in', async () => {
-    stub([[200, { ...post, captionEn: null, captionAr: null, writerFailed: true, writerError: 'budget_exceeded' }]])
+  it('explains when the captions could not be written and leaves the boxes to fill in', async () => {
+    const overview: PostsOverview = {
+      listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
+      posts: [],
+    }
+    stub([[200, overview], [200, { ...post, captionEn: null, captionAr: null, writerFailed: true, writerError: 'budget_exceeded' }]])
     const router = makeRouter()
-    await router.push('/studio/social/p1')
-    const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
+    await router.push('/studio/social/new/d1')
+    const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    expect(wrapper.find('[data-test=post-writer-failed]').text()).toContain('allowance')
-    expect((wrapper.find('[data-test=post-text-instagram_post-en]').element as HTMLTextAreaElement).value).toBe('')
+    expect(wrapper.find('[data-test=new-writer-failed]').text()).toContain('allowance')
+    expect((wrapper.find('[data-test=new-text-instagram_post-en]').element as HTMLTextAreaElement).value).toBe('')
   })
 
   it('shares every photo and the caption through the share sheet, and copies the caption too', async () => {
@@ -324,16 +340,24 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-p1]').exists()).toBe(false)
   })
 
-  it('has no delete button on the post screen, and keeps again and copy as icons at the top', async () => {
+  it('has no delete button on the post screen, and keeps write-again as an icon on the options page', async () => {
     stub([[200, post]])
     const router = makeRouter()
     await router.push('/studio/social/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
-
     expect(wrapper.find('[data-test=post-delete]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=post-again]').classes()).toContain('icon-btn')
-    expect(wrapper.find('[data-test=post-again]').attributes('aria-label')).toBe('Write again')
     expect(wrapper.find('[data-test=post-copy]').attributes('aria-label')).toBe('Copy caption')
+
+    const overview: PostsOverview = {
+      listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
+      posts: [],
+    }
+    stub([[200, overview], [200, post]])
+    await router.push('/studio/social/new/d1')
+    const options = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(options.find('[data-test=new-again]').classes()).toContain('icon-btn')
+    expect(options.find('[data-test=new-again]').attributes('aria-label')).toBe('Write again')
   })
 })
