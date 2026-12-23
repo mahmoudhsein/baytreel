@@ -172,7 +172,7 @@ const router = createRouter({
     {
       path: '/studio/social/new/:draftId',
       name: 'studio-post-new',
-      component: () => import('@/studio/StudioNewPostView.vue'),
+      component: () => import('@/studio/StudioSocialView.vue'),
       meta: {
         requiresAuth: true,
         requiresAgency: true,
@@ -183,7 +183,7 @@ const router = createRouter({
     {
       path: '/studio/social/:id',
       name: 'studio-post',
-      component: () => import('@/studio/StudioPostView.vue'),
+      component: () => import('@/studio/StudioSocialView.vue'),
       meta: {
         requiresAuth: true,
         requiresAgency: true,

@@ -726,6 +726,7 @@
       "readyHint": "Changes you save here don’t rewrite posts you already made. Open the post to change its text."
     },
     "social": {
+      "pick": "Choose a post",
       "title": "Social",
       "makeFor": "Make a post for",
       "make": "Post",
