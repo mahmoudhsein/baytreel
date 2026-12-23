@@ -26,8 +26,10 @@ internal static partial class Re
         }
 
         var category = l.Category?.ToLowerInvariant() ?? "";
-        return RealEstateVertical.PropertyTypes.FirstOrDefault(t => category.Contains(t, StringComparison.Ordinal))
-            ?? TypeInTitle(l.Title);
+        // "Commercial" is the generic site type: a specific one in the category or the title ("Warehouse") wins over it.
+        return RealEstateVertical.PropertyTypes.FirstOrDefault(t => t != "commercial" && category.Contains(t, StringComparison.Ordinal))
+            ?? TypeInTitle(l.Title)
+            ?? (category.Contains("commercial", StringComparison.Ordinal) ? "commercial" : null);
     }
 
     /// <summary>
@@ -42,7 +44,7 @@ internal static partial class Re
         }
 
         var found = RealEstateVertical.PropertyTypes
-            .Where(t => t != "other" && Regex.IsMatch(title, $@"\b{t}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)))
+            .Where(t => t is not ("other" or "commercial") && Regex.IsMatch(title, $@"\b{t}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)))
             .ToList();
         return found.Count == 1 ? found[0] : null;
     }

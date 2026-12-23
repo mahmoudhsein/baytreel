@@ -36,6 +36,7 @@ export const PROPERTY_TYPES = [
   'showroom',
   'warehouse',
   'factory',
+  'commercial',
   'restaurant',
   'hotel',
   'farm',
@@ -66,13 +67,14 @@ export function propertyType(
   const type = attributes.property_type
   if (typeof type === 'string' && type) return type
   const text = (category ?? '').toLowerCase()
-  const fromCategory = PROPERTY_TYPES.find((t) => text.includes(t))
+  const fromCategory = PROPERTY_TYPES.find((t) => t !== 'commercial' && text.includes(t))
   if (fromCategory) return fromCategory
   // The title ("Warehouse for rent"), only when it names exactly one type; several are not guessed.
   const found = PROPERTY_TYPES.filter(
-    (t) => t !== 'other' && new RegExp(`\\b${t}\\b`, 'i').test(title ?? ''),
+    (t) => t !== 'other' && t !== 'commercial' && new RegExp(`\\b${t}\\b`, 'i').test(title ?? ''),
   )
-  return found.length === 1 ? found[0]! : null
+  if (found.length === 1) return found[0]!
+  return text.includes('commercial') ? 'commercial' : null
 }
 
 export function factNames(
