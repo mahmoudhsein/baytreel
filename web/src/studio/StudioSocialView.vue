@@ -42,7 +42,7 @@ const draftsWithPhotos = computed(() => (overview.value?.listings ?? []).filter(
 
 /** The agency's scraped title often chains description/area/REF with slashes; the card shows only the first part. */
 function primaryTitle(title: string) {
-  return title.split('/')[0].trim()
+  return (title.split('/')[0] ?? title).trim()
 }
 
 /** Drafts that were approved, or the agency's own listings (only those with photos). */
