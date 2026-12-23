@@ -197,7 +197,7 @@ describe('Studio social', () => {
     const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    expect(wrapper.find('[data-test=new-listing]').text()).toContain('Flat')
+    expect(wrapper.find('[data-test=new-settings]').text()).toContain('Post settings')
     expect(calls[1]).toMatchObject({ method: 'POST', url: '/api/studio/posts', body: { draftId: 'd1', formats: ['instagram_post', 'instagram_story', 'facebook_post'] } })
     expect((wrapper.find('[data-test=new-text-instagram_post-en]').element as HTMLTextAreaElement).value).toContain('Badaro')
     expect(wrapper.find('[data-test=new-text-facebook_post-en]').exists()).toBe(false)

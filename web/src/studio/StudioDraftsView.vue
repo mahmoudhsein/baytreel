@@ -2,14 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getDrafts, removeDraft, type DraftStatus, type DraftSummary, type DraftsOverview } from '@/api/studio'
+import { getDrafts, removeDraft, type DraftSummary, type DraftsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
 import RowDeleteButton from '@/core/components/RowDeleteButton.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import StudioNewNoteView from './StudioNewNoteView.vue'
-import { formatDateTime, formatNumber } from '@/core/format'
+import { formatDateTime } from '@/core/format'
 
 /**
  * Studio's first page (architecture §6.1): new listings that arrived by email or note, with
@@ -25,7 +25,6 @@ const adding = computed(() => route.name === 'studio-new')
 const overview = ref<DraftsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
-const filter = ref<DraftStatus | null>(null)
 const copied = ref(false)
 const deleting = ref<DraftSummary | null>(null)
 const removing = ref(false)
@@ -48,19 +47,7 @@ async function remove() {
   }
 }
 
-const filters = computed(() => {
-  const c = overview.value?.counts
-  return [
-    { status: 'exported' as const, label: 'studio.drafts.filterExported', count: c?.exported ?? 0 },
-  ]
-})
-const items = computed(() =>
-  (overview.value?.items ?? []).filter((d) => !filter.value || d.status === filter.value),
-)
-
-function toggle(status: DraftStatus) {
-  filter.value = filter.value === status ? null : status
-}
+const items = computed(() => overview.value?.items ?? [])
 
 async function copyAddress() {
   if (!overview.value?.inboxAddress) return
@@ -115,27 +102,12 @@ onMounted(async () => {
         </button>
       </div>
 
-      <div class="chips" role="group">
-        <button
-          v-for="f in filters"
-          :key="f.status"
-          type="button"
-          class="chip"
-          :class="{ on: filter === f.status }"
-          :aria-pressed="filter === f.status"
-          :data-test="`drafts-filter-${f.status}`"
-          @click="toggle(f.status)"
-        >
-          {{ t(f.label) }} <bdi>{{ formatNumber(f.count, locale) }}</bdi>
-        </button>
-      </div>
-
       <ul v-if="items.length" class="list" data-test="drafts-list">
         <li v-for="d in items" :key="d.id" class="listing-row">
           <RouterLink
             :to="{ name: 'studio-draft', params: { id: d.id } }"
             class="card item"
-            :class="{ 'has-post': d.status === 'ready', open: d.id === openId }"
+            :class="{ open: d.id === openId }"
             :data-test="`draft-${d.id}`"
           >
             <span class="mark" aria-hidden="true"><AppIcon name="mail" /></span>
@@ -145,19 +117,10 @@ onMounted(async () => {
                 {{ d.from ? `${d.from} · ` : '' }}{{ formatDateTime(d.receivedAt, locale) }}
               </span>
             </span>
-            <span v-if="d.status !== 'to_review' && d.status !== 'ready'" class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
-          </RouterLink>
-          <RouterLink
-            v-if="d.status === 'ready'"
-            :to="{ name: 'studio-post-new', params: { draftId: d.id } }"
-            class="btn btn-primary post"
-            :data-test="`draft-post-${d.id}`"
-          >
-            <AppIcon name="image" small />{{ t('studio.social.make') }}
+            <span v-if="d.status === 'held'" class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
           </RouterLink>
           <RowDeleteButton
             :label="t('studio.drafts.delete')"
-            :class="{ 'del-low': d.status === 'ready' }"
             :data-test="`draft-delete-${d.id}`"
             @click="deleting = d"
           />
@@ -166,7 +129,7 @@ onMounted(async () => {
       <EmptyState
         v-else
         icon="mail"
-        :text="filter ? t('studio.drafts.emptyFiltered') : t('studio.drafts.empty')"
+        :text="t('studio.drafts.empty')"
         data-test="drafts-empty"
       />
       </div>
@@ -278,22 +241,6 @@ onMounted(async () => {
   transition: box-shadow 0.15s, border-color 0.15s;
   padding-inline-end: 56px;
 }
-.listing-row .item.has-post {
-  padding-block-end: 60px;
-}
-
-.listing-row .post {
-  position: absolute;
-  inset-block-end: 8px;
-  inset-inline-end: 56px;
-}
-
-.listing-row .del-low {
-  inset-block-start: auto;
-  inset-block-end: 4px;
-  transform: none;
-}
-
 .item.open {
   border-color: var(--sea);
   background: var(--sea-tint);

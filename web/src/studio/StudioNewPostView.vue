@@ -180,57 +180,52 @@ onBeforeUnmount(() => {
     <p v-else-if="errorKey && !listing" class="error-text" role="alert" data-test="new-error">{{ t(errorKey) }}</p>
     <EmptyState v-else-if="!listing" icon="image" :text="t('studio.newPost.notFound')" data-test="new-not-found" />
     <template v-else>
-      <div class="card listing" data-test="new-listing">
-        <span class="thumb">
-          <img v-if="listing.cover" :src="listing.cover" alt="" />
-          <AppIcon v-else name="image" />
-        </span>
-        <span class="text">
-          <span class="muted small">{{ t('studio.newPost.for') }}</span>
-          <b>{{ listing.title }}</b>
-        </span>
-      </div>
-
-      <h2>{{ t('studio.newPost.choose') }}</h2>
-
-      <div class="choices" role="group" :aria-label="t('studio.newPost.choose')" data-test="new-formats">
-        <label
-          v-for="f in POST_FORMATS"
-          :key="f"
-          class="choice"
-          :class="{ on: chosen.includes(f) }"
-          :data-test="`new-format-${f}`"
-        >
-          <input
-            type="checkbox"
-            class="visually-hidden"
-            :checked="chosen.includes(f)"
-            :data-test="`new-check-${f}`"
-            @change="toggle(f)"
-          />
-          <AppIcon v-if="chosen.includes(f)" name="check" small />{{ t(`studio.post.format.${f}`) }}
-        </label>
-      </div>
-
-      <h2>{{ t('studio.newPost.language') }}</h2>
-
-      <div class="choices" role="group" :aria-label="t('studio.newPost.language')" data-test="new-languages">
-        <label
-          v-for="l in LANGUAGES"
-          :key="l"
-          class="choice"
-          :class="{ on: languages.includes(l) }"
-          :data-test="`new-language-${l}`"
-        >
-          <input
-            type="checkbox"
-            class="visually-hidden"
-            :checked="languages.includes(l)"
-            :data-test="`new-lang-check-${l}`"
-            @change="toggleLanguage(l)"
-          />
-          <AppIcon v-if="languages.includes(l)" name="check" small />{{ t(l === 'en' ? 'studio.draft.english' : 'studio.draft.arabic') }}
-        </label>
+      <div class="card settings" data-test="new-settings">
+        <h2>{{ t('studio.newPost.settings') }}</h2>
+        <div class="groups">
+          <div class="group">
+            <h3>{{ t('studio.newPost.whereFor') }}</h3>
+            <div class="choices" role="group" :aria-label="t('studio.newPost.whereFor')" data-test="new-formats">
+              <label
+                v-for="f in POST_FORMATS"
+                :key="f"
+                class="choice"
+                :class="{ on: chosen.includes(f) }"
+                :data-test="`new-format-${f}`"
+              >
+                <input
+                  type="checkbox"
+                  class="visually-hidden"
+                  :checked="chosen.includes(f)"
+                  :data-test="`new-check-${f}`"
+                  @change="toggle(f)"
+                />
+                <AppIcon v-if="chosen.includes(f)" name="check" small />{{ t(`studio.post.format.${f}`) }}
+              </label>
+            </div>
+          </div>
+          <div class="group">
+            <h3>{{ t('studio.newPost.language') }}</h3>
+            <div class="choices" role="group" :aria-label="t('studio.newPost.language')" data-test="new-languages">
+              <label
+                v-for="l in LANGUAGES"
+                :key="l"
+                class="choice"
+                :class="{ on: languages.includes(l) }"
+                :data-test="`new-language-${l}`"
+              >
+                <input
+                  type="checkbox"
+                  class="visually-hidden"
+                  :checked="languages.includes(l)"
+                  :data-test="`new-lang-check-${l}`"
+                  @change="toggleLanguage(l)"
+                />
+                <AppIcon v-if="languages.includes(l)" name="check" small />{{ t(l === 'en' ? 'studio.draft.english' : 'studio.draft.arabic') }}
+              </label>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="card captions" data-test="new-captions">
@@ -311,28 +306,29 @@ p {
   text-decoration: none;
 }
 
-.listing {
+.settings {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 12px;
 }
 
-.thumb {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 56px;
-  block-size: 56px;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--bg);
-  color: var(--soft);
+.groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 32px;
 }
 
-.thumb img {
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .captions {
@@ -360,10 +356,4 @@ p {
   min-block-size: 6rem;
 }
 
-.text {
-  display: flex;
-  flex-direction: column;
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
 </style>
