@@ -31,8 +31,8 @@ public sealed class WritePostHandler(
             return;
         }
 
-        var draft = await studio.Drafts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == post.DraftId, cancellationToken)
-            ?? throw new PermanentJobFailureException("The post's draft doesn't exist.");
+        var draft = (await PostSource.LoadAsync(post, studio, core, cancellationToken))?.Facts
+            ?? throw new PermanentJobFailureException("The post's draft or listing doesn't exist.");
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var agencyName = await core.Agencies.AsNoTracking().Where(a => a.Id == tenant.AgencyId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
 
