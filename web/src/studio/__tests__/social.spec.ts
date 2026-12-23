@@ -213,8 +213,9 @@ describe('Studio social', () => {
     await flushPromises()
 
     expect(calls[2]).toMatchObject({ method: 'PUT', url: '/api/studio/posts/p1', body: { facebookEn: 'Edited Facebook', facebookAr: 'نص فيسبوك', storyEn: 'Story text' } })
-    expect(router.currentRoute.value.name).toBe('studio-post')
-    expect(router.currentRoute.value.query).toMatchObject({ lang: 'en,ar', formats: 'facebook_post' })
+    expect(router.currentRoute.value.name).not.toBe('studio-post')
+    expect(wrapper.find('[data-test=new-preview]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=post-share]').exists()).toBe(true)
     wrapper.unmount()
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
   })

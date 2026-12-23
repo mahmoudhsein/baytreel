@@ -16,7 +16,9 @@ import { studioFeatures } from './features'
  */
 const { t, locale } = useI18n()
 const route = useRoute()
-const id = String(route.params.id)
+/** Opened inside the New post page, the post, languages and platforms come as props and there is no back link. */
+const props = defineProps<{ postId?: string; pickedLanguages?: string[]; pickedFormats?: string[]; embedded?: boolean }>()
+const id = props.postId ?? String(route.params.id)
 
 const post = ref<Post | null>(null)
 const loading = ref(true)
@@ -25,12 +27,13 @@ const busy = ref(false)
 const copied = ref(false)
 /** The languages picked before generating (`?lang=en,ar`); both when the link carries none. */
 const languages = computed<('en' | 'ar')[]>(() => {
-  const picked = String(route.query.lang ?? '').split(',').filter((l): l is 'en' | 'ar' => l === 'en' || l === 'ar')
+  const raw = props.pickedLanguages ?? String(route.query.lang ?? '').split(',')
+  const picked = raw.filter((l): l is 'en' | 'ar' => l === 'en' || l === 'ar')
   return picked.length ? picked : ['en', 'ar']
 })
 const language = ref<'en' | 'ar'>(languages.value[0]!)
 /** The platforms picked before generating (`?formats=…`); all the post has when the link carries none. */
-const picked = computed(() => String(route.query.formats ?? '').split(','))
+const picked = computed(() => props.pickedFormats ?? String(route.query.formats ?? '').split(','))
 const formats = computed<PostFormat[]>(() => {
   const all = post.value?.formats ?? []
   const chosen = POST_FORMATS.filter((f) => all.includes(f) && picked.value.includes(f))
@@ -160,7 +163,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <section class="post">
-    <RouterLink :to="{ name: 'studio-recent' }" class="back" data-test="post-back">
+    <RouterLink v-if="!embedded" :to="{ name: 'studio-recent' }" class="back" data-test="post-back">
       <AppIcon name="back" small flip />{{ t('studio.post.back') }}
     </RouterLink>
     <p v-if="errorKey && !post" class="error-text" role="alert" data-test="post-load-error">{{ t(errorKey) }}</p>
