@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   createPost,
@@ -17,16 +17,16 @@ import {
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
+import StudioPostView from './StudioPostView.vue'
 
 /**
  * Start a post for one approved listing (architecture §6.2): the user picks what to make (Instagram post,
  * Instagram story, Facebook post; one or more) and the language(s) of the text. The captions for every platform and
  * language are written once when the page opens, and the caption boxes below follow the choices live; Generate saves
- * them and opens the preview. A post left without pressing Generate is removed again.
+ * them and shows the preview with Share below, on the same page. A post left without pressing Generate is removed again.
  */
 const { t, te, locale } = useI18n()
 const route = useRoute()
-const router = useRouter()
 /** The post is made for an approved draft, or for one of the agency's synced listings (My listings). */
 const draftId = route.params.draftId ? String(route.params.draftId) : null
 const listingId = route.params.listingId ? String(route.params.listingId) : null
@@ -55,6 +55,8 @@ function toggleLanguage(l: Language) {
 
 const post = ref<Post | null>(null)
 const generated = ref(false)
+/** Bumped on each Generate so the preview below reloads the saved post. */
+const previewKey = ref(0)
 const form = reactive<Record<string, string>>({})
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -134,11 +136,7 @@ async function generate() {
       coverPhotoId: post.value.coverPhotoId,
     })
     generated.value = true
-    await router.push({
-      name: 'studio-post',
-      params: { id: post.value.id },
-      query: { lang: languages.value.join(','), formats: formats.value.join(',') },
-    })
+    previewKey.value++
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -200,7 +198,7 @@ onBeforeUnmount(() => {
                   :data-test="`new-check-${f}`"
                   @change="toggle(f)"
                 />
-                <AppIcon v-if="chosen.includes(f)" name="check" small />{{ t(`studio.post.format.${f}`) }}
+                <AppIcon name="check" small class="tick" :class="{ off: !chosen.includes(f) }" />{{ t(`studio.post.format.${f}`) }}
               </label>
             </div>
           </div>
@@ -221,7 +219,7 @@ onBeforeUnmount(() => {
                   :data-test="`new-lang-check-${l}`"
                   @change="toggleLanguage(l)"
                 />
-                <AppIcon v-if="languages.includes(l)" name="check" small />{{ t(l === 'en' ? 'studio.draft.english' : 'studio.draft.arabic') }}
+                <AppIcon name="check" small class="tick" :class="{ off: !languages.includes(l) }" />{{ t(l === 'en' ? 'studio.draft.english' : 'studio.draft.arabic') }}
               </label>
             </div>
           </div>
@@ -276,6 +274,15 @@ onBeforeUnmount(() => {
       >
         <AppIcon name="sparkle" small />{{ busy ? t('studio.newPost.generating') : t('studio.newPost.generate') }}
       </button>
+      <StudioPostView
+        v-if="generated && post"
+        :key="previewKey"
+        :post-id="post.id"
+        :picked-languages="languages"
+        :picked-formats="formats"
+        embedded
+        data-test="new-preview"
+      />
     </template>
   </section>
 </template>
@@ -286,6 +293,11 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 16px;
   max-inline-size: 46rem;
+}
+
+/* The tick is always laid out, so a chip keeps its size when it is chosen or cleared. */
+.tick.off {
+  visibility: hidden;
 }
 
 h2 {
