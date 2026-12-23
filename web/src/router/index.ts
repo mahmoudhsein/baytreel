@@ -63,6 +63,7 @@ const router = createRouter({
       name: 'fix-listings',
       component: () => import('@/fix/FixQueueView.vue'),
       meta: {
+        listDetail: true,
         requiresAuth: true,
         requiresAgency: true,
         titleKey: 'fix.overview.allListings',
@@ -85,6 +86,7 @@ const router = createRouter({
       name: 'fix-review',
       component: () => import('@/fix/FixReviewView.vue'),
       meta: {
+        listDetail: true,
         requiresAuth: true,
         requiresAgency: true,
         titleKey: 'fix.review.title',

@@ -372,7 +372,7 @@ function isActive(name: string) {
           {{ t('errors.network_error') }}
         </p>
         <!-- A new key per agency reloads the page when the admin switches support views. -->
-        <RouterView :key="`${agency?.id ?? 'none'}:${String(route.params.id ?? '')}`" />
+        <RouterView :key="`${agency?.id ?? 'none'}:${route.meta.listDetail ? '' : String(route.params.id ?? '')}`" />
       </main>
       <nav class="tabbar" :aria-label="t('nav.main')">
         <RouterLink

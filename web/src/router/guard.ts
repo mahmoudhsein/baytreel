@@ -4,6 +4,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Only for signed-in users. */
     requiresAuth?: boolean
+    /** List and detail share one page: opening another item keeps the page mounted. */
+    listDetail?: boolean
     /** Only while working in an agency (own or support view); the API answers agency_required otherwise. */
     requiresAgency?: boolean
     /** Only for platform admins; everyone else sees "not found", like the API's 404. */

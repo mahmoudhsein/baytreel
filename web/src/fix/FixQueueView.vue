@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import FixReviewView from './FixReviewView.vue'
 import ListingThumb from '@/core/listings/ListingThumb.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -31,6 +32,9 @@ import { useAuthStore } from '@/core/stores/auth'
  */
 const { t, te, locale } = useI18n()
 const route = useRoute()
+const router = useRouter()
+/** The review of one listing opens beside the queue (same pattern as Studio drafts and Leads). */
+const openId = computed(() => (typeof route.params.id === 'string' ? route.params.id : null))
 const auth = useAuthStore()
 
 const actions = ['fix', 'check'] as const
@@ -203,6 +207,34 @@ async function undoLastBulk() {
   await Promise.all([loadSummary(), load()])
 }
 
+/** Where the open listing sat in the list, so "next" still lands on the one below it after it leaves the queue. */
+let lastIndex = -1
+watch(
+  () => [openId.value, queue.value] as const,
+  () => {
+    const i = queue.value?.items.findIndex((x) => x.listingId === openId.value) ?? -1
+    if (i >= 0) lastIndex = i
+  },
+  { immediate: true },
+)
+
+async function refreshQueue() {
+  await Promise.all([loadSummary(), load()])
+}
+
+async function openNext() {
+  await refreshQueue()
+  const items = queue.value?.items ?? []
+  const i = items.findIndex((x) => x.listingId === openId.value)
+  const target = i >= 0 ? items[i + 1] : items[Math.min(Math.max(lastIndex, 0), items.length - 1)]
+  const candidate = target ?? items.find((x) => x.listingId !== openId.value)
+  if (candidate && candidate.listingId !== openId.value) {
+    await router.push({ name: 'fix-review', params: { id: candidate.listingId } })
+  } else {
+    await router.push({ name: 'fix-listings' })
+  }
+}
+
 function clearFilters() {
   action.value = ''
   severity.value = ''
@@ -212,7 +244,8 @@ function clearFilters() {
 </script>
 
 <template>
-  <div class="stack">
+  <div class="shell" :class="{ 'has-review': openId }">
+  <div class="stack list-pane">
     <RouterLink :to="{ name: 'fix-queue' }" class="back small">
       <AppIcon name="back" small />{{ t('fix.group.back') }}
     </RouterLink>
@@ -381,6 +414,7 @@ function clearFilters() {
         <RouterLink
           :to="{ name: 'fix-review', params: { id: item.listingId } }"
           class="item"
+          :class="{ open: item.listingId === openId }"
           :data-test="`queue-${item.listingId}`"
         >
           <ListingThumb :src="item.photoUrl" />
@@ -427,9 +461,58 @@ function clearFilters() {
       </button>
     </div>
   </div>
+  <FixReviewView
+    v-if="openId"
+    :key="openId"
+    embedded
+    class="detail"
+    @changed="refreshQueue"
+    @next="openNext"
+  />
+  <EmptyState v-else class="pick card" icon="check" plain :text="t('fix.queue.pick')" data-test="queue-pick" />
+  </div>
 </template>
 
 <style scoped>
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+/* On a phone one pane at a time: the queue, or the open review with its Back link. */
+.shell.has-review .list-pane {
+  display: none;
+}
+
+.pick {
+  display: none;
+  align-self: stretch;
+}
+
+.detail {
+  min-inline-size: 0;
+}
+
+@media (min-width: 820px) {
+  .shell {
+    grid-template-columns: 380px minmax(0, 1fr);
+  }
+
+  .shell.has-review .list-pane,
+  .pick {
+    display: flex;
+  }
+}
+
+.item.open {
+  background: var(--sea-tint);
+  border-radius: var(--radius-sm);
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+
 .back {
   display: inline-flex;
   gap: 6px;

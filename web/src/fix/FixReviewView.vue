@@ -18,6 +18,9 @@ import ReviewPresence from './ReviewPresence.vue'
  * The listing review (architecture §5, step 4): the listing as published beside each finding and
  * its proposed change. Agents and up decide; viewers and support views see the same page read-only.
  */
+const props = defineProps<{ embedded?: boolean }>()
+/** Embedded in the queue page: it moves on to the next listing, and refreshes the list when findings change. */
+const emit = defineEmits<{ next: []; changed: [] }>()
 const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -72,16 +75,22 @@ function onDecided(proposal: Proposal) {
   proposals.value = [...proposals.value.filter((p) => p.findingId !== proposal.findingId), proposal]
   const finding = findings.value.find((f) => f.id === proposal.findingId)
   if (finding) finding.status = proposal.status === 'rejected' ? 'rejected' : 'accepted'
+  emit('changed')
 }
 
 function onUndone(findingId: string) {
   proposals.value = proposals.value.filter((p) => p.findingId !== findingId)
   const finding = findings.value.find((f) => f.id === findingId)
   if (finding) finding.status = 'open'
+  emit('changed')
 }
 
 /** The worst listing still in the queue that isn't this one. */
 async function next() {
+  if (props.embedded) {
+    emit('next')
+    return
+  }
   findingNext.value = true
   try {
     const queue = await getQueue({ page: 1 })
@@ -115,8 +124,12 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
   <p v-if="loading && !listing" class="muted">{{ t('admin.loading') }}</p>
   <p v-else-if="errorKey && !listing" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
   <div v-else-if="listing" class="stack">
-    <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
-    <div class="layout">
+    <BackLink
+      :to="{ name: embedded ? 'fix-listings' : 'fix-queue' }"
+      :label="t('fix.review.backToQueue')"
+      :class="{ 'phone-only': embedded }"
+    />
+    <div class="layout" :class="{ embedded }">
       <div class="card stack listing" data-test="listing">
         <img
           v-if="listing.photoUrls[0]"
@@ -215,12 +228,12 @@ const websiteUrl = computed(() => listing.value?.sources.find((s) => s.url)?.url
 }
 
 @media (min-width: 1040px) {
-  .layout {
+  .layout:not(.embedded) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
     align-items: start;
   }
 
-  .listing {
+  .layout:not(.embedded) .listing {
     position: sticky;
     inset-block-start: 70px;
   }
