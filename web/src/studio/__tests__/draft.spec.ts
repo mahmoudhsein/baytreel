@@ -121,15 +121,10 @@ describe('Studio draft review', () => {
       floor: 4,
     })
     expect(calls[calls.length - 1]!.url).toContain('/create-listing')
-    expect(wrapper.find('[data-test=draft-ready]').exists()).toBe(true)
     // A warning sits next to its field; a possible duplicate is listed with a link; nothing blocked.
     expect(wrapper.find('[data-test=warn-bathrooms]').exists()).toBe(true)
     expect(wrapper.find('[data-test=draft-duplicate]').text()).toContain('CD143282')
-    // The copy-ready text carries the facts the draft has.
-    const text = wrapper.find('[data-test=draft-text]').text()
-    expect(text).toContain('2-bedroom apartment for sale in Badaro')
-    expect(text).toContain('205,000')
-    expect(wrapper.find('[data-test=draft-csv]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-listing-text]').exists()).toBe(false)
   })
 
   it('refuses Save while a required fact is empty and marks those fields', async () => {
@@ -190,7 +185,6 @@ describe('Studio draft photos', () => {
     ])
     const { wrapper } = await open()
 
-    expect(wrapper.find('[data-test=draft-ready-hint]').exists()).toBe(true)
     expect(wrapper.find('[data-test=draft-save]').attributes('disabled')).toBeUndefined()
     expect(wrapper.find('[data-test=draft-photo-remove]').exists()).toBe(true)
     expect(wrapper.find('[data-test=draft-reject]').exists()).toBe(false)

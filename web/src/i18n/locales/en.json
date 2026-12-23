@@ -615,6 +615,7 @@
   },
   "studio": {
     "drafts": {
+      "pick": "Choose a draft",
       "title": "Drafts",
       "inboxLabel": "Agents forward new listings to",
       "copy": "Copy",
@@ -637,7 +638,7 @@
       "keep": "Keep it"
     },
     "note": {
-      "title": "New listing",
+      "title": "New draft",
       "label": "Note",
       "placeholder": "e.g. badaro 2 bed 130m 4th floor, 210k, new building, parking + generator",
       "submit": "Create",
@@ -725,6 +726,7 @@
       "readyHint": "Changes you save here don’t rewrite posts you already made. Open the post to change its text."
     },
     "social": {
+      "pick": "Choose a post",
       "title": "Social",
       "makeFor": "Make a post for",
       "make": "Post",

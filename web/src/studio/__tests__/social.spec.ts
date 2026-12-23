@@ -95,8 +95,10 @@ describe('Studio social', () => {
       listings: [{ id: 'd1', title: '2-bedroom apartment in Badaro', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
       posts: [],
     }
-    stub([[200, overview]])
+    stub([[200, overview], [200, overview]])
     const router = makeRouter()
+    // The page beside the list is its own view, tested below; here only the navigation counts.
+    router.addRoute({ path: '/studio/social/new/:draftId', name: 'studio-post-new', component: { template: '<p />' } })
     await router.push('/studio/social')
     const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
     await flushPromises()

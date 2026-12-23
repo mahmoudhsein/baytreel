@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { createDraft, rejectDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
+import { RouterLink } from 'vue-router'
+import BackLink from '@/core/components/BackLink.vue'
+import { createDraft, getDraft, rejectDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { studioFeatures } from './features'
@@ -9,6 +11,9 @@ import StudioDraftView from './StudioDraftView.vue'
 
 /** The fastest way to a draft: type what the agent knows, and Studio writes the listing for review. */
 const { t } = useI18n()
+/** `openId`: a draft opened from the list; without it this is the blank New draft composer. */
+const props = defineProps<{ openId?: string }>()
+const emit = defineEmits<{ changed: [] }>()
 
 const note = ref('')
 const busy = ref(false)
@@ -134,6 +139,21 @@ async function dropVoice() {
   if (current) await removeVoiceNote(current.id).catch(() => {})
 }
 
+/** Opened from the drafts list (`/studio/drafts/:id`): the same page, with that draft already made. */
+onMounted(async () => {
+  const existing = props.openId
+  if (!existing) return
+  try {
+    const d = await getDraft(existing)
+    note.value = d.note || d.title || ''
+    picked.value = d.photos.map((p) => ({ key: nextKey++, name: '', preview: p.url, state: 'ok' as const, id: p.id }))
+    voice.value = d.voiceNote
+    draftId.value = d.id
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  }
+})
+
 onBeforeUnmount(() => {
   clearInterval(tick)
   stream?.getTracks().forEach((track) => track.stop())
@@ -149,10 +169,17 @@ async function dropPhoto(item: Picked) {
 async function editNote() {
   discard = draftId.value
   draftId.value = null
+  readyDraft.value = null
   await nextTick()
   grow()
 }
 let discard: string | null = null
+/** Set by the draft once it is ready; the strip then offers Post. */
+const readyDraft = ref<string | null>(null)
+function onReady(id: string | null) {
+  readyDraft.value = id
+  if (id) emit('changed')
+}
 
 async function submit() {
   errorKey.value = noteErrorKey.value = null
@@ -164,6 +191,7 @@ async function submit() {
       voice.value?.id,
     )
     draftId.value = draft.id
+    emit('changed')
     // The suggestion made from the earlier wording is replaced, not kept as a second draft.
     if (discard) await rejectDraft(discard).catch(() => {})
     discard = null
@@ -178,10 +206,27 @@ async function submit() {
 
 <template>
   <div class="new">
+    <BackLink class="back" :to="{ name: 'studio-drafts' }" :label="t('studio.drafts.title')" />
     <div v-if="draftId" class="strip card" data-test="note-strip">
-      <span class="excerpt" dir="auto"><b>{{ t('studio.note.yourNote') }}</b> {{ excerpt }}</span>
-      <button type="button" class="btn" data-test="note-edit" @click="editNote">{{ t('studio.note.edit') }}</button>
+      <span
+        class="excerpt"
+        dir="auto"
+        role="link"
+        tabindex="0"
+        data-test="note-edit"
+        @click="editNote"
+        @keydown.enter="editNote"
+      ><b>{{ t('studio.note.yourNote') }}</b> {{ excerpt }}</span>
+      <RouterLink
+        v-if="readyDraft"
+        :to="{ name: 'studio-post-new', params: { draftId: readyDraft } }"
+        class="btn btn-primary"
+        data-test="draft-make-post"
+      >
+        <AppIcon name="image" small />{{ t('studio.social.make') }}
+      </RouterLink>
     </div>
+    <p v-else-if="errorKey && props.openId" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
     <form v-else class="composer card" novalidate data-test="note-form" @submit.prevent="submit">
       <label for="note" class="sr-only">{{ t('studio.note.label') }}</label>
       <textarea
@@ -257,7 +302,7 @@ async function submit() {
         </button>
       </div>
     </form>
-    <StudioDraftView v-if="draftId" :key="draftId" :draft-id="draftId" embedded data-test="note-suggestion" />
+    <StudioDraftView v-if="draftId" :key="draftId" :draft-id="draftId" embedded data-test="note-suggestion" @ready="onReady" />
   </div>
 </template>
 
@@ -327,6 +372,12 @@ async function submit() {
   cursor: pointer;
 }
 
+@media (min-width: 820px) {
+  .back {
+    display: none;
+  }
+}
+
 .new {
   display: grid;
   gap: 16px;
@@ -380,6 +431,14 @@ async function submit() {
 }
 
 .excerpt {
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: text;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

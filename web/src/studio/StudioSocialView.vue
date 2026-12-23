@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getPosts, removePost, type PostSummary, type PostsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
@@ -9,12 +9,19 @@ import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
 import RowDeleteButton from '@/core/components/RowDeleteButton.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime } from '@/core/format'
+import StudioNewPostView from './StudioNewPostView.vue'
+import StudioPostView from './StudioPostView.vue'
 
 /**
  * Studio's Social page (architecture §6.2): approved listings to make a post for, and the posts already made.
  * Posting is manual: staff copy the caption and download the cover.
  */
 const { t, locale } = useI18n()
+const route = useRoute()
+const router = useRouter()
+/** Like Drafts and the Assistant: the list stays and the chosen post, or the new-post form, opens beside it. */
+const newFor = computed(() => (route.name === 'studio-post-new' ? String(route.params.draftId) : null))
+const openId = computed(() => (route.name === 'studio-post' ? String(route.params.id) : null))
 
 const overview = ref<PostsOverview | null>(null)
 const loading = ref(true)
@@ -29,6 +36,7 @@ async function remove() {
   removing.value = true
   try {
     await removePost(post.id)
+    if (openId.value === post.id) await router.push({ name: 'studio-social' })
     if (overview.value) overview.value.posts = overview.value.posts.filter((p) => p.id !== post.id)
   } catch (e) {
     errorKey.value = errorMessageKey(e)
@@ -37,6 +45,16 @@ async function remove() {
     removing.value = false
   }
 }
+
+/** Reload the list when a post is made or another opens, so a new post shows up on the left. */
+async function refresh() {
+  try {
+    overview.value = await getPosts()
+  } catch {
+    // Background read; the open page shows its own errors.
+  }
+}
+watch(() => route.fullPath, () => void refresh())
 
 onMounted(async () => {
   try {
@@ -50,16 +68,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="social">
+  <section class="shell" :class="{ 'has-detail': newFor || openId }">
     <p v-if="errorKey" class="error-text" role="alert" data-test="social-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
+      <div class="list-pane">
       <h2>{{ t('studio.social.makeFor') }}</h2>
       <ul v-if="overview.listings.length" class="list" data-test="social-listings">
         <li v-for="l in overview.listings" :key="l.id">
           <RouterLink
             :to="{ name: 'studio-post-new', params: { draftId: l.id } }"
             class="card item"
+            :class="{ open: l.id === newFor }"
             :data-test="`social-make-${l.id}`"
           >
             <span class="thumb">
@@ -81,7 +101,7 @@ onMounted(async () => {
         <ul class="list" data-test="social-posts">
           <li v-for="p in overview.posts" :key="p.id" class="post-row">
             <div class="listing-row">
-              <RouterLink :to="{ name: 'studio-post', params: { id: p.id } }" class="card item" :data-test="`post-${p.id}`">
+              <RouterLink :to="{ name: 'studio-post', params: { id: p.id } }" class="card item" :class="{ open: p.id === openId }" :data-test="`post-${p.id}`">
                 <span class="thumb">
                   <img v-if="p.cover" :src="p.cover" alt="" />
                   <AppIcon v-else name="image" />
@@ -102,6 +122,10 @@ onMounted(async () => {
           </li>
         </ul>
       </template>
+      </div>
+      <StudioNewPostView v-if="newFor" :key="`new-${newFor}`" class="detail" />
+      <StudioPostView v-else-if="openId" :key="openId" class="detail" />
+      <EmptyState v-else class="pick card" icon="image" plain :text="t('studio.social.pick')" data-test="social-pick" />
     </template>
     <ConfirmDialog
       :open="deleting !== null"
@@ -117,10 +141,49 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.social {
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+/* On a phone one pane at a time: the list, or the open post. */
+.shell.has-detail .list-pane {
+  display: none;
+}
+
+.list-pane {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-inline-size: 0;
+}
+
+.pick {
+  display: none;
+  align-self: stretch;
+}
+
+.item.open {
+  border-color: var(--sea);
+  background: var(--sea-tint);
+}
+
+@media (min-width: 820px) {
+  .shell {
+    grid-template-columns: 340px minmax(0, 1fr);
+  }
+
+  .shell.has-detail .list-pane,
+  .pick {
+    display: flex;
+  }
+
+  .shell > :deep(.detail .back),
+  .shell > .detail :deep(.back) {
+    display: none;
+  }
 }
 
 h2 {

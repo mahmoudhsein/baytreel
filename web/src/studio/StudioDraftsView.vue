@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getDrafts, removeDraft, type DraftStatus, type DraftSummary, type DraftsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
@@ -8,6 +8,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
 import RowDeleteButton from '@/core/components/RowDeleteButton.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
+import StudioNewNoteView from './StudioNewNoteView.vue'
 import { formatDateTime, formatNumber } from '@/core/format'
 
 /**
@@ -15,6 +16,11 @@ import { formatDateTime, formatNumber } from '@/core/format'
  * what each one needs. Drafts themselves arrive with the next steps; the page is ready for them.
  */
 const { t, locale } = useI18n()
+const route = useRoute()
+const router = useRouter()
+/** Like the Assistant: the list stays on screen and the draft (or the New draft composer) opens beside it. */
+const openId = computed(() => (typeof route.params.id === 'string' ? route.params.id : null))
+const adding = computed(() => route.name === 'studio-new')
 
 const overview = ref<DraftsOverview | null>(null)
 const loading = ref(true)
@@ -32,6 +38,7 @@ async function remove() {
   try {
     await removeDraft(draft.id)
     deleting.value = null
+    if (openId.value === draft.id) await router.push({ name: 'studio-drafts' })
     overview.value = await getDrafts()
   } catch (e) {
     deleting.value = null
@@ -66,6 +73,15 @@ async function copyAddress() {
   }
 }
 
+/** Reload the list after a draft is made, becomes ready or is changed on the right. */
+async function refresh() {
+  try {
+    overview.value = await getDrafts()
+  } catch {
+    // The list is a background read here; the open draft shows its own errors.
+  }
+}
+
 onMounted(async () => {
   try {
     overview.value = await getDrafts()
@@ -78,10 +94,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="drafts">
+  <section class="shell" :class="{ 'has-draft': openId || adding }">
     <p v-if="errorKey" class="error-text" role="alert" data-test="drafts-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
+      <div class="list-pane">
       <div class="top">
         <RouterLink :to="{ name: 'studio-new' }" class="btn btn-primary" data-test="drafts-new">
           <AppIcon name="plus" small />{{ t('studio.drafts.new') }}
@@ -118,6 +135,7 @@ onMounted(async () => {
           <RouterLink
             :to="{ name: 'studio-draft', params: { id: d.id } }"
             class="card item"
+            :class="{ 'has-post': d.status === 'ready', open: d.id === openId }"
             :data-test="`draft-${d.id}`"
           >
             <span class="mark" aria-hidden="true"><AppIcon name="mail" /></span>
@@ -129,8 +147,17 @@ onMounted(async () => {
             </span>
             <span v-if="d.status !== 'to_review' && d.status !== 'ready'" class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
           </RouterLink>
+          <RouterLink
+            v-if="d.status === 'ready'"
+            :to="{ name: 'studio-post-new', params: { draftId: d.id } }"
+            class="btn btn-primary post"
+            :data-test="`draft-post-${d.id}`"
+          >
+            <AppIcon name="image" small />{{ t('studio.social.make') }}
+          </RouterLink>
           <RowDeleteButton
             :label="t('studio.drafts.delete')"
+            :class="{ 'del-low': d.status === 'ready' }"
             :data-test="`draft-delete-${d.id}`"
             @click="deleting = d"
           />
@@ -142,6 +169,9 @@ onMounted(async () => {
         :text="filter ? t('studio.drafts.emptyFiltered') : t('studio.drafts.empty')"
         data-test="drafts-empty"
       />
+      </div>
+      <StudioNewNoteView v-if="openId || adding" :key="openId ?? 'new'" :open-id="openId ?? undefined" class="detail" @changed="refresh" />
+      <EmptyState class="pick card" icon="mail" plain :text="t('studio.drafts.pick')" data-test="drafts-pick" v-else />
     </template>
     <ConfirmDialog
       :open="deleting !== null"
@@ -157,10 +187,39 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.drafts {
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+/* On a phone one pane at a time: the list, or the open draft. */
+.shell.has-draft .list-pane {
+  display: none;
+}
+
+.list-pane {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-inline-size: 0;
+}
+
+.pick {
+  display: none;
+  align-self: stretch;
+}
+
+@media (min-width: 820px) {
+  .shell {
+    grid-template-columns: 340px minmax(0, 1fr);
+  }
+
+  .shell.has-draft .list-pane,
+  .pick {
+    display: flex;
+  }
 }
 
 .inbox {
@@ -219,6 +278,27 @@ onMounted(async () => {
   transition: box-shadow 0.15s, border-color 0.15s;
   padding-inline-end: 56px;
 }
+.listing-row .item.has-post {
+  padding-block-end: 60px;
+}
+
+.listing-row .post {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-end: 56px;
+}
+
+.listing-row .del-low {
+  inset-block-start: auto;
+  inset-block-end: 4px;
+  transform: none;
+}
+
+.item.open {
+  border-color: var(--sea);
+  background: var(--sea-tint);
+}
+
 .name {
   overflow: hidden;
   text-overflow: ellipsis;
