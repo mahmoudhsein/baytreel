@@ -734,6 +734,11 @@
       }
     },
     "social": {
+      "step": {
+        "choose": "Choose",
+        "settings": "Post settings",
+        "share": "Preview and Share"
+      },
       "source": {
         "drafts": "Drafts",
         "listings": "My listings"

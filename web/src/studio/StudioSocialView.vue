@@ -7,17 +7,38 @@ import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatDateTime } from '@/core/format'
+import StepIndicator from '@/core/components/StepIndicator.vue'
 import StudioNewPostView from './StudioNewPostView.vue'
 
 /**
- * Studio's Social page (architecture §6.2): approved listings to make a post for. Posts already made are on the Recent posts page.
- * Posting is manual: staff copy the caption and download the cover.
+ * Studio's Social page (architecture §6.2), a stepper: 1 Choose a listing (approved drafts, or the agency's own
+ * listings; only ones with photos), 2 Post settings (where, language, caption), 3 Preview and Share. Posts already made
+ * are on the Recent posts page. Posting is manual: staff copy the caption and download the cover.
+ * The person can go back to any step already reached; choosing another listing starts again from step 2.
  */
 const { t, locale } = useI18n()
 const route = useRoute()
-/** Like Drafts and the Assistant: the list stays and the new-post form opens beside it. */
 const newFor = computed(() => (route.name === 'studio-post-new' ? String(route.params.draftId) : null))
 const newForListing = computed(() => (route.name === 'studio-post-new-listing' ? String(route.params.listingId) : null))
+const chosenId = computed(() => newFor.value ?? newForListing.value)
+
+const stepList = computed(() => [
+  { key: 'choose', label: t('studio.social.step.choose') },
+  { key: 'settings', label: t('studio.social.step.settings') },
+  { key: 'share', label: t('studio.social.step.share') },
+])
+/** The step on screen (0 Choose, 1 Settings, 2 Share) and the furthest one reached for this listing. */
+const step = ref(chosenId.value ? 1 : 0)
+const reached = ref(step.value)
+watch(step, (value) => {
+  reached.value = Math.max(reached.value, value)
+})
+/** A different listing (or none) resets the later steps: the page is a new post. */
+watch(chosenId, (id) => {
+  step.value = id ? 1 : 0
+  reached.value = step.value
+})
+const draftsWithPhotos = computed(() => (overview.value?.listings ?? []).filter((l) => l.cover))
 
 /** Drafts that were approved, or the agency's own listings (only those with photos). */
 const source = ref<'drafts' | 'listings'>(route.name === 'studio-post-new-listing' ? 'listings' : 'drafts')
@@ -69,11 +90,12 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="shell" :class="{ 'has-detail': newFor || newForListing }">
+  <section class="shell">
     <p v-if="errorKey" class="error-text" role="alert" data-test="social-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
-      <div class="list-pane">
+      <StepIndicator :steps="stepList" :current="step" :reached="reached" @select="step = $event" />
+      <div v-show="step === 0" class="list-pane">
       <h2>{{ t('studio.social.makeFor') }}</h2>
       <div class="tabs tabs-segmented" role="tablist" data-test="social-source">
         <button
@@ -91,8 +113,8 @@ onMounted(async () => {
       </div>
 
       <template v-if="source === 'drafts'">
-        <ul v-if="overview.listings.length" class="list" data-test="social-listings">
-          <li v-for="l in overview.listings" :key="l.id">
+        <ul v-if="draftsWithPhotos.length" class="list" data-test="social-listings">
+          <li v-for="l in draftsWithPhotos" :key="l.id">
             <RouterLink
               :to="{ name: 'studio-post-new', params: { draftId: l.id } }"
               class="card item"
@@ -154,8 +176,7 @@ onMounted(async () => {
         <EmptyState v-else icon="image" :text="t('studio.social.noMyListings')" data-test="social-no-my-listings" />
       </template>
       </div>
-      <StudioNewPostView v-if="newFor || newForListing" :key="`new-${newFor ?? newForListing}`" class="detail" />
-      <EmptyState v-else class="pick card" icon="image" plain :text="t('studio.social.pick')" data-test="social-pick" />
+      <StudioNewPostView v-if="chosenId" :key="`new-${chosenId}`" v-model:step="step" />
     </template>
   </section>
 </template>
@@ -163,14 +184,9 @@ onMounted(async () => {
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 46rem);
   gap: 14px;
   align-items: start;
-}
-
-/* On a phone one pane at a time: the list, or the open post. */
-.shell.has-detail .list-pane {
-  display: none;
 }
 
 .list-pane {
@@ -199,30 +215,9 @@ onMounted(async () => {
   text-overflow: ellipsis;
 }
 
-.pick {
-  display: none;
-  align-self: stretch;
-}
-
 .item.open {
   border-color: var(--sea);
   background: var(--sea-tint);
-}
-
-@media (min-width: 820px) {
-  .shell {
-    grid-template-columns: 340px minmax(0, 1fr);
-  }
-
-  .shell.has-detail .list-pane,
-  .pick {
-    display: flex;
-  }
-
-  .shell > :deep(.detail .back),
-  .shell > .detail :deep(.back) {
-    display: none;
-  }
 }
 
 h2 {
