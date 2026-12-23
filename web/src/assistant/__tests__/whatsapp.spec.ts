@@ -9,7 +9,7 @@ const page = { template: '<div />' }
 const router = createRouter({
   history: createMemoryHistory(),
   routes: [
-    { path: '/assistant', name: 'assistant-leads', component: page },
+    { path: '/assistant/leads', name: 'assistant-leads', component: page },
     { path: '/assistant/leads/:id', name: 'assistant-lead', component: AssistantLeadView },
   ],
 })
