@@ -524,21 +524,53 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 
 .split {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
+  inline-size: 100%;
+  max-inline-size: 60rem;
+  margin-inline: auto;
 }
 
-.split.single {
-  grid-template-columns: 1fr;
+/* The note is a compact strip above the form, never a column of its own. */
+.source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 12px;
 }
 
-.source,
+.source blockquote {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .edit {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-inline-size: 0;
+}
+
+.edit :deep(.stack),
+.edit :deep(fieldset) {
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+}
+
+.edit .input,
+.edit select,
+.edit textarea {
+  inline-size: 100%;
+  box-sizing: border-box;
+}
+
+.edit textarea {
+  min-block-size: 9rem;
+  resize: vertical;
 }
 
 .untrusted {
@@ -563,6 +595,7 @@ blockquote {
 }
 
 fieldset {
+  display: grid;
   min-inline-size: 0;
   margin: 0;
   padding: 0;
@@ -578,12 +611,18 @@ fieldset {
   list-style: none;
 }
 
+@media (max-width: 520px) {
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .photo {
   position: relative;
   display: grid;
   place-items: center;
-  inline-size: 96px;
-  block-size: 76px;
+  inline-size: 72px;
+  block-size: 56px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
