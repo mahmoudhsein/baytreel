@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   createPost,
+  getPost,
   getPosts,
   POST_FORMATS,
+  removePost,
+  rewritePost,
+  updatePost,
+  type Post,
   type PostableListing,
   type PostFormat,
 } from '@/api/studio'
@@ -15,9 +20,11 @@ import EmptyState from '@/core/components/EmptyState.vue'
 
 /**
  * Start a post for one approved listing (architecture §6.2): the user picks what to make (Instagram post,
- * Instagram story, Facebook post; one or more) and the language(s) of the text, then presses Generate.
+ * Instagram story, Facebook post; one or more) and the language(s) of the text. The captions for every platform and
+ * language are written once when the page opens, and the caption boxes below follow the choices live; Generate saves
+ * them and opens the preview. A post left without pressing Generate is removed again.
  */
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const draftId = String(route.params.draftId)
@@ -36,6 +43,63 @@ function toggleLanguage(l: Language) {
   languages.value = languages.value.includes(l) ? languages.value.filter((x) => x !== l) : LANGUAGES.filter((x) => x === l || languages.value.includes(x))
 }
 
+const post = ref<Post | null>(null)
+const generated = ref(false)
+const form = reactive<Record<string, string>>({})
+let timer: ReturnType<typeof setTimeout> | undefined
+
+const FORMAT_KEY: Record<PostFormat, string> = { instagram_post: 'caption', instagram_story: 'story', facebook_post: 'facebook' }
+const textKey = (format: PostFormat, language: Language) => `${FORMAT_KEY[format]}${language === 'ar' ? 'Ar' : 'En'}`
+const writing = computed(() => !post.value || post.value.status === 'writing')
+/** One caption box for each chosen platform and language, in the order of the chips. */
+const boxes = computed(() =>
+  formats.value.flatMap((format) => LANGUAGES.filter((l) => languages.value.includes(l)).map((language) => ({ format, language, key: textKey(format, language) }))),
+)
+const writerMessage = computed(() => {
+  const code = post.value?.writerError ?? ''
+  return te(`studio.draft.${code}`) ? t(`studio.draft.${code}`) : t('studio.post.writerFailed')
+})
+
+function fill(p: Post) {
+  post.value = p
+  for (const format of POST_FORMATS) {
+    for (const language of LANGUAGES) {
+      const key = textKey(format, language)
+      form[key] = (p as unknown as Record<string, string | null>)[key] ?? ''
+    }
+  }
+}
+
+/** The captions are written in the background; check again until they are ready. */
+async function poll(id: string) {
+  try {
+    const p = await getPost(id)
+    if (p.status === 'writing') {
+      post.value = p
+      timer = setTimeout(() => void poll(id), 2000)
+    } else {
+      fill(p)
+    }
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  }
+}
+
+async function again() {
+  if (!post.value || busy.value) return
+  errorKey.value = null
+  busy.value = true
+  try {
+    post.value = await rewritePost(post.value.id)
+    clearTimeout(timer)
+    timer = setTimeout(() => void poll(post.value!.id), 2000)
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  } finally {
+    busy.value = false
+  }
+}
+
 const formats = computed(() => POST_FORMATS.filter((f) => chosen.value.includes(f)))
 
 function toggle(format: PostFormat) {
@@ -45,12 +109,26 @@ function toggle(format: PostFormat) {
 }
 
 async function generate() {
-  if (busy.value || formats.value.length === 0 || languages.value.length === 0) return
+  if (busy.value || writing.value || !post.value || formats.value.length === 0 || languages.value.length === 0) return
   errorKey.value = null
   busy.value = true
   try {
-    const post = await createPost(draftId, formats.value)
-    await router.push({ name: 'studio-post', params: { id: post.id }, query: { lang: languages.value.join(',') } })
+    const text = (key: string) => form[key] || null
+    await updatePost(post.value.id, {
+      captionEn: text('captionEn'),
+      captionAr: text('captionAr'),
+      storyEn: text('storyEn'),
+      storyAr: text('storyAr'),
+      facebookEn: text('facebookEn'),
+      facebookAr: text('facebookAr'),
+      coverPhotoId: post.value.coverPhotoId,
+    })
+    generated.value = true
+    await router.push({
+      name: 'studio-post',
+      params: { id: post.value.id },
+      query: { lang: languages.value.join(','), formats: formats.value.join(',') },
+    })
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -61,10 +139,24 @@ async function generate() {
 onMounted(async () => {
   try {
     listing.value = (await getPosts()).listings.find((l) => l.id === draftId) ?? null
+    if (listing.value) {
+      const created = await createPost(draftId, [...POST_FORMATS])
+      post.value = created
+      if (created.status === 'writing') timer = setTimeout(() => void poll(created.id), 2000)
+      else fill(created)
+    }
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
     loading.value = false
+  }
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  if (post.value && !generated.value) {
+    // Leaving without Generate drops the unused post; there is nobody to tell if this fails.
+    removePost(post.value.id).catch(() => undefined)
   }
 })
 </script>
@@ -103,7 +195,6 @@ onMounted(async () => {
             type="checkbox"
             class="visually-hidden"
             :checked="chosen.includes(f)"
-            :disabled="busy"
             :data-test="`new-check-${f}`"
             @change="toggle(f)"
           />
@@ -125,7 +216,6 @@ onMounted(async () => {
             type="checkbox"
             class="visually-hidden"
             :checked="languages.includes(l)"
-            :disabled="busy"
             :data-test="`new-lang-check-${l}`"
             @change="toggleLanguage(l)"
           />
@@ -133,11 +223,49 @@ onMounted(async () => {
         </label>
       </div>
 
+      <div class="card captions" data-test="new-captions">
+        <div class="head">
+          <h2>{{ t('studio.post.caption') }}</h2>
+          <button
+            type="button"
+            class="icon-btn"
+            :disabled="busy || writing"
+            :aria-label="t('studio.post.again')"
+            :title="t('studio.post.again')"
+            data-test="new-again"
+            @click="again"
+          >
+            <AppIcon name="refresh" small />
+          </button>
+        </div>
+        <p v-if="writing" class="banner banner-sea" data-test="new-writing"><AppIcon name="clock" />{{ t('studio.post.writing') }}</p>
+        <template v-else>
+          <p v-if="post?.writerFailed" class="banner" data-test="new-writer-failed"><AppIcon name="alert" />{{ writerMessage }}</p>
+          <details v-if="post?.writerDetail" class="muted small" data-test="new-writer-detail">
+            <summary>{{ t('studio.draft.details') }}</summary>
+            <bdi dir="ltr">{{ post.writerDetail }}</bdi>
+          </details>
+          <p v-if="boxes.length === 0" class="muted" data-test="new-no-caption">{{ t('studio.newPost.nothingChosen') }}</p>
+          <div v-for="b in boxes" :key="b.key" class="field">
+            <label :for="`caption-${b.key}`">{{ t(`studio.post.format.${b.format}`) }} · {{ t(b.language === 'en' ? 'studio.draft.english' : 'studio.draft.arabic') }}</label>
+            <textarea
+              :id="`caption-${b.key}`"
+              v-model="form[b.key]"
+              class="input caption"
+              :class="{ short: b.format === 'instagram_story' }"
+              :dir="b.language === 'ar' ? 'rtl' : 'ltr'"
+              :disabled="busy"
+              :data-test="`new-text-${b.format}-${b.language}`"
+            ></textarea>
+          </div>
+        </template>
+      </div>
+
       <p v-if="errorKey" class="error-text" role="alert" data-test="new-error">{{ t(errorKey) }}</p>
       <button
         type="button"
         class="btn btn-primary"
-        :disabled="busy || formats.length === 0 || languages.length === 0"
+        :disabled="busy || writing || formats.length === 0 || languages.length === 0"
         data-test="new-generate"
         @click="generate"
       >
@@ -195,6 +323,31 @@ p {
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+}
+
+.captions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.head h2 {
+  margin: 0;
+}
+
+.caption {
+  min-block-size: 9rem;
+}
+
+.caption.short {
+  min-block-size: 6rem;
 }
 
 .text {
