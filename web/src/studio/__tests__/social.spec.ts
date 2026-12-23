@@ -96,7 +96,10 @@ describe('Studio social', () => {
   it('lists approved listings, each opening its own new-post page', async () => {
     setActivePinia(createPinia())
     const overview: PostsOverview = {
-      listings: [{ id: 'd1', title: '2-bedroom apartment in Badaro', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
+      listings: [
+        { id: 'd1', title: '2-bedroom apartment in Badaro', cover: 'https://files.example/1.jpg', approvedAt: '2026-12-10T10:00:00Z' },
+        { id: 'd2', title: 'Land without photos', cover: null, approvedAt: '2026-12-10T10:00:00Z' },
+      ],
       posts: [],
     }
     stub([[200, overview], [200, overview]])
@@ -108,11 +111,46 @@ describe('Studio social', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test=social-listings]').text()).toContain('2-bedroom apartment in Badaro')
+    expect(wrapper.find('[data-test=social-make-d2]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=step-choose]').attributes('aria-current')).toBe('step')
+    expect(wrapper.find('[data-test=step-settings]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-test=social-formats]').exists()).toBe(false)
     await wrapper.find('[data-test=social-make-d1]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('studio-post-new')
     expect(router.currentRoute.value.params.draftId).toBe('d1')
+  })
+
+  it('moves through the steps on one page and lets staff go back to a step already reached', async () => {
+    setActivePinia(createPinia())
+    const overview: PostsOverview = {
+      listings: [{ id: 'd1', title: 'Flat', cover: 'https://files.example/1.jpg', approvedAt: '2026-12-10T10:00:00Z' }],
+      posts: [],
+    }
+    stub([[200, overview], [200, overview], [200, post], [200, post], [200, post]])
+    const router = makeRouter()
+    router.removeRoute('studio-post-new')
+    router.addRoute({ path: '/studio/social/new/:draftId', name: 'studio-post-new', component: StudioSocialView })
+    await router.push('/studio/social/new/d1')
+    const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    const shown = (test: string) => (wrapper.find(`[data-test=${test}]`).element as HTMLElement).style.display !== 'none'
+    expect(wrapper.find('[data-test=step-settings]').attributes('aria-current')).toBe('step')
+    expect(shown('new-settings')).toBe(true)
+    expect(wrapper.find('[data-test=step-share]').attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-test=new-generate]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=step-share]').attributes('aria-current')).toBe('step')
+    expect(wrapper.find('[data-test=new-preview]').exists()).toBe(true)
+    expect(shown('new-settings')).toBe(false)
+
+    await wrapper.find('[data-test=step-choose]').trigger('click')
+    expect(shown('social-listings')).toBe(true)
+    expect(wrapper.find('[data-test=step-share]').attributes('disabled')).toBeUndefined()
+    await wrapper.find('[data-test=step-settings]').trigger('click')
+    expect(shown('new-settings')).toBe(true)
   })
 
   it('switches to My listings, searches them and opens one for a new post', async () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   createPost,
@@ -20,11 +20,14 @@ import EmptyState from '@/core/components/EmptyState.vue'
 import StudioPostView from './StudioPostView.vue'
 
 /**
- * Start a post for one approved listing (architecture §6.2): the user picks what to make (Instagram post,
- * Instagram story, Facebook post; one or more) and the language(s) of the text. The captions for every platform and
- * language are written once when the page opens, and the caption boxes below follow the choices live; Generate saves
- * them and shows the preview with Share below, on the same page. A post left without pressing Generate is removed again.
+ * Steps 2 and 3 of a post for one approved listing (architecture §6.2; step 1, the choice, is the Social page).
+ * Step 2, Post settings, is one card: what to make (Instagram post, Instagram story, Facebook post; one or more),
+ * the language(s) and the captions. The captions for every platform and language are written once when the page
+ * opens, and the caption boxes follow the choices live; Generate saves them and moves to step 3, the preview with
+ * Share, on the same page. `step` is 0 (hidden: the person is back on Choose), 1 or 2. A post left without pressing
+ * Generate is removed again.
  */
+const step = defineModel<number>('step', { default: 1 })
 const { t, te, locale } = useI18n()
 const route = useRoute()
 /** The post is made for an approved draft, or for one of the agency's synced listings (My listings). */
@@ -137,6 +140,7 @@ async function generate() {
     })
     generated.value = true
     previewKey.value++
+    step.value = 2
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -171,14 +175,18 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="new">
-    <RouterLink :to="{ name: 'studio-social' }" class="back" data-test="new-back">
-      <AppIcon name="back" small flip />{{ t('studio.newPost.back') }}
-    </RouterLink>
     <p v-if="loading" class="muted">…</p>
     <p v-else-if="errorKey && !listing" class="error-text" role="alert" data-test="new-error">{{ t(errorKey) }}</p>
     <EmptyState v-else-if="!listing" icon="image" :text="t('studio.newPost.notFound')" data-test="new-not-found" />
     <template v-else>
-      <div class="card settings" data-test="new-settings">
+      <div v-show="step > 0" class="card chosen" data-test="new-chosen">
+        <span class="thumb">
+          <img v-if="listing.cover" :src="listing.cover" alt="" />
+          <AppIcon v-else name="image" />
+        </span>
+        <b>{{ listing.title }}</b>
+      </div>
+      <div v-show="step === 1" class="card settings" data-test="new-settings">
         <h2>{{ t('studio.newPost.settings') }}</h2>
         <div class="groups">
           <div class="group">
@@ -224,9 +232,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </div>
-
-      <div class="card captions" data-test="new-captions">
+        <div class="captions" data-test="new-captions">
         <div class="head">
           <h2>{{ t('studio.post.caption') }}</h2>
           <button
@@ -262,8 +268,7 @@ onBeforeUnmount(() => {
             ></textarea>
           </div>
         </template>
-      </div>
-
+        </div>
       <p v-if="errorKey" class="error-text" role="alert" data-test="new-error">{{ t(errorKey) }}</p>
       <button
         type="button"
@@ -274,8 +279,9 @@ onBeforeUnmount(() => {
       >
         <AppIcon name="sparkle" small />{{ busy ? t('studio.newPost.generating') : t('studio.newPost.generate') }}
       </button>
+      </div>
       <StudioPostView
-        v-if="generated && post"
+        v-if="generated && post && step === 2"
         :key="previewKey"
         :post-id="post.id"
         :picked-languages="languages"
@@ -295,6 +301,32 @@ onBeforeUnmount(() => {
   max-inline-size: 46rem;
 }
 
+.chosen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--soft);
+}
+
+.thumb img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
 /* The tick is always laid out, so a chip keeps its size when it is chosen or cleared. */
 .tick.off {
   visibility: hidden;
@@ -307,15 +339,6 @@ h2 {
 
 p {
   margin: 0;
-}
-
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  color: var(--sea);
-  text-decoration: none;
 }
 
 .settings {
@@ -347,6 +370,7 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  margin-block-start: 4px;
 }
 
 .head {
