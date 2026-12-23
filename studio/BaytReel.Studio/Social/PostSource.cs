@@ -40,7 +40,7 @@ public sealed record PostSource(Draft Facts, IReadOnlyList<DraftPhoto> Photos)
         return null;
     }
 
-    /// <summary>The listing's facts and the photos we hold a copy of; a photo that was never downloaded can't be used.</summary>
+    /// <summary>The listing's facts and the photos we hold a copy of (<see cref="ListingPhotoCopier"/> makes them); a photo not copied yet can't be used.</summary>
     public static PostSource FromListing(Listing listing)
     {
         var facts = new Draft
@@ -59,7 +59,7 @@ public sealed record PostSource(Draft Facts, IReadOnlyList<DraftPhoto> Photos)
             AttributesJson = JsonSerializer.Serialize(listing.Attributes, JsonDefaults.Options),
             DescriptionEn = listing.Description,
         };
-        var photos = listing.Photos.Where(p => p.StorageKey is not null).OrderBy(p => p.Position).ThenBy(p => p.Id)
+        var photos = listing.Photos.Where(p => p.StorageKey is not null).OrderBy(p => p.Position).ThenBy(p => p.Id).Take(ListingPhotoCopier.MaxPhotos)
             .Select(p => new DraftPhoto
             {
                 AgencyId = listing.AgencyId,
@@ -67,7 +67,7 @@ public sealed record PostSource(Draft Facts, IReadOnlyList<DraftPhoto> Photos)
                 DraftId = null,
                 Position = p.Position,
                 StorageKey = p.StorageKey!,
-                ContentType = "image/jpeg",
+                ContentType = p.StorageKey!.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : p.StorageKey.EndsWith(".webp", StringComparison.Ordinal) ? "image/webp" : "image/jpeg",
                 Status = PhotoStatus.Ready,
             })
             .ToList();

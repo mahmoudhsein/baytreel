@@ -20,7 +20,7 @@ namespace BaytReel.Studio.Social;
 /// <param name="CoverPhotoId">One of the draft's photos; the first when left out.</param>
 /// <param name="Formats">The formats to make (<see cref="PostFormats"/>); an Instagram post when left out.</param>
 /// <param name="DraftId">The approved draft to make the post for; leave out when <paramref name="ListingId"/> is given.</param>
-/// <param name="ListingId">One of the agency's synced listings; it needs at least one photo we hold a copy of.</param>
+/// <param name="ListingId">One of the agency's synced listings; it needs at least one photo; copies are made while the post is written.</param>
 public sealed record CreatePostRequest(Guid? DraftId, Guid? CoverPhotoId, IReadOnlyList<string>? Formats = null, Guid? ListingId = null);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole post.</summary>
@@ -151,11 +151,11 @@ public static class SocialPostEndpoints
                 p.Formats.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), Languages(p), p.ListingId)).ToList()));
     }
 
-    /// <summary>The agency's active synced listings that have at least one photo we hold a copy of, newest first; listings without one are left out.</summary>
+    /// <summary>The agency's active synced listings that have at least one photo, newest first; listings without photos are left out.</summary>
     private static async Task<Ok<IReadOnlyList<PostableSyncedListing>>> Listings(
         string? search, CoreDbContext core, IObjectStorage storage, CancellationToken cancellationToken)
     {
-        var query = core.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active && l.Photos.Any(p => p.StorageKey != null));
+        var query = core.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active && l.Photos.Any());
         if (search?.Trim() is { Length: > 0 } text)
         {
             var like = "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
@@ -165,8 +165,9 @@ public static class SocialPostEndpoints
         var found = await query.OrderByDescending(l => l.UpdatedAt).ThenByDescending(l => l.Id).Take(50).Include(l => l.Photos).ToListAsync(cancellationToken);
         IReadOnlyList<PostableSyncedListing> items = found.Select(l =>
         {
-            var cover = PostSource.FromListing(l).Photos.FirstOrDefault();
-            return new PostableSyncedListing(l.Id, l.Title ?? l.Ref ?? string.Empty, l.Ref, l.Location, cover is null ? null : storage.PresignGet(cover.StorageKey));
+            // Shown as the site's own picture until our copy exists.
+            var first = l.Photos.OrderBy(p => p.Position).ThenBy(p => p.Id).First();
+            return new PostableSyncedListing(l.Id, l.Title ?? l.Ref ?? string.Empty, l.Ref, l.Location, first.StorageKey is { } key ? storage.PresignGet(key) : first.SourceUrl);
         }).ToList();
         return TypedResults.Ok(items);
     }
@@ -212,7 +213,7 @@ public static class SocialPostEndpoints
                 return Problems.NotFound();
             }
 
-            photoIds = PostSource.FromListing(listing).Photos.Select(p => p.Id).ToArray();
+            photoIds = listing.Photos.OrderBy(p => p.Position).ThenBy(p => p.Id).Take(ListingPhotoCopier.MaxPhotos).Select(p => p.Id).ToArray();
             if (photoIds.Length == 0)
             {
                 return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.ListingHasNoPhotos, "This listing has no photos to make a post from.");

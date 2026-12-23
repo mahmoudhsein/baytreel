@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using BaytReel.Core.Common;
+using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
@@ -254,5 +256,71 @@ public sealed class SocialPostTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync("/api/studio/posts")).StatusCode);
+    }
+
+    private async Task<Guid> AddListingAsync(TestAgency agency, string title, int photos)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+        var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+        var id = Guid.NewGuid();
+        core.Listings.Add(new Listing
+        {
+            Id = id,
+            Vertical = "real_estate",
+            Title = title,
+            DealType = "sale",
+            PriceAmount = 150000,
+            PriceCurrency = "USD",
+            Location = "Hamra",
+            ContentHash = "x",
+            Photos = Enumerable.Range(0, photos).Select(i => new ListingPhoto { ListingId = id, Position = i, SourceUrl = $"https://cdn.example/{id:N}/{i}.jpg" }).ToList(),
+        });
+        await core.SaveChangesAsync();
+        return id;
+    }
+
+    [Fact]
+    public async Task MyListings_ShowOnlyListingsWithPhotos_AndCanBeSearched()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var withPhotos = await AddListingAsync(agency, "Sea view flat in Hamra", 2);
+        await AddListingAsync(agency, "Flat without photos in Hamra", 0);
+
+        var all = await ReadAsync<List<PostableSyncedListing>>(await agency.Owner.GetAsync("/api/studio/posts/listings"));
+        Assert.Equal(withPhotos, Assert.Single(all).Id);
+        Assert.NotNull(all[0].Cover);
+
+        Assert.Single(await ReadAsync<List<PostableSyncedListing>>(await agency.Owner.GetAsync("/api/studio/posts/listings?search=sea")));
+        Assert.Empty(await ReadAsync<List<PostableSyncedListing>>(await agency.Owner.GetAsync("/api/studio/posts/listings?search=zzz")));
+
+        var other = await _factory.CreateAgencyAsync(Product.Studio);
+        Assert.Empty(await ReadAsync<List<PostableSyncedListing>>(await other.Owner.GetAsync("/api/studio/posts/listings")));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Owner.PostAsJsonAsync("/api/studio/posts", new { listingId = withPhotos })).StatusCode);
+    }
+
+    [Fact]
+    public async Task APost_CanBeMadeFromAListing_ButNotFromOneWithoutPhotos()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var listingId = await AddListingAsync(agency, "Sea view flat in Hamra", 1);
+        var bare = await AddListingAsync(agency, "No photos", 0);
+
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { listingId }));
+        Assert.Equal((null, listingId), (created.DraftId, created.ListingId));
+        Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { listingId = bare })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { })).StatusCode);
+
+        var list = await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"));
+        var summary = Assert.Single(list.Posts);
+        Assert.Equal(("Sea view flat in Hamra", listingId), (summary.Title, summary.ListingId));
+    }
+
+    [Fact]
+    public void PhotoCopier_RecognisesPicturesByTheirFirstBytes()
+    {
+        Assert.Equal(".jpg", ListingPhotoCopier.Sniff(Jpeg)?.Extension);
+        Assert.Equal(".png", ListingPhotoCopier.Sniff([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0])?.Extension);
+        Assert.Null(ListingPhotoCopier.Sniff("<html>"u8));
     }
 }

@@ -18,7 +18,7 @@ public sealed record WritePost(Guid PostId);
 /// writer can't answer, the post still opens so staff can write the captions themselves.
 /// </summary>
 public sealed class WritePostHandler(
-    StudioDbContext studio, CoreDbContext core, ITenantContext tenant, IAiService ai, TimeProvider time, ILogger<WritePostHandler> logger) : IJobHandler<WritePost>
+    StudioDbContext studio, CoreDbContext core, ITenantContext tenant, IAiService ai, ListingPhotoCopier photoCopier, TimeProvider time, ILogger<WritePostHandler> logger) : IJobHandler<WritePost>
 {
     public const string JobType = "studio.write_post";
 
@@ -29,6 +29,11 @@ public sealed class WritePostHandler(
         if (post.Status != PostStatus.Writing)
         {
             return;
+        }
+
+        if (post.ListingId is { } listingId)
+        {
+            await photoCopier.EnsureAsync(listingId, cancellationToken);
         }
 
         var draft = (await PostSource.LoadAsync(post, studio, core, cancellationToken))?.Facts
