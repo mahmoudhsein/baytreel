@@ -118,6 +118,7 @@ onMounted(async () => {
           <RouterLink
             :to="{ name: 'studio-draft', params: { id: d.id } }"
             class="card item"
+            :class="{ 'has-post': d.status === 'ready' }"
             :data-test="`draft-${d.id}`"
           >
             <span class="mark" aria-hidden="true"><AppIcon name="mail" /></span>
@@ -128,6 +129,14 @@ onMounted(async () => {
               </span>
             </span>
             <span v-if="d.status !== 'to_review' && d.status !== 'ready'" class="badge">{{ t(`studio.drafts.status.${d.status}`) }}</span>
+          </RouterLink>
+          <RouterLink
+            v-if="d.status === 'ready'"
+            :to="{ name: 'studio-post-new', params: { draftId: d.id } }"
+            class="btn btn-primary post"
+            :data-test="`draft-post-${d.id}`"
+          >
+            <AppIcon name="image" small />{{ t('studio.social.make') }}
           </RouterLink>
           <RowDeleteButton
             :label="t('studio.drafts.delete')"
@@ -219,6 +228,17 @@ onMounted(async () => {
   transition: box-shadow 0.15s, border-color 0.15s;
   padding-inline-end: 56px;
 }
+.listing-row .post {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 56px;
+  transform: translateY(-50%);
+}
+
+.listing-row .item.has-post {
+  padding-inline-end: 150px;
+}
+
 .name {
   overflow: hidden;
   text-overflow: ellipsis;

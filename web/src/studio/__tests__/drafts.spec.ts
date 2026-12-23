@@ -26,6 +26,7 @@ const router = createRouter({
     { path: '/studio', name: 'studio-drafts', component: page },
     { path: '/studio/new', name: 'studio-new', component: page },
     { path: '/studio/drafts/:id', name: 'studio-draft', component: page },
+    { path: '/studio/posts/new/:draftId', name: 'studio-post-new', component: page },
   ],
 })
 
@@ -64,6 +65,8 @@ describe('Studio drafts', () => {
 
     expect(wrapper.find('[data-test=drafts-inbox]').text()).toContain('demo@in.baytreel.com')
     expect(wrapper.findAll('[data-test=drafts-list] li')).toHaveLength(2)
+    expect(wrapper.find('[data-test=draft-post-2]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-post-1]').exists()).toBe(false)
 
     expect(wrapper.find('[data-test=drafts-list]').text()).not.toContain('To review')
     expect(wrapper.find('[data-test=drafts-list]').text()).not.toContain('Ready')

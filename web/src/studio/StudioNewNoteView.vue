@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
-import { createDraft, rejectDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
+import { RouterLink, useRoute } from 'vue-router'
+import { createDraft, getDraft, rejectDraft, removePhoto, removeVoiceNote, uploadPhoto, uploadVoiceNote } from '@/api/studio'
 import { errorMessageKey, fieldErrorKeys } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { studioFeatures } from './features'
@@ -10,6 +10,7 @@ import StudioDraftView from './StudioDraftView.vue'
 
 /** The fastest way to a draft: type what the agent knows, and Studio writes the listing for review. */
 const { t } = useI18n()
+const route = useRoute()
 
 const note = ref('')
 const busy = ref(false)
@@ -135,6 +136,21 @@ async function dropVoice() {
   if (current) await removeVoiceNote(current.id).catch(() => {})
 }
 
+/** Opened from the drafts list (`/studio/drafts/:id`): the same page, with that draft already made. */
+onMounted(async () => {
+  const existing = route.params.id
+  if (typeof existing !== 'string') return
+  try {
+    const d = await getDraft(existing)
+    note.value = d.note || d.title || ''
+    picked.value = d.photos.map((p) => ({ key: nextKey++, name: '', preview: p.url, state: 'ok' as const, id: p.id }))
+    voice.value = d.voiceNote
+    draftId.value = d.id
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  }
+})
+
 onBeforeUnmount(() => {
   clearInterval(tick)
   stream?.getTracks().forEach((track) => track.stop())
@@ -201,6 +217,7 @@ async function submit() {
         <AppIcon name="image" small />{{ t('studio.social.make') }}
       </RouterLink>
     </div>
+    <p v-else-if="errorKey && route.params.id" class="error-text" role="alert" data-test="note-failed">{{ t(errorKey) }}</p>
     <form v-else class="composer card" novalidate data-test="note-form" @submit.prevent="submit">
       <label for="note" class="sr-only">{{ t('studio.note.label') }}</label>
       <textarea

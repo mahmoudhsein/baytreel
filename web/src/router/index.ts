@@ -155,7 +155,7 @@ const router = createRouter({
     {
       path: '/studio/drafts/:id',
       name: 'studio-draft',
-      component: () => import('@/studio/StudioDraftView.vue'),
+      component: () => import('@/studio/StudioNewNoteView.vue'),
       meta: {
         requiresAuth: true,
         requiresAgency: true,
