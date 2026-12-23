@@ -115,7 +115,7 @@ const router = createRouter({
       },
     },
     {
-      path: '/assistant',
+      path: '/assistant/leads',
       name: 'assistant-leads',
       component: () => import('@/assistant/AssistantLeadsView.vue'),
       meta: { requiresAuth: true, requiresAgency: true, titleKey: 'assistant.leads.title' },

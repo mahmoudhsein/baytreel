@@ -23,7 +23,7 @@ const page = { template: '<div />' }
 const router = createRouter({
   history: createMemoryHistory(),
   routes: [
-    { path: '/assistant', name: 'assistant-leads', component: page },
+    { path: '/assistant/leads', name: 'assistant-leads', component: page },
     { path: '/assistant/leads/new', name: 'assistant-lead-new', component: page },
     { path: '/assistant/leads/:id', name: 'assistant-lead', component: page },
   ],
@@ -41,7 +41,7 @@ const lead = (id: string, status: string, name: string | null) => ({
 
 describe('Assistant leads', () => {
   beforeEach(async () => {
-    await router.push('/assistant')
+    await router.push('/assistant/leads')
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
@@ -98,7 +98,7 @@ describe('Assistant leads', () => {
 
 describe('Assistant add lead errors', () => {
   beforeEach(async () => {
-    await router.push('/assistant')
+    await router.push('/assistant/leads')
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
@@ -199,7 +199,7 @@ describe('Assistant Today box', () => {
 
 describe('Assistant call leads', () => {
   beforeEach(async () => {
-    await router.push('/assistant')
+    await router.push('/assistant/leads')
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
@@ -271,7 +271,7 @@ describe('Assistant conversations layout', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('searches the list by name or message', async () => {
-    await router.push('/assistant')
+    await router.push('/assistant/leads')
     respond({
       counts: { new: 2, waiting: 0, closed: 0 },
       items: [
@@ -287,7 +287,7 @@ describe('Assistant conversations layout', () => {
   })
 
   it('searches the list by phone, REF and area', async () => {
-    await router.push('/assistant')
+    await router.push('/assistant/leads')
     respond({
       counts: { new: 2, waiting: 0, closed: 0 },
       items: [
