@@ -261,7 +261,7 @@ public sealed class CheckTests(ApiFixture fixture)
         // A title with Arabic in it is never rewritten away from it (spec TITLE-001): a person looks, nothing is suggested.
         Assert.Null(Suggested(listing));
         Assert.Equal("3-bedroom apartment for sale in Achrafieh, 150 m²", Suggested(forSale));
-        Assert.Equal("Commercial in Achrafieh, 120 m²", Suggested(shop));
+        Assert.Equal("Shop in Achrafieh, 120 m²", Suggested(shop));
     }
 
     [Fact]
