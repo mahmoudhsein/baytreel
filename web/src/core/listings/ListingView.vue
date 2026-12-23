@@ -45,7 +45,13 @@ watch(
 const agencyStore = useAgencyStore()
 
 const facts = computed(() =>
-  factRows(listing.value?.attributes ?? {}, listing.value?.category ?? null, t, te),
+  factRows(
+    listing.value?.attributes ?? {},
+    listing.value?.category ?? null,
+    t,
+    te,
+    listing.value?.title ?? null,
+  ),
 )
 
 const price = computed(() =>

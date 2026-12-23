@@ -26,7 +26,27 @@ internal static partial class Re
         }
 
         var category = l.Category?.ToLowerInvariant() ?? "";
-        return RealEstateVertical.PropertyTypes.FirstOrDefault(t => category.Contains(t, StringComparison.Ordinal));
+        // "Commercial" is the generic site type: a specific one in the category or the title ("Warehouse") wins over it.
+        return RealEstateVertical.PropertyTypes.FirstOrDefault(t => t != "commercial" && category.Contains(t, StringComparison.Ordinal))
+            ?? TypeInTitle(l.Title)
+            ?? (category.Contains("commercial", StringComparison.Ordinal) ? "commercial" : null);
+    }
+
+    /// <summary>
+    /// The type a title names ("Warehouse for rent in Dekwaneh"), only when it names exactly one: a title naming
+    /// several ("Shop with apartment above") is left unresolved rather than guessed.
+    /// </summary>
+    public static string? TypeInTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        var found = RealEstateVertical.PropertyTypes
+            .Where(t => t is not ("other" or "commercial") && Regex.IsMatch(title, $@"\b{t}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)))
+            .ToList();
+        return found.Count == 1 ? found[0] : null;
     }
 
     /// <summary>Types where bedrooms are expected.</summary>

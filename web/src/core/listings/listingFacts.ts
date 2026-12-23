@@ -36,6 +36,7 @@ export const PROPERTY_TYPES = [
   'showroom',
   'warehouse',
   'factory',
+  'commercial',
   'restaurant',
   'hotel',
   'farm',
@@ -61,15 +62,27 @@ const HIDDEN = ['condition']
 export function propertyType(
   attributes: Record<string, unknown>,
   category: string | null,
+  title: string | null = null,
 ): string | null {
   const type = attributes.property_type
   if (typeof type === 'string' && type) return type
   const text = (category ?? '').toLowerCase()
-  return PROPERTY_TYPES.find((t) => text.includes(t)) ?? null
+  const fromCategory = PROPERTY_TYPES.find((t) => t !== 'commercial' && text.includes(t))
+  if (fromCategory) return fromCategory
+  // The title ("Warehouse for rent"), only when it names exactly one type; several are not guessed.
+  const found = PROPERTY_TYPES.filter(
+    (t) => t !== 'other' && t !== 'commercial' && new RegExp(`\\b${t}\\b`, 'i').test(title ?? ''),
+  )
+  if (found.length === 1) return found[0]!
+  return text.includes('commercial') ? 'commercial' : null
 }
 
-export function factNames(attributes: Record<string, unknown>, category: string | null): string[] {
-  const type = propertyType(attributes, category)
+export function factNames(
+  attributes: Record<string, unknown>,
+  category: string | null,
+  title: string | null = null,
+): string[] {
+  const type = propertyType(attributes, category, title)
   // Unknown type: show everything, so gaps stay visible. Land has a land size and no rooms.
   const has = (name: string) => attributes[name] != null && attributes[name] !== ''
   const main = ['property_type']
@@ -99,11 +112,12 @@ export function factRows(
   category: string | null,
   t: Translate,
   te: (key: string) => boolean,
+  title: string | null = null,
 ): FactRow[] {
-  return factNames(attributes, category).map((name) => {
+  return factNames(attributes, category, title).map((name) => {
     let raw = attributes[name]
     if (name === 'property_type' && (raw == null || raw === ''))
-      raw = propertyType(attributes, category)
+      raw = propertyType(attributes, category, title)
     let value = ''
     if (raw != null && raw !== '') {
       const key = `listings.values.${name}.${String(raw)}`
