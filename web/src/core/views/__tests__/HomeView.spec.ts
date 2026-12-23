@@ -125,6 +125,7 @@ describe('Today', () => {
         { path: '/', name: 'home', component: page },
         { path: '/listings', name: 'listings', component: page },
         { path: '/assistant', name: 'assistant-leads', component: page },
+        { path: '/assistant/leads/new', name: 'assistant-lead-new', component: page },
         { path: '/assistant/leads/:id', name: 'assistant-lead', component: page },
       ],
     })

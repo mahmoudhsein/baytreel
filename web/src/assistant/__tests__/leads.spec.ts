@@ -24,6 +24,7 @@ const router = createRouter({
   history: createMemoryHistory(),
   routes: [
     { path: '/assistant', name: 'assistant-leads', component: page },
+    { path: '/assistant/leads/new', name: 'assistant-lead-new', component: page },
     { path: '/assistant/leads/:id', name: 'assistant-lead', component: page },
   ],
 })
@@ -96,7 +97,8 @@ describe('Assistant leads', () => {
 })
 
 describe('Assistant add lead errors', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await router.push('/assistant')
     setActivePinia(createPinia())
     i18n.global.locale.value = 'en'
   })
@@ -108,8 +110,20 @@ describe('Assistant add lead errors', () => {
     const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
     await wrapper.find('[data-test="leads-new"]').trigger('click')
+    await flushPromises()
     return wrapper
   }
+
+  it('opens the form at its own address and Cancel goes back to the list', async () => {
+    respond(empty)
+    const wrapper = await openForm()
+    expect(router.currentRoute.value.name).toBe('assistant-lead-new')
+    expect(wrapper.find('[data-test="lead-form"]').exists()).toBe(true)
+    await wrapper.find('[data-test="lead-cancel"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('assistant-leads')
+    expect(wrapper.find('[data-test="lead-form"]').exists()).toBe(false)
+  })
 
   it('refuses a malformed phone before calling the API and says why next to the field', async () => {
     respond(empty)
@@ -196,6 +210,7 @@ describe('Assistant call leads', () => {
     const wrapper = mount(AssistantLeadsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
     await wrapper.find('[data-test="leads-new"]').trigger('click')
+    await flushPromises()
     expect(wrapper.find('#lead-channel').exists()).toBe(false)
     const created = {
       id: 'x',

@@ -361,7 +361,7 @@ function toggleNew() {
       >
         <RouterLink
           v-if="hasAssistant"
-          :to="{ name: 'assistant-leads', query: { add: '1' } }"
+          :to="{ name: 'assistant-lead-new' }"
           class="item"
           role="menuitem"
           data-test="top-new-lead"

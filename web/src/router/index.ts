@@ -121,6 +121,17 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresAgency: true, titleKey: 'assistant.leads.title' },
     },
     {
+      path: '/assistant/leads/new',
+      name: 'assistant-lead-new',
+      component: () => import('@/assistant/AssistantLeadsView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'assistant.leads.new',
+        section: 'assistant-leads',
+      },
+    },
+    {
       path: '/assistant/leads/:id',
       name: 'assistant-lead',
       component: () => import('@/assistant/AssistantLeadsView.vue'),
