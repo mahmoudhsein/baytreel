@@ -588,6 +588,36 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=status]').text()).toBe('Approved')
   })
 
+  it('shows the review beside the queue and moves down the list on next', async () => {
+    signIn('staff')
+    const item = (id: string) => ({
+      listingId: id, ref: id, title: id, openFindings: 1, serious: 0, missing: 0, polish: 1,
+    })
+    let done = false
+    answers['GET /api/fix/queue?page=1'] = () =>
+      json(200, {
+        items: done ? [item('l2'), item('l3')] : [item('l1'), item('l2'), item('l3')],
+        total: 3, page: 1, pageSize: 50,
+      })
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1/findings?status=all'] = () =>
+      json(200, [{ ...titleFinding, status: 'accepted' }])
+    answers['GET /api/fix/listings/l1/proposals'] = () =>
+      json(200, [proposal('f1', 'approved', 'x')])
+    answers['GET /api/listings/l2'] = () => json(200, { ...listing, id: 'l2' })
+    answers['GET /api/listings/l2/findings?status=all'] = () => json(200, [])
+    answers['GET /api/fix/listings/l2/proposals'] = () => json(200, [])
+
+    const { wrapper, router } = await mountView(FixQueueView, '/fix/review/l1')
+    expect(wrapper.find('[data-test=queue-l1]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=listing]').exists()).toBe(true)
+
+    done = true
+    await wrapper.find('[data-test=next-listing]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/fix/review/l2')
+  })
+
   it('opens the next listing in the queue once everything is decided', async () => {
     signIn('staff')
     answers['GET /api/listings/l1'] = () => json(200, listing)

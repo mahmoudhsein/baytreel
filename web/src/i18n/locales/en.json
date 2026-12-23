@@ -895,6 +895,7 @@
         "all": "All agents",
         "none": "No agent in REF"
       },
+      "pick": "Choose a listing",
       "reviewingToo": "{names} is reviewing too | {names} are reviewing too",
       "action": "What to do"
     },
