@@ -40,6 +40,11 @@ watch(chosenId, (id) => {
 })
 const draftsWithPhotos = computed(() => (overview.value?.listings ?? []).filter((l) => l.cover))
 
+/** The agency's scraped title often chains description/area/REF with slashes; the card shows only the first part. */
+function primaryTitle(title: string) {
+  return (title.split('/')[0] ?? title).trim()
+}
+
 /** Drafts that were approved, or the agency's own listings (only those with photos). */
 const source = ref<'drafts' | 'listings'>(route.name === 'studio-post-new-listing' ? 'listings' : 'drafts')
 const query = ref('')
@@ -126,8 +131,8 @@ onMounted(async () => {
                 <AppIcon v-else name="image" />
               </span>
               <span class="text">
-                <b>{{ l.title }}</b>
-                <span class="muted small">{{ formatDateTime(l.approvedAt, locale) }}</span>
+                <b :title="l.title" class="truncate">{{ l.title }}</b>
+                <span class="muted small truncate">{{ formatDateTime(l.approvedAt, locale) }}</span>
               </span>
               <AppIcon name="arrow" small flip />
             </RouterLink>
@@ -164,10 +169,9 @@ onMounted(async () => {
                 <AppIcon v-else name="image" />
               </span>
               <span class="text">
-                <b>{{ l.title }}</b>
-                <span class="muted small">
-                  <bdi v-if="l.ref">{{ l.ref }}</bdi><template v-if="l.ref && l.location"> · </template>{{ l.location }}
-                </span>
+                <b :title="l.title" class="truncate">{{ primaryTitle(l.title) }}</b>
+                <span v-if="l.location" class="muted small truncate">{{ l.location }}</span>
+                <span v-if="l.ref" class="muted small truncate"><bdi>{{ l.ref }}</bdi></span>
               </span>
               <AppIcon name="arrow" small flip />
             </RouterLink>
@@ -238,6 +242,8 @@ h2 {
   display: flex;
   align-items: center;
   gap: 12px;
+  block-size: 92px;
+  overflow: hidden;
   text-decoration: none;
   color: inherit;
 }
@@ -265,6 +271,13 @@ h2 {
   flex: 1;
   flex-direction: column;
   min-inline-size: 0;
+  line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+.truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 </style>
