@@ -145,6 +145,7 @@
     "collapse": "Collapse menu",
     "expand": "Expand menu",
     "social": "Social",
+    "recentPosts": "Recent posts",
     "overview": "Overview",
     "exports": "Exports",
     "assistant": "BaytReel Assistant",
@@ -725,7 +726,21 @@
       "details": "Details for support",
       "readyHint": "Changes you save here don’t rewrite posts you already made. Open the post to change its text."
     },
+    "recent": {
+      "title": "Recent posts",
+      "empty": "Posts you make show up here.",
+      "platform": {
+        "instagram": "Instagram",
+        "facebook": "Facebook"
+      }
+    },
     "social": {
+      "source": {
+        "drafts": "Drafts",
+        "listings": "My listings"
+      },
+      "searchListings": "Search by title, REF or area",
+      "noMyListings": "No listings with photos found.",
       "pick": "Choose a post",
       "title": "Social",
       "makeFor": "Make a post for",
@@ -754,7 +769,7 @@
     },
     "post": {
       "title": "Social post",
-      "back": "Back to social",
+      "back": "Back to recent posts",
       "writing": "Writing the captions…",
       "writerFailed": "We couldn't write the captions automatically. Write them below.",
       "caption": "Caption",

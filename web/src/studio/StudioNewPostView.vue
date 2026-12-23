@@ -27,9 +27,19 @@ import EmptyState from '@/core/components/EmptyState.vue'
 const { t, te, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const draftId = String(route.params.draftId)
+/** The post is made for an approved draft, or for one of the agency's synced listings (My listings). */
+const draftId = route.params.draftId ? String(route.params.draftId) : null
+const listingId = route.params.listingId ? String(route.params.listingId) : null
 
-const listing = ref<PostableListing | null>(null)
+const draftListing = ref<PostableListing | null>(null)
+/** What the header shows: the draft's listing, or for a synced listing what the new post knows about it. */
+const listing = computed<{ title: string; cover: string | null } | null>(() => {
+  if (draftId) return draftListing.value
+  const p = post.value
+  if (!p) return null
+  const photo = p.photos.find((x) => x.id === p.coverPhotoId) ?? p.photos[0]
+  return { title: p.frame.title ?? '', cover: photo?.url ?? null }
+})
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const busy = ref(false)
@@ -138,9 +148,9 @@ async function generate() {
 
 onMounted(async () => {
   try {
-    listing.value = (await getPosts()).listings.find((l) => l.id === draftId) ?? null
-    if (listing.value) {
-      const created = await createPost(draftId, [...POST_FORMATS])
+    if (draftId) draftListing.value = (await getPosts()).listings.find((l) => l.id === draftId) ?? null
+    if (listingId || draftListing.value) {
+      const created = await createPost({ draftId: draftId ?? undefined, listingId: listingId ?? undefined }, [...POST_FORMATS])
       post.value = created
       if (created.status === 'writing') timer = setTimeout(() => void poll(created.id), 2000)
       else fill(created)

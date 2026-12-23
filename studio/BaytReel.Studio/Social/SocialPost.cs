@@ -14,7 +14,7 @@ public enum PostStatus
 }
 
 /// <summary>
-/// A social post for an approved draft (architecture §6.2): a caption in English and in Arabic, written from the
+/// A social post for an approved draft or a synced listing (architecture §6.2): a caption in English and in Arabic, written from the
 /// listing's facts only, and the photo to use as the cover. Nothing is published; staff copy and post it themselves.
 /// </summary>
 public class SocialPost : ITenantOwned
@@ -23,7 +23,11 @@ public class SocialPost : ITenantOwned
 
     public Guid Id { get; set; }
 
-    public Guid DraftId { get; set; }
+    /// <summary>The approved draft the post is for; null when it is for one of the agency's synced listings.</summary>
+    public Guid? DraftId { get; set; }
+
+    /// <summary>The synced listing (<c>core.listings</c>) the post is for; null when it is for a draft. Exactly one of the two is set.</summary>
+    public Guid? ListingId { get; set; }
 
     /// <summary>The formats staff asked for, comma-separated wire names (see <see cref="PostFormats"/>).</summary>
     public string Formats { get; set; } = PostFormats.InstagramPost;
@@ -68,10 +72,11 @@ public class SocialPostConfiguration : IEntityTypeConfiguration<SocialPost>
 
     public void Configure(EntityTypeBuilder<SocialPost> builder)
     {
-        builder.ToTable("social_posts");
+        builder.ToTable("social_posts", t => t.HasCheckConstraint("ck_social_posts_one_source", "(draft_id IS NULL) <> (listing_id IS NULL)"));
         builder.HasKey(p => p.Id);
         builder.HasAlternateKey(p => new { p.AgencyId, p.Id });
         builder.HasIndex(p => new { p.AgencyId, p.DraftId, p.CreatedAt });
+        builder.HasIndex(p => new { p.AgencyId, p.ListingId, p.CreatedAt });
         builder.Property(p => p.CaptionEn).HasMaxLength(CaptionMaxLength);
         builder.Property(p => p.CaptionAr).HasMaxLength(CaptionMaxLength);
         builder.Property(p => p.Formats).HasMaxLength(80).IsRequired();

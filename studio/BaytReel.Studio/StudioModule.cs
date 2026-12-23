@@ -18,6 +18,7 @@ public static class StudioModule
         services.AddJobHandler<WriteDraft, WriteDraftHandler>(WriteDraftHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<ProcessInboundEmail, ProcessInboundEmailHandler>(ProcessInboundEmailHandler.JobType, JobPriority.Interactive);
         services.AddJobHandler<WritePost, WritePostHandler>(WritePostHandler.JobType, JobPriority.Interactive);
+        services.AddScoped<ListingPhotoCopier>();
         services.AddOptions<StudioInboundOptions>().BindConfiguration(StudioInboundOptions.SectionName);
         services.AddOptions<StudioVoiceOptions>().BindConfiguration(StudioVoiceOptions.SectionName);
         services.AddOptions<StudioPhotoOptions>().BindConfiguration(StudioPhotoOptions.SectionName);

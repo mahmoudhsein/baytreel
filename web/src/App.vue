@@ -99,6 +99,7 @@ const exportsNav: NavItem = {
 }
 const draftsNav: NavItem = { name: 'studio-drafts', icon: 'mail', labelKey: 'nav.drafts' }
 const socialNav: NavItem = { name: 'studio-social', icon: 'image', labelKey: 'nav.social' }
+const recentNav: NavItem = { name: 'studio-recent', icon: 'clock', labelKey: 'nav.recentPosts' }
 const leadsNav: NavItem = { name: 'assistant-leads', icon: 'user', labelKey: 'nav.leads' }
 const assistantSettingsNav: NavItem = {
   name: 'assistant-settings',
@@ -111,7 +112,7 @@ const agencyPages = computed<NavItem[]>(() =>
     ? [
         listingsNav,
         ...(agencyStore.has('fix') ? [reviewNav] : []),
-        ...(agencyStore.has('studio') ? [draftsNav, socialNav] : []),
+        ...(agencyStore.has('studio') ? [draftsNav, socialNav, recentNav] : []),
         ...(agencyStore.has('assistant') ? [leadsNav, assistantSettingsNav] : []),
       ]
     : [],
@@ -154,7 +155,7 @@ const navGroups = computed<NavGroup[]>(() => {
       id: 'studio',
       icon: 'image',
       labelKey: 'nav.studio',
-      items: [draftsNav, socialNav],
+      items: [draftsNav, socialNav, recentNav],
     })
   }
   if (agencyStore.has('assistant')) {

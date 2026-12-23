@@ -7,6 +7,7 @@ using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Web;
 using BaytReel.Studio.Data;
+using BaytReel.Core.Listings;
 using BaytReel.Studio.Drafts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -18,14 +19,23 @@ namespace BaytReel.Studio.Social;
 
 /// <param name="CoverPhotoId">One of the draft's photos; the first when left out.</param>
 /// <param name="Formats">The formats to make (<see cref="PostFormats"/>); an Instagram post when left out.</param>
-public sealed record CreatePostRequest(Guid DraftId, Guid? CoverPhotoId, IReadOnlyList<string>? Formats = null);
+/// <param name="DraftId">The approved draft to make the post for; leave out when <paramref name="ListingId"/> is given.</param>
+/// <param name="ListingId">One of the agency's synced listings; it needs at least one photo; copies are made while the post is written.</param>
+public sealed record CreatePostRequest(Guid? DraftId, Guid? CoverPhotoId, IReadOnlyList<string>? Formats = null, Guid? ListingId = null);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole post.</summary>
 public sealed record UpdatePostRequest(
     string? CaptionEn, string? CaptionAr, Guid? CoverPhotoId, string? StoryEn = null, string? StoryAr = null, string? FacebookEn = null, string? FacebookAr = null);
 
 /// <param name="Cover">A short-lived link to the cover photo, or null when the listing has no photos.</param>
-public sealed record PostSummary(Guid Id, Guid DraftId, string Title, string Status, string? Cover, DateTimeOffset CreatedAt);
+/// <param name="Formats">The formats the post was made for (<see cref="PostFormats"/>).</param>
+/// <param name="Languages">The languages the post has text in: <c>en</c> and/or <c>ar</c>.</param>
+public sealed record PostSummary(
+    Guid Id, Guid? DraftId, string Title, string Status, string? Cover, DateTimeOffset CreatedAt,
+    IReadOnlyList<string> Formats, IReadOnlyList<string> Languages, Guid? ListingId = null);
+
+/// <summary>A synced listing a post can be made for; only listings with a usable photo are offered.</summary>
+public sealed record PostableSyncedListing(Guid Id, string Title, string? Ref, string? Location, string? Cover);
 
 /// <summary>A listing that can have a post made for it: an approved draft.</summary>
 public sealed record PostableListing(Guid Id, string Title, string? Cover, DateTimeOffset ApprovedAt);
@@ -35,7 +45,8 @@ public sealed record PostsOverview(IReadOnlyList<PostableListing> Listings, IRea
 /// <param name="Frame">What the branded frame on the cover shows.</param>
 public sealed record PostResponse(
     Guid Id,
-    Guid DraftId,
+    Guid? DraftId,
+    Guid? ListingId,
     string Status,
     IReadOnlyList<string> Formats,
     string? CaptionEn,
@@ -66,6 +77,8 @@ public static class SocialErrorCodes
     /// <summary>Posts are made for approved listings only.</summary>
     public const string DraftNotApproved = "draft_not_approved";
 
+    public const string ListingHasNoPhotos = "listing_has_no_photos";
+
     /// <summary>The captions are still being written.</summary>
     public const string PostWriting = "post_writing";
 }
@@ -80,6 +93,7 @@ public static class SocialPostEndpoints
     {
         var group = app.MapGroup("/api/studio/posts").WithTags("Studio").RequireAgency().RequireProduct(Product.Studio);
         group.MapGet("", List).WithName("StudioPosts");
+        group.MapGet("/listings", Listings).WithName("StudioPostListings");
         group.MapPost("", Create).RequireAgency(MemberRole.Staff).WithName("StudioCreatePost");
         group.MapGet("/{id:guid}", Get).WithName("StudioPost");
         group.MapPut("/{id:guid}", Update).RequireAgency(MemberRole.Staff).WithName("StudioUpdatePost");
@@ -89,12 +103,14 @@ public static class SocialPostEndpoints
         return app;
     }
 
-    private static async Task<Ok<PostsOverview>> List(StudioDbContext studio, IObjectStorage storage, CancellationToken cancellationToken)
+    private static async Task<Ok<PostsOverview>> List(StudioDbContext studio, CoreDbContext core, IObjectStorage storage, CancellationToken cancellationToken)
     {
         var approved = await studio.Drafts.AsNoTracking().Where(d => d.Status == DraftStatus.Ready)
             .OrderByDescending(d => d.DecidedAt).ThenByDescending(d => d.Id).Take(50).ToListAsync(cancellationToken);
         var posts = await studio.SocialPosts.AsNoTracking().OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id).Take(50).ToListAsync(cancellationToken);
-        var draftIds = approved.Select(d => d.Id).Concat(posts.Select(p => p.DraftId)).Distinct().ToList();
+        var draftIds = approved.Select(d => d.Id).Concat(posts.Where(p => p.DraftId != null).Select(p => p.DraftId!.Value)).Distinct().ToList();
+        var listingIds = posts.Where(p => p.ListingId != null).Select(p => p.ListingId!.Value).Distinct().ToList();
+        var listings = await core.Listings.AsNoTracking().Include(l => l.Photos).Where(l => listingIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
         var covers = (await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId != null && draftIds.Contains(p.DraftId.Value))
                 .OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync(cancellationToken))
             .GroupBy(p => p.DraftId!.Value).ToDictionary(g => g.Key, g => g.ToList());
@@ -110,27 +126,101 @@ public static class SocialPostEndpoints
 
         string Title(Guid draftId) => titles.TryGetValue(draftId, out var t) ? t.Title ?? FirstLine(t.Note) : string.Empty;
 
+        string PostTitle(SocialPost p) => p.DraftId is { } d ? Title(d) : listings.TryGetValue(p.ListingId!.Value, out var l) ? l.Title ?? l.Ref ?? string.Empty : string.Empty;
+
+        string? PostCover(SocialPost p)
+        {
+            if (p.DraftId is { } d)
+            {
+                return CoverUrl(d, p.CoverPhotoId);
+            }
+
+            if (!listings.TryGetValue(p.ListingId!.Value, out var l))
+            {
+                return null;
+            }
+
+            var photos = PostSource.FromListing(l).Photos;
+            var photo = photos.FirstOrDefault(x => x.Id == p.CoverPhotoId) ?? photos.FirstOrDefault();
+            return photo is null ? null : storage.PresignGet(photo.StorageKey);
+        }
+
         return TypedResults.Ok(new PostsOverview(
             approved.Select(d => new PostableListing(d.Id, Title(d.Id), CoverUrl(d.Id, null), d.DecidedAt ?? d.UpdatedAt)).ToList(),
-            posts.Select(p => new PostSummary(p.Id, p.DraftId, Title(p.DraftId), Wire(p.Status), CoverUrl(p.DraftId, p.CoverPhotoId), p.CreatedAt)).ToList()));
+            posts.Select(p => new PostSummary(p.Id, p.DraftId, PostTitle(p), Wire(p.Status), PostCover(p), p.CreatedAt,
+                p.Formats.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), Languages(p), p.ListingId)).ToList()));
+    }
+
+    /// <summary>The agency's active synced listings that have at least one photo, newest first; listings without photos are left out.</summary>
+    private static async Task<Ok<IReadOnlyList<PostableSyncedListing>>> Listings(
+        string? search, CoreDbContext core, IObjectStorage storage, CancellationToken cancellationToken)
+    {
+        var query = core.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active && l.Photos.Any());
+        if (search?.Trim() is { Length: > 0 } text)
+        {
+            var like = "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            query = query.Where(l => EF.Functions.ILike(l.Title ?? string.Empty, like) || EF.Functions.ILike(l.Ref ?? string.Empty, like) || EF.Functions.ILike(l.Location ?? string.Empty, like));
+        }
+
+        var found = await query.OrderByDescending(l => l.UpdatedAt).ThenByDescending(l => l.Id).Take(50).Include(l => l.Photos).ToListAsync(cancellationToken);
+        IReadOnlyList<PostableSyncedListing> items = found.Select(l =>
+        {
+            // Shown as the site's own picture until our copy exists.
+            var first = l.Photos.OrderBy(p => p.Position).ThenBy(p => p.Id).First();
+            return new PostableSyncedListing(l.Id, l.Title ?? l.Ref ?? string.Empty, l.Ref, l.Location, first.StorageKey is { } key ? storage.PresignGet(key) : first.SourceUrl);
+        }).ToList();
+        return TypedResults.Ok(items);
+    }
+
+    private static IReadOnlyList<string> Languages(SocialPost p)
+    {
+        var languages = new List<string>();
+        if (!string.IsNullOrWhiteSpace(p.CaptionEn) || !string.IsNullOrWhiteSpace(p.StoryEn) || !string.IsNullOrWhiteSpace(p.FacebookEn)) languages.Add("en");
+        if (!string.IsNullOrWhiteSpace(p.CaptionAr) || !string.IsNullOrWhiteSpace(p.StoryAr) || !string.IsNullOrWhiteSpace(p.FacebookAr)) languages.Add("ar");
+        return languages;
     }
 
     private static async Task<Results<Ok<PostResponse>, ValidationProblem, ProblemHttpResult>> Create(
         CreatePostRequest request, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, IJobQueue jobs,
         AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
-        var draft = await studio.Drafts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == request.DraftId, cancellationToken);
-        if (draft is null)
+        if ((request.DraftId is null) == (request.ListingId is null))
         {
-            return Problems.NotFound();
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["draftId"] = [ValidationCodes.Required] });
         }
 
-        if (draft.Status != DraftStatus.Ready)
+        Guid[] photoIds;
+        if (request.DraftId is { } draftId)
         {
-            return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.DraftNotApproved, "Make posts for approved listings only.");
+            var draft = await studio.Drafts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == draftId, cancellationToken);
+            if (draft is null)
+            {
+                return Problems.NotFound();
+            }
+
+            if (draft.Status != DraftStatus.Ready)
+            {
+                return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.DraftNotApproved, "Make posts for approved listings only.");
+            }
+
+            photoIds = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == draftId).Select(p => p.Id).ToArrayAsync(cancellationToken);
+        }
+        else
+        {
+            var listing = await core.Listings.AsNoTracking().Include(l => l.Photos).SingleOrDefaultAsync(l => l.Id == request.ListingId, cancellationToken);
+            if (listing is null)
+            {
+                return Problems.NotFound();
+            }
+
+            photoIds = listing.Photos.OrderBy(p => p.Position).ThenBy(p => p.Id).Take(ListingPhotoCopier.MaxPhotos).Select(p => p.Id).ToArray();
+            if (photoIds.Length == 0)
+            {
+                return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.ListingHasNoPhotos, "This listing has no photos to make a post from.");
+            }
         }
 
-        if (request.CoverPhotoId is { } cover && !await studio.DraftPhotos.AnyAsync(p => p.Id == cover && p.DraftId == draft.Id, cancellationToken))
+        if (request.CoverPhotoId is { } cover && !photoIds.Contains(cover))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["coverPhotoId"] = [ValidationCodes.NotAllowed] });
         }
@@ -146,7 +236,8 @@ public static class SocialPostEndpoints
         {
             Formats = string.Join(',', formats),
             Id = Guid.CreateVersion7(now),
-            DraftId = draft.Id,
+            DraftId = request.DraftId,
+            ListingId = request.ListingId,
             CoverPhotoId = request.CoverPhotoId,
             Status = PostStatus.Writing,
             CreatedByUserId = tenant.UserId!.Value,
@@ -157,7 +248,7 @@ public static class SocialPostEndpoints
         {
             studio.SocialPosts.Add(post);
             await studio.SaveChangesAsync(cancellationToken);
-            audit.Record(core, "studio.post_created", "social_post", post.Id.ToString(), after: new { post.Id, post.DraftId });
+            audit.Record(core, "studio.post_created", "social_post", post.Id.ToString(), after: new { post.Id, post.DraftId, post.ListingId });
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -185,8 +276,13 @@ public static class SocialPostEndpoints
             return Problems.NotFound();
         }
 
-        var draft = await studio.Drafts.AsNoTracking().SingleAsync(d => d.Id == post.DraftId, cancellationToken);
-        var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == draft.Id && p.Status == PhotoStatus.Ready).ToListAsync(cancellationToken);
+        var source = await PostSource.LoadAsync(post, studio, core, cancellationToken);
+        if (source is null)
+        {
+            return Problems.NotFound();
+        }
+
+        var (draft, photos) = (source.Facts, source.Photos);
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var contact = profile?.WhatsAppNumber ?? profile?.OfficePhones.FirstOrDefault();
         var plan = ReelPlanner.Plan(draft, photos, post.CoverPhotoId, contact);
@@ -218,7 +314,7 @@ public static class SocialPostEndpoints
         CheckLength(errors, "storyAr", request.StoryAr, SocialPostConfiguration.StoryMaxLength);
         CheckLength(errors, "facebookEn", request.FacebookEn);
         CheckLength(errors, "facebookAr", request.FacebookAr);
-        if (request.CoverPhotoId is { } cover && !await studio.DraftPhotos.AnyAsync(p => p.Id == cover && p.DraftId == post.DraftId, cancellationToken))
+        if (request.CoverPhotoId is { } cover && !((await PostSource.LoadAsync(post, studio, core, cancellationToken))?.Photos.Any(p => p.Id == cover) ?? false))
         {
             errors["coverPhotoId"] = [ValidationCodes.NotAllowed];
         }
@@ -266,7 +362,7 @@ public static class SocialPostEndpoints
         await using var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken);
         studio.SocialPosts.Remove(post);
         await studio.SaveChangesAsync(cancellationToken);
-        audit.Record(core, "studio.post_deleted", "social_post", post.Id.ToString(), before: new { post.Id, post.DraftId, post.Formats });
+        audit.Record(core, "studio.post_deleted", "social_post", post.Id.ToString(), before: new { post.Id, post.DraftId, post.ListingId, post.Formats });
         await core.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return TypedResults.NoContent();
@@ -308,12 +404,12 @@ public static class SocialPostEndpoints
     private static async Task<PostResponse> ResponseAsync(
         SocialPost post, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, CancellationToken cancellationToken)
     {
-        var draft = await studio.Drafts.AsNoTracking().SingleAsync(d => d.Id == post.DraftId, cancellationToken);
-        var photos = await studio.DraftPhotos.AsNoTracking().Where(p => p.DraftId == draft.Id).OrderBy(p => p.Position).ThenBy(p => p.Id).ToListAsync(cancellationToken);
+        var source = await PostSource.LoadAsync(post, studio, core, cancellationToken) ?? throw new InvalidOperationException("The post's draft or listing is gone.");
+        var (draft, photos) = (source.Facts, source.Photos);
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var agencyName = await core.Agencies.AsNoTracking().Where(a => a.Id == tenant.AgencyId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
         return new PostResponse(
-            post.Id, post.DraftId, Wire(post.Status), PostFormats.Split(post.Formats), post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr,
+            post.Id, post.DraftId, post.ListingId, Wire(post.Status), PostFormats.Split(post.Formats), post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr,
             photos.FirstOrDefault(p => p.Id == post.CoverPhotoId)?.Id ?? photos.FirstOrDefault()?.Id,
             photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), storage.PresignGet(p.StorageKey))).ToList(),
             new PostFrame(profile?.DisplayNameEn ?? agencyName, profile?.DisplayNameAr, draft.Title, draft.Location, draft.PriceAmount, draft.DealType, profile?.PrimaryColor),

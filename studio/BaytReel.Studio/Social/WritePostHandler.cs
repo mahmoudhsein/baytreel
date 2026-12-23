@@ -18,7 +18,7 @@ public sealed record WritePost(Guid PostId);
 /// writer can't answer, the post still opens so staff can write the captions themselves.
 /// </summary>
 public sealed class WritePostHandler(
-    StudioDbContext studio, CoreDbContext core, ITenantContext tenant, IAiService ai, TimeProvider time, ILogger<WritePostHandler> logger) : IJobHandler<WritePost>
+    StudioDbContext studio, CoreDbContext core, ITenantContext tenant, IAiService ai, ListingPhotoCopier photoCopier, TimeProvider time, ILogger<WritePostHandler> logger) : IJobHandler<WritePost>
 {
     public const string JobType = "studio.write_post";
 
@@ -31,8 +31,13 @@ public sealed class WritePostHandler(
             return;
         }
 
-        var draft = await studio.Drafts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == post.DraftId, cancellationToken)
-            ?? throw new PermanentJobFailureException("The post's draft doesn't exist.");
+        if (post.ListingId is { } listingId)
+        {
+            await photoCopier.EnsureAsync(listingId, cancellationToken);
+        }
+
+        var draft = (await PostSource.LoadAsync(post, studio, core, cancellationToken))?.Facts
+            ?? throw new PermanentJobFailureException("The post's draft or listing doesn't exist.");
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var agencyName = await core.Agencies.AsNoTracking().Where(a => a.Id == tenant.AgencyId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
 
