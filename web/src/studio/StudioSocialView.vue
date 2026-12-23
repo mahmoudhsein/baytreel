@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getPosts, type PostsOverview } from '@/api/studio'
+import { getPostListings, getPosts, type PostableSyncedListing, type PostsOverview } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
@@ -17,6 +17,31 @@ const { t, locale } = useI18n()
 const route = useRoute()
 /** Like Drafts and the Assistant: the list stays and the new-post form opens beside it. */
 const newFor = computed(() => (route.name === 'studio-post-new' ? String(route.params.draftId) : null))
+const newForListing = computed(() => (route.name === 'studio-post-new-listing' ? String(route.params.listingId) : null))
+
+/** Drafts that were approved, or the agency's own listings (only those with photos). */
+const source = ref<'drafts' | 'listings'>(route.name === 'studio-post-new-listing' ? 'listings' : 'drafts')
+const query = ref('')
+const myListings = ref<PostableSyncedListing[] | null>(null)
+const listingsError = ref<string | null>(null)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+
+async function loadListings() {
+  listingsError.value = null
+  try {
+    myListings.value = await getPostListings(query.value)
+  } catch (e) {
+    listingsError.value = errorMessageKey(e)
+  }
+}
+watch(source, (value) => {
+  if (value === 'listings' && myListings.value === null) void loadListings()
+})
+watch(query, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => void loadListings(), 300)
+})
+onBeforeUnmount(() => clearTimeout(searchTimer))
 
 const overview = ref<PostsOverview | null>(null)
 const loading = ref(true)
@@ -34,6 +59,7 @@ watch(() => route.fullPath, () => void refresh())
 onMounted(async () => {
   try {
     overview.value = await getPosts()
+    if (source.value === 'listings') void loadListings()
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   } finally {
@@ -43,36 +69,92 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="shell" :class="{ 'has-detail': newFor }">
+  <section class="shell" :class="{ 'has-detail': newFor || newForListing }">
     <p v-if="errorKey" class="error-text" role="alert" data-test="social-error">{{ t(errorKey) }}</p>
     <p v-if="loading" class="muted">…</p>
     <template v-else-if="overview">
       <div class="list-pane">
       <h2>{{ t('studio.social.makeFor') }}</h2>
-      <ul v-if="overview.listings.length" class="list" data-test="social-listings">
-        <li v-for="l in overview.listings" :key="l.id">
-          <RouterLink
-            :to="{ name: 'studio-post-new', params: { draftId: l.id } }"
-            class="card item"
-            :class="{ open: l.id === newFor }"
-            :data-test="`social-make-${l.id}`"
-          >
-            <span class="thumb">
-              <img v-if="l.cover" :src="l.cover" alt="" />
-              <AppIcon v-else name="image" />
-            </span>
-            <span class="text">
-              <b>{{ l.title }}</b>
-              <span class="muted small">{{ formatDateTime(l.approvedAt, locale) }}</span>
-            </span>
-            <AppIcon name="arrow" small flip />
-          </RouterLink>
-        </li>
-      </ul>
-      <EmptyState v-else icon="image" :text="t('studio.social.noListings')" data-test="social-no-listings" />
-
+      <div class="tabs tabs-segmented" role="tablist" data-test="social-source">
+        <button
+          v-for="name in ['drafts', 'listings'] as const"
+          :key="name"
+          type="button"
+          role="tab"
+          class="tab"
+          :aria-selected="source === name"
+          :data-test="`social-source-${name}`"
+          @click="source = name"
+        >
+          {{ t(`studio.social.source.${name}`) }}
+        </button>
       </div>
-      <StudioNewPostView v-if="newFor" :key="`new-${newFor}`" class="detail" />
+
+      <template v-if="source === 'drafts'">
+        <ul v-if="overview.listings.length" class="list" data-test="social-listings">
+          <li v-for="l in overview.listings" :key="l.id">
+            <RouterLink
+              :to="{ name: 'studio-post-new', params: { draftId: l.id } }"
+              class="card item"
+              :class="{ open: l.id === newFor }"
+              :data-test="`social-make-${l.id}`"
+            >
+              <span class="thumb">
+                <img v-if="l.cover" :src="l.cover" alt="" />
+                <AppIcon v-else name="image" />
+              </span>
+              <span class="text">
+                <b>{{ l.title }}</b>
+                <span class="muted small">{{ formatDateTime(l.approvedAt, locale) }}</span>
+              </span>
+              <AppIcon name="arrow" small flip />
+            </RouterLink>
+          </li>
+        </ul>
+        <EmptyState v-else icon="image" :text="t('studio.social.noListings')" data-test="social-no-listings" />
+      </template>
+
+      <template v-else>
+        <label class="search">
+          <AppIcon name="search" small />
+          <input
+            v-model="query"
+            class="input"
+            type="search"
+            dir="auto"
+            :placeholder="t('studio.social.searchListings')"
+            :aria-label="t('studio.social.searchListings')"
+            data-test="social-listing-search"
+          />
+        </label>
+        <p v-if="listingsError" class="error-text" role="alert" data-test="social-listings-error">{{ t(listingsError) }}</p>
+        <p v-else-if="myListings === null" class="muted">…</p>
+        <ul v-else-if="myListings.length" class="list" data-test="social-my-listings">
+          <li v-for="l in myListings" :key="l.id">
+            <RouterLink
+              :to="{ name: 'studio-post-new-listing', params: { listingId: l.id } }"
+              class="card item"
+              :class="{ open: l.id === newForListing }"
+              :data-test="`social-make-listing-${l.id}`"
+            >
+              <span class="thumb">
+                <img v-if="l.cover" :src="l.cover" alt="" />
+                <AppIcon v-else name="image" />
+              </span>
+              <span class="text">
+                <b>{{ l.title }}</b>
+                <span class="muted small">
+                  <bdi v-if="l.ref">{{ l.ref }}</bdi><template v-if="l.ref && l.location"> · </template>{{ l.location }}
+                </span>
+              </span>
+              <AppIcon name="arrow" small flip />
+            </RouterLink>
+          </li>
+        </ul>
+        <EmptyState v-else icon="image" :text="t('studio.social.noMyListings')" data-test="social-no-my-listings" />
+      </template>
+      </div>
+      <StudioNewPostView v-if="newFor || newForListing" :key="`new-${newFor ?? newForListing}`" class="detail" />
       <EmptyState v-else class="pick card" icon="image" plain :text="t('studio.social.pick')" data-test="social-pick" />
     </template>
   </section>
@@ -96,6 +178,25 @@ onMounted(async () => {
   flex-direction: column;
   gap: 14px;
   min-inline-size: 0;
+}
+
+.search {
+  position: relative;
+  display: block;
+}
+
+.search > :deep(svg) {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  color: var(--soft);
+  pointer-events: none;
+}
+
+.search .input {
+  padding-inline-start: 38px;
+  text-overflow: ellipsis;
 }
 
 .pick {

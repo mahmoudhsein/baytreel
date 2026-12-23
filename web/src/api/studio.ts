@@ -174,7 +174,8 @@ export interface PostableListing {
 
 export interface PostSummary {
   id: string
-  draftId: string
+  draftId: string | null
+  listingId: string | null
   title: string
   status: 'writing' | 'ready'
   cover: string | null
@@ -205,7 +206,8 @@ export const POST_FORMATS: PostFormat[] = ['instagram_post', 'instagram_story', 
 /** A social post for an approved listing; the texts are for staff to edit, copy and post. */
 export interface Post {
   id: string
-  draftId: string
+  draftId: string | null
+  listingId: string | null
   status: 'writing' | 'ready'
   /** The formats that were asked for. */
   formats: PostFormat[]
@@ -240,8 +242,20 @@ export interface PostEdit {
 }
 
 export const getPosts = () => getJson<PostsOverview>('/api/studio/posts')
-export const createPost = (draftId: string, formats: PostFormat[], coverPhotoId?: string) =>
-  postJson<Post>('/api/studio/posts', { draftId, formats, coverPhotoId })
+/** A post is made for an approved draft or for a synced listing; give one of the two. */
+export const createPost = (source: { draftId?: string; listingId?: string }, formats: PostFormat[], coverPhotoId?: string) =>
+  postJson<Post>('/api/studio/posts', { ...source, formats, coverPhotoId })
+
+/** A synced listing that a post can be made for; listings without photos are never returned. */
+export interface PostableSyncedListing {
+  id: string
+  title: string
+  ref: string | null
+  location: string | null
+  cover: string | null
+}
+export const getPostListings = (search?: string) =>
+  getJson<PostableSyncedListing[]>(`/api/studio/posts/listings${search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''}`)
 export const getPost = (id: string) => getJson<Post>(`/api/studio/posts/${id}`)
 export const updatePost = (id: string, edit: PostEdit) =>
   putJson<Post>(`/api/studio/posts/${id}`, edit)

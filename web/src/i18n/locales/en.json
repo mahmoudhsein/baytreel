@@ -735,6 +735,12 @@
       }
     },
     "social": {
+      "source": {
+        "drafts": "Drafts",
+        "listings": "My listings"
+      },
+      "searchListings": "Search by title, REF or area",
+      "noMyListings": "No listings with photos found.",
       "pick": "Choose a post",
       "title": "Social",
       "makeFor": "Make a post for",

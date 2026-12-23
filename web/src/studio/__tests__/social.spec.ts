@@ -25,6 +25,7 @@ function makeRouter() {
       { path: '/studio', name: 'studio-drafts', component: page },
       { path: '/studio/social', name: 'studio-social', component: StudioSocialView },
       { path: '/studio/social/new/:draftId', name: 'studio-post-new', component: StudioNewPostView },
+      { path: '/studio/social/new/listing/:listingId', name: 'studio-post-new-listing', component: { template: '<p />' } },
       { path: '/studio/recent', name: 'studio-recent', component: StudioRecentPostsView },
       { path: '/studio/recent/:id', name: 'studio-post', component: StudioRecentPostsView },
       { path: '/studio/recent/:id/reel', name: 'studio-reel', component: page },
@@ -111,6 +112,33 @@ describe('Studio social', () => {
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('studio-post-new')
     expect(router.currentRoute.value.params.draftId).toBe('d1')
+  })
+
+  it('switches to My listings, searches them and opens one for a new post', async () => {
+    vi.useFakeTimers()
+    setActivePinia(createPinia())
+    const overview: PostsOverview = { listings: [], posts: [] }
+    const mine = [{ id: 'l1', title: 'Sea view flat', ref: 'R-1', location: 'Hamra', cover: null }]
+    const calls = stub([[200, overview], [200, mine], [200, mine]])
+    const router = makeRouter()
+    await router.push('/studio/social')
+    const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    await wrapper.find('[data-test=social-source-listings]').trigger('click')
+    await flushPromises()
+    expect(calls[1].url).toBe('/api/studio/posts/listings')
+    expect(wrapper.find('[data-test=social-my-listings]').text()).toContain('Sea view flat')
+
+    await wrapper.find('[data-test=social-listing-search]').setValue('sea')
+    await vi.advanceTimersByTimeAsync(400)
+    await flushPromises()
+    expect(calls[2].url).toBe('/api/studio/posts/listings?search=sea')
+
+    await wrapper.find('[data-test=social-make-listing-l1]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('studio-post-new-listing')
+    expect(router.currentRoute.value.params.listingId).toBe('l1')
   })
 
   it('says so when nothing is approved yet', async () => {
