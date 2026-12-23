@@ -118,7 +118,7 @@ const price = (l: DuplicateListing) =>
   formatPrice(l.priceAmount, l.priceCurrency, l.pricePeriod, locale.value, t)
 
 const facts = (l: DuplicateListing) =>
-  factRows(l.attributes, l.category, t, te).filter((f) => f.value)
+  factRows(l.attributes, l.category, t, te, l.title).filter((f) => f.value)
 
 /** Facts whose value isn't the same on every listing of the group, to draw the eye. */
 function differs(group: DuplicateGroup, name: string): boolean {
@@ -187,13 +187,7 @@ const reasons = (group: DuplicateGroup) =>
         >
           <AppIcon name="back" small class="flip" />{{ t('fix.duplicates.previous') }}
         </button>
-        <button
-          type="button"
-          class="btn"
-          :disabled="!hasNext"
-          data-test="skip"
-          @click="next"
-        >
+        <button type="button" class="btn" :disabled="!hasNext" data-test="skip" @click="next">
           {{ t('fix.duplicates.skip') }}<AppIcon name="arrow" small class="flip" />
         </button>
       </div>
@@ -341,13 +335,7 @@ const reasons = (group: DuplicateGroup) =>
             >
               {{ t('fix.review.undo') }}
             </button>
-            <button
-              v-if="hasNext"
-              type="button"
-              class="btn"
-              data-test="next"
-              @click="next"
-            >
+            <button v-if="hasNext" type="button" class="btn" data-test="next" @click="next">
               {{ t('fix.duplicates.next') }}<AppIcon name="arrow" small class="flip" />
             </button>
           </template>

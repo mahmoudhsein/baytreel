@@ -50,7 +50,9 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
     case 'deal_type_price':
       if (p.reason === 'text_supports_current' || p.reason === 'no_text_evidence') {
         return t(`findings.checks.reason_${p.reason}`, {
-          deal: te(`listings.values.deal_type.${p.deal}`) ? t(`listings.values.deal_type.${p.deal}`) : (p.deal ?? ''),
+          deal: te(`listings.values.deal_type.${p.deal}`)
+            ? t(`listings.values.deal_type.${p.deal}`)
+            : (p.deal ?? ''),
         })
       }
       return t(
@@ -101,7 +103,12 @@ export function findingMessage(finding: Finding, t: T, te: Te): string {
       })
     }
     case 'price_per_sqm':
-      return t(p.basis === 'text' ? 'findings.checks.price_per_sqm' : 'findings.checks.price_per_sqm_numbers', p)
+      return t(
+        p.basis === 'text'
+          ? 'findings.checks.price_per_sqm'
+          : 'findings.checks.price_per_sqm_numbers',
+        p,
+      )
     case 'price_outlier':
       return t(
         p.direction === 'high'

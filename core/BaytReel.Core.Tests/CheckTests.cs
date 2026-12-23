@@ -156,6 +156,14 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
+    public void TypeInTitle_NamesOneTypeOnly()
+    {
+        Assert.Equal("warehouse", Re.TypeInTitle("Warehouse for rent in Dekwaneh"));
+        Assert.Null(Re.TypeInTitle("Shop with apartment above"));
+        Assert.Null(Re.TypeInTitle("Prime location for rent"));
+    }
+
+    [Fact]
     public void AMissingFloor_IsAskedOnlyWhereThereIsOne_AndTakenFromTheDescriptionWhenStated()
     {
         var stated = Apartment(floor: null);
