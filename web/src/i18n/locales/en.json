@@ -615,6 +615,7 @@
   },
   "studio": {
     "drafts": {
+      "pick": "Choose a draft",
       "title": "Drafts",
       "inboxLabel": "Agents forward new listings to",
       "copy": "Copy",
