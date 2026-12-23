@@ -179,6 +179,8 @@ export interface PostSummary {
   status: 'writing' | 'ready'
   cover: string | null
   createdAt: string
+  formats: PostFormat[]
+  languages: Array<'en' | 'ar'>
 }
 
 export interface PostsOverview {

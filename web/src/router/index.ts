@@ -181,25 +181,31 @@ const router = createRouter({
       },
     },
     {
-      path: '/studio/social/:id',
+      path: '/studio/recent',
+      name: 'studio-recent',
+      component: () => import('@/studio/StudioRecentPostsView.vue'),
+      meta: { requiresAuth: true, requiresAgency: true, titleKey: 'studio.recent.title' },
+    },
+    {
+      path: '/studio/recent/:id',
       name: 'studio-post',
-      component: () => import('@/studio/StudioSocialView.vue'),
+      component: () => import('@/studio/StudioRecentPostsView.vue'),
       meta: {
         requiresAuth: true,
         requiresAgency: true,
         titleKey: 'studio.post.title',
-        section: 'studio-social',
+        section: 'studio-recent',
       },
     },
     {
-      path: '/studio/social/:id/reel',
+      path: '/studio/recent/:id/reel',
       name: 'studio-reel',
       component: () => import('@/studio/StudioReelView.vue'),
       meta: {
         requiresAuth: true,
         requiresAgency: true,
         titleKey: 'studio.reel.title',
-        section: 'studio-social',
+        section: 'studio-recent',
       },
     },
     // Settings has one page so far; its section address opens it.

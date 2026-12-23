@@ -160,7 +160,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <section class="post">
-    <RouterLink :to="{ name: 'studio-social' }" class="back" data-test="post-back">
+    <RouterLink :to="{ name: 'studio-recent' }" class="back" data-test="post-back">
       <AppIcon name="back" small flip />{{ t('studio.post.back') }}
     </RouterLink>
     <p v-if="errorKey && !post" class="error-text" role="alert" data-test="post-load-error">{{ t(errorKey) }}</p>

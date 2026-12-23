@@ -25,7 +25,11 @@ public sealed record UpdatePostRequest(
     string? CaptionEn, string? CaptionAr, Guid? CoverPhotoId, string? StoryEn = null, string? StoryAr = null, string? FacebookEn = null, string? FacebookAr = null);
 
 /// <param name="Cover">A short-lived link to the cover photo, or null when the listing has no photos.</param>
-public sealed record PostSummary(Guid Id, Guid DraftId, string Title, string Status, string? Cover, DateTimeOffset CreatedAt);
+/// <param name="Formats">The formats the post was made for (<see cref="PostFormats"/>).</param>
+/// <param name="Languages">The languages the post has text in: <c>en</c> and/or <c>ar</c>.</param>
+public sealed record PostSummary(
+    Guid Id, Guid DraftId, string Title, string Status, string? Cover, DateTimeOffset CreatedAt,
+    IReadOnlyList<string> Formats, IReadOnlyList<string> Languages);
 
 /// <summary>A listing that can have a post made for it: an approved draft.</summary>
 public sealed record PostableListing(Guid Id, string Title, string? Cover, DateTimeOffset ApprovedAt);
@@ -112,7 +116,16 @@ public static class SocialPostEndpoints
 
         return TypedResults.Ok(new PostsOverview(
             approved.Select(d => new PostableListing(d.Id, Title(d.Id), CoverUrl(d.Id, null), d.DecidedAt ?? d.UpdatedAt)).ToList(),
-            posts.Select(p => new PostSummary(p.Id, p.DraftId, Title(p.DraftId), Wire(p.Status), CoverUrl(p.DraftId, p.CoverPhotoId), p.CreatedAt)).ToList()));
+            posts.Select(p => new PostSummary(p.Id, p.DraftId, Title(p.DraftId), Wire(p.Status), CoverUrl(p.DraftId, p.CoverPhotoId), p.CreatedAt,
+                p.Formats.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), Languages(p))).ToList()));
+    }
+
+    private static IReadOnlyList<string> Languages(SocialPost p)
+    {
+        var languages = new List<string>();
+        if (!string.IsNullOrWhiteSpace(p.CaptionEn) || !string.IsNullOrWhiteSpace(p.StoryEn) || !string.IsNullOrWhiteSpace(p.FacebookEn)) languages.Add("en");
+        if (!string.IsNullOrWhiteSpace(p.CaptionAr) || !string.IsNullOrWhiteSpace(p.StoryAr) || !string.IsNullOrWhiteSpace(p.FacebookAr)) languages.Add("ar");
+        return languages;
     }
 
     private static async Task<Results<Ok<PostResponse>, ValidationProblem, ProblemHttpResult>> Create(

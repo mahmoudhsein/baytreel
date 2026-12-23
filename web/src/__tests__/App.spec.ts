@@ -37,6 +37,12 @@ async function mountApp(me: Me | null, path = '/') {
         meta: { requiresAgency: true },
       },
       {
+        path: '/studio/recent',
+        name: 'studio-recent',
+        component: page,
+        meta: { requiresAgency: true },
+      },
+      {
         path: '/settings/profile',
         name: 'settings-profile',
         component: page,

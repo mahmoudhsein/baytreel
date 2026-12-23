@@ -6,6 +6,7 @@ import { i18n } from '@/i18n'
 import type { Post, PostsOverview } from '@/api/studio'
 import StudioPostView from '../StudioPostView.vue'
 import StudioSocialView from '../StudioSocialView.vue'
+import StudioRecentPostsView from '../StudioRecentPostsView.vue'
 import StudioNewPostView from '../StudioNewPostView.vue'
 import { studioFeatures } from '../features'
 
@@ -24,8 +25,9 @@ function makeRouter() {
       { path: '/studio', name: 'studio-drafts', component: page },
       { path: '/studio/social', name: 'studio-social', component: StudioSocialView },
       { path: '/studio/social/new/:draftId', name: 'studio-post-new', component: StudioNewPostView },
-      { path: '/studio/social/:id', name: 'studio-post', component: StudioPostView },
-      { path: '/studio/social/:id/reel', name: 'studio-reel', component: page },
+      { path: '/studio/recent', name: 'studio-recent', component: StudioRecentPostsView },
+      { path: '/studio/recent/:id', name: 'studio-post', component: StudioRecentPostsView },
+      { path: '/studio/recent/:id/reel', name: 'studio-reel', component: page },
     ],
   })
 }
@@ -124,7 +126,7 @@ describe('Studio social', () => {
   it('shows the cover in its frame with the caption under it, as one card, without a download button', async () => {
     stub([[200, post]])
     const router = makeRouter()
-    await router.push('/studio/social/p1')
+    await router.push('/studio/recent/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
@@ -140,7 +142,7 @@ describe('Studio social', () => {
   it('hides the reel button for now', async () => {
     stub([[200, post]])
     const router = makeRouter()
-    await router.push('/studio/social/p1')
+    await router.push('/studio/recent/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
@@ -249,7 +251,7 @@ describe('Studio social', () => {
     const written: string[] = []
     vi.stubGlobal('navigator', { clipboard: { writeText: (text: string) => { written.push(text); return Promise.resolve() } } })
     const router = makeRouter()
-    await router.push('/studio/social/p1')
+    await router.push('/studio/recent/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
@@ -285,7 +287,7 @@ describe('Studio social', () => {
       share: (data: { files: File[]; text: string }) => { shared.push(data); return Promise.resolve() },
     })
     const router = makeRouter()
-    await router.push('/studio/social/p1')
+    await router.push('/studio/recent/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
@@ -306,7 +308,7 @@ describe('Studio social', () => {
     const written: string[] = []
     vi.stubGlobal('navigator', { clipboard: { writeText: (text: string) => { written.push(text); return Promise.resolve() } } })
     const router = makeRouter()
-    await router.push('/studio/social/p1')
+    await router.push('/studio/recent/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
@@ -318,18 +320,20 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-share-message]').text()).toContain("can’t share photos")
   })
 
-  it('deletes a post from the list after asking, and from the post screen', async () => {
+  it('lists the posts made with platform and language, and deletes one after asking', async () => {
     setActivePinia(createPinia())
     const overview: PostsOverview = {
       listings: [],
-      posts: [{ id: 'p1', draftId: 'd1', title: 'Flat', status: 'ready', cover: null, createdAt: '2026-12-10T10:00:00Z' }],
+      posts: [{ id: 'p1', draftId: 'd1', title: 'Flat', status: 'ready', cover: null, createdAt: '2026-12-10T10:00:00Z', formats: ['instagram_post', 'instagram_story'], languages: ['en', 'ar'] }],
     }
     const calls = stub([[200, overview], [204, null]])
     const router = makeRouter()
-    await router.push('/studio/social')
-    const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
+    await router.push('/studio/recent')
+    const wrapper = mount(StudioRecentPostsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
+    expect(wrapper.find('[data-test=post-p1]').text()).toContain('Flat')
+    expect(wrapper.find('[data-test=post-p1]').text()).toContain('Instagram · English · العربية')
     expect(wrapper.find('[data-test=confirm-dialog]').exists()).toBe(false)
     await wrapper.find('[data-test=post-delete-p1]').trigger('click')
     expect(wrapper.find('[data-test=confirm-dialog]').text()).toContain('Delete this post?')
@@ -343,7 +347,7 @@ describe('Studio social', () => {
   it('has no delete button on the post screen, and keeps write-again as an icon on the options page', async () => {
     stub([[200, post]])
     const router = makeRouter()
-    await router.push('/studio/social/p1')
+    await router.push('/studio/recent/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
     expect(wrapper.find('[data-test=post-delete]').exists()).toBe(false)
