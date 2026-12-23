@@ -25,7 +25,8 @@ const formErrorKey = ref<string | null>(null)
 /** New is selected when the page opens; pressing it again shows every open lead. */
 const filter = ref<LeadStatus | null>('new')
 
-const adding = ref(false)
+/** The new-lead form is its own address, so Back and links work. */
+const adding = computed(() => route.name === 'assistant-lead-new')
 const busy = ref(false)
 const form = ref({ name: '', phone: '', message: '' })
 const fieldErrors = ref<Record<string, string>>({})
@@ -113,7 +114,6 @@ async function save() {
   busy.value = true
   try {
     const lead = await createLead({ ...form.value, channel: 'call' })
-    adding.value = false
     form.value = { name: '', phone: '', message: '' }
     await refresh()
     await router.push({ name: 'assistant-lead', params: { id: lead.id } })
@@ -125,8 +125,6 @@ async function save() {
 }
 
 onMounted(async () => {
-  // The Today page's Add lead button arrives with ?add=1.
-  if (route.query.add) adding.value = true
   try {
     overview.value = await getLeads()
   } catch (e) {
@@ -143,14 +141,13 @@ onMounted(async () => {
     <template v-else-if="overview">
       <div class="list-pane card">
         <div class="list-head">
-          <button
-            type="button"
+          <RouterLink
+            :to="adding ? { name: 'assistant-leads' } : { name: 'assistant-lead-new' }"
             class="btn btn-primary"
             data-test="leads-new"
-            @click="adding = !adding"
           >
             <AppIcon name="plus" small />{{ t('assistant.leads.new') }}
-          </button>
+          </RouterLink>
         </div>
         <label class="search">
           <AppIcon name="search" small />
@@ -277,9 +274,9 @@ onMounted(async () => {
           <button type="submit" class="btn btn-primary" :disabled="busy" data-test="lead-save">
             {{ t('assistant.leads.save') }}
           </button>
-          <button type="button" class="btn" @click="adding = false">
+          <RouterLink :to="{ name: 'assistant-leads' }" class="btn" data-test="lead-cancel">
             {{ t('assistant.leads.cancel') }}
-          </button>
+          </RouterLink>
         </div>
       </form>
       <AssistantLeadView v-else-if="openId" :key="openId" @changed="refresh" />

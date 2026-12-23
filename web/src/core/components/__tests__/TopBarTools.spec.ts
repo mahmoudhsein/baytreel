@@ -42,6 +42,7 @@ async function mountTools(products: string[], toReview = 0) {
       'listing',
       'assistant-leads',
       'assistant-lead',
+      'assistant-lead-new',
       'fix-queue',
       'studio-social',
     ].map((name) => ({ path: `/${name}/:id?`, name, component: page })),

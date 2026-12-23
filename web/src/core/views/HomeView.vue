@@ -182,7 +182,7 @@ const attentionTotal = computed(() => (newLeads.value ?? 0) + (waitingLeads.valu
     >
       <RouterLink
         v-if="agencyStore.has('assistant')"
-        :to="{ name: 'assistant-leads', query: { add: '1' } }"
+        :to="{ name: 'assistant-lead-new' }"
         class="btn"
         data-test="action-add-lead"
       >
