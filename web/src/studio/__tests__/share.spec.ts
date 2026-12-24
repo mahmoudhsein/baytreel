@@ -4,14 +4,13 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { i18n } from '@/i18n'
 import type { Publication, SocialAccount, SocialStatus } from '@/api/studio'
 import StudioSharePanel from '../StudioSharePanel.vue'
-import StudioPagesView from '../StudioPagesView.vue'
 
 const page = { template: '<div />' }
 const router = () =>
   createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/studio/pages', name: 'studio-pages', component: page },
+      { path: '/settings/social', name: 'settings-social', component: page },
       { path: '/studio/recent', name: 'studio-recent', component: page },
     ],
   })
@@ -52,22 +51,25 @@ describe('Studio share panel', () => {
     vi.useRealTimers()
   })
 
-  it('offers to connect when no page is connected, and sends the person to Zernio', async () => {
+  it('sends the person to Settings > Social accounts when no page is connected, and starts no connection', async () => {
     const calls = stub({
       '/api/studio/social/status': [200, { canConnect: true, accounts: [] } satisfies SocialStatus],
       '/publications': [200, []],
-      '/api/studio/social/connect-link': [200, { authUrl: 'https://connect.example/login' }],
     })
-    const assign = vi.fn<(url: string) => void>()
-    vi.stubGlobal('location', { origin: 'https://app.example', assign })
-    const wrapper = mountPanel('instagram')
+    const r = router()
+    await r.push('/studio/recent')
+    const wrapper = mount(StudioSharePanel, {
+      props: { postId: 'p1', platform: 'instagram', caption: 'Two bedrooms in Badaro', render: () => Promise.resolve([]) },
+      global: { plugins: [i18n, r] },
+    })
     await flushPromises()
 
     await wrapper.find('[data-test=share-publish]').trigger('click')
     await flushPromises()
 
-    expect(calls.find((c) => c.url.endsWith('/connect-link'))?.body).toEqual({ platform: 'instagram', redirectUrl: 'https://app.example/studio/pages' })
-    expect(assign).toHaveBeenCalledWith('https://connect.example/login')
+    expect(r.currentRoute.value.name).toBe('settings-social')
+    expect(calls.some((c) => c.url.endsWith('/connect-link') || c.url.endsWith('/publish'))).toBe(false)
+    expect(wrapper.find('[data-test=share-confirm-box]').exists()).toBe(false)
   })
 
   it('shares to every connected page of the open format after the person confirms, then goes back to Share', async () => {
@@ -166,39 +168,5 @@ describe('Studio share panel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test=share-error]').text()).toContain('Zernio')
-  })
-})
-
-describe('Connected pages', () => {
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('reads what was connected, lists it and disconnects after a confirmation', async () => {
-    const calls = stub({
-      '/api/studio/social/sync': [200, { canConnect: true, accounts: [{ ...instagram, needsReconnect: true }, facebook] } satisfies SocialStatus],
-      '/api/studio/social/accounts/a2': [204, null],
-    })
-    const wrapper = mount(StudioPagesView, { global: { plugins: [i18n, router()], stubs: { Teleport: true } } })
-    await flushPromises()
-
-    expect(calls[0]!.url.endsWith('/sync')).toBe(true)
-    expect(wrapper.findAll('[data-test=pages-item]')).toHaveLength(2)
-    expect(wrapper.find('[data-test=pages-needs-reconnect]').exists()).toBe(true)
-    await wrapper.findAll('[data-test=pages-disconnect]')[1]!.trigger('click')
-    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
-    await wrapper.find('[data-test=confirm-yes]').trigger('click')
-    await flushPromises()
-
-    expect(calls.find((c) => c.method === 'DELETE')?.url.endsWith('/api/studio/social/accounts/a2')).toBe(true)
-  })
-
-  it('shows the error when the pages cannot be read', async () => {
-    stub({
-      '/api/studio/social/sync': [502, { errorCode: 'social_connect_failed' }],
-      '/api/studio/social/status': [200, { canConnect: true, accounts: [] }],
-    })
-    const wrapper = mount(StudioPagesView, { global: { plugins: [i18n, router()] } })
-    await flushPromises()
-
-    expect(wrapper.find('[data-test=pages-error]').exists()).toBe(true)
   })
 })

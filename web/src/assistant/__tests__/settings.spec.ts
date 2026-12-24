@@ -41,21 +41,13 @@ describe('Assistant settings', () => {
     expect(wrapper.text()).not.toContain('Share the rest evenly')
   })
 
-  it('has no Meta or WhatsApp connection details for agency staff', async () => {
+  it('has no WhatsApp, Meta or connection details: accounts are connected under Settings', async () => {
     const calls = serve()
     const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
-    expect(wrapper.find('[data-test="wa-form"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="wa-token"]').exists()).toBe(false)
-    // Only the simple status is read; never the admin connection.
-    expect(calls.filter((c) => c.url.includes('/whatsapp')).map((c) => c.url)).toEqual(['/api/assistant/whatsapp/status'])
-  })
-
-  it('tells staff only whether WhatsApp is connected', async () => {
-    serve()
-    const wrapper = mount(AssistantSettingsView, { global: { plugins: [i18n] } })
-    await flushPromises()
-    expect(wrapper.find('[data-test="wa-status"]').text()).toBe('WhatsApp connected')
+    expect(wrapper.find('[data-test="wa-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="wa-connect"]').exists()).toBe(false)
+    expect(calls.filter((c) => c.url.includes('/whatsapp') || c.url.includes('/zernio'))).toEqual([])
   })
 
   it('has no office hours and sends none', async () => {
