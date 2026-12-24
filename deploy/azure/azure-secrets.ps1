@@ -120,6 +120,9 @@ Read-Setting 'Assistant__Zernio__ApiKey' 'Zernio API key (paste with right-click
 Read-Setting 'Assistant__Zernio__WebhookSecret' 'Zernio webhook secret (paste with right-click)' -Secret 'zernio-webhook-secret' -MinLength 16
 Read-Setting 'Assistant__Zernio__ProfileId' 'Zernio profile ID'
 Read-Setting 'Assistant__Zernio__WebBaseUrl' 'Web address of the app (for the connect link)'
+Write-Host 'Sharing posts to Facebook and Instagram uses the same Zernio key and web address. Its webhook is a second one in Zernio'
+Write-Host '(events post.published, post.failed, post.partial, account.disconnected) with its own secret; Enter keeps the current one.'
+Read-Setting 'Studio__Social__WebhookSecret' 'Zernio webhook secret for shared posts (paste with right-click)' -Secret 'zernio-social-webhook-secret' -MinLength 16
 Read-Setting 'Assistant__WhatsApp__PublicBaseUrl' 'Public address of the API (shown as the webhook address)'
 
 if ($vars.Count -eq 0) {

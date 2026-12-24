@@ -109,7 +109,15 @@
     "zernio_not_configured": "لم يتم إعداد Zernio على الخادم: أضف مفتاح الـ API ومعرّف الملف أولاً.",
     "zernio_connect_failed": "تعذّر على Zernio بدء الربط. حاول مرة أخرى.",
     "zernio_account_in_use": "حساب Zernio هذا موصول بوكالة أخرى.",
-    "zernio_connect_expired": "لم يبدأ هذا الربط من هنا أو استغرق وقتاً طويلاً. اضغط «ربط واتساب» مرة أخرى."
+    "zernio_connect_expired": "لم يبدأ هذا الربط من هنا أو استغرق وقتاً طويلاً. اضغط «ربط واتساب» مرة أخرى.",
+    "social_not_configured": "النشر غير مفعّل على الخادم بعد.",
+    "social_connect_failed": "تعذّر الوصول إلى Zernio أو رفض الطلب. حاول بعد قليل.",
+    "social_billing_required": "النشر متوقف إلى أن تُضاف وسيلة الدفع لدى بيت ريل في Zernio. أبلغ دعم بيت ريل.",
+    "social_disconnect_failed": "تعذّر فصل الصفحة. حاول مرة أخرى.",
+    "social_account_unavailable": "تحتاج هذه الصفحة إلى إعادة الربط.",
+    "social_already_shared": "تمت مشاركة هذا المنشور على تلك الصفحة سابقًا.",
+    "social_image_missing": "لم تصل صورة إلى التخزين. حاول مرة أخرى.",
+    "social_image_invalid": "صورة ليست JPEG أو حجمها أكبر من 4 ميغابايت. حاول مرة أخرى."
   },
   "validation": {
     "required": "مطلوب.",
@@ -828,6 +836,48 @@
       "back": "العودة إلى المنشورات",
       "selected": "محدد",
       "nothingChosen": "اختر منصة ولغة لتظهر الصياغة."
+    },
+    "share": {
+      "pagesTitle": "الصفحات المرتبطة",
+      "title": "النشر",
+      "connect_facebook": "ربط صفحة فيسبوك",
+      "connect_instagram": "ربط حساب إنستغرام",
+      "reconnect": "إعادة الربط",
+      "needsReconnect": "تحتاج هذه الصفحة إلى إعادة الربط.",
+      "unavailable": "النشر غير مفعّل بعد.",
+      "publish": "نشر",
+      "manage": "الصفحات المرتبطة",
+      "back": "العودة إلى المنشورات الأخيرة",
+      "none": "لا توجد صفحات مرتبطة بعد.",
+      "disconnect": "فصل",
+      "cancel": "إلغاء",
+      "disconnectTitle": "فصل هذه الصفحة؟",
+      "disconnectMessage": "سيتوقف بيت ريل عن النشر على {page}. يمكنك ربطها مجددًا لاحقًا.",
+      "confirmMessage": "سيُنشر الآن على {pages}.",
+      "open": "فتح",
+      "refresh": "تحديث",
+      "platform": {
+        "facebook": "فيسبوك",
+        "instagram": "إنستغرام"
+      },
+      "state": {
+        "queued": "بالانتظار",
+        "publishing": "جارٍ النشر",
+        "published": "تم النشر",
+        "failed": "فشل",
+        "cancelled": "أُلغي"
+      },
+      "error": {
+        "publish_failed": "تعذّر النشر.",
+        "platform_failed": "لم تقبله المنصة.",
+        "duplicate_content": "نُشر المنشور نفسه على هذه الصفحة خلال آخر 24 ساعة. غيّر النص أو الصورة.",
+        "account_unavailable": "تحتاج هذه الصفحة إلى إعادة الربط.",
+        "image_missing": "لم يتم العثور على الصورة. حاول مرة أخرى.",
+        "payment_required": "النشر متوقف إلى أن تُضاف وسيلة الدفع لدى بيت ريل. أبلغ دعم بيت ريل.",
+        "cancelled": "تم إلغاؤه."
+      },
+      "confirm": "انشر الآن",
+      "confirmTitle": "نشر هذا المنشور؟"
     }
   },
   "fix": {

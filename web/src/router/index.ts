@@ -222,6 +222,17 @@ const router = createRouter({
       },
     },
     {
+      path: '/studio/pages',
+      name: 'studio-pages',
+      component: () => import('@/studio/StudioPagesView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAgency: true,
+        titleKey: 'studio.share.pagesTitle',
+        section: 'studio-recent',
+      },
+    },
+    {
       path: '/studio/recent/:id/reel',
       name: 'studio-reel',
       component: () => import('@/studio/StudioReelView.vue'),

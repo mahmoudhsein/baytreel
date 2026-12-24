@@ -8,6 +8,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
 import { COVER_SIZES, renderCover, saveAs } from './coverImage'
 import { studioFeatures } from './features'
+import StudioSharePanel from './StudioSharePanel.vue'
 
 /**
  * A social post for an approved listing (architecture §6.2): the cover in the agency's frame and a caption in
@@ -92,6 +93,36 @@ const shareMessage = ref<'shared' | 'unsupported' | 'blocked' | null>(null)
 const MAX_SHARED_PHOTOS = 10
 
 /**
+ * Draws the post's pictures as JPEGs (the cover in the agency's frame, then the other photos plain), about 1080 px wide, so each stays
+ * under Facebook's 4 MB limit. Null when the browser can't read a photo into a canvas.
+ */
+async function renderImages(): Promise<Blob[] | null> {
+  if (!coverUrl.value || !post.value) return null
+  const current = post.value
+  const others = current.photos.filter((p) => p.id !== cover.value)
+  const urls =
+    format.value === 'instagram_story'
+      ? [coverUrl.value]
+      : [coverUrl.value, ...others.map((p) => p.url)].slice(0, MAX_SHARED_PHOTOS)
+  const blobs: Blob[] = []
+  for (const [index, url] of urls.entries()) {
+    const blob = await renderCover(
+      url,
+      { name: agencyName.value, price: price.value },
+      current.frame.primaryColor,
+      { format: format.value, text: storyText.value, rtl: language.value === 'ar', plain: index > 0 },
+    )
+    if (!blob) return null
+    blobs.push(blob)
+  }
+  return blobs
+}
+
+const sharePlatform = computed<'facebook' | 'instagram' | null>(() =>
+  format.value === 'facebook_post' ? 'facebook' : format.value === 'instagram_post' ? 'instagram' : null,
+)
+
+/**
  * Shares the pictures and the caption through the phone's share sheet (Instagram, Facebook, WhatsApp…), so staff
  * finish the post in that app. The caption is copied as well because some apps ignore shared text. Nothing is posted
  * from here; browsers without file sharing get the cover as a download and the caption copied.
@@ -101,26 +132,14 @@ async function share() {
   shareMessage.value = null
   busy.value = true
   try {
-    const current = post.value
-    const others = current.photos.filter((p) => p.id !== cover.value)
-    const urls =
-      format.value === 'instagram_story'
-        ? [coverUrl.value]
-        : [coverUrl.value, ...others.map((p) => p.url)].slice(0, MAX_SHARED_PHOTOS)
-    const files: File[] = []
-    for (const [index, url] of urls.entries()) {
-      const blob = await renderCover(
-        url,
-        { name: agencyName.value, price: price.value },
-        current.frame.primaryColor,
-        { format: format.value, text: storyText.value, rtl: language.value === 'ar', plain: index > 0 },
-      )
-      if (!blob) {
-        shareMessage.value = 'blocked'
-        return
-      }
-      files.push(new File([blob], `baytreel-${format.value.replace('_', '-')}-${index + 1}.jpg`, { type: 'image/jpeg' }))
+    const blobs = await renderImages()
+    if (!blobs) {
+      shareMessage.value = 'blocked'
+      return
     }
+    const files = blobs.map(
+      (blob, index) => new File([blob], `baytreel-${format.value.replace('_', '-')}-${index + 1}.jpg`, { type: 'image/jpeg' }),
+    )
     if (caption.value) await copy()
     if (typeof navigator.canShare !== 'function' || !navigator.canShare({ files })) {
       shareMessage.value = 'unsupported'
@@ -238,6 +257,14 @@ onBeforeUnmount(() => clearTimeout(timer))
         <AppIcon name="share" small />{{ t('studio.post.share') }}
       </button>
       <p v-if="shareMessage" class="muted small" role="status" data-test="post-share-message">{{ t(`studio.post.share_${shareMessage}`) }}</p>
+      <StudioSharePanel
+        v-if="coverUrl && !writing"
+        :key="`${format}`"
+        :post-id="id"
+        :platform="sharePlatform"
+        :caption="caption"
+        :render="renderImages"
+      />
       <template v-if="studioFeatures.reels">
         <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
           <AppIcon name="image" small />{{ t('studio.post.reel') }}

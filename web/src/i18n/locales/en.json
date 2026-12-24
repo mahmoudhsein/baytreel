@@ -109,7 +109,15 @@
     "zernio_not_configured": "Zernio is not set up on the server: add its API key and profile ID first.",
     "zernio_connect_failed": "Zernio could not start the connection. Try again.",
     "zernio_account_in_use": "This Zernio account is already connected to another agency.",
-    "zernio_connect_expired": "This connection was not started here, or it took too long. Press Connect WhatsApp again."
+    "zernio_connect_expired": "This connection was not started here, or it took too long. Press Connect WhatsApp again.",
+    "social_not_configured": "Publishing is not set up on the server yet.",
+    "social_connect_failed": "Zernio could not be reached or refused. Try again in a moment.",
+    "social_billing_required": "Publishing is paused until BaytReel's payment method is added in Zernio. Tell BaytReel support.",
+    "social_disconnect_failed": "The page could not be disconnected. Try again.",
+    "social_account_unavailable": "This page needs to be connected again.",
+    "social_already_shared": "This post was already shared to that page.",
+    "social_image_missing": "A picture did not reach storage. Try again.",
+    "social_image_invalid": "A picture was not a JPEG under 4 MB. Try again."
   },
   "validation": {
     "required": "Required.",
@@ -828,6 +836,48 @@
       "back": "Back to social",
       "selected": "Selected",
       "nothingChosen": "Choose a platform and a language to see the caption."
+    },
+    "share": {
+      "pagesTitle": "Connected pages",
+      "title": "Publish",
+      "connect_facebook": "Connect a Facebook Page",
+      "connect_instagram": "Connect an Instagram account",
+      "reconnect": "Connect again",
+      "needsReconnect": "This page needs to be connected again.",
+      "unavailable": "Publishing is not set up yet.",
+      "publish": "Publish",
+      "manage": "Connected pages",
+      "back": "Back to recent posts",
+      "none": "No pages connected yet.",
+      "disconnect": "Disconnect",
+      "cancel": "Cancel",
+      "disconnectTitle": "Disconnect this page?",
+      "disconnectMessage": "BaytReel stops posting to {page}. You can connect it again later.",
+      "confirmMessage": "It will be posted now to {pages}.",
+      "open": "Open",
+      "refresh": "Refresh",
+      "platform": {
+        "facebook": "Facebook",
+        "instagram": "Instagram"
+      },
+      "state": {
+        "queued": "Waiting",
+        "publishing": "Publishing",
+        "published": "Published",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "error": {
+        "publish_failed": "It could not be published.",
+        "platform_failed": "The platform did not accept it.",
+        "duplicate_content": "The same post went to this page in the last 24 hours. Change the text or the picture.",
+        "account_unavailable": "This page needs to be connected again.",
+        "image_missing": "The picture was not found. Try again.",
+        "payment_required": "Publishing is paused until BaytReel's payment method is added. Tell BaytReel support.",
+        "cancelled": "It was cancelled."
+      },
+      "confirm": "Publish now",
+      "confirmTitle": "Publish this post?"
     }
   },
   "fix": {
