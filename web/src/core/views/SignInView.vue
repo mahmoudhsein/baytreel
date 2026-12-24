@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppIcon from '@/core/components/AppIcon.vue'
+import BrandMark from '@/core/components/BrandMark.vue'
 import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -114,7 +115,7 @@ async function submitSignUp() {
   <div class="auth">
     <aside class="panel">
       <p class="panel-brand">
-        <span class="panel-mark" aria-hidden="true">B</span>{{ t('app.name') }}
+        <BrandMark :size="44" />{{ t('app.name') }}
       </p>
       <div class="panel-body">
         <h2>{{ t('signIn.panelTitle') }}</h2>
@@ -134,7 +135,7 @@ async function submitSignUp() {
 
     <section class="box">
       <p class="brand brand-small">
-        <span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}
+        <BrandMark :size="40" />{{ t('app.name') }}
       </p>
 
       <div class="tabs tabs-segmented" role="tablist">
@@ -338,12 +339,6 @@ async function submitSignUp() {
   font-size: 20px;
 }
 
-.brand-small .brand-mark {
-  inline-size: 32px;
-  block-size: 32px;
-  border-radius: 9px;
-}
-
 .heading {
   display: grid;
   gap: 4px;
@@ -418,16 +413,6 @@ async function submitSignUp() {
   margin: 0;
   font-size: 22px;
   font-weight: 700;
-}
-
-.panel-mark {
-  display: grid;
-  place-items: center;
-  inline-size: 44px;
-  block-size: 44px;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 0.14);
-  font-size: 20px;
 }
 
 .panel-body h2 {

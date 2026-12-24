@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import BrandMark from '@/core/components/BrandMark.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { requestOtp, verifyOtp, type VerifyOtpResponse } from '@/api/auth'
 import { ApiError } from '@/api/client'
@@ -123,7 +124,7 @@ watch(code, (value) => {
 <template>
   <div class="auth">
     <section class="box">
-      <p class="brand"><span class="brand-mark" aria-hidden="true">B</span>{{ t('app.name') }}</p>
+      <p class="brand"><BrandMark :size="40" />{{ t('app.name') }}</p>
 
       <template v-if="step === 'email'">
         <div class="heading">
@@ -235,12 +236,6 @@ watch(code, (value) => {
 .brand {
   margin: 0;
   font-size: 20px;
-}
-
-.brand-mark {
-  inline-size: 32px;
-  block-size: 32px;
-  border-radius: 9px;
 }
 
 .heading {
