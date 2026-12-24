@@ -104,7 +104,7 @@ public sealed class SocialShareTests : IAsyncLifetime
 
     private async Task<Guid> ReadyPostAsync(TestAgency agency)
     {
-        var draftId = await _posts.ApprovedDraftAsync(agency);
+        var draftId = await _posts.ApprovedDraftAsync(agency, factory: _factory);
         var created = await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId, formats = new[] { "instagram_post" } });
         created.EnsureSuccessStatusCode();
         var post = (await created.Content.ReadFromJsonAsync<PostResponse>(JsonDefaults.Options))!;
