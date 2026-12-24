@@ -125,7 +125,10 @@ public sealed class ZernioSocialClient(IHttpClientFactory httpClients, IOptions<
         return Text(done, "url") ?? publicUrl;
     }
 
-    /// <summary>Publishes now to one account. <paramref name="idempotencyKey"/> makes a retry return the first post instead of a second.</summary>
+    /// <summary>
+    /// Publishes now to one account. The body never carries <c>profileId</c>: Zernio reads it as "file a draft with no platforms" and refuses
+    /// the publish; the account id already says which profile the post belongs to. <paramref name="idempotencyKey"/> makes a retry return the first post instead of a second.
+    /// </summary>
     public async Task<ZernioPost> CreatePostAsync(
         string profileId, string platform, string accountId, string caption, IReadOnlyList<string> imageUrls, string externalId, string idempotencyKey, CancellationToken cancellationToken)
     {
@@ -138,7 +141,6 @@ public sealed class ZernioSocialClient(IHttpClientFactory httpClients, IOptions<
                 mediaItems = imageUrls.Select(url => new { type = "image", url }).ToArray(),
                 platforms = new[] { new { platform, accountId } },
                 publishNow = true,
-                profileId,
                 externalId,
             },
             idempotencyKey,
