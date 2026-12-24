@@ -802,9 +802,7 @@
         "instagram_story": "Story",
         "facebook_post": "Facebook"
       },
-      "share": "Share",
-      "share_shared": "Shared. If the app left the caption empty, paste it: it is copied.",
-      "share_unsupported": "This browser can’t share photos. The cover was downloaded and the caption copied. Post from there.",
+      "download": "Download",
       "share_blocked": "The photos couldn’t be loaded to share. Try again in a moment."
     },
     "reel": {
@@ -839,13 +837,13 @@
     },
     "share": {
       "pagesTitle": "Connected pages",
-      "title": "Publish",
+      "title": "Share",
       "connect_facebook": "Connect a Facebook Page",
       "connect_instagram": "Connect an Instagram account",
       "reconnect": "Connect again",
       "needsReconnect": "This page needs to be connected again.",
       "unavailable": "Publishing is not set up yet.",
-      "publish": "Publish",
+      "publish": "Share",
       "manage": "Connected pages",
       "back": "Back to recent posts",
       "none": "No pages connected yet.",
@@ -876,8 +874,8 @@
         "payment_required": "Publishing is paused until BaytReel's payment method is added. Tell BaytReel support.",
         "cancelled": "It was cancelled."
       },
-      "confirm": "Publish now",
-      "confirmTitle": "Publish this post?"
+      "confirm": "Share now",
+      "confirmTitle": "Share this post?"
     }
   },
   "fix": {

@@ -198,7 +198,7 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=social-no-listings]').exists()).toBe(true)
   })
 
-  it('shows the cover in its frame with the caption under it, as one card, without a download button', async () => {
+  it('shows the cover in its frame with the caption under it, as one card', async () => {
     stub([[200, post]])
     const router = makeRouter()
     await router.push('/studio/recent/p1')
@@ -209,7 +209,6 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-cover]').text()).toContain('$210,000')
     expect(wrapper.find('[data-test=post-caption]').text()).toContain('Badaro')
     expect(wrapper.findAll('.card')).toHaveLength(1)
-    expect(wrapper.find('[data-test=post-download]').exists()).toBe(false)
     expect(wrapper.find('[data-test=post-info]').exists()).toBe(false)
     expect(wrapper.find('textarea').exists()).toBe(false)
   })
@@ -261,7 +260,7 @@ describe('Studio social', () => {
     expect(calls[2]).toMatchObject({ method: 'PUT', url: '/api/studio/posts/p1', body: { facebookEn: 'Edited Facebook', facebookAr: 'نص فيسبوك', storyEn: 'Story text' } })
     expect(router.currentRoute.value.name).not.toBe('studio-post')
     expect(wrapper.find('[data-test=new-preview]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=post-share]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=post-download]').exists()).toBe(true)
     wrapper.unmount()
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
   })
@@ -353,47 +352,21 @@ describe('Studio social', () => {
     expect((wrapper.find('[data-test=new-text-instagram_post-en]').element as HTMLTextAreaElement).value).toBe('')
   })
 
-  it('shares every photo and the caption through the share sheet, and copies the caption too', async () => {
-    stub([[200, post]])
-    const written: string[] = []
-    const shared: Array<{ files: File[]; text: string }> = []
-    vi.stubGlobal('navigator', {
-      clipboard: { writeText: (text: string) => { written.push(text); return Promise.resolve() } },
-      canShare: () => true,
-      share: (data: { files: File[]; text: string }) => { shared.push(data); return Promise.resolve() },
-    })
-    const router = makeRouter()
-    await router.push('/studio/recent/p1')
-    const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
-    await flushPromises()
-
-    await wrapper.find('[data-test=post-share]').trigger('click')
-    await flushPromises()
-
-    expect(shared).toHaveLength(1)
-    expect(shared[0]!.files.map((f) => f.name)).toEqual(['baytreel-instagram-post-1.jpg', 'baytreel-instagram-post-2.jpg'])
-    expect(shared[0]!.text).toContain('Badaro')
-    expect(written).toEqual([post.captionEn])
-    expect(renderCover.mock.calls.map((c) => (c as unknown[])[3])).toMatchObject([{ plain: false }, { plain: true }])
-    expect(wrapper.find('[data-test=post-share-message]').exists()).toBe(true)
-  })
-
-  it('falls back to a download and the copied caption when the browser cannot share files', async () => {
+  it('has no manual Share button, and downloads every photo for posting by hand', async () => {
     saveAs.mockClear()
     stub([[200, post]])
-    const written: string[] = []
-    vi.stubGlobal('navigator', { clipboard: { writeText: (text: string) => { written.push(text); return Promise.resolve() } } })
     const router = makeRouter()
     await router.push('/studio/recent/p1')
     const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    await wrapper.find('[data-test=post-share]').trigger('click')
+    expect(wrapper.find('[data-test=post-share]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=post-copy]').exists()).toBe(true)
+    await wrapper.find('[data-test=post-download]').trigger('click')
     await flushPromises()
 
-    expect(saveAs).toHaveBeenCalledTimes(1)
-    expect(written).toEqual([post.captionEn])
-    expect(wrapper.find('[data-test=post-share-message]').text()).toContain("can’t share photos")
+    expect(saveAs.mock.calls.map((c) => (c as unknown[])[1])).toEqual(['baytreel-instagram-post-1.jpg', 'baytreel-instagram-post-2.jpg'])
+    expect(renderCover.mock.calls.map((c) => (c as unknown[])[3])).toMatchObject([{ plain: false }, { plain: true }])
   })
 
   it('lists the posts made with platform and language, and deletes one after asking', async () => {
