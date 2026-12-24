@@ -2,6 +2,7 @@ using BaytReel.Core.Data;
 using BaytReel.Core.Tenancy;
 using BaytReel.Studio.Drafts;
 using BaytReel.Studio.Social;
+using BaytReel.Studio.Social.Share;
 using Microsoft.EntityFrameworkCore;
 
 namespace BaytReel.Studio.Data;
@@ -19,6 +20,14 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options, I
     public DbSet<DraftVoiceNote> VoiceNotes => Set<DraftVoiceNote>();
 
     public DbSet<SocialPost> SocialPosts => Set<SocialPost>();
+
+    public DbSet<ZernioProfile> ZernioProfiles => Set<ZernioProfile>();
+
+    public DbSet<SocialAccount> SocialAccounts => Set<SocialAccount>();
+
+    public DbSet<SocialPublication> SocialPublications => Set<SocialPublication>();
+
+    public DbSet<SocialWebhookEvent> SocialWebhookEvents => Set<SocialWebhookEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

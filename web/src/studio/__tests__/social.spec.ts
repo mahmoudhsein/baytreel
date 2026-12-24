@@ -78,6 +78,14 @@ function stub(responses: Array<[number, unknown]>) {
         method: init?.method ?? 'GET',
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       })
+      // The share panel on the post page reads the connected pages and shares; they aren't part of these scripted answers.
+      const url = String(input)
+      if (url.endsWith('/api/studio/social/status')) {
+        return Promise.resolve(new Response(JSON.stringify({ canConnect: false, accounts: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      }
+      if (url.endsWith('/publications')) {
+        return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      }
       const [status, body] = queue.shift() ?? [200, post]
       return Promise.resolve(
         new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),

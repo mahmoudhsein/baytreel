@@ -277,3 +277,75 @@ export interface Reel {
 }
 
 export const getReel = (postId: string) => getJson<Reel>(`/api/studio/posts/${postId}/reel`)
+
+export type SocialPlatform = 'facebook' | 'instagram'
+
+/** A Facebook Page or Instagram account the agency connected for sharing posts. */
+export interface SocialAccount {
+  id: string
+  platform: SocialPlatform
+  name: string | null
+  username: string | null
+  /** The connection broke (a token expired or access was removed): connect it again. */
+  needsReconnect: boolean
+  connectedAt: string
+}
+
+export interface SocialStatus {
+  /** The server can start a connection (Zernio's key and the web address are set). */
+  canConnect: boolean
+  accounts: SocialAccount[]
+}
+
+export const getSocialStatus = () => getJson<SocialStatus>('/api/studio/social/status')
+/** Reads the pages in the agency's Zernio profile; called when the person is back from Zernio's connect page. */
+export const syncSocial = () => postJson<SocialStatus>('/api/studio/social/sync', {})
+/** Starts the Facebook or Instagram login; the person is sent to `authUrl` and comes back to `redirectUrl`. */
+export const startSocialConnect = (platform: SocialPlatform, redirectUrl: string) =>
+  postJson<{ authUrl: string }>('/api/studio/social/connect-link', { platform, redirectUrl })
+export const disconnectSocialAccount = (id: string) => deleteJson(`/api/studio/social/accounts/${id}`)
+
+export type PublicationState = 'queued' | 'publishing' | 'published' | 'failed' | 'cancelled'
+
+/** One post shared to one page. `error` is a short code; `errorDetail` is what Zernio or the platform said. */
+export interface Publication {
+  id: string
+  postId: string
+  platform: SocialPlatform
+  accountName: string | null
+  status: PublicationState
+  publishedUrl: string | null
+  error: string | null
+  errorDetail: string | null
+  createdAt: string
+  publishedAt: string | null
+}
+
+export interface ShareTarget {
+  accountId: string
+  caption: string
+  imageIds: string[]
+}
+
+/** Sends one JPEG the browser drew straight to storage (the API never handles the bytes) and returns its id. */
+export async function uploadShareImage(postId: string, image: Blob): Promise<string> {
+  const start = await postJson<{ id: string; uploadUrl: string; contentType: string }>(
+    '/api/studio/social/images',
+    { postId, sizeBytes: image.size },
+  )
+  const put = await fetch(start.uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': start.contentType },
+    body: image,
+  })
+  if (!put.ok) throw new ApiError(put.status, { errorCode: 'photo_not_uploaded' })
+  return start.id
+}
+
+export const publishPost = (postId: string, targets: ShareTarget[]) =>
+  postJson<Publication[]>(`/api/studio/social/posts/${postId}/publish`, { targets })
+export const getPublications = (postId: string) =>
+  getJson<Publication[]>(`/api/studio/social/posts/${postId}/publications`)
+/** Asks how a post ended, for when the result is late. */
+export const refreshPublication = (id: string) =>
+  postJson<Publication>(`/api/studio/social/publications/${id}/refresh`, {})

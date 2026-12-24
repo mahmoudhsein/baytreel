@@ -930,8 +930,27 @@ voice fill), or photos uploaded with a few words.
 - **Reels from photos, rendered in the browser** (Mediabunny/WebCodecs, ported from homereel): the
   server produces a reel *plan* (photo order, text overlays, durations, music track choice from a
   licensed library); the browser renders and downloads the MP4. No server-side video processing.
-- Publishing is manual in v1 (download and post); scheduling to Meta/Instagram APIs is a later
-  option.
+- Publishing: staff can still download or share a post by hand. **Publish to Facebook and Instagram**
+  goes through Zernio (the same provider as WhatsApp, API v2 at `https://api.zernio.com/v2`; v1 is
+  legacy) and stays approve-first: staff pick the connected pages and confirm, nothing posts on its
+  own, and the request and its result are audited.
+  - The agency's Zernio **profile is made by the app** the first time it connects a page (never by
+    hand): `zernio_profiles` holds its id and a random `externalId` that every webhook carries back
+    (route `core.channel_routes`, channel `zernio-social`). Pages live in `zernio_social_accounts`.
+  - Connect: `POST /api/studio/social/connect-link` → Zernio `POST /v2/connections` with
+    `hostedSelection` (Zernio's own login and Page picker) → the person returns to `/studio/pages`,
+    which calls `POST /api/studio/social/sync` to read the profile's accounts. Disconnect removes the
+    account in Zernio first (it stops billing).
+  - Publish: the browser draws the JPEGs (about 1080 px, so each stays under Facebook's 4 MB cap) and
+    PUTs them to storage; `POST /api/studio/social/posts/{id}/publish` checks them by content, writes a
+    `social_publications` row per page and queues job `studio.publish_post`, which uploads the images to
+    Zernio and creates one post per page (`publishNow`, `Idempotency-Key` = the publication id).
+  - Result: Zernio's webhook (`/api/studio/social/webhook`, v1 or Standard Webhooks signature,
+    `post.published|failed|partial`, `account.disconnected`) is stored once by event id, queued as
+    `studio.social_event` and answered at once; staff can also press Refresh. Instagram stories are not
+    published from here.
+  - Settings: `Studio:Social:{ApiKey,WebhookSecret,WebBaseUrl}`; an empty value falls back to
+    `Assistant:Zernio:*`, so one Zernio key can serve WhatsApp and sharing.
 
 ### 6.3 Document drafter
 
