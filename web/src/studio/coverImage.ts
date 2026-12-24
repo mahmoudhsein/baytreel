@@ -40,6 +40,35 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
   return lines
 }
 
+/** A photo the canvas can read, with its size. */
+interface Photo {
+  source: CanvasImageSource
+  width: number
+  height: number
+}
+
+/**
+ * Loads a photo for drawing. The same address is already on the page in an ordinary image, and a browser may reuse that cached
+ * answer, which has no CORS headers, for the CORS request and refuse it. So the bytes are fetched again (`cache: 'reload'`)
+ * and decoded from memory, which never taints the canvas. Browsers without createImageBitmap load an image element instead.
+ */
+async function loadPhoto(url: string): Promise<Photo> {
+  if (typeof createImageBitmap === 'function') {
+    const response = await fetch(url, { mode: 'cors', cache: 'reload' })
+    if (!response.ok) throw new Error('image')
+    const bitmap = await createImageBitmap(await response.blob())
+    return { source: bitmap, width: bitmap.width, height: bitmap.height }
+  }
+  const image = new Image()
+  image.crossOrigin = 'anonymous'
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve()
+    image.onerror = () => reject(new Error('image'))
+    image.src = url
+  })
+  return { source: image, width: image.naturalWidth, height: image.naturalHeight }
+}
+
 /**
  * Draws the cover photo (cropped to the format's size) with the agency's frame along the bottom and returns a JPEG.
  * A story also gets its key text on the picture. Null when the browser can't read the picture into a canvas (for
@@ -53,23 +82,17 @@ export async function renderCover(
 ): Promise<Blob | null> {
   try {
     const { width, height } = COVER_SIZES[options.format ?? 'instagram_post']
-    const image = new Image()
-    image.crossOrigin = 'anonymous'
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve()
-      image.onerror = () => reject(new Error('image'))
-      image.src = url
-    })
+    const image = await loadPhoto(url)
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     // Fill the whole canvas with the photo, cropping the sides that don't fit.
-    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
-    const w = image.naturalWidth * scale
-    const h = image.naturalHeight * scale
-    ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h)
+    const scale = Math.max(width / image.width, height / image.height)
+    const w = image.width * scale
+    const h = image.height * scale
+    ctx.drawImage(image.source, (width - w) / 2, (height - h) / 2, w, h)
     const band = Math.round(Math.min(width, height) * 0.11)
     const accent = color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#0f5c6e'
     const font = Math.round(band * 0.37)
