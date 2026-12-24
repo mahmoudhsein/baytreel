@@ -101,6 +101,7 @@ public sealed class SocialShareUnitTests
         Assert.Equal("pub-1", request.IdempotencyKey);
         using var body = JsonDocument.Parse(request.Body);
         Assert.True(body.RootElement.GetProperty("publishNow").GetBoolean());
+        Assert.False(body.RootElement.TryGetProperty("profileId", out _));
         Assert.Equal("image", body.RootElement.GetProperty("mediaItems")[0].GetProperty("type").GetString());
         Assert.Equal("acc_1", body.RootElement.GetProperty("platforms")[0].GetProperty("accountId").GetString());
     }

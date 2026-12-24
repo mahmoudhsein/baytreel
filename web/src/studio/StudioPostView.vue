@@ -12,7 +12,7 @@ import StudioSharePanel from './StudioSharePanel.vue'
 
 /**
  * A social post for an approved listing (architecture §6.2): the cover in the agency's frame and a caption in
- * English and Arabic, as the user chose and edited them on the options page. Staff copy or share, then post by hand;
+ * English and Arabic, as the user chose and edited them on the options page. Staff copy and download, then post by hand;
  * nothing is published from here.
  */
 const { t, locale } = useI18n()
@@ -88,7 +88,7 @@ async function copy() {
   }
 }
 
-const shareMessage = ref<'shared' | 'unsupported' | 'blocked' | null>(null)
+const downloadBlocked = ref(false)
 /** Instagram takes at most ten photos in one post. */
 const MAX_SHARED_PHOTOS = 10
 
@@ -123,36 +123,20 @@ const sharePlatform = computed<'facebook' | 'instagram' | null>(() =>
 )
 
 /**
- * Shares the pictures and the caption through the phone's share sheet (Instagram, Facebook, WhatsApp…), so staff
- * finish the post in that app. The caption is copied as well because some apps ignore shared text. Nothing is posted
- * from here; browsers without file sharing get the cover as a download and the caption copied.
+ * Downloads the post's pictures as JPEGs (the same ones Publish sends), for staff who post by hand: they paste the copied caption
+ * and attach the files in the app.
  */
-async function share() {
+async function download() {
   if (!coverUrl.value || !post.value) return
-  shareMessage.value = null
+  downloadBlocked.value = false
   busy.value = true
   try {
     const blobs = await renderImages()
     if (!blobs) {
-      shareMessage.value = 'blocked'
+      downloadBlocked.value = true
       return
     }
-    const files = blobs.map(
-      (blob, index) => new File([blob], `baytreel-${format.value.replace('_', '-')}-${index + 1}.jpg`, { type: 'image/jpeg' }),
-    )
-    if (caption.value) await copy()
-    if (typeof navigator.canShare !== 'function' || !navigator.canShare({ files })) {
-      shareMessage.value = 'unsupported'
-      saveAs(files[0]!, files[0]!.name)
-      return
-    }
-    try {
-      await navigator.share({ files, text: caption.value })
-      shareMessage.value = 'shared'
-    } catch (e) {
-      // Closing the share sheet is not an error.
-      if (!(e instanceof DOMException && e.name === 'AbortError')) shareMessage.value = 'unsupported'
-    }
+    for (const [index, blob] of blobs.entries()) saveAs(blob, `baytreel-${format.value.replace('_', '-')}-${index + 1}.jpg`)
   } finally {
     busy.value = false
   }
@@ -253,10 +237,10 @@ onBeforeUnmount(() => clearTimeout(timer))
         </button>
       </div>
       <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
-      <button v-if="coverUrl" type="button" class="btn btn-primary" :disabled="busy || writing" data-test="post-share" @click="share">
-        <AppIcon name="share" small />{{ t('studio.post.share') }}
+      <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
+        <AppIcon name="download" small />{{ t('studio.post.download') }}
       </button>
-      <p v-if="shareMessage" class="muted small" role="status" data-test="post-share-message">{{ t(`studio.post.share_${shareMessage}`) }}</p>
+      <p v-if="downloadBlocked" class="error-text" role="alert" data-test="post-download-error">{{ t('studio.post.share_blocked') }}</p>
       <StudioSharePanel
         v-if="coverUrl && !writing"
         :key="`${format}`"
