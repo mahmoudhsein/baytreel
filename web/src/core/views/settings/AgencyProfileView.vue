@@ -7,13 +7,14 @@ import { useAuthStore } from '@/core/stores/auth'
 import { useAgencyStore } from '@/core/stores/agency'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
+import SocialAccountsCard from './SocialAccountsCard.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const agencyStore = useAgencyStore()
 
 // Voice and templates join with Studio (architecture §4.3a); price rules with Fix.
-const tabs = ['profile', 'recipients'] as const
+const tabs = ['profile', 'recipients', 'social'] as const
 type Tab = (typeof tabs)[number]
 const fieldsByTab: Record<Tab, string[]> = {
   profile: [
@@ -26,6 +27,7 @@ const fieldsByTab: Record<Tab, string[]> = {
     'outdatedAfterMonths',
   ],
   recipients: ['agents'],
+  social: [],
 }
 const DEFAULT_OUTDATED_MONTHS = 6
 /** Shown (and offered by the picker) while no brand colour is set. */
@@ -62,7 +64,8 @@ function joinPhone(code: string, local: string) {
   return text.startsWith('+') ? text : `${code}${text.replace(/^0+/, '')}`
 }
 
-const active = ref<Tab>('profile')
+/** `/settings/social` opens the Social accounts tab: Zernio's connect pages return there, and Share sends people there. */
+const active = ref<Tab>(window.location.pathname.endsWith('/settings/social') ? 'social' : 'profile')
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
@@ -208,7 +211,8 @@ async function save() {
       </button>
     </nav>
 
-    <p v-if="loading" class="muted">{{ t('admin.loading') }}</p>
+    <SocialAccountsCard v-if="active === 'social'" />
+    <p v-else-if="loading" class="muted">{{ t('admin.loading') }}</p>
     <form v-else class="stack" novalidate data-test="profile-form" @submit.prevent="save">
       <fieldset class="stack" :disabled="readOnly">
         <template v-if="active === 'profile'">

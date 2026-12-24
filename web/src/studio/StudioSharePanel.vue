@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   getPublications,
   getSocialStatus,
   publishPost,
-  startSocialConnect,
   uploadShareImage,
   type Publication,
   type SocialAccount,
@@ -18,7 +18,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
 /**
  * One Share button: after a confirmation the post goes to every connected page of the open format's platform. The button reads
  * "Sharing…" until the platform answers, then "Share" again, with Open links to what went out; a failure shows only for the
- * share just made. Without a connected page the button starts the connect flow instead.
+ * share just made. Without a connected page the button opens Settings > Social accounts, the one place accounts are connected.
  */
 const props = defineProps<{
   postId: string
@@ -29,6 +29,7 @@ const props = defineProps<{
   render: () => Promise<Blob[] | null>
 }>()
 const { t } = useI18n()
+const router = useRouter()
 
 const status = ref<SocialStatus | null>(null)
 const publications = ref<Publication[]>([])
@@ -65,25 +66,13 @@ async function load() {
   }
 }
 
-async function connect(platform: SocialPlatform) {
-  busy.value = true
-  errorKey.value = null
-  try {
-    const { authUrl } = await startSocialConnect(platform, `${window.location.origin}/studio/pages`)
-    window.location.assign(authUrl)
-  } catch (e) {
-    errorKey.value = errorMessageKey(e)
-    busy.value = false
-  }
-}
-
 /** The button: asks first when a page is ready, otherwise sends staff to connect one. */
 function press() {
   if (!props.platform) return
   errorKey.value = null
   failureDetail.value = null
   if (ready.value.length > 0) confirming.value = true
-  else void connect(props.platform)
+  else void router.push({ name: 'settings-social' })
 }
 
 async function share() {

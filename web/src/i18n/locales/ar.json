@@ -398,11 +398,28 @@
     }
   },
   "settings": {
+    "social": {
+      "title": "الحسابات الاجتماعية",
+      "whatsapp": "واتساب",
+      "instagram": "إنستغرام",
+      "facebook": "فيسبوك",
+      "connected": "مرتبط",
+      "notConnected": "غير مرتبط",
+      "needsReconnect": "يحتاج إلى إعادة الربط",
+      "connect": "ربط",
+      "add": "إضافة حساب آخر",
+      "reconnect": "إعادة الربط",
+      "disconnect": "فصل",
+      "cancel": "إلغاء",
+      "disconnectTitle": "فصل هذا الحساب؟",
+      "disconnectMessage": "سيتوقف بيت ريل عن استخدام {account}. يمكنك ربطه مجددًا لاحقًا."
+    },
     "profile": {
       "title": "الإعدادات",
       "tabs": {
         "profile": "الملف",
-        "recipients": "المستشارون"
+        "recipients": "المستشارون",
+        "social": "الحسابات الاجتماعية"
       },
       "hasErrors": "في هذا القسم أخطاء",
       "nameEn": "الاسم بالإنجليزية",
@@ -836,35 +853,15 @@
       "nothingChosen": "اختر منصة ولغة لتظهر الصياغة."
     },
     "share": {
-      "pagesTitle": "الصفحات المرتبطة",
-      "title": "المشاركة",
-      "connect_facebook": "ربط صفحة فيسبوك",
-      "connect_instagram": "ربط حساب إنستغرام",
-      "reconnect": "إعادة الربط",
-      "needsReconnect": "تحتاج هذه الصفحة إلى إعادة الربط.",
-      "unavailable": "النشر غير مفعّل بعد.",
+      "unavailable": "المشاركة غير مفعّلة بعد.",
       "publish": "مشاركة",
       "sharing": "جارٍ المشاركة…",
-      "manage": "الصفحات المرتبطة",
-      "back": "العودة إلى المنشورات الأخيرة",
-      "none": "لا توجد صفحات مرتبطة بعد.",
-      "disconnect": "فصل",
       "cancel": "إلغاء",
-      "disconnectTitle": "فصل هذه الصفحة؟",
-      "disconnectMessage": "سيتوقف بيت ريل عن النشر على {page}. يمكنك ربطها مجددًا لاحقًا.",
       "confirmMessage": "سيُنشر الآن على {pages}.",
       "open": "فتح",
-      "refresh": "تحديث",
       "platform": {
         "facebook": "فيسبوك",
         "instagram": "إنستغرام"
-      },
-      "state": {
-        "queued": "بالانتظار",
-        "publishing": "جارٍ النشر",
-        "published": "تم النشر",
-        "failed": "فشل",
-        "cancelled": "أُلغي"
       },
       "error": {
         "publish_failed": "تعذّر النشر.",
@@ -1350,7 +1347,7 @@
         "window_closed": "لم تُرسل: مرّ أكثر من 24 ساعة على آخر رسالة من العميل.",
         "opted_out": "لم تُرسل: طلب العميل التوقف.",
         "not_whatsapp": "لم تُرسل: ليس عميل واتساب.",
-        "other": "لم تُرسل. رفض واتساب الرسالة؛ تحقق من الربط في إعدادات المساعد."
+        "other": "لم تُرسل. رفض واتساب الرسالة؛ تحقق من الربط في الإعدادات > الحسابات الاجتماعية."
       },
       "whatsapp": {
         "send": "إرسال",
@@ -1461,12 +1458,6 @@
         "addArea": "حفظ",
         "roundRobin": "توزيع الباقي بالتساوي",
         "person": "الشخص"
-      },
-      "whatsapp": {
-        "connected": "واتساب متصل",
-        "notConnected": "واتساب غير متصل",
-        "connect": "ربط واتساب",
-        "disconnect": "فصل واتساب"
       }
     },
     "admin": {

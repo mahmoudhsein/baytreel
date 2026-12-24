@@ -398,11 +398,28 @@
     }
   },
   "settings": {
+    "social": {
+      "title": "Social accounts",
+      "whatsapp": "WhatsApp",
+      "instagram": "Instagram",
+      "facebook": "Facebook",
+      "connected": "Connected",
+      "notConnected": "Not connected",
+      "needsReconnect": "Needs to be connected again",
+      "connect": "Connect",
+      "add": "Add another",
+      "reconnect": "Connect again",
+      "disconnect": "Disconnect",
+      "cancel": "Cancel",
+      "disconnectTitle": "Disconnect this account?",
+      "disconnectMessage": "BaytReel stops using {account}. You can connect it again later."
+    },
     "profile": {
       "title": "Settings",
       "tabs": {
         "profile": "Profile",
-        "recipients": "Consultants"
+        "recipients": "Consultants",
+        "social": "Social accounts"
       },
       "hasErrors": "This tab has errors",
       "nameEn": "Name in English",
@@ -836,35 +853,15 @@
       "nothingChosen": "Choose a platform and a language to see the caption."
     },
     "share": {
-      "pagesTitle": "Connected pages",
-      "title": "Share",
-      "connect_facebook": "Connect a Facebook Page",
-      "connect_instagram": "Connect an Instagram account",
-      "reconnect": "Connect again",
-      "needsReconnect": "This page needs to be connected again.",
-      "unavailable": "Publishing is not set up yet.",
+      "unavailable": "Sharing is not set up yet.",
       "publish": "Share",
       "sharing": "Sharing…",
-      "manage": "Connected pages",
-      "back": "Back to recent posts",
-      "none": "No pages connected yet.",
-      "disconnect": "Disconnect",
       "cancel": "Cancel",
-      "disconnectTitle": "Disconnect this page?",
-      "disconnectMessage": "BaytReel stops posting to {page}. You can connect it again later.",
       "confirmMessage": "It will be posted now to {pages}.",
       "open": "Open",
-      "refresh": "Refresh",
       "platform": {
         "facebook": "Facebook",
         "instagram": "Instagram"
-      },
-      "state": {
-        "queued": "Waiting",
-        "publishing": "Publishing",
-        "published": "Published",
-        "failed": "Failed",
-        "cancelled": "Cancelled"
       },
       "error": {
         "publish_failed": "It could not be published.",
@@ -1350,7 +1347,7 @@
         "window_closed": "Not sent: more than 24 hours since the lead last wrote.",
         "opted_out": "Not sent: the lead asked to stop.",
         "not_whatsapp": "Not sent: not a WhatsApp lead.",
-        "other": "Not sent. WhatsApp refused the message; check the connection in Assistant settings."
+        "other": "Not sent. WhatsApp refused the message; check the connection in Settings > Social accounts."
       },
       "whatsapp": {
         "send": "Send",
@@ -1461,12 +1458,6 @@
         "addArea": "Save",
         "roundRobin": "Share the rest evenly",
         "person": "Person"
-      },
-      "whatsapp": {
-        "connected": "WhatsApp connected",
-        "notConnected": "WhatsApp not connected",
-        "connect": "Connect WhatsApp",
-        "disconnect": "Disconnect WhatsApp"
       }
     },
     "admin": {
