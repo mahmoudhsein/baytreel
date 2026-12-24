@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
+import BrandMark from '@/core/components/BrandMark.vue'
 import TopBarTools from '@/core/components/TopBarTools.vue'
 import AgencyContext from '@/core/components/AgencyContext.vue'
 import { resolveNavigation } from '@/router/guard'
@@ -234,8 +235,7 @@ function isActive(name: string) {
     <aside class="side">
       <div class="side-top">
         <RouterLink :to="{ name: 'home' }" class="brand" :aria-label="t('app.name')">
-          <span class="brand-mark" aria-hidden="true">B</span
-          ><span class="label">{{ t('app.name') }}</span>
+          <BrandMark /><span class="label">{{ t('app.name') }}</span>
         </RouterLink>
         <button
           type="button"
@@ -362,7 +362,7 @@ function isActive(name: string) {
       <ImpersonationBanner />
       <header class="top">
         <RouterLink :to="{ name: 'home' }" class="brand phone-only" :aria-label="t('app.name')">
-          <span class="brand-mark" aria-hidden="true">B</span>
+          <BrandMark />
         </RouterLink>
         <h1 data-test="page-title">{{ title }}</h1>
         <TopBarTools v-if="agency" />
@@ -415,11 +415,6 @@ function isActive(name: string) {
   padding: 10px 14px;
   background: var(--brand-green);
   color: var(--on-brand);
-}
-
-.top :deep(.brand-mark) {
-  background: var(--on-brand);
-  color: var(--brand-green);
 }
 
 .top h1 {
@@ -749,10 +744,6 @@ function isActive(name: string) {
 
   .side :deep(.brand) {
     color: var(--on-brand);
-  }
-
-  .side :deep(.brand-mark) {
-    border-radius: 10px;
   }
 
   .tabbar,

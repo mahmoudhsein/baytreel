@@ -109,6 +109,9 @@ describe('Social accounts card', () => {
     expect(wrapper.find('[data-test=wa-phone]').text()).toBe('+96181056225')
     expect(wrapper.findAll('[data-test=social-account]')).toHaveLength(2)
     expect(wrapper.find('[data-test=social-needs-reconnect]').exists()).toBe(true)
+    // One row per account; no "add another" button.
+    expect(wrapper.findAll('li.row')).toHaveLength(3)
+    expect(wrapper.find('[data-test=social-add-instagram]').exists()).toBe(false)
     await wrapper.findAll('[data-test=social-disconnect]')[0]!.trigger('click')
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     await wrapper.find('[data-test=confirm-yes]').trigger('click')

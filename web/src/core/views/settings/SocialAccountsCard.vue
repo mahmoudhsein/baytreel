@@ -19,6 +19,7 @@ import {
 } from '@/api/studio'
 import { ApiError } from '@/api/client'
 import { errorMessageKey } from '@/api/errors'
+import AppIcon from '@/core/components/AppIcon.vue'
 import ConfirmDialog from '@/core/components/ConfirmDialog.vue'
 
 /**
@@ -155,67 +156,82 @@ onMounted(async () => {
     <p v-if="loading" class="muted">…</p>
     <template v-else>
       <p v-if="errorKey" class="error-text" role="alert" data-test="social-error">{{ t(errorKey) }}</p>
-
-      <div v-if="whatsAppOn && whatsApp" class="account" data-test="social-whatsapp">
-        <span class="platform">{{ t('settings.social.whatsapp') }}</span>
-        <span class="badge" :class="whatsApp.connected || whatsAppDirect ? 'badge-ok' : 'badge-amber'" data-test="wa-status">
-          {{ t(whatsApp.connected || whatsAppDirect ? 'settings.social.connected' : 'settings.social.notConnected') }}
-        </span>
-        <bdi v-if="whatsApp.phoneNumber" dir="ltr" data-test="wa-phone">{{ whatsApp.phoneNumber }}</bdi>
-        <button
-          v-if="!whatsApp.connected && !whatsAppDirect && whatsApp.canConnect"
-          type="button"
-          class="btn btn-primary"
-          :disabled="busy"
-          data-test="wa-connect"
-          @click="connectWhatsApp"
-        >
-          {{ t('settings.social.connect') }}
-        </button>
-        <button
-          v-if="whatsApp.connected"
-          type="button"
-          class="btn btn-danger"
-          :disabled="busy"
-          data-test="wa-disconnect"
-          @click="removing = { kind: 'whatsapp' }"
-        >
-          {{ t('settings.social.disconnect') }}
-        </button>
-      </div>
-
-      <template v-if="social">
-        <div v-for="platform in PLATFORMS" :key="platform" class="group" :data-test="`social-${platform}`">
-          <div v-for="a in accountsOf(platform)" :key="a.id" class="account" data-test="social-account">
-            <span class="platform">{{ t(`settings.social.${platform}`) }}</span>
-            <span class="name">{{ label(a) }}</span>
-            <span v-if="a.needsReconnect" class="badge badge-amber" data-test="social-needs-reconnect">{{ t('settings.social.needsReconnect') }}</span>
-            <button v-if="a.needsReconnect" type="button" class="btn btn-primary" :disabled="busy" @click="connectSocial(platform)">
-              {{ t('settings.social.reconnect') }}
-            </button>
-            <button type="button" class="btn btn-danger" :disabled="busy" data-test="social-disconnect" @click="removing = { kind: 'social', account: a }">
-              {{ t('settings.social.disconnect') }}
-            </button>
-          </div>
-          <div v-if="accountsOf(platform).length === 0" class="account" data-test="social-empty">
-            <span class="platform">{{ t(`settings.social.${platform}`) }}</span>
-            <span class="badge badge-amber">{{ t('settings.social.notConnected') }}</span>
-            <button v-if="social.canConnect" type="button" class="btn btn-primary" :disabled="busy" :data-test="`social-connect-${platform}`" @click="connectSocial(platform)">
+      <ul class="rows">
+        <li v-if="whatsAppOn && whatsApp" class="row" data-test="social-whatsapp">
+          <span class="tile"><AppIcon name="chat" /></span>
+          <span class="who">
+            <span class="platform">{{ t('settings.social.whatsapp') }}</span>
+            <bdi v-if="whatsApp.phoneNumber" class="detail" dir="ltr" data-test="wa-phone">{{ whatsApp.phoneNumber }}</bdi>
+          </span>
+          <span class="side">
+            <span class="badge state" :class="whatsApp.connected || whatsAppDirect ? 'badge-ok' : 'badge-amber'" data-test="wa-status">
+              {{ t(whatsApp.connected || whatsAppDirect ? 'settings.social.connected' : 'settings.social.notConnected') }}
+            </span>
+            <button
+              v-if="!whatsApp.connected && !whatsAppDirect && whatsApp.canConnect"
+              type="button"
+              class="btn btn-primary"
+              :disabled="busy"
+              data-test="wa-connect"
+              @click="connectWhatsApp"
+            >
               {{ t('settings.social.connect') }}
             </button>
-          </div>
-          <button
-            v-else-if="social.canConnect"
-            type="button"
-            class="btn"
-            :disabled="busy"
-            :data-test="`social-add-${platform}`"
-            @click="connectSocial(platform)"
-          >
-            {{ t('settings.social.add') }}
-          </button>
-        </div>
-      </template>
+            <button
+              v-if="whatsApp.connected"
+              type="button"
+              class="btn btn-danger"
+              :disabled="busy"
+              data-test="wa-disconnect"
+              @click="removing = { kind: 'whatsapp' }"
+            >
+              {{ t('settings.social.disconnect') }}
+            </button>
+          </span>
+        </li>
+
+        <template v-if="social">
+          <template v-for="platform in PLATFORMS" :key="platform">
+            <li v-for="a in accountsOf(platform)" :key="a.id" class="row" :data-test="`social-${platform}`">
+              <span class="tile"><AppIcon :name="platform" /></span>
+              <span class="who">
+                <span class="platform">{{ t(`settings.social.${platform}`) }}</span>
+                <bdi class="detail" dir="auto" data-test="social-account">{{ label(a) }}</bdi>
+              </span>
+              <span class="side">
+                <span class="badge state" :class="a.needsReconnect ? 'badge-amber' : 'badge-ok'" :data-test="a.needsReconnect ? 'social-needs-reconnect' : undefined">
+                  {{ t(a.needsReconnect ? 'settings.social.needsReconnect' : 'settings.social.connected') }}
+                </span>
+                <button v-if="a.needsReconnect" type="button" class="btn btn-primary" :disabled="busy" @click="connectSocial(platform)">
+                  {{ t('settings.social.reconnect') }}
+                </button>
+                <button type="button" class="btn btn-danger" :disabled="busy" data-test="social-disconnect" @click="removing = { kind: 'social', account: a }">
+                  {{ t('settings.social.disconnect') }}
+                </button>
+              </span>
+            </li>
+            <li v-if="accountsOf(platform).length === 0" class="row" :data-test="`social-${platform}`">
+              <span class="tile"><AppIcon :name="platform" /></span>
+              <span class="who">
+                <span class="platform">{{ t(`settings.social.${platform}`) }}</span>
+              </span>
+              <span class="side">
+                <span class="badge state badge-amber" data-test="social-empty">{{ t('settings.social.notConnected') }}</span>
+                <button
+                  v-if="social.canConnect"
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="busy"
+                  :data-test="`social-connect-${platform}`"
+                  @click="connectSocial(platform)"
+                >
+                  {{ t('settings.social.connect') }}
+                </button>
+              </span>
+            </li>
+          </template>
+        </template>
+      </ul>
     </template>
     <ConfirmDialog
       :open="removing !== null"
@@ -236,26 +252,78 @@ onMounted(async () => {
   font-size: 1rem;
 }
 
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.account {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* One row per account: icon, name and the connected account, then the status and the action, in the same columns on every row. */
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
+  gap: 12px;
+  padding-block: 14px;
+  border-block-start: 1px solid var(--line2);
+}
+
+.row:first-child {
+  border-block-start: 0;
+  padding-block-start: 4px;
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--slate-tint);
+  color: var(--slate);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
 }
 
 .platform {
-  min-inline-size: 5.5rem;
-  color: var(--muted, #6b6558);
+  font-weight: 600;
 }
 
-.name {
-  font-weight: 600;
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.state {
+  inline-size: 8.5rem;
+  text-align: center;
+}
+
+@media (max-width: 560px) {
+  /* Phone: the status and the action drop under the name, status first, action at the end. */
+  .side {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+
+  .state {
+    inline-size: auto;
+    min-inline-size: 8.5rem;
+  }
 }
 </style>
