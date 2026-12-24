@@ -219,6 +219,9 @@ onBeforeUnmount(() => clearTimeout(timer))
           </button>
         </li>
       </ul>
+      <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
+        <AppIcon name="download" small />{{ t('studio.post.download') }}
+      </button>
       </div>
       <div class="side">
       <div v-if="format !== 'instagram_story'" class="text" data-test="post-caption">
@@ -237,9 +240,6 @@ onBeforeUnmount(() => clearTimeout(timer))
         </button>
       </div>
       <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
-      <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
-        <AppIcon name="download" small />{{ t('studio.post.download') }}
-      </button>
       <p v-if="downloadBlocked" class="error-text" role="alert" data-test="post-download-error">{{ t('studio.post.share_blocked') }}</p>
       <StudioSharePanel
         v-if="coverUrl && !writing"
@@ -374,6 +374,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   min-inline-size: 0;
 }
 
+.media .btn,
 .side .btn {
   align-self: flex-start;
 }

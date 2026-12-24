@@ -63,18 +63,18 @@ describe('Studio share panel', () => {
     const wrapper = mountPanel('instagram')
     await flushPromises()
 
-    expect(wrapper.find('[data-test=share-publish]').exists()).toBe(false)
-    await wrapper.find('[data-test=share-connect]').trigger('click')
+    await wrapper.find('[data-test=share-publish]').trigger('click')
     await flushPromises()
 
     expect(calls.find((c) => c.url.endsWith('/connect-link'))?.body).toEqual({ platform: 'instagram', redirectUrl: 'https://app.example/studio/pages' })
     expect(assign).toHaveBeenCalledWith('https://connect.example/login')
   })
 
-  it('shows only the pages of the open format, and publishes after the person confirms', async () => {
+  it('shares to every connected page of the open format after the person confirms, then goes back to Share', async () => {
+    vi.useFakeTimers()
     const calls = stub({
       '/api/studio/social/status': [200, { canConnect: true, accounts: [instagram, facebook] } satisfies SocialStatus],
-      '/publications': [200, []],
+      '/publications': [200, [queued({ status: 'published', publishedUrl: 'https://instagram.com/p/abc' })]],
       '/api/studio/social/images': [200, { id: 'img1', uploadUrl: 'https://storage.example/put', contentType: 'image/jpeg' }],
       'https://storage.example/put': [200, {}],
       '/api/studio/social/posts/p1/publish': [200, [queued()]],
@@ -82,37 +82,62 @@ describe('Studio share panel', () => {
     const wrapper = mountPanel('instagram')
     await flushPromises()
 
-    expect(wrapper.findAll('[data-test=share-page]')).toHaveLength(1)
-    expect(wrapper.text()).toContain('Demo Realty')
-    expect(wrapper.text()).not.toContain('Demo Realty Page')
+    // One button only: no page choice, no status rows, no connected-pages link.
+    expect(wrapper.findAll('input')).toHaveLength(0)
+    expect(wrapper.find('[data-test=share-manage]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=share-publish]').text()).toBe('Share')
     // Nothing is sent until the person confirms.
     await wrapper.find('[data-test=share-publish]').trigger('click')
     expect(calls.some((c) => c.url.endsWith('/publish'))).toBe(false)
     expect(wrapper.find('[data-test=share-confirm-box]').text()).toContain('Demo Realty')
+    expect(wrapper.find('[data-test=share-confirm-box]').text()).not.toContain('Demo Realty Page')
     await wrapper.find('[data-test=share-confirm]').trigger('click')
     await flushPromises()
 
     const publish = calls.find((c) => c.url.endsWith('/publish'))
     expect(publish?.body).toEqual({ targets: [{ accountId: 'a1', caption: 'Two bedrooms in Badaro', imageIds: ['img1'] }] })
     expect(calls.find((c) => c.url === 'https://storage.example/put')?.method).toBe('PUT')
-    expect(wrapper.find('[data-test=share-result]').text()).toContain('Waiting')
+    expect(wrapper.find('[data-test=share-publish]').text()).toBe('Sharing…')
+    expect(wrapper.find('[data-test=share-publish]').attributes('disabled')).toBeDefined()
+
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+    expect(wrapper.find('[data-test=share-publish]').text()).toBe('Share')
+    expect(wrapper.find('[data-test=share-open]').attributes('href')).toBe('https://instagram.com/p/abc')
+    expect(wrapper.find('[data-test=share-error]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('shows why a post failed, and a link when it is live', async () => {
+  it('shows a failure only for the share just made, not the history', async () => {
+    vi.useFakeTimers()
     stub({
       '/api/studio/social/status': [200, { canConnect: true, accounts: [instagram] } satisfies SocialStatus],
-      '/publications': [200, [
-        queued({ id: 'x', status: 'failed', error: 'duplicate_content', errorDetail: 'Same content within 24 hours.' }),
-        queued({ id: 'y', status: 'published', publishedUrl: 'https://instagram.com/p/abc' }),
-      ]],
+      '/publications': [200, [queued({ id: 'old', status: 'failed', error: 'platform_failed' })]],
+      '/api/studio/social/images': [200, { id: 'img1', uploadUrl: 'https://storage.example/put', contentType: 'image/jpeg' }],
+      'https://storage.example/put': [200, {}],
+      '/api/studio/social/posts/p1/publish': [200, [queued({ id: 'new' })]],
     })
     const wrapper = mountPanel('instagram')
     await flushPromises()
+    expect(wrapper.find('[data-test=share-error]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=share-open]').exists()).toBe(false)
 
-    expect(wrapper.find('[data-test=share-failed]').text()).toContain('last 24 hours')
-    expect(wrapper.find('[data-test=share-failed]').text()).toContain('Same content within 24 hours.')
-    expect(wrapper.find('[data-test=share-open]').attributes('href')).toBe('https://instagram.com/p/abc')
+    await wrapper.find('[data-test=share-publish]').trigger('click')
+    await wrapper.find('[data-test=share-confirm]').trigger('click')
+    await flushPromises()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(new Response(JSON.stringify([queued({ id: 'new', status: 'failed', error: 'duplicate_content', errorDetail: 'Same content within 24 hours.' })]), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+      ),
+    )
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=share-error]').text()).toContain('last 24 hours')
+    expect(wrapper.find('[data-test=share-error]').text()).toContain('Same content within 24 hours.')
+    expect(wrapper.find('[data-test=share-publish]').text()).toBe('Share')
+    wrapper.unmount()
   })
 
   it('says when the photos could not be drawn, and sends nothing', async () => {
