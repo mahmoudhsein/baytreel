@@ -350,8 +350,12 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.DoesNotContain("Achrafieh", sent.Text);
     }
 
-    [Fact]
-    public async Task AskingForMoreAboutAListedProperty_SendsItsOwnDetailsLinkAndPhotos_FromTheRecordOnly()
+    [Theory]
+    [InlineData("Can I have more details about the first one?", "CS1083: Apartment in Achrafieh", "Bathrooms: 2", "Size: 180 m²")]
+    [InlineData("fek t3tene details aktr 3n awal we7de", "CS1083: She2a lal be3", "7ammamet: 2", "Mese7a: 180 m²")]
+    [InlineData("فيني أعرف تفاصيل أكتر عن أول شقة؟", "شقة للبيع", "الحمامات: \u20682\u2069", "المساحة: \u2068180 m²\u2069")]
+    public async Task AskingForMoreAboutAListedProperty_SendsItsOwnDetailsLinkAndPhotos_FromTheRecordOnly(
+        string request, string expectedTitle, string expectedBathrooms, string expectedSize)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -387,9 +391,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
             .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
 
-        await ReceiveAsync(agency, Payload(phoneId, "wamid.f2", "96103555666", "fek t3tene details aktr 3n awal we7de"));
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.f2", "96103555666", request));
         var (_, afterAsk) = await ReadLeadAsync(agency, "+9613555666");
         var ask = afterAsk.Last(m => m.Side == MessageSide.Lead);
+        // Even when the understanding model labels the request English, the reply follows the actual request script.
         _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "details", position = 1, language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }));
         await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
             .HandleAsync(new FindMatches(lead.Id, ask.Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
@@ -399,8 +404,9 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.False(after.HandedOff);
         Assert.Equal(1 + FindMatchesHandler.MaxPhotos, sent.Count);
         Assert.Contains("CS1083", sent[0].Text);
-        Assert.Contains("Bathrooms: 2", sent[0].Text);
-        Assert.Contains("Size: 180", sent[0].Text);
+        Assert.Contains(expectedTitle, sent[0].Text);
+        Assert.Contains(expectedBathrooms, sent[0].Text);
+        Assert.Contains(expectedSize, sent[0].Text);
         Assert.Contains("Bright flat with a sea view.", sent[0].Text);
         Assert.DoesNotContain("arrange a visit", sent[0].Text);
         Assert.Contains("https://agency.example/property/CS1083", sent[0].Text);
