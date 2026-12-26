@@ -11,46 +11,51 @@ public static class ListingDetailsText
 {
     private const int DescriptionMax = 500;
 
-    public static string Build(PropertyDetails details, bool arabic)
+    public static string Build(PropertyDetails details, bool arabic) => Build(details, arabic ? ReplyLocale.Arabic : ReplyLocale.English);
+
+    public static string Build(PropertyDetails details, ReplyLocale locale)
     {
+        var arabic = locale == ReplyLocale.Arabic;
+        string Format(string value) => arabic ? ReplyLanguage.Isolate(value) : value;
         var m = details.Match;
         var lines = new List<string>();
-        lines.Add($"{m.Ref}: {m.Title}".Trim(' ', ':'));
+        lines.Add($"{Format(m.Ref ?? "")}: {(locale == ReplyLocale.English ? m.Title : AutoReplies.CardTitle(m, locale))}".Trim(' ', ':'));
         if (m.PriceAmount is { } price)
         {
-            var period = m.PricePeriod == PricePeriod.Monthly ? (arabic ? " شهريًا" : " per month") : string.Empty;
-            lines.Add($"{(arabic ? "السعر" : "Price")}: ${price:N0}{period}");
+            var period = m.PricePeriod == PricePeriod.Monthly ? locale.Pick(" per month", " شهريًا", " bel shaher") : string.Empty;
+            lines.Add($"{locale.Pick("Price", "السعر", "Se3er")}: {Format($"${price:N0}")}{period}");
         }
 
         if (!string.IsNullOrWhiteSpace(m.Location))
         {
-            lines.Add($"{(arabic ? "المنطقة" : "Location")}: {m.Location}");
+            lines.Add($"{locale.Pick("Location", "المنطقة", "Manta2a")}: {Format(m.Location)}");
         }
 
         if (m.Bedrooms is { } bedrooms)
         {
-            lines.Add($"{(arabic ? "غرف النوم" : "Bedrooms")}: {bedrooms}");
+            lines.Add($"{locale.Pick("Bedrooms", "غرف النوم", "Ghoraf nom")}: {Format(bedrooms.ToString())}");
         }
 
         if (details.Bathrooms is { } bathrooms)
         {
-            lines.Add($"{(arabic ? "الحمامات" : "Bathrooms")}: {bathrooms}");
+            lines.Add($"{locale.Pick("Bathrooms", "الحمامات", "7ammamet")}: {Format(bathrooms.ToString())}");
         }
 
         if (details.SizeSqm is { } size)
         {
-            lines.Add($"{(arabic ? "المساحة" : "Size")}: {size} m²");
+            lines.Add($"{locale.Pick("Size", "المساحة", "Mese7a")}: {Format(size + " m²")}");
         }
 
         if (!string.IsNullOrWhiteSpace(details.Description))
         {
             var text = details.Description.Trim();
-            lines.Add(text.Length <= DescriptionMax ? text : text[..DescriptionMax].TrimEnd() + "…");
+            var description = text.Length <= DescriptionMax ? text : text[..DescriptionMax].TrimEnd() + "…";
+            lines.Add(locale == ReplyLocale.English ? description : locale.Pick("", "الوصف الأصلي: ", "El wasef el asle: ") + description);
         }
 
         if (!string.IsNullOrWhiteSpace(m.ListingUrl))
         {
-            lines.Add($"{(arabic ? "الرابط" : "Link")}: {m.ListingUrl}");
+            lines.Add($"{locale.Pick("Link", "الرابط", "Link")}: {Format(m.ListingUrl)}");
         }
 
         return string.Join("\n", lines);

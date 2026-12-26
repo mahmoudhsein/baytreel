@@ -25,6 +25,14 @@ internal sealed record ConversationContext(LeadWants? Earlier, string? Language,
         return document.RootElement.TryGetProperty("_processedMessageId", out var value) && value.TryGetGuid(out var id) ? id : null;
     }
 
+    public static string? StoredLanguage(string? json)
+    {
+        if (json is null) return null;
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("_language", out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+    }
+
     public static async Task<ConversationContext> ReadAsync(AssistantDbContext db, Lead lead, LeadMessage message, CancellationToken cancellationToken)
     {
         var cutoff = message.CreatedAt - FindMatchesHandler.ConversationWindow;
@@ -43,15 +51,7 @@ internal sealed record ConversationContext(LeadWants? Earlier, string? Language,
         var previous = recent.LastOrDefault(m => m.Side == MessageSide.Lead && m.Id != message.Id);
         var json = message.NewSession || previous is null ? null : lead.WantsJson;
         var earlier = json is null ? null : JsonSerializer.Deserialize<LeadWants>(json, JsonDefaults.Options);
-        string? language = null;
-        if (json is not null)
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("_language", out var value) && value.ValueKind == JsonValueKind.String)
-            {
-                language = value.GetString();
-            }
-        }
+        var language = StoredLanguage(json);
 
         var checkpoint = Checkpoint(json);
         // Existing records do not have a checkpoint. Use the last team response as a migration-safe boundary.
@@ -87,12 +87,23 @@ internal sealed record ConversationContext(LeadWants? Earlier, string? Language,
         return json.ToJsonString(JsonDefaults.Options);
     }
 
-    public string? ReplyLanguage(string? detected, string text)
+    public string ReplyLanguage(string? detected, string text)
     {
-        // Numbers, punctuation and brief language-neutral replies should not switch the conversation language.
-        var neutral = !text.Any(char.IsLetter) || text.Trim().ToLowerInvariant() is "open" or "ok" or "okay" or "yes" or "no"
-            || System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^\d+(?:[.,]\d+)?\s*[kKmM]?$");
-        return neutral && Language is not null ? Language : detected is "arabic" or "english" ? detected : Language;
+        // Old sessions used "arabic" for both scripts. Recover the prior script from the last meaningful lead message.
+        var prior = Language;
+        if (prior == "arabic")
+        {
+            var previous = History.Where(m => m.Side == MessageSide.Lead && m.Id != Pending.Last().Id)
+                .LastOrDefault(m => !global::BaytReel.Assistant.Leads.ReplyLanguage.IsNeutral(m.Text));
+            if (previous is not null && !AutoReplies.IsArabic(previous.Text))
+                prior = "arabizi";
+        }
+
+        // If the latest fragment is just a number, use the meaningful pending fragment before it.
+        var current = global::BaytReel.Assistant.Leads.ReplyLanguage.IsNeutral(text)
+            ? Pending.LastOrDefault(m => !global::BaytReel.Assistant.Leads.ReplyLanguage.IsNeutral(m.Text))?.Text ?? text
+            : text;
+        return global::BaytReel.Assistant.Leads.ReplyLanguage.Resolve(detected, current, prior).Code();
     }
 
     private static string Bounded(string text) => text.Length <= MaxHistoryMessageChars ? text : text[..MaxHistoryMessageChars];
