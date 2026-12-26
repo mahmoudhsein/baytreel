@@ -225,6 +225,39 @@ public sealed class WhatsAppInboundHandler(
             voiceFailed = text is null;
         }
 
+        // Serialize the short database write per agency: otherwise two simultaneous messages can both
+        // create a lead, allocate the same running number, or overwrite a session reset. Transcription
+        // happens before this lock; it is never held while waiting on the speech or AI provider.
+        await assistant.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await assistant.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_lock(hashtextextended('assistant.inbound:' || current_setting('app.agency_id'), 0))", cancellationToken);
+            try
+            {
+                return await StoreMessageAsync(id, phone, text, transcribed, voiceFailed, index, markInbound, cancellationToken);
+            }
+            finally
+            {
+                await assistant.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_unlock(hashtextextended('assistant.inbound:' || current_setting('app.agency_id'), 0))", CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await assistant.Database.CloseConnectionAsync();
+        }
+    }
+
+    private async Task<string> StoreMessageAsync(string id, string phone, string? text, bool transcribed, bool voiceFailed, int index,
+        Action<DateTimeOffset> markInbound, CancellationToken cancellationToken)
+    {
+        // Another delivery may have written it while this job was transcribing or waiting for the lock.
+        if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
+        {
+            return "duplicate";
+        }
+
         var now = time.GetUtcNow().AddTicks(index);
         var newSession = false;
         var lead = await assistant.Leads.Where(l => l.Phone == phone && l.Channel == LeadChannel.Whatsapp)
@@ -325,9 +358,13 @@ public sealed class WhatsAppInboundHandler(
         }
         catch (DbUpdateException)
         {
-            // The same message arrived twice at once: the other run stored it.
             assistant.ChangeTracker.Clear();
-            return "duplicate";
+            if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
+            {
+                return "duplicate";
+            }
+
+            throw;
         }
 
         if (search)

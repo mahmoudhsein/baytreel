@@ -16,7 +16,7 @@ public static class ReplyTask
 {
     public const string Name = "assistant.reply";
 
-    public const string PromptVersion = "v6";
+    public const string PromptVersion = "v7";
 
     private const string Instructions = """
         You write a short, friendly reply that a real-estate agency in Lebanon will send to someone looking for a property.
@@ -31,7 +31,7 @@ public static class ReplyTask
           property, price, address, phone number, size or any other fact that is not in the blocks. If a fact is missing, leave it out.
         - The "understood" block is the whole request so far, including what the lead said in earlier messages. Treat it as
           the one request: never ask again for anything it already holds (buy or rent, area, bedrooms, budget, kind of
-          property), and mention those facts as the lead's own wishes. Ask only for what is still null.
+          property), and mention those facts as the lead's own wishes. Ask only for what is still null and not in the "unrestricted" array; an unrestricted field has been answered.
         - When a "search_note" block is given, the listings are close alternatives, not exact matches: say so plainly and
           in one sentence what differs, using only what the note says. Never present them as matching the request exactly.
         - With no listings, say warmly that the team will check what is available and come back, and ask for what is missing

@@ -44,18 +44,60 @@ public sealed class FindMatchesHandler(
 
     public async Task HandleAsync(FindMatches payload, JobContext context, CancellationToken cancellationToken)
     {
+        // A job lease protects one job, not all jobs for a lead. A session lock serializes the
+        // understanding/search workers across replicas, without holding a database transaction during AI calls.
+        var lockKey = $"assistant.conversation:{payload.LeadId:N}";
+        await assistant.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await assistant.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock(hashtextextended({lockKey}, 0))", cancellationToken);
+            try
+            {
+                await HandleLockedAsync(payload, context, cancellationToken);
+            }
+            finally
+            {
+                await assistant.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_unlock(hashtextextended({lockKey}, 0))", CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await assistant.Database.CloseConnectionAsync();
+        }
+    }
+
+    private Task<bool> NewerAsync(LeadMessage message, CancellationToken cancellationToken) =>
+        assistant.LeadMessages.AnyAsync(m => m.LeadId == message.LeadId && m.Side == MessageSide.Lead
+            && (m.CreatedAt > message.CreatedAt || (m.CreatedAt == message.CreatedAt && m.Id.CompareTo(message.Id) > 0)), cancellationToken);
+
+    private async Task HandleLockedAsync(FindMatches payload, JobContext context, CancellationToken cancellationToken)
+    {
         var lead = await assistant.Leads.SingleOrDefaultAsync(l => l.Id == payload.LeadId, cancellationToken);
         var message = await assistant.LeadMessages.SingleOrDefaultAsync(m => m.Id == payload.MessageId && m.LeadId == payload.LeadId, cancellationToken);
-        if (lead is null || message is null || lead.SearchState != LeadSearchState.Searching)
+        if (lead is null || message is null || lead.Status == LeadStatus.Closed)
         {
             return;
         }
 
-        // A newer message from the lead has its own job; this one is out of date.
-        var newer = await assistant.LeadMessages.AnyAsync(
-            m => m.LeadId == lead.Id && m.Side == MessageSide.Lead && (m.CreatedAt > message.CreatedAt || (m.CreatedAt == message.CreatedAt && m.Id.CompareTo(message.Id) > 0)),
-            cancellationToken);
-        if (newer)
+        var inbound = lead.Channel == LeadChannel.Whatsapp && message.ExternalId is not null && message.Side == MessageSide.Lead;
+        var checkpoint = ConversationContext.Checkpoint(lead.WantsJson);
+        if (lead.SearchState != LeadSearchState.Searching
+            && (!inbound || checkpoint is null || checkpoint == message.Id || !AutoReplies.MayAnswer(lead)))
+        {
+            return;
+        }
+
+        // Older jobs are superseded, but the newest job reads their pending messages instead of losing them.
+        if (await NewerAsync(message, cancellationToken))
+        {
+            return;
+        }
+
+        if (inbound && AutoReplies.MayAnswer(lead) && checkpoint != message.Id)
+        {
+            lead.AutoReplyPending = true;
+        }
+        else if (inbound && !AutoReplies.MayAnswer(lead))
         {
             return;
         }
@@ -69,56 +111,89 @@ public sealed class FindMatchesHandler(
         string? understoodLanguage = null;
         try
         {
-            // The lead is referred to the model by nothing at all: only the words, never the name or number.
+            // Feed the bounded history and persisted criteria as untrusted data, not as instructions.
+            var conversation = await ConversationContext.ReadAsync(assistant, lead, message, cancellationToken);
             var result = await ai.RunAsync(
                 UnderstandRequestTask.Create(),
                 new AiRequest
                 {
-                    Task = "Read what the lead asked for and fill in the search criteria.",
-                    Data = [new AiData("lead_request", message.Text)],
+                    Task = "Read the pending messages in context and return only new or changed criteria and the current intent.",
+                    Data = conversation.Data(message.Text),
                     Related = new AiRelated("lead", lead.Id.ToString()),
                 },
                 cancellationToken);
-            // A conversation is one search: what the lead said earlier stays, and only what they change now replaces it.
-            // Only while the conversation is recent: a message after a long silence starts a new search.
-            var previous = await assistant.LeadMessages
-                .Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Lead && m.CreatedAt < message.CreatedAt)
-                .OrderByDescending(m => m.CreatedAt).Select(m => (DateTimeOffset?)m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-            var earlier = lead.WantsJson is null || previous is not { } last || message.CreatedAt - last > ConversationWindow
-                ? null
-                : JsonSerializer.Deserialize<LeadWants>(lead.WantsJson, JsonDefaults.Options);
+            if (await NewerAsync(message, cancellationToken))
+            {
+                return;
+            }
+
+            var earlier = conversation.Earlier;
+            var pendingText = string.Join("\n", conversation.Pending.Select(m => m.Text));
             var asked = Validate(result.Output);
-            asked = asked with { Area = AreaNames.Resolve(asked.Area, message.Text) };
+            if (!asked.IsUnrestricted("area"))
+            {
+                asked = asked with { Area = AreaNames.Resolve(asked.Area, pendingText) };
+            }
+
+            // A bare "open" answering the sole remaining budget question is unambiguous.
+            if (earlier is not null && NoResultReplies.Missing(earlier).SequenceEqual(["budget"])
+                && message.Text.Trim().Equals("open", StringComparison.OrdinalIgnoreCase))
+            {
+                asked = asked with { MaxPrice = null, Unrestricted = (asked.Unrestricted ?? []).Append("budget").Distinct().ToArray() };
+            }
             var unsureArea = string.IsNullOrWhiteSpace(result.Output.AreaAlternative) || asked.Area is null
                 || string.Equals(result.Output.AreaAlternative.Trim(), asked.Area, StringComparison.OrdinalIgnoreCase)
                     ? null
                     : result.Output.AreaAlternative.Trim();
-            if (unsureArea is not null && AreaNames.Resolve(null, message.Text) is not null)
+            if (unsureArea is not null && AreaNames.Resolve(null, pendingText) is not null)
             {
                 unsureArea = null; // Arabic spelling settled it
             }
-            if (earlier is not null && IsNewSearch(earlier, asked))
+            if (earlier is not null && (result.Output.Intent is null or "search" or "more" or "chat" or "greeting")
+                && IsNewSearch(earlier, asked, result.Output.NewSearch))
             {
-                // Another area, or buy instead of rent (or the reverse): a different request. Nothing from the old one stays,
-                // neither its criteria nor the listings shown for it.
+                // An independent request (or buy/rent switch) starts with a clean search. Area refinements keep the other criteria.
                 earlier = null;
                 lead.WantsJson = null;
+                lead.ClosingSent = false;
                 lead.DraftText = null;
                 lead.DraftError = null;
                 assistant.LeadMatches.RemoveRange(await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken));
             }
 
-            var wants = Merge(earlier, asked);
-            understoodLanguage = result.Output.Language;
+            var wants = Merge(earlier, asked, result.Output.NewSearch);
+            understoodLanguage = conversation.ReplyLanguage(result.Output.Language, message.Text);
             var missing = Adjust(ref wants, earlier, result.Output.Adjustment);
             understood = wants;
-            intent = result.Output.Intent is "chat" or "optout" or "identity" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            intent = result.Output.Intent is "chat" or "thanks" or "more" or "visit_status" or "optout" or "identity" or "greeting" or "details" or "visit" or "person" or "negotiation" or "other" ? result.Output.Intent : "search";
+            if ((intent is "chat" or "greeting" or "more") && (asked.DealType is not null || asked.Category is not null
+                || asked.Area is not null || asked.MaxPrice is not null || asked.Bedrooms is not null
+                || asked.Unrestricted is { Length: > 0 } || result.Output.Adjustment is not null))
+            {
+                intent = "search";
+            }
+
+            // Acknowledgements never trigger a new inventory search.
+            if ((intent is "chat" or "greeting") && (message.Text.Trim().ToLowerInvariant() is "shukran" or "shokran" or "merci" or "thanks" or "thank you" or "شكرا" or "شكراً"))
+            {
+                intent = "thanks";
+            }
+
+            if (intent == "chat" && lead.HandOffReason == "visit"
+                && (message.Text.Trim().ToLowerInvariant() is "?" or "؟" or "aymtn" or "aymtn?" or "when?" or "when"))
+            {
+                intent = "visit_status";
+            }
+
+            // Preserve the state and the processed-message checkpoint even when a turn does not search.
+            var state = intent is "search" or "more" ? wants : earlier ?? wants;
+            lead.WantsJson = conversation.Save(state, message.Id, understoodLanguage);
             if (SmallTalk.AsksName(message.Text) && intent is "chat" or "greeting" or "other" or "identity")
             {
                 intent = "name";
             }
 
-            if (intent == "chat" && earlier is not null && lead.SearchState != LeadSearchState.Failed
+            if (intent == "thanks" && earlier is not null && lead.SearchState != LeadSearchState.Failed
                 && await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken))
             {
                 // The lead wraps up after being shown listings ("thanks", "ok"): this is the end of the conversation, so the
@@ -128,12 +203,17 @@ public sealed class FindMatchesHandler(
                 LeadMessage? closing = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                    var arabic = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                     closing = autoReplies.AddClosing(lead, arabic);
                 }
 
                 lead.AutoReplyPending = false;
                 lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
                 await assistant.SaveChangesAsync(cancellationToken);
                 if (closing is not null)
                 {
@@ -143,16 +223,41 @@ public sealed class FindMatchesHandler(
                 return;
             }
 
-            if (intent == "chat")
+            if (intent is "chat" or "thanks" or "visit_status")
             {
-                // A short follow-up or acknowledgement inside a conversation continues it: search again on what is known.
-                // With nothing known yet, it is treated as a hello and the lead is asked what they look for.
-                intent = earlier is null ? "greeting" : "search";
+                // Keep the qualification state and the last list intact. Don't guess a search from an ambiguous follow-up.
+                var arabic = understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text);
+                var text = (intent, arabic) switch
+                {
+                    ("thanks", true) => "العفو، بأي وقت!",
+                    ("thanks", false) => "You're welcome!",
+                    ("visit_status", true) when lead.HandOffReason == "visit" => "طلب الزيارة عند الفريق. ما عندي موعد مؤكد بعد، رح يتواصلوا معك لتنسيقه.",
+                    ("visit_status", false) when lead.HandOffReason == "visit" => "The team has your visit request. I don't have a confirmed time yet; they'll contact you to arrange it.",
+                    (_, true) => "أكيد، كيف فيني ساعدك أكتر؟",
+                    _ => "Of course. How can I help you further?",
+                };
+                lead.SearchState = earlier is null ? LeadSearchState.None : LeadSearchState.Done;
+                lead.SearchError = null;
+                var reply = lead.AutoReplyPending && AutoReplies.MayAnswer(lead) ? autoReplies.AddList(lead, text) : null;
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
+                await assistant.SaveChangesAsync(cancellationToken);
+                if (reply is not null)
+                {
+                    await autoReplies.EnqueueSendAsync(reply, cancellationToken);
+                }
+
+                return;
             }
 
             if (intent == "optout")
             {
-                var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                var arabic = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                 var confirmation = lead.AutoReplyPending ? autoReplies.OptOut(lead, arabic) : null;
                 if (confirmation is null)
                 {
@@ -175,8 +280,13 @@ public sealed class FindMatchesHandler(
                 && !await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team && m.CreatedAt > message.CreatedAt, cancellationToken))
             {
                 // A new start with a lead we know: the first thing they get says so, before the usual questions or list.
-                var arabicStart = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                var arabicStart = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                 var welcome = autoReplies.AddList(lead, arabicStart ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn);
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
                 await assistant.SaveChangesAsync(cancellationToken);
                 await autoReplies.EnqueueSendAsync(welcome, cancellationToken);
             }
@@ -184,8 +294,10 @@ public sealed class FindMatchesHandler(
             if (unsureArea is not null && intent == "search")
             {
                 // The word could be two different places: ask which one rather than search the wrong one.
-                var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                var arabic = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                 var first = wants.Area;
+                // Retain all answered criteria, but don't save either ambiguous area as a confirmed answer.
+                lead.WantsJson = conversation.Save(wants with { Area = null }, message.Id, understoodLanguage);
                 lead.SearchState = LeadSearchState.None;
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
@@ -196,6 +308,11 @@ public sealed class FindMatchesHandler(
 
                 lead.AutoReplyPending = false;
                 lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
                 await assistant.SaveChangesAsync(cancellationToken);
                 foreach (var sent in detailMessages)
                 {
@@ -212,7 +329,7 @@ public sealed class FindMatchesHandler(
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                    var arabic = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                     var ask = (missing, arabic) switch
                     {
                         ("budget", true) => "أكيد! شو ميزانيتك تقريبًا؟",
@@ -226,6 +343,11 @@ public sealed class FindMatchesHandler(
 
                 lead.AutoReplyPending = false;
                 lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
                 await assistant.SaveChangesAsync(cancellationToken);
                 foreach (var sent in detailMessages)
                 {
@@ -242,12 +364,16 @@ public sealed class FindMatchesHandler(
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                    var arabic = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                     // A new session with a lead we have talked to before says so, instead of the plain welcome.
                     var welcome = message.NewSession
                         ? (arabic ? AutoReplies.FreshStartAr : AutoReplies.FreshStartEn)
                         : (arabic ? "أهلًا وسهلًا!" : "Welcome!");
-                    var ask = welcome + " " + SmallTalk.Questions(arabic);
+                    var remaining = earlier is null ? null : NoResultReplies.Missing(earlier);
+                    var ask = remaining is { Count: > 0 }
+                        ? NoResultReplies.Ask(remaining, arabic, lead.Number)
+                        : earlier is null ? welcome + " " + SmallTalk.Questions(arabic)
+                        : arabic ? "أهلًا فيك! كيف فيني ساعدك أكتر؟" : "Hi! How can I help you further?";
 
                     // "Hi, kifak": answer in kind once (only before the Assistant has said anything), then the usual questions.
                     if (SmallTalk.HowAreYou(message.Text) && !await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team, cancellationToken))
@@ -261,6 +387,11 @@ public sealed class FindMatchesHandler(
 
                 lead.AutoReplyPending = false;
                 lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
                 await assistant.SaveChangesAsync(cancellationToken);
                 foreach (var sent in detailMessages)
                 {
@@ -278,7 +409,7 @@ public sealed class FindMatchesHandler(
                 lead.SearchError = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                    var arabic = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                     var assistantName = string.IsNullOrWhiteSpace(settings.AssistantName) ? AssistantSettings.DefaultAssistantName : settings.AssistantName.Trim();
                     var agencyName = await core.Agencies.Select(a => a.Name).FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
                     var reply = intent == "name"
@@ -294,6 +425,11 @@ public sealed class FindMatchesHandler(
 
                 lead.AutoReplyPending = false;
                 lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
                 await assistant.SaveChangesAsync(cancellationToken);
                 foreach (var sent in detailMessages)
                 {
@@ -317,12 +453,17 @@ public sealed class FindMatchesHandler(
                     lead.SearchError = null;
                     if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                     {
-                        var arabic = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                        var arabic = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                         detailMessages = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, arabic), details.PhotoUrls, details.Match.Ref);
                     }
 
                     lead.AutoReplyPending = false;
                     lead.UpdatedAt = time.GetUtcNow();
+                    if (await NewerAsync(message, cancellationToken))
+                    {
+                        return;
+                    }
+
                     await assistant.SaveChangesAsync(cancellationToken);
                     foreach (var sent in detailMessages)
                     {
@@ -340,50 +481,104 @@ public sealed class FindMatchesHandler(
             // On WhatsApp the lead gets either a question or the listings, never both in one reply. While something the
             // search needs is still missing (buy or rent, kind, area, bedrooms, budget), no listing is announced or sent:
             // only that is asked for. Staff, who read the matches on the lead page, still get them.
-            var askOnly = intent == "search" && lead.AutoReplyPending && AutoReplies.MayAnswer(lead) && NoResultReplies.Missing(wants).Count > 0;
+            if (intent == "visit")
+            {
+                var target = await ShownListingAsync(lead, result.Output, cancellationToken);
+                found = target is { } listingId ? await search.GetAsync([listingId], cancellationToken) : [];
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
+                lead.SearchState = LeadSearchState.Done;
+                lead.SearchError = null;
+                LeadMessage? notice = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
+                {
+                    var arabic = understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text);
+                    var ambiguous = target is null && await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken);
+                    // Only route to a validated shown listing, or use the shared queue if no list was shown.
+                    notice = ambiguous
+                        ? autoReplies.AddList(lead, arabic ? "أكيد، أي عقار من اللي بعتلك ياهن بدك تشوف؟" : "Of course. Which of the properties I sent would you like to visit?")
+                        : await autoReplies.HandOffAsync(lead, earlier ?? wants, message.Text,
+                            found.FirstOrDefault()?.Ref, cancellationToken, "visit", arabic);
+                }
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
+                {
+                    return;
+                }
+
+                await assistant.SaveChangesAsync(cancellationToken);
+                if (notice is not null)
+                {
+                    await autoReplies.EnqueueSendAsync(notice, cancellationToken);
+                }
+
+                return;
+            }
+
+            var askOnly = (intent is "search" or "more") && lead.AutoReplyPending && AutoReplies.MayAnswer(lead) && NoResultReplies.Missing(wants).Count > 0;
             found = askOnly
                 ? []
                 : await search.SearchAsync(
                     new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesStored, wants.BedroomsMax), cancellationToken);
             string? note = null;
-            if (found.Count == 0 && !askOnly)
+            if (intent == "more" && !askOnly)
+            {
+                var shownIds = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position)
+                    .Take(MatchesPerLead).Select(m => m.ListingId).ToListAsync(cancellationToken);
+                var shownRefs = conversation.History.Where(m => m.Automated).SelectMany(m => LeadRouter.References(m.Text))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                found = found.Where(m => !shownIds.Contains(m.Id)
+                    && (m.Ref is null || !shownRefs.Contains(m.Ref.Replace("-", string.Empty)))).ToList();
+            }
+
+            if (found.Count == 0 && !askOnly && intent != "more")
             {
                 // Nothing fits exactly: show the closest in the same area and deal type, worded as alternatives. The kind of
                 // deal and the area are never relaxed, and the listings still come from the agency's own data.
                 (found, note) = await ClosestAsync(wants, cancellationToken);
             }
 
-            var old = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
-            assistant.LeadMatches.RemoveRange(old);
-            var now = time.GetUtcNow();
-            for (var i = 0; i < found.Count; i++)
+            // When there are no further options, keep the last displayed list so details/visits still resolve.
+            if (intent != "more" || found.Count > 0)
             {
-                assistant.LeadMatches.Add(new LeadMatch { Id = Guid.CreateVersion7(now), LeadId = lead.Id, ListingId = found[i].Id, Position = i });
+                var old = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
+                assistant.LeadMatches.RemoveRange(old);
+                var now = time.GetUtcNow();
+                for (var i = 0; i < found.Count; i++)
+                {
+                    assistant.LeadMatches.Add(new LeadMatch { Id = Guid.CreateVersion7(now), LeadId = lead.Id, ListingId = found[i].Id, Position = i });
+                }
             }
 
             // The reply and the cards only ever use the first few; the rest are for staff to see.
             found = found.Take(MatchesPerLead).ToList();
 
-            lead.WantsJson = JsonSerializer.Serialize(wants, JsonDefaults.Options);
+            lead.WantsJson = conversation.Save(wants, message.Id, understoodLanguage);
             lead.SearchState = LeadSearchState.Done;
             lead.SearchError = null;
             // On WhatsApp the listings follow as cards, so the drafted text is only the lead-in.
             var asCards = found.Count > 0 && lead.AutoReplyPending && AutoReplies.MayAnswer(lead);
-            if (found.Count == 0 && intent == "search")
+            if (found.Count == 0 && (intent is "search" or "more"))
             {
                 // Nothing fits, even loosened. Fixed wording, never the model: ask for what the lead hasn't said yet (without
                 // repeating what they did say); only when there is nothing left to ask, say the team will check.
-                var arabicReply = (result.Output.Language == "arabic" || AutoReplies.IsArabic(message.Text));
+                var arabicReply = (understoodLanguage == "arabic" || AutoReplies.IsArabic(message.Text));
                 var missingFields = NoResultReplies.Missing(wants);
                 var text = missingFields.Count > 0
                     ? NoResultReplies.Ask(missingFields, arabicReply, lead.Number)
+                    : intent == "more" ? (arabicReply ? "ما في خيارات إضافية مطابقة هلّق." : "There are no additional matching listings at the moment.")
                     : arabicReply ? NoResultReplies.TeamWillCheckAr : NoResultReplies.TeamWillCheckEn;
                 lead.DraftError = null;
                 lead.DraftText = await WrapAsync(lead, text, settings, cancellationToken);
             }
             else
             {
-                await DraftReplyAsync(lead, message.Text, wants, found, note, asCards, settings, context, cancellationToken);
+                await DraftReplyAsync(lead, message.Text, wants, found, note, asCards, settings, context, understoodLanguage, cancellationToken);
             }
             lead.OwnerUserId ??= await router.OwnerForAsync(wants, message.Text, found.FirstOrDefault()?.Ref, cancellationToken);
             succeeded = true;
@@ -408,6 +603,11 @@ public sealed class FindMatchesHandler(
             logger.LogError(e, "Lead {LeadId} was not searched: unexpected failure on the last attempt", lead.Id);
         }
 
+        if (await NewerAsync(message, cancellationToken))
+        {
+            return;
+        }
+
         // An inbound WhatsApp request answers itself with the list when everything went well and the lead only asked what
         // is available; anything else (a visit, a person, a price talk, something unclear, or a failed read) goes to staff.
         LeadMessage? outbound = null;
@@ -419,10 +619,10 @@ public sealed class FindMatchesHandler(
             lead.AutoReplyPending = false;
             if (AutoReplies.MayAnswer(lead))
             {
-                var listed = succeeded && intent == "search" && lead.DraftText is not null;
+                var listed = succeeded && (intent is "search" or "more") && lead.DraftText is not null;
                 if (listed && found.Count > 0)
                 {
-                    var arabic = AutoReplies.IsArabic(message.Text);
+                    var arabic = leadWritesArabic;
                     outbound = autoReplies.AddList(lead, lead.DraftText!);
                     cards = autoReplies.AddCards(lead, found, arabic);
                 }
@@ -431,7 +631,7 @@ public sealed class FindMatchesHandler(
                     outbound = listed
                         ? autoReplies.AddList(lead, lead.DraftText!)
                         : await autoReplies.HandOffAsync(lead, understood, message.Text, found.FirstOrDefault()?.Ref, cancellationToken,
-                            !succeeded ? "search_failed" : intent == "search" ? "no_reply" : intent, leadWritesArabic);
+                            !succeeded ? "search_failed" : (intent is "search" or "more") ? "no_reply" : intent, leadWritesArabic);
                 }
             }
         }
@@ -454,7 +654,7 @@ public sealed class FindMatchesHandler(
     /// there is no draft. A draft that mentions anything the search didn't find is thrown away.
     /// </summary>
     private async Task DraftReplyAsync(
-        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, string? note, bool asCards, AssistantSettings settings, JobContext context, CancellationToken cancellationToken)
+        Lead lead, string request, LeadWants wants, IReadOnlyList<PropertyMatch> found, string? note, bool asCards, AssistantSettings settings, JobContext context, string? language, CancellationToken cancellationToken)
     {
         lead.DraftText = null;
         lead.DraftError = null;
@@ -466,6 +666,10 @@ public sealed class FindMatchesHandler(
                 new("understood", JsonSerializer.Serialize(wants, JsonDefaults.Options)),
                 new("listings", ReplyTask.ListingsBlock(found)),
             };
+            if (language is "arabic" or "english")
+            {
+                data.Add(new AiData("preferred_language", language));
+            }
             if (asCards)
             {
                 data.Add(new AiData("delivery", "Each listing is sent right after your message as its own card with photo, title, price, REF and a button to open it. Do not list the listings or repeat their details: write one short line that leads into them. Do not ask any question, and do not say that details are coming or will be sent."));
@@ -493,7 +697,7 @@ public sealed class FindMatchesHandler(
                 text = StripQuestions(text);
                 if (text.Length == 0)
                 {
-                    text = AutoReplies.IsArabic(request) ? "تكرم، هيدي الخيارات المناسبة:" : "Here's what I found for you:";
+                    text = (language == "arabic" || AutoReplies.IsArabic(request)) ? "تكرم، هيدي الخيارات المناسبة:" : "Here's what I found for you:";
                 }
             }
 
@@ -631,22 +835,47 @@ public sealed class FindMatchesHandler(
     }
 
     /// <summary>
-    /// Values from the new message win; anything it doesn't mention is kept from before. A message that moves to another
-    /// area or the other kind of deal (buy instead of rent) is a different search, not a refinement: nothing is kept then.
+    /// Values from the new message win, explicit unrestricted fields remove their old value, and omitted fields keep it.
+    /// An independent request or a buy/rent switch starts over; a location refinement preserves the other answers.
     /// </summary>
-    public static LeadWants Merge(LeadWants? earlier, LeadWants now) => earlier is null || IsNewSearch(earlier, now)
-        ? now
-        : new LeadWants(
-            now.DealType ?? earlier.DealType,
-            now.Category ?? earlier.Category,
-            now.Area ?? earlier.Area,
-            now.MaxPrice ?? earlier.MaxPrice,
-            now.Bedrooms ?? earlier.Bedrooms,
-            now.Bedrooms is null ? earlier.BedroomsMax : now.BedroomsMax);
+    public static LeadWants Merge(LeadWants? earlier, LeadWants now, bool? newSearch = null)
+    {
+        if (earlier is not null && IsNewSearch(earlier, now, newSearch))
+        {
+            earlier = null;
+        }
 
-    public static bool IsNewSearch(LeadWants earlier, LeadWants now) =>
-        (now.DealType is not null && earlier.DealType is not null && now.DealType != earlier.DealType)
-        || (!string.IsNullOrWhiteSpace(now.Area) && !string.IsNullOrWhiteSpace(earlier.Area)
+        var unrestricted = new HashSet<string>(earlier?.Unrestricted ?? [], StringComparer.Ordinal);
+        foreach (var field in now.Unrestricted ?? [])
+        {
+            if (field is "deal" or "category" or "area" or "budget" or "bedrooms")
+            {
+                unrestricted.Add(field);
+            }
+        }
+
+        // A new concrete value takes precedence over an older unrestricted preference.
+        if (now.DealType is not null) unrestricted.Remove("deal");
+        if (now.Category is not null) unrestricted.Remove("category");
+        if (now.Area is not null) unrestricted.Remove("area");
+        if (now.MaxPrice is not null) unrestricted.Remove("budget");
+        if (now.Bedrooms is not null) unrestricted.Remove("bedrooms");
+
+        return new LeadWants(
+            unrestricted.Contains("deal") ? null : now.DealType ?? earlier?.DealType,
+            unrestricted.Contains("category") ? null : now.Category ?? earlier?.Category,
+            unrestricted.Contains("area") ? null : now.Area ?? earlier?.Area,
+            unrestricted.Contains("budget") ? null : now.MaxPrice ?? earlier?.MaxPrice,
+            unrestricted.Contains("bedrooms") ? null : now.Bedrooms ?? earlier?.Bedrooms,
+            unrestricted.Contains("bedrooms") ? null : now.Bedrooms is null ? earlier?.BedroomsMax : now.BedroomsMax,
+            unrestricted.Count == 0 ? null : unrestricted.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    public static bool IsNewSearch(LeadWants earlier, LeadWants now, bool? newSearch = null) =>
+        newSearch == true
+        || (now.DealType is not null && earlier.DealType is not null && now.DealType != earlier.DealType)
+        // Older/imported AI answers without newSearch retain the previous behavior. New answers distinguish refinement.
+        || (newSearch is null && !string.IsNullOrWhiteSpace(now.Area) && !string.IsNullOrWhiteSpace(earlier.Area)
             && !string.Equals(now.Area.Trim(), earlier.Area.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
@@ -701,7 +930,8 @@ public sealed class FindMatchesHandler(
         Clean(answer.Area, 200),
         answer.MaxPrice is > 0 ? answer.MaxPrice : null,
         answer.Bedrooms is >= 0 and <= 50 ? answer.Bedrooms : null,
-        answer.Bedrooms is >= 0 and <= 50 && answer.BedroomsMax is { } top && top > answer.Bedrooms && top <= 50 ? top : null);
+        answer.Bedrooms is >= 0 and <= 50 && answer.BedroomsMax is { } top && top > answer.Bedrooms && top <= 50 ? top : null,
+        answer.ClearFields?.Where(field => field is "deal" or "category" or "area" or "budget" or "bedrooms").Distinct().ToArray());
 
     private static string? Clean(string? value, int max) => string.IsNullOrWhiteSpace(value) ? null : value.Trim() is { } t && t.Length > max ? t[..max] : value.Trim();
 }

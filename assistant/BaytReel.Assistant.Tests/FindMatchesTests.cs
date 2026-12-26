@@ -191,6 +191,27 @@ public sealed class FindMatchesTests(ApiFixture fixture)
     }
 
     [Fact]
+    public void ExplicitlyUnrestrictedCriteria_AreAnswered_AndCanBeSetAgain()
+    {
+        var earlier = new LeadWants("sale", "Apartment", "Batroun", 200_000, 2, 3);
+        var cleared = FindMatchesHandler.Merge(earlier, new LeadWants(null, null, null, null, null,
+            Unrestricted: ["budget", "bedrooms"]), newSearch: false);
+        Assert.Null(cleared.MaxPrice);
+        Assert.Null(cleared.Bedrooms);
+        Assert.Null(cleared.BedroomsMax);
+        Assert.Equal("Batroun", cleared.Area);
+        Assert.Empty(NoResultReplies.Missing(cleared));
+
+        var changed = FindMatchesHandler.Merge(cleared, new LeadWants(null, null, "Jounieh", 120_000, 3), newSearch: false);
+        Assert.Equal(new LeadWants("sale", "Apartment", "Jounieh", 120_000, 3), changed);
+        Assert.Empty(NoResultReplies.Missing(changed));
+
+        var fresh = FindMatchesHandler.Merge(changed, new LeadWants(null, null, "Hamra", null, null), newSearch: true);
+        Assert.Equal(new LeadWants(null, null, "Hamra", null, null), fresh);
+        Assert.Contains("budget", NoResultReplies.Missing(fresh));
+    }
+
+    [Fact]
     public async Task AMessageAfterALongSilence_StartsANewSearch_WithoutTheOldCriteria()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
