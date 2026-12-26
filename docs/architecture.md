@@ -1040,6 +1040,8 @@ stop all automated messages.
    price or link not in the results. When unsure, it says it will check with an agent. Follow-up
    questions narrow the search.
    **Conversation state (as implemented):** the understanding task reads bounded recent messages, pending lead fragments, and saved criteria with a processed-message checkpoint. It distinguishes omitted criteria from explicit unrestricted preferences and independent searches from refinements. WhatsApp continues qualifying all applicable requirements before sending listing cards; "any" and "no budget limit" are answered requirements. Acknowledgements and visit-status follow-ups do not restart inventory search.
+   **WhatsApp delivery:** Arabic, Latin-script Arabizi and English are separate session locales. Multiple eligible listing cards use the native interactive media carousel (one lead-in plus two or more sideways-scrollable media/CTA cards); ineligible cards or definite provider rejection use individual cards. The inbox retains the individual listing records and their source REFs. Neutral fragments retain the previous locale.
+
 4. **Embeddings.** `IEmbeddingProvider` with a multilingual model that handles Arabic well. Options:
    Voyage AI multilingual (hosted, Anthropic's recommended partner), Azure OpenAI embeddings (same
    Azure account), or an open model such as BGE-M3 run in our own container (needed for a fully

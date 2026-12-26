@@ -67,6 +67,16 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             return Task.FromResult($"wamid.card{Cards.Count}");
         }
 
+        public List<(string To, string Body, IReadOnlyList<CarouselCard> Cards, string Key)> Carousels { get; } = [];
+        public ChannelSendException? FailCarousel { get; set; }
+
+        public Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            if (FailCarousel is not null) throw FailCarousel;
+            Carousels.Add((to, body, cards, idempotencyKey));
+            return Task.FromResult("wamid.carousel");
+        }
+
         public List<(string To, string Template, IReadOnlyList<string> Params)> Templates { get; } = [];
 
         public ChannelSendException? FailTemplates { get; set; }
@@ -677,6 +687,95 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Contains("https://agency.example/property/CS2001", Assert.Single(failing.Sent).Text);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultipleListings_SendOneCarousel_OrFallBackWithoutLosingCards(bool rejected)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.carousel-in", "96103555876", "apartments"));
+        var (lead, _) = await ReadLeadAsync(agency, "+9613555876");
+        var ids = await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            var now = _factory.Time.GetUtcNow();
+            var head = new LeadMessage { Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Text = "Here are two options:", Automated = true, CreatedAt = now };
+            var cards = Enumerable.Range(1, 2).Select(i => new LeadMessage
+            {
+                Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Text = $"Apartment for sale\nREF CS200{i}",
+                Automated = true, CreatedAt = now.AddMilliseconds(i), MediaUrl = $"https://cdn.example.com/{i}.jpg",
+                ButtonUrl = $"https://agency.example/{i}", ButtonLabel = "View listing",
+            }).ToArray();
+            db.LeadMessages.Add(head);
+            db.LeadMessages.AddRange(cards);
+            await db.SaveChangesAsync();
+            return (Head: head.Id, Cards: cards.Select(c => c.Id).ToArray());
+        });
+        var channel = new FakeChannel { FailCarousel = rejected ? new ChannelSendException("rejected", false, "unsupported") : null };
+        await RunSendAsync(agency, ids.Head, channel, carouselIds: ids.Cards);
+        await RunSendAsync(agency, ids.Head, channel, carouselIds: ids.Cards);
+        if (rejected)
+        {
+            Assert.Single(channel.Sent);
+            Assert.Equal(2, channel.Cards.Count);
+            Assert.Empty(channel.Carousels);
+        }
+        else
+        {
+            var sent = Assert.Single(channel.Carousels);
+            Assert.Equal(2, sent.Cards.Count);
+            Assert.Contains("CS2001", sent.Cards[0].Body);
+            Assert.Contains("CS2002", sent.Cards[1].Body);
+            Assert.Empty(channel.Sent);
+            Assert.Empty(channel.Cards);
+        }
+        var (_, messages) = await ReadLeadAsync(agency, "+9613555876");
+        Assert.All(messages.Where(m => m.Side == MessageSide.Team), m => Assert.NotNull(m.ExternalId));
+        Assert.Equal(3, messages.Count(m => m.Side == MessageSide.Team));
+    }
+
+    [Fact]
+    public async Task OnlyOneFollowUp_KeepsCriteriaAndDoesNotReplayShownListing()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SeedZalkaAsync(agency, "MO1234");
+        const string from = "96103555875";
+        await AskAsync(agency, phoneId, "wamid.more1", from, "bde she2a lal be3 b Zalka 2 nom max 300k",
+            Wants("search", "sale", "Apartment", "Zalka", 300_000, 2, "arabizi"), "Akid, hayde el khiyarat:");
+        // Even when the understanding misclassifies the follow-up as chat, maintain the existing search.
+        var second = await AskAsync(agency, phoneId, "wamid.more2", from, "Bs we7de 3ndk?", Understood("chat", "english"));
+        Assert.Contains("Ma fi khiyarat zeyde", second.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(new LeadWants("sale", "Apartment", "Zalka", 300_000, 2),
+            JsonSerializer.Deserialize<LeadWants>(second.Lead.WantsJson!, JsonDefaults.Options));
+        Assert.Single(second.Messages, m => m.Side == MessageSide.Team && m.Text.Contains("MO1234"));
+    }
+
+    [Theory]
+    [InlineData("arabic", "bde she2a", null, ReplyLocale.Arabizi)]
+    [InlineData("english", "Bs we7de 3ndk?", null, ReplyLocale.Arabizi)]
+    [InlineData("english", "Open", "arabizi", ReplyLocale.Arabizi)]
+    [InlineData("english", "120k", "arabic", ReplyLocale.Arabic)]
+    [InlineData("english", "بدي شقة", "english", ReplyLocale.Arabic)]
+    [InlineData("english", "I want an apartment", "arabizi", ReplyLocale.English)]
+    [InlineData("english", "apartment under 300k", null, ReplyLocale.English)]
+    public void ReplyLanguage_MirrorsScriptAndKeepsNeutralFollowUps(string detected, string input, string? prior, ReplyLocale expected) =>
+        Assert.Equal(expected, ReplyLanguage.Resolve(detected, input, prior));
+
+    [Theory]
+    [InlineData(ReplyLocale.English, "Apartment for sale")]
+    [InlineData(ReplyLocale.Arabic, "شقة للبيع")]
+    [InlineData(ReplyLocale.Arabizi, "She2a lal be3")]
+    public void CardTitle_UsesOneLanguage(ReplyLocale locale, string expected)
+    {
+        var match = new PropertyMatch(Guid.NewGuid(), "BD139473", "Long portal title", "sale", "Apartment", "Ras Maska, Koura",
+            79_000, "USD", null, 3, null, null, 150);
+        Assert.Equal(expected, AutoReplies.CardTitle(match, locale));
+    }
+
     [Fact]
     public async Task AVisitRequest_IsHandedToAPerson_WithAShortNotice()
     {
@@ -930,7 +1029,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         const string from = "96103555733";
         var initial = await AskAsync(agency, phoneId, "wamid.open1", from, "bde she2a lal be3 b Batroun 3 nom",
             Wants("search", "sale", "Apartment", "Batroun", bedrooms: 3, language: "arabic"));
-        Assert.Contains("ميزانيتك", initial.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.Contains("budget", initial.Messages.Last(m => m.Side == MessageSide.Team).Text);
 
         // Even a misclassified neutral "Open" directly answers the one remaining budget question.
         var opened = await AskAsync(agency, phoneId, "wamid.open2", from, "Open", Understood("greeting"));
@@ -938,10 +1037,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Null(wants.MaxPrice);
         Assert.True(wants.IsUnrestricted("budget"));
         Assert.Empty(NoResultReplies.Missing(wants));
-        Assert.Equal(NoResultReplies.TeamWillCheckAr, opened.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(NoResultReplies.TeamWillCheckArabizi, opened.Messages.Last(m => m.Side == MessageSide.Team).Text);
 
         var thanked = await AskAsync(agency, phoneId, "wamid.open3", from, "Shukran", Understood("thanks", "arabic"));
-        Assert.Equal("العفو، بأي وقت!", thanked.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.Equal("3afwan, bi ayya wa2et!", thanked.Messages.Last(m => m.Side == MessageSide.Team).Text);
         var after = JsonSerializer.Deserialize<LeadWants>(thanked.Lead.WantsJson!, JsonDefaults.Options)!;
         Assert.True(after.IsUnrestricted("budget"));
 
@@ -950,7 +1049,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(120_000L, final.MaxPrice);
         Assert.False(final.IsUnrestricted("budget"));
         Assert.Equal("Batroun", final.Area);
-        Assert.Equal(NoResultReplies.TeamWillCheckAr, budget.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(NoResultReplies.TeamWillCheckArabizi, budget.Messages.Last(m => m.Side == MessageSide.Team).Text);
     }
 
     [Fact]
@@ -1017,8 +1116,8 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData("hi kefak", "arabic", "Mneeh el hamdella")]
-    [InlineData("marhaba kifik", "arabic", "Mneeh el hamdella")]
+    [InlineData("hi kefak", "arabizi", "Mneeh el hamdella")]
+    [InlineData("marhaba kifik", "arabizi", "Mneeh el hamdella")]
     [InlineData("مرحبا كيفك", "arabic", "منيح الحمدلله")]
     [InlineData("hi, how are you?", "english", "Doing great, thanks! And you?")]
     public async Task AGreetingWithHowAreYou_IsAnsweredInKind_BeforeTheUsualQuestions(string hello, string language, string expected)
@@ -1032,7 +1131,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
         Assert.StartsWith(expected, reply);
-        Assert.Contains(language == "english" ? "what you're looking for" : "شو بتدور عليه", reply);
+        Assert.Contains(language == "english" ? "what you're looking for" : language == "arabizi" ? "sho 3am tdawwer" : "شو بتدور عليه", reply);
     }
 
     [Fact]
@@ -1117,7 +1216,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData("shu esmak?", "arabic", "Ana Nour, el mosa3ed el iftiradi la ")]
+    [InlineData("shu esmak?", "arabizi", "Ana Nour, el mosa3ed el iftiradi la ")]
     [InlineData("شو اسمك؟", "arabic", "أنا Nour، المساعد الافتراضي لـ")]
     [InlineData("what's your name?", "english", "I'm Nour, ")]
     public async Task AskedItsName_TheAssistantAnswersWithTheDefaultName_AndTheTruth_ThenTheUsualQuestions(string question, string language, string start)
@@ -1132,7 +1231,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
         Assert.StartsWith(start, reply);
-        Assert.Contains(language == "english" ? "what you're looking for" : "شو بتدور عليه", reply);
+        Assert.Contains(language == "english" ? "what you're looking for" : language == "arabizi" ? "sho 3am tdawwer" : "شو بتدور عليه", reply);
         Assert.DoesNotContain("Bayt", reply, StringComparison.OrdinalIgnoreCase);
         Assert.False(lead.HandedOff);
     }
@@ -1236,7 +1335,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (lead, messages) = await AskAsync(agency, phoneId, "wamid.bt1", "96103555716", Batroun, Wants("search", "rent", null, "Batroun", 800, 3, "arabic"));
 
         var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
-        Assert.Equal(NoResultReplies.TeamWillCheckAr, reply);
+        Assert.Equal(NoResultReplies.TeamWillCheckArabizi, reply);
         Assert.DoesNotContain("نوع العقار", reply);
         Assert.Equal(new LeadWants("rent", null, "Batroun", 800, 3), JsonSerializer.Deserialize<LeadWants>(lead.WantsJson!, JsonDefaults.Options));
     }
@@ -1266,7 +1365,8 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         var team = messages.Where(m => m.Side == MessageSide.Team).ToList();
         Assert.Equal(2, team.Count);
-        Assert.DoesNotContain("نوع العقار", team[0].Text);
+        Assert.False(ReplyLanguage.HasArabic(team[0].Text));
+        Assert.StartsWith("She2a lal ajar", team[1].Text);
         Assert.Contains("BT1", team[1].Text);
     }
 
@@ -1574,13 +1674,13 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal("AB", Assert.Single(profile!.Agents!).Code);
     }
 
-    private Task RunSendAsync(TestAgency agency, Guid messageId, IMessagingChannel channel, int attempt = 1) =>
+    private Task RunSendAsync(TestAgency agency, Guid messageId, IMessagingChannel channel, int attempt = 1, Guid[]? carouselIds = null) =>
         InScopeAsync(agency.Id, async sp =>
         {
             var handler = new SendWhatsAppHandler(
                 sp.GetRequiredService<AssistantDbContext>(), sp.GetRequiredService<CoreDbContext>(), channel,
                 Microsoft.Extensions.Options.Options.Create(new WhatsAppOptions()), _factory.Time);
-            await handler.HandleAsync(new SendWhatsAppMessage(messageId), new JobContext(Guid.NewGuid(), SendWhatsAppHandler.JobType, agency.Id, attempt, 2), default);
+            await handler.HandleAsync(new SendWhatsAppMessage(messageId, carouselIds), new JobContext(Guid.NewGuid(), SendWhatsAppHandler.JobType, agency.Id, attempt, 2), default);
             return 0;
         });
 }

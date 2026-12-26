@@ -337,7 +337,12 @@ public sealed class WhatsAppInboundHandler(
             lead.Status = LeadStatus.Waiting;
             if (AutoReplies.MayAnswer(lead))
             {
-                reply = autoReplies.AddList(lead, AutoReplies.VoiceFailed);
+                var language = ConversationContext.StoredLanguage(lead.WantsJson);
+                var textReply = language is null ? AutoReplies.VoiceFailed : ReplyLanguage.From(language).Pick(
+                    "Sorry, I couldn't hear that voice note properly. Could you type it for me?",
+                    "سامحني، ما قدرت أسمع الرسالة الصوتية منيح. فيك تكتبها لي؟",
+                    "Ma 2dert esma3 el voice note mnih. Fik tektobli yeh?");
+                reply = autoReplies.AddList(lead, textReply);
             }
         }
         else if (string.IsNullOrEmpty(text))
