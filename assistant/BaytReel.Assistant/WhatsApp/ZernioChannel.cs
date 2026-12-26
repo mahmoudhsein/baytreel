@@ -65,6 +65,9 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
         return SendAsync(to, new Dictionary<string, object> { ["interactive"] = interactive }, cancellationToken);
     }
 
+    public Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken) =>
+        SendAsync(to, new Dictionary<string, object> { ["interactive"] = CarouselPayload.Build(body, cards) }, cancellationToken, idempotencyKey);
+
     public Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
         SendAsync(
             to,
@@ -147,7 +150,7 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
             ? throw new ChannelSendException("not_connected", false, "Zernio isn't configured on this server.")
             : new AuthenticationHeaderValue("Bearer", settings.ApiKey);
 
-    private async Task<string> SendAsync(string to, Dictionary<string, object> content, CancellationToken cancellationToken)
+    private async Task<string> SendAsync(string to, Dictionary<string, object> content, CancellationToken cancellationToken, string? idempotencyKey = null)
     {
         var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
             ?? throw new ChannelSendException("not_connected", false, "WhatsApp isn't connected.");
@@ -160,7 +163,7 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
         };
         request.Headers.Authorization = Bearer(settings);
         // Required by the endpoint; a retried job sends a new message rather than risk dropping it.
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        request.Headers.Add("Idempotency-Key", idempotencyKey ?? Guid.NewGuid().ToString());
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(settings.Timeout);
@@ -259,6 +262,9 @@ public sealed class ProviderChannel(AssistantDbContext assistant, ZernioChannel 
 
     public async Task<string> SendCardAsync(string to, string? imageUrl, string body, string buttonLabel, string buttonUrl, CancellationToken cancellationToken) =>
         await (await PickAsync(cancellationToken)).SendCardAsync(to, imageUrl, body, buttonLabel, buttonUrl, cancellationToken);
+
+    public async Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken) =>
+        await (await PickAsync(cancellationToken)).SendCarouselAsync(to, body, cards, idempotencyKey, cancellationToken);
 
     public async Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
         await (await PickAsync(cancellationToken)).SendTemplateAsync(to, templateName, language, bodyParams, cancellationToken);

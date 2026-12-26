@@ -269,6 +269,36 @@ public sealed class ZernioTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task SendingCarousel_UsesNativeInteractivePayloadAndStableIdempotencyKey()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, AccountId());
+        var stub = new ZernioStub();
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(sp.GetRequiredService<AssistantDbContext>(), stub,
+                Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }), _factory.Time);
+            await channel.SendCarouselAsync("+96181056225", "Hayde el khiyarat:", [
+                new("https://cdn.test/1.jpg", "She2a lal be3", "Shuf l 3a2ar", "https://agency.test/1"),
+                new("https://cdn.test/2.jpg", "She2a lal be3", "Shuf l 3a2ar", "https://agency.test/2"),
+            ], "carousel-test-key", default);
+            return 0;
+        });
+        var request = Assert.Single(stub.Requests);
+        Assert.Equal("carousel-test-key", request.IdempotencyKey);
+        using var json = JsonDocument.Parse(request.Body);
+        var interactive = json.RootElement.GetProperty("interactive");
+        Assert.Equal("carousel", interactive.GetProperty("type").GetString());
+        Assert.Equal("Hayde el khiyarat:", interactive.GetProperty("body").GetProperty("text").GetString());
+        var cards = interactive.GetProperty("action").GetProperty("cards");
+        Assert.Equal(2, cards.GetArrayLength());
+        Assert.Equal(0, cards[0].GetProperty("card_index").GetInt32());
+        Assert.Equal(1, cards[1].GetProperty("card_index").GetInt32());
+        Assert.Equal("https://agency.test/2", cards[1].GetProperty("action").GetProperty("parameters").GetProperty("url").GetString());
+        Assert.Equal("https://cdn.test/1.jpg", cards[0].GetProperty("header").GetProperty("image").GetProperty("link").GetString());
+    }
+
+    [Fact]
     public async Task Sending_Failures_AreTransientOnlyWhenWorthRetrying()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);

@@ -62,6 +62,9 @@ public sealed class WhatsAppCloudChannel(
         return SendAsync(to, "interactive", interactive, cancellationToken);
     }
 
+    public Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken) =>
+        SendAsync(to, "interactive", CarouselPayload.Build(body, cards), cancellationToken);
+
     public Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
         SendAsync(
             to,

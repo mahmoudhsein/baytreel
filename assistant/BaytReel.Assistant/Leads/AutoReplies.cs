@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace BaytReel.Assistant.Leads;
 
-public sealed record SendWhatsAppMessage(Guid MessageId);
+public sealed record SendWhatsAppMessage(Guid MessageId, Guid[]? CarouselCardIds = null);
 
 /// <summary>
 /// What BaytReel says to a WhatsApp lead on its own (docs/assistant-plan.md, step 6): the matching list, and a short
@@ -37,6 +37,10 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
     public const string FreshStartAr = "أهلًا فيك من جديد! خلينا نبلش بحث جديد.";
 
+    public const string FreshStartArabizi = "Ahla w sahla min jdid! Khallina nballesh ba7es jdid.";
+
+    public const string ClosingArabizi = "Fina kamen nkammel el ba7es w nrattib ziyara aw telephone bi ayya wa2et byenesbak.";
+
     public const string ClosingEn = "The team can also keep looking and arrange a visit or a call whenever suits you.";
 
     public const string ClosingAr = "وفينا كمان نكمّل البحث ونرتّب زيارة أو مكالمة بأي وقت بيناسبك.";
@@ -45,7 +49,9 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     /// The one closing line of a lead's conversation: sent when the lead wraps up (thanks, an acknowledgement) after being shown
     /// listings, and never again. Null when it was already sent. The caller saves, then sends it.
     /// </summary>
-    public LeadMessage? AddClosing(Lead lead, bool arabic)
+    public LeadMessage? AddClosing(Lead lead, bool arabic) => AddClosing(lead, arabic ? ReplyLocale.Arabic : ReplyLocale.English);
+
+    public LeadMessage? AddClosing(Lead lead, ReplyLocale locale)
     {
         if (lead.ClosingSent)
         {
@@ -53,7 +59,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
         }
 
         lead.ClosingSent = true;
-        return Add(lead, arabic ? ClosingAr : ClosingEn);
+        return Add(lead, locale.Pick(ClosingEn, ClosingAr, ClosingArabizi));
     }
 
     /// <summary>Whether BaytReel may write to this lead on its own at all.</summary>
@@ -73,7 +79,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     /// null. The caller saves, then calls <see cref="EnqueueSendAsync"/>.
     /// </summary>
     public async Task<LeadMessage?> HandOffAsync(
-        Lead lead, LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken, string reason = "other", bool? arabicReply = null)
+        Lead lead, LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken, string reason = "other", ReplyLocale? replyLocale = null)
     {
         var alreadyHandedOff = lead.HandedOff;
         lead.HandedOff = true;
@@ -101,17 +107,16 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             return null;
         }
 
-        var arabic = arabicReply ?? IsArabic(requestText);
+        var locale = replyLocale ?? ReplyLanguage.Resolve(null, requestText ?? "", null);
         if (reason is not ("visit" or "person" or "negotiation"))
         {
             return null;
         }
 
         // Arabic spoken but typed in Latin letters (Arabizi) is answered in Latin letters, not Arabic script.
-        var latin = arabic && !IsArabic(requestText);
         var text = reason == "visit"
-            ? (latin ? VisitArabizi : arabic ? VisitAr : VisitEn)
-            : (latin ? PersonArabizi : arabic ? PersonAr : PersonEn);
+            ? locale.Pick(VisitEn, VisitAr, VisitArabizi)
+            : locale.Pick(PersonEn, PersonAr, PersonArabizi);
         return Add(lead, text);
     }
 
@@ -120,6 +125,11 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             new SendWhatsAppMessage(message.Id),
             new EnqueueOptions { IdempotencyKey = $"assistant-wa-send:{message.Id:N}", Priority = JobPriority.Interactive },
             cancellationToken);
+
+    /// <summary>Send the lead-in and eligible listing cards together as one native carousel.</summary>
+    public Task EnqueueCarouselAsync(LeadMessage leadIn, IReadOnlyList<LeadMessage> cards, CancellationToken cancellationToken) =>
+        jobs.EnqueueAsync(new SendWhatsAppMessage(leadIn.Id, cards.Select(c => c.Id).ToArray()),
+            new EnqueueOptions { IdempotencyKey = $"assistant-wa-send:{leadIn.Id:N}", Priority = JobPriority.Interactive }, cancellationToken);
 
     /// <summary>True when most of the letters are Arabic.</summary>
     public static bool IsArabic(string? text)
@@ -137,7 +147,9 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     public const string OptOutAr = "تكرم، ما رح نبعتلك رسائل بعد اليوم. وإذا غيّرت رأيك ابعت لنا \"ابدأ\".";
 
     /// <summary>The lead asked to stop: one confirmation, then nothing automatic. The caller saves, then sends it.</summary>
-    public LeadMessage? OptOut(Lead lead, bool arabic)
+    public LeadMessage? OptOut(Lead lead, bool arabic) => OptOut(lead, arabic ? ReplyLocale.Arabic : ReplyLocale.English);
+
+    public LeadMessage? OptOut(Lead lead, ReplyLocale locale)
     {
         var allowed = MayAnswer(lead);
         lead.OptedOut = true;
@@ -148,7 +160,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             return null;
         }
 
-        var message = Add(lead, arabic ? OptOutAr : OptOutEn);
+        var message = Add(lead, locale.Pick(OptOutEn, OptOutAr, "Tekram, ma rah neb3atlak messages ba3d el yom. Iza ghayyart rayak eb3at START."));
         message.ConfirmsOptOut = true;
         return message;
     }
@@ -158,44 +170,47 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     /// Only a valid web link becomes a button; a match without one is sent as a photo with its facts, or as plain text.
     /// The caller saves, then sends each.
     /// </summary>
-    public List<LeadMessage> AddCards(Lead lead, IReadOnlyList<BaytReel.Core.Search.PropertyMatch> matches, bool arabic)
+    public List<LeadMessage> AddCards(Lead lead, IReadOnlyList<BaytReel.Core.Search.PropertyMatch> matches, bool arabic) => AddCards(lead, matches, arabic ? ReplyLocale.Arabic : ReplyLocale.English);
+
+    public List<LeadMessage> AddCards(Lead lead, IReadOnlyList<BaytReel.Core.Search.PropertyMatch> matches, ReplyLocale locale)
     {
         var cards = new List<LeadMessage>();
+        var arabic = locale == ReplyLocale.Arabic;
         for (var i = 0; i < matches.Count; i++)
         {
             var m = matches[i];
             var price = m.PriceAmount is { } amount
-                ? $"${amount:N0}" + (m.PricePeriod == BaytReel.Core.Listings.PricePeriod.Monthly ? (arabic ? " شهريًا" : " per month") : string.Empty)
+                ? (arabic ? ReplyLanguage.Isolate($"${amount:N0}") : $"${amount:N0}") + (m.PricePeriod == BaytReel.Core.Listings.PricePeriod.Monthly ? locale.Pick(" per month", " شهريًا", " bel shaher") : string.Empty)
                 : null;
             var facts = new List<string>();
             if (m.Bedrooms is { } beds)
             {
-                facts.Add(arabic ? $"{beds} غرف نوم" : beds == 1 ? "1 bedroom" : $"{beds} bedrooms");
+                facts.Add(locale.Pick(beds == 1 ? "1 bedroom" : $"{beds} bedrooms", $"غرف النوم: {ReplyLanguage.Isolate(beds.ToString())}", $"{beds} ghoraf nom"));
             }
 
             if (m.SizeSqm is > 0 and { } size)
             {
-                facts.Add($"{size} m²");
+                facts.Add(arabic ? $"المساحة: {ReplyLanguage.Isolate(size + " m²")}" : $"{size} m²");
             }
 
             if (price is not null)
             {
-                facts.Add(price);
+                facts.Add(arabic ? $"السعر: {price}" : price);
             }
 
             var body = string.Join("\n", new[]
             {
-                CardTitle(m, arabic),
-                string.Join(" · ", facts),
-                m.Location,
-                string.IsNullOrWhiteSpace(m.Ref) ? null : $"REF {m.Ref}",
+                CardTitle(m, locale),
+                string.Join(arabic ? "\n" : " · ", facts),
+                arabic && !string.IsNullOrWhiteSpace(m.Location) ? $"المنطقة: {ReplyLanguage.Isolate(m.Location)}" : m.Location,
+                string.IsNullOrWhiteSpace(m.Ref) ? null : (arabic ? ReplyLanguage.Isolate($"REF {m.Ref}") : $"REF {m.Ref}"),
             }.Where(x => !string.IsNullOrWhiteSpace(x)));
             var card = Add(lead, body, i + 1);
             card.MediaUrl = IsWebLink(m.PhotoUrl) ? m.PhotoUrl : null;
             if (IsWebLink(m.ListingUrl))
             {
                 card.ButtonUrl = m.ListingUrl;
-                card.ButtonLabel = arabic ? "عرض العقار" : "View listing";
+                card.ButtonLabel = locale.Pick("View listing", "عرض العقار", "Shuf l 3a2ar");
             }
 
             cards.Add(card);
@@ -208,24 +223,45 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     /// A short title from the listing's own fields ("Apartment for sale"), not the portal's long title with its REF and
     /// Arabic copy. Only a listing with no kind falls back to the first part of its title.
     /// </summary>
-    public static string? CardTitle(BaytReel.Core.Search.PropertyMatch m, bool arabic)
+    public static string? CardTitle(BaytReel.Core.Search.PropertyMatch m, bool arabic) =>
+        CardTitle(m, arabic ? ReplyLocale.Arabic : ReplyLocale.English);
+
+    public static string? CardTitle(BaytReel.Core.Search.PropertyMatch m, ReplyLocale locale)
     {
-        if (!string.IsNullOrWhiteSpace(m.Category))
+        var category = m.Category?.Trim();
+        if (locale != ReplyLocale.English)
+        {
+            var (ar, latin) = (category ?? "").ToLowerInvariant() switch
+            {
+                "apartment" or "flat" or "شقة" => ("شقة", "She2a"),
+                "villa" or "فيلا" => ("فيلا", "Villa"),
+                "land" or "أرض" => ("أرض", "Ard"),
+                "house" or "منزل" => ("منزل", "Bayt"),
+                "duplex" or "دوبلكس" => ("دوبلكس", "Duplex"),
+                "chalet" or "شاليه" => ("شاليه", "Chalet"),
+                "office" or "مكتب" => ("مكتب", "Maktab"),
+                "shop" or "store" or "محل" => ("محل", "Ma7al"),
+                "building" or "مبنى" => ("مبنى", "Mabna"),
+                "warehouse" or "مستودع" => ("مستودع", "Mestawda3"),
+                "studio" or "استوديو" => ("استوديو", "Studio"),
+                "penthouse" => ("بنتهاوس", "Penthouse"),
+                "townhouse" => ("تاون هاوس", "Townhouse"),
+                _ => ("عقار", "3a2ar"),
+            };
+            category = locale == ReplyLocale.Arabic ? ar : latin;
+        }
+        if (!string.IsNullOrWhiteSpace(category))
         {
             var deal = m.DealType switch
             {
-                "sale" => arabic ? "للبيع" : "for sale",
-                "rent" => arabic ? "للإيجار" : "for rent",
+                "sale" => locale.Pick("for sale", "للبيع", "lal be3"),
+                "rent" => locale.Pick("for rent", "للإيجار", "lal ajar"),
                 _ => null,
             };
-            return deal is null ? m.Category.Trim() : $"{m.Category.Trim()} {deal}";
+            return deal is null ? category : $"{category} {deal}";
         }
 
-        if (string.IsNullOrWhiteSpace(m.Title))
-        {
-            return null;
-        }
-
+        if (string.IsNullOrWhiteSpace(m.Title)) return null;
         var first = m.Title.Split('/', 2)[0].Split(" - ", 2)[0].Trim();
         return first.Length > 60 ? first[..60].TrimEnd() + "…" : first;
     }
@@ -281,6 +317,12 @@ public sealed class SendWhatsAppHandler(
 
     public async Task HandleAsync(SendWhatsAppMessage payload, JobContext context, CancellationToken cancellationToken)
     {
+        if (payload.CarouselCardIds is { Length: > 1 } ids)
+        {
+            await SendCarouselAsync(payload.MessageId, ids, context, cancellationToken);
+            return;
+        }
+
         var message = await assistant.LeadMessages.SingleOrDefaultAsync(m => m.Id == payload.MessageId, cancellationToken);
         if (message is null || message.ExternalId is not null || message.SendError is not null)
         {
@@ -343,6 +385,59 @@ public sealed class SendWhatsAppHandler(
         }
 
         await assistant.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task SendCarouselAsync(Guid headId, Guid[] ids, JobContext context, CancellationToken cancellationToken)
+    {
+        var head = await assistant.LeadMessages.SingleOrDefaultAsync(m => m.Id == headId, cancellationToken);
+        if (head is null) return;
+        var cards = await assistant.LeadMessages.Where(m => ids.Contains(m.Id) && m.LeadId == head.LeadId).ToListAsync(cancellationToken);
+        if (cards.Count != ids.Length || cards.Any(c => !c.Automated || c.Side != MessageSide.Team) || !head.Automated) return;
+        cards = ids.Select(id => cards.Single(c => c.Id == id)).ToList();
+        var lead = await assistant.Leads.SingleAsync(l => l.Id == head.LeadId, cancellationToken);
+        if (AutoReplies.StaffTookOver(lead)) return;
+
+        var payload = cards.Select(c => new CarouselCard(c.MediaUrl ?? "", CarouselText(c.Text), c.ButtonLabel ?? "View", c.ButtonUrl ?? "")).ToArray();
+        var last = await LastWrittenAsync(assistant, lead.Id, cancellationToken);
+        if (AutoReplies.MayAnswer(lead) && last is not null && time.GetUtcNow() - last.Value <= Window
+            && head.ExternalId is null && head.SendError is null && head.Text.Length is > 0 and <= 1024
+            && cards.All(c => c.ExternalId is null && c.SendError is null)
+            && payload.Length is >= 2 and <= 10 && payload.All(c => c.ImageUrl.Length > 0 && c.ButtonUrl.Length > 0 && c.Body.Length is > 0 and <= 160))
+        {
+            try
+            {
+                head.ExternalId = await channel.SendCarouselAsync(lead.Phone!, head.Text, payload, head.Id.ToString("N"), cancellationToken);
+                // One physical WhatsApp message; child rows retain their listing facts/REFs in the agency inbox.
+                // Synthetic delivery markers are local only; never sent to the channel as message IDs.
+                foreach (var (card, index) in cards.Select((card, index) => (card, index)))
+                    card.ExternalId = $"carousel:{head.Id:N}:{index}";
+                await assistant.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (ChannelSendException e) when (!e.Transient)
+            {
+                // A definite rejection or unsupported provider: deliver all the original individual messages.
+            }
+            catch (ChannelSendException e) when (e.Transient && context.Attempt >= context.MaxAttempts)
+            {
+                head.SendError = e.Code;
+                foreach (var card in cards) card.SendError = e.Code;
+                await assistant.SaveChangesAsync(cancellationToken);
+                return;
+            }
+        }
+
+        // Also resumes safely after a partial fallback send. The regular handler skips sent rows.
+        await HandleAsync(new SendWhatsAppMessage(headId), context, cancellationToken);
+        foreach (var id in ids) await HandleAsync(new SendWhatsAppMessage(id), context, cancellationToken);
+    }
+
+    public static string CarouselText(string text)
+    {
+        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length <= 3) return string.Join("\n", lines);
+        // The native card allows only two line breaks. Preserve the title, facts and location/REF without truncating.
+        return string.Join("\n", lines[0], string.Join(" · ", lines.Skip(1).Take(lines.Length - 3)), string.Join(" · ", lines.TakeLast(2)));
     }
 
     /// <summary>A card that can't be shown (the lead's app or country doesn't support it) goes out as the same facts in plain text.</summary>

@@ -38,6 +38,17 @@ public static class SmallTalk
         return NamePhrases.Any(lowered.Contains);
     }
 
+    public static string Reply(ReplyLocale locale) => locale.Pick("Doing great, thanks! And you?", "منيح الحمدلله، وإنت كيفك؟", "Mneeh el hamdella, w inta/inti kifak?");
+
+    public static string Questions(ReplyLocale locale) => locale.Pick(Questions(false), Questions(true),
+        "Khabberne sho 3am tdawwer 3leh: teshtere aw testa2jer, el manta2a, kam ghorfet nom w el budget.");
+
+    public static string Introduction(string name, string agency, ReplyLocale locale) =>
+        locale == ReplyLocale.Arabizi ? Introduction(name, agency, "", true) : Introduction(name, agency, locale == ReplyLocale.Arabic ? "عربي" : "", locale == ReplyLocale.Arabic);
+
+    public static string Identity(string name, string agency, ReplyLocale locale) =>
+        locale == ReplyLocale.Arabizi ? Identity(name, agency, "", true) : Identity(name, agency, locale == ReplyLocale.Arabic ? "عربي" : "", locale == ReplyLocale.Arabic);
+
     /// <summary>The usual opening questions, in the lead's language (also the tail of the welcome).</summary>
     public static string Questions(bool arabic) => arabic
         ? "خبرني شو بتدور عليه: شراء أو إيجار، المنطقة، كم غرفة نوم والميزانية تقريبًا."

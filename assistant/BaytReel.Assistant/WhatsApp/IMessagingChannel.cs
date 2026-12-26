@@ -3,6 +3,8 @@ namespace BaytReel.Assistant.WhatsApp;
 /// <summary>A file a lead sent: its bytes (held in memory only) and type.</summary>
 public sealed record InboundMedia(byte[] Bytes, string ContentType);
 
+public sealed record CarouselCard(string ImageUrl, string Body, string ButtonLabel, string ButtonUrl);
+
 /// <summary>A message could not be sent. <see cref="Transient"/> means trying again later may work.</summary>
 public sealed class ChannelSendException(string code, bool transient, string message) : Exception(message)
 {
@@ -34,6 +36,10 @@ public interface IMessagingChannel
     /// throws <see cref="ChannelSendException"/> and the caller sends the same facts as plain text.
     /// </summary>
     Task<string> SendCardAsync(string to, string? imageUrl, string body, string buttonLabel, string buttonUrl, CancellationToken cancellationToken);
+
+    /// <summary>One native horizontally scrollable media carousel. An unsupported channel throws a definite rejection.</summary>
+    Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken) =>
+        throw new ChannelSendException("carousel_unsupported", false, "Carousel is not supported by this channel.");
 
     /// <summary>
     /// Sends an approved message template (the only kind of message allowed outside the 24-hour window, e.g. an alert to an agent who

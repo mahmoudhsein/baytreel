@@ -11,6 +11,8 @@ public static class NoResultReplies
 
     public const string TeamWillCheckAr = "حاليًا ما في شي بالقوائم بيناسب طلبك، بس رح يتأكد الفريق ويرجع لعندك بأقرب وقت.";
 
+    public const string TeamWillCheckArabizi = "Halla2 ma fi shi byeneseb talabik, bas el fari2 rah yet2akkad w yerja3 y7kik ba2rab wa2et.";
+
     private static readonly string[] NoBedrooms = ["land", "office", "shop", "warehouse", "store"];
 
     /// <summary>What the lead still hasn't said, in the order the Assistant asks: deal, kind, area, bedrooms, budget.</summary>
@@ -50,6 +52,28 @@ public static class NoResultReplies
     /// One short question for what is missing; the lead's own words are never echoed. Each single question has two wordings,
     /// picked by <paramref name="seed"/> (the lead's number), so the same chat doesn't sound like a form.
     /// </summary>
+    public static string Ask(IReadOnlyList<string> missing, ReplyLocale locale, int seed = 0)
+    {
+        if (locale != ReplyLocale.Arabizi) return Ask(missing, locale == ReplyLocale.Arabic, seed);
+        if (missing.Count == 1) return missing[0] switch
+        {
+            "deal" => "Badak teshtere aw testa2jer?",
+            "category" => "Sho no3 el 3a2ar li badak yeh?",
+            "area" => "Bi ayya manta2a?",
+            "bedrooms" => "Kam ghorfet nom badak?",
+            _ => "Adde el budget taba3ak ta2riban?",
+        };
+        var parts = missing.Select(m => m switch
+        {
+            "deal" => "teshtere aw testa2jer",
+            "category" => "no3 el 3a2ar",
+            "area" => "ayya manta2a",
+            "bedrooms" => "kam ghorfet nom",
+            _ => "el budget",
+        }).ToList();
+        return "Khabberne shway: " + string.Join(", ", parts.Take(parts.Count - 1)) + " w " + parts[^1] + "?";
+    }
+
     public static string Ask(IReadOnlyList<string> missing, bool arabic, int seed = 0)
     {
         if (missing.Count == 1)
