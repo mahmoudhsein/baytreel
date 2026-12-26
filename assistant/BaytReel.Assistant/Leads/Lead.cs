@@ -154,7 +154,11 @@ public class Lead : ITenantOwned
 /// <param name="MaxPrice">Whole US dollars.</param>
 /// <param name="Bedrooms">The bedrooms wanted; the lowest number when <paramref name="BedroomsMax"/> is set.</param>
 /// <param name="BedroomsMax">The highest number accepted when the lead named a range ("2 or 3"); null for an exact number.</param>
-public sealed record LeadWants(string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, int? BedroomsMax = null);
+/// <param name="Unrestricted">Fields the lead explicitly has no preference about; distinct from unknown fields.</param>
+public sealed record LeadWants(string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, int? BedroomsMax = null, string[]? Unrestricted = null)
+{
+    public bool IsUnrestricted(string field) => Unrestricted?.Contains(field, StringComparer.Ordinal) == true;
+}
 
 /// <summary>One property the search found for a lead, in the order it should be shown. The listing itself stays the agency's data.</summary>
 public class LeadMatch : ITenantOwned

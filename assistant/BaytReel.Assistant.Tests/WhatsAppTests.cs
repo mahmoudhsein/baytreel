@@ -686,7 +686,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         await ReceiveAsync(agency, Payload(phoneId, "wamid.d", "96103555444", "can I visit it tomorrow?"));
         var (lead, messages) = await ReadLeadAsync(agency, "+9613555444");
         _factory.Ai.Answer(JsonSerializer.Serialize(new { intent = "visit", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null }));
-        _factory.Ai.Answer(JsonSerializer.Serialize(new { text = "ok" }));
 
         await InScopeAsync(agency.Id, sp => sp.GetRequiredService<FindMatchesHandler>()
             .HandleAsync(new FindMatches(lead.Id, messages[0].Id), new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default).ContinueWith(_ => 0));
@@ -892,12 +891,12 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.False(afterList.ClosingSent);
 
         var (afterThanks, thanked) = await AskAsync(agency, phoneId, "wamid.c2", "96103555706", "thanks, ok",
-            new { intent = "chat", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
+            new { intent = "thanks", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
         Assert.True(afterThanks.ClosingSent);
         Assert.Equal(1, thanked.Count(m => m.Text == AutoReplies.ClosingEn));
 
         var (_, again) = await AskAsync(agency, phoneId, "wamid.c3", "96103555706", "ok thanks again",
-            new { intent = "chat", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
+            new { intent = "thanks", language = "english", dealType = (string?)null, category = (string?)null, area = (string?)null, maxPrice = (long?)null, bedrooms = (int?)null });
         Assert.Equal(1, again.Count(m => m.Text == AutoReplies.ClosingEn));
     }
 
@@ -920,6 +919,75 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.DoesNotContain("team will check", reply);
         Assert.DoesNotContain("Saida", reply);
         Assert.DoesNotContain("house", reply, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AnOpenBudget_QualifiesTheLead_AndThanksDoesNotSearchAgain()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555733";
+        var initial = await AskAsync(agency, phoneId, "wamid.open1", from, "bde she2a lal be3 b Batroun 3 nom",
+            Wants("search", "sale", "Apartment", "Batroun", bedrooms: 3, language: "arabic"));
+        Assert.Contains("ميزانيتك", initial.Messages.Last(m => m.Side == MessageSide.Team).Text);
+
+        // Even a misclassified neutral "Open" directly answers the one remaining budget question.
+        var opened = await AskAsync(agency, phoneId, "wamid.open2", from, "Open", Understood("greeting"));
+        var wants = JsonSerializer.Deserialize<LeadWants>(opened.Lead.WantsJson!, JsonDefaults.Options)!;
+        Assert.Null(wants.MaxPrice);
+        Assert.True(wants.IsUnrestricted("budget"));
+        Assert.Empty(NoResultReplies.Missing(wants));
+        Assert.Equal(NoResultReplies.TeamWillCheckAr, opened.Messages.Last(m => m.Side == MessageSide.Team).Text);
+
+        var thanked = await AskAsync(agency, phoneId, "wamid.open3", from, "Shukran", Understood("thanks", "arabic"));
+        Assert.Equal("العفو، بأي وقت!", thanked.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        var after = JsonSerializer.Deserialize<LeadWants>(thanked.Lead.WantsJson!, JsonDefaults.Options)!;
+        Assert.True(after.IsUnrestricted("budget"));
+
+        var budget = await AskAsync(agency, phoneId, "wamid.open4", from, "120k", Wants("search", price: 120_000));
+        var final = JsonSerializer.Deserialize<LeadWants>(budget.Lead.WantsJson!, JsonDefaults.Options)!;
+        Assert.Equal(120_000L, final.MaxPrice);
+        Assert.False(final.IsUnrestricted("budget"));
+        Assert.Equal("Batroun", final.Area);
+        Assert.Equal(NoResultReplies.TeamWillCheckAr, budget.Messages.Last(m => m.Side == MessageSide.Team).Text);
+    }
+
+    [Fact]
+    public async Task RapidMessages_AreReadTogetherByTheNewestJob()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555734";
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.batch1", from, "bde she2a lal be3"));
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.batch2", from, "b Batroun 3 nom"));
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.batch3", from, "max 200k"));
+        var (lead, messages) = await ReadLeadAsync(agency, Normalized(from));
+
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var handler = sp.GetRequiredService<FindMatchesHandler>();
+            await handler.HandleAsync(new FindMatches(lead.Id, messages[0].Id),
+                new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        _factory.Ai.Answer(JsonSerializer.Serialize(Wants("search", "sale", "Apartment", "Batroun", 200_000, 3, "arabic")));
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            await sp.GetRequiredService<FindMatchesHandler>().HandleAsync(new FindMatches(lead.Id, messages[^1].Id),
+                new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        var request = JsonSerializer.Serialize(_factory.Ai.Requests.ToArray().Last());
+        Assert.Contains("pending_lead_messages", request);
+        Assert.Contains("bde she2a lal be3", request);
+        Assert.Contains("b Batroun 3 nom", request);
+        Assert.Contains("max 200k", request);
+        var (saved, all) = await ReadLeadAsync(agency, Normalized(from));
+        Assert.Equal(new LeadWants("sale", "Apartment", "Batroun", 200_000, 3),
+            JsonSerializer.Deserialize<LeadWants>(saved.WantsJson!, JsonDefaults.Options));
+        Assert.Single(all, m => m.Side == MessageSide.Team);
     }
 
     [Fact]

@@ -17,28 +17,28 @@ public static class NoResultReplies
     public static IReadOnlyList<string> Missing(LeadWants wants)
     {
         var missing = new List<string>();
-        if (wants.DealType is null)
+        if (wants.DealType is null && !wants.IsUnrestricted("deal"))
         {
             missing.Add("deal");
         }
 
         // A number of bedrooms already says the lead wants a home (apartment, house...), so the kind is not asked.
-        if (string.IsNullOrWhiteSpace(wants.Category) && wants.Bedrooms is null)
+        if (string.IsNullOrWhiteSpace(wants.Category) && wants.Bedrooms is null && !wants.IsUnrestricted("category"))
         {
             missing.Add("category");
         }
 
-        if (string.IsNullOrWhiteSpace(wants.Area))
+        if (string.IsNullOrWhiteSpace(wants.Area) && !wants.IsUnrestricted("area"))
         {
             missing.Add("area");
         }
 
-        if (wants.Bedrooms is null && !NoBedrooms.Contains(wants.Category?.Trim().ToLowerInvariant() ?? string.Empty))
+        if (wants.Bedrooms is null && !wants.IsUnrestricted("bedrooms") && !NoBedrooms.Contains(wants.Category?.Trim().ToLowerInvariant() ?? string.Empty))
         {
             missing.Add("bedrooms");
         }
 
-        if (wants.MaxPrice is null)
+        if (wants.MaxPrice is null && !wants.IsUnrestricted("budget"))
         {
             missing.Add("budget");
         }
