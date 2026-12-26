@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Assistant.Leads;
 
-public sealed record SendWhatsAppMessage(Guid MessageId, Guid[]? CarouselCardIds = null, string? ProviderConversationId = null);
+public sealed record SendWhatsAppMessage(Guid MessageId, Guid[]? CarouselCardIds = null, string? ProviderConversationId = null, string[]? CarouselBodies = null);
 
 /// <summary>
 /// What BaytReel says to a WhatsApp lead on its own (docs/assistant-plan.md, step 6): the matching list, and a short
@@ -80,20 +80,22 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
     /// null. The caller saves, then calls <see cref="EnqueueSendAsync"/>.
     /// </summary>
     public async Task<LeadMessage?> HandOffAsync(
-        Lead lead, LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken, string reason = "other", ReplyLocale? replyLocale = null)
+        Lead lead, LeadWants? wants, string? requestText, string? shownRef, CancellationToken cancellationToken, string reason = "other", ReplyLocale? replyLocale = null, Guid? selectedListingId = null)
     {
         var alreadyHandedOff = lead.HandedOff;
         lead.HandedOff = true;
         lead.HandOffReason = reason;
         lead.Status = LeadStatus.Waiting;
         lead.OwnerUserId ??= await router.OwnerForAsync(wants, requestText, shownRef, cancellationToken);
-        if (!alreadyHandedOff && reason is not ("unsupported_message" or "staff"))
+        if ((!alreadyHandedOff || selectedListingId is not null) && reason is not ("unsupported_message" or "staff"))
         {
             // The agent on the REF is told on their own phone (agents don't sign in). The job runs after the caller has saved the lead.
             var (code, reference) = await router.AgentForAsync(requestText, shownRef, cancellationToken);
             await jobs.EnqueueAsync(
-                new AgentAlert(lead.Id, reason, code, reference, AgentAlertHandler.Describe(wants)),
-                new EnqueueOptions { IdempotencyKey = $"assistant-agent-alert:{lead.Id:N}", Priority = JobPriority.Interactive },
+                new AgentAlert(lead.Id, reason, code, reference, AgentAlertHandler.Describe(wants), ListingId: selectedListingId),
+                new EnqueueOptions { IdempotencyKey = selectedListingId is { } listingId
+                    ? $"assistant-agent-alert:{lead.Id:N}:listing:{listingId:N}"
+                    : $"assistant-agent-alert:{lead.Id:N}", Priority = JobPriority.Interactive },
                 cancellationToken);
         }
 
@@ -102,8 +104,8 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             return null;
         }
 
-        // The notice is said once: a lead already handed over is not told again, and everything else keeps being answered.
-        if (alreadyHandedOff)
+        // Generic hand-offs are acknowledged once; explicit card visits are acknowledged for the selected property.
+        if (alreadyHandedOff && selectedListingId is null)
         {
             return null;
         }
@@ -128,8 +130,8 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             cancellationToken);
 
     /// <summary>Send the lead-in and eligible listing cards together as one native carousel.</summary>
-    public Task EnqueueCarouselAsync(LeadMessage leadIn, IReadOnlyList<LeadMessage> cards, CancellationToken cancellationToken, string? providerConversationId = null) =>
-        jobs.EnqueueAsync(new SendWhatsAppMessage(leadIn.Id, cards.Select(c => c.Id).ToArray(), providerConversationId),
+    public Task EnqueueCarouselAsync(LeadMessage leadIn, IReadOnlyList<LeadMessage> cards, CancellationToken cancellationToken, string? providerConversationId = null, string[]? carouselBodies = null) =>
+        jobs.EnqueueAsync(new SendWhatsAppMessage(leadIn.Id, cards.Select(c => c.Id).ToArray(), providerConversationId, carouselBodies),
             new EnqueueOptions { IdempotencyKey = $"assistant-wa-send:{leadIn.Id:N}", Priority = JobPriority.Interactive }, cancellationToken);
 
     /// <summary>True when most of the letters are Arabic.</summary>
@@ -229,42 +231,53 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
     public static string? CardTitle(BaytReel.Core.Search.PropertyMatch m, ReplyLocale locale)
     {
-        var category = m.Category?.Trim();
-        if (locale != ReplyLocale.English)
+        var category = PropertyCardType.Label(m.Category, m.Title, locale);
+        var deal = m.DealType?.Trim().ToLowerInvariant() switch
         {
-            var (ar, latin) = (category ?? "").ToLowerInvariant() switch
-            {
-                "apartment" or "flat" or "شقة" => ("شقة", "She2a"),
-                "villa" or "فيلا" => ("فيلا", "Villa"),
-                "land" or "أرض" => ("أرض", "Ard"),
-                "house" or "منزل" => ("منزل", "Bayt"),
-                "duplex" or "دوبلكس" => ("دوبلكس", "Duplex"),
-                "chalet" or "شاليه" => ("شاليه", "Chalet"),
-                "office" or "مكتب" => ("مكتب", "Maktab"),
-                "shop" or "store" or "محل" => ("محل", "Ma7al"),
-                "building" or "مبنى" => ("مبنى", "Mabna"),
-                "warehouse" or "مستودع" => ("مستودع", "Mestawda3"),
-                "studio" or "استوديو" => ("استوديو", "Studio"),
-                "penthouse" => ("بنتهاوس", "Penthouse"),
-                "townhouse" => ("تاون هاوس", "Townhouse"),
-                _ => ("عقار", "3a2ar"),
-            };
-            category = locale == ReplyLocale.Arabic ? ar : latin;
-        }
-        if (!string.IsNullOrWhiteSpace(category))
-        {
-            var deal = m.DealType switch
-            {
-                "sale" => locale.Pick("for sale", "للبيع", "lal be3"),
-                "rent" => locale.Pick("for rent", "للإيجار", "lal ajar"),
-                _ => null,
-            };
-            return deal is null ? category : $"{category} {deal}";
-        }
+            "sale" => locale.Pick("for sale", "للبيع", "lal be3"),
+            "rent" => locale.Pick("for rent", "للإيجار", "lal ajar"),
+            _ => null,
+        };
+        return deal is null ? category : $"{category} {deal}";
+    }
 
-        if (string.IsNullOrWhiteSpace(m.Title)) return null;
-        var first = m.Title.Split('/', 2)[0].Split(" - ", 2)[0].Trim();
-        return first.Length > 60 ? first[..60].TrimEnd() + "…" : first;
+    /// <summary>Three compact lines, in the same order for every carousel card. The full details remain in the inbox and on the property link.</summary>
+    public static string CarouselBody(BaytReel.Core.Search.PropertyMatch m, ReplyLocale locale)
+    {
+        var arabic = locale == ReplyLocale.Arabic;
+        string Isolate(string value) => arabic ? ReplyLanguage.Isolate(value) : value;
+        var title = Short(CardTitle(m, locale) ?? locale.Pick("Property", "عقار", "3a2ar"), 29);
+        var facts = new List<string>();
+        if (m.PriceAmount is { } amount)
+            facts.Add($"${amount:N0}" + (m.PricePeriod == BaytReel.Core.Listings.PricePeriod.Monthly ? locale.Pick("/mo", "/شهر", "/shaher") : ""));
+        if (m.SizeSqm is > 0 and { } size) facts.Add($"{size} m²");
+        if (m.Bedrooms is { } beds) facts.Add(locale.Pick($"{beds} BR", $"{beds} نوم", $"{beds} nom"));
+        // Keep the price first and use concise units. Don't stretch a card with an unusually long line.
+        var visibleFacts = new List<string>();
+        foreach (var fact in facts)
+            if (string.Join(" · ", visibleFacts.Append(fact)).Length <= 30 || visibleFacts.Count == 0) visibleFacts.Add(fact);
+        var factLine = visibleFacts.Count == 0 ? "—" : string.Join(" · ", visibleFacts.Select(Isolate));
+        var reference = string.IsNullOrWhiteSpace(m.Ref) ? "" : $"REF {m.Ref.Trim()}";
+        var location = m.Location?.Trim() ?? "";
+        var available = Math.Max(0, 31 - (reference.Length == 0 ? 0 : reference.Length + 3));
+        if (location.Length > available)
+        {
+            var district = location.Split(',', 2)[0].Trim();
+            location = district.Length <= available ? district : Short(district, available);
+        }
+        var last = string.Join(" · ", new[] { location, reference }.Where(v => v.Length > 0).Select(Isolate));
+        if (last.Length == 0) last = "—";
+        return string.Join("\n", title, factLine, last);
+    }
+
+    private static string Short(string value, int max)
+    {
+        if (max <= 0) return "";
+        value = string.Join(" ", value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (value.Length <= max) return value;
+        var length = max - 1;
+        if (length > 0 && char.IsHighSurrogate(value[length - 1])) length--;
+        return length > 0 ? value[..length].TrimEnd() + "…" : "…";
     }
 
     private static bool IsWebLink(string? url) =>
@@ -320,7 +333,7 @@ public sealed class SendWhatsAppHandler(
     {
         if (payload.CarouselCardIds is { Length: > 1 } ids)
         {
-            await SendCarouselAsync(payload.MessageId, ids, payload.ProviderConversationId, context, cancellationToken);
+            await SendCarouselAsync(payload.MessageId, ids, payload.ProviderConversationId, payload.CarouselBodies, context, cancellationToken);
             return;
         }
 
@@ -388,7 +401,7 @@ public sealed class SendWhatsAppHandler(
         await assistant.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task SendCarouselAsync(Guid headId, Guid[] ids, string? providerConversationId, JobContext context, CancellationToken cancellationToken)
+    private async Task SendCarouselAsync(Guid headId, Guid[] ids, string? providerConversationId, string[]? carouselBodies, JobContext context, CancellationToken cancellationToken)
     {
         var head = await assistant.LeadMessages.SingleOrDefaultAsync(m => m.Id == headId, cancellationToken);
         if (head is null) return;
@@ -398,8 +411,14 @@ public sealed class SendWhatsAppHandler(
         var lead = await assistant.Leads.SingleAsync(l => l.Id == head.LeadId, cancellationToken);
         if (AutoReplies.StaffTookOver(lead)) return;
 
-        var eligible = cards.Select(c => (Message: c, Card: new CarouselCard(c.MediaUrl ?? "", CarouselText(c.Text), c.ButtonLabel ?? "View", c.ButtonUrl ?? "")))
-            .Where(c => CarouselPayload.IsEligible(c.Card)).Take(10).ToArray();
+        var eligible = cards.Select((c, i) =>
+        {
+            var locale = CarouselActions.Locale(c.ButtonLabel);
+            var body = carouselBodies is { } bodies && bodies.Length == cards.Count ? bodies[i] : CarouselText(c.Text);
+            return (Message: c, Card: new CarouselCard(c.MediaUrl ?? "", body, c.ButtonLabel ?? "View", c.ButtonUrl ?? "",
+                [new(CarouselActions.Id(c.Id, false), CarouselActions.Label(locale, false)),
+                 new(CarouselActions.Id(c.Id, true), CarouselActions.Label(locale, true))]));
+        }).Where(c => CarouselPayload.IsEligible(c.Card)).Take(10).ToArray();
         var payload = eligible.Select(c => c.Card).ToArray();
         var last = await LastWrittenAsync(assistant, lead.Id, cancellationToken);
         if (AutoReplies.MayAnswer(lead) && last is not null && time.GetUtcNow() - last.Value <= Window
@@ -409,13 +428,31 @@ public sealed class SendWhatsAppHandler(
         {
             try
             {
-                head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, head.Text, payload, head.Id.ToString("N"), providerConversationId, cancellationToken);
+                var needsVisitPicker = false;
+                try
+                {
+                    head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, head.Text, payload, head.Id.ToString("N"), providerConversationId, cancellationToken);
+                }
+                catch (ChannelSendException e) when (!e.Transient && e.Code == "rejected")
+                {
+                    // Some Zernio/Meta versions accept URL media carousels but reject reply-button cards.
+                    // Only retry on a definite rejection, not unknown delivery, and keep horizontal rendering.
+                    logger?.LogWarning("Carousel quick replies rejected for batch {BatchId}; retrying URL carousel", head.Id);
+                    var locale = CarouselActions.Locale(eligible[0].Message.ButtonLabel);
+                    var instruction = locale.Pick("To request a visit, type 'visit' followed by the property's REF.", "لطلب زيارة، اكتب بدي زيارة مع رقم مرجع العقار.", "La totlob ziyara, ektob bde ziyara w el REF taba3 el 3a2ar.");
+                    var body = head.Text.Length + instruction.Length + 1 <= 1024 ? head.Text + "\n" + instruction : instruction;
+                    head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, body,
+                        payload.Select(c => c with { ReplyButtons = null }).ToArray(), head.Id.ToString("N") + "-url", providerConversationId, cancellationToken);
+                    needsVisitPicker = true;
+                }
                 // One physical WhatsApp message; child rows retain their listing facts/REFs in the agency inbox.
                 // Synthetic delivery markers are local only; never sent to the channel as message IDs.
                 foreach (var (item, index) in eligible.Select((item, index) => (item, index)))
                     item.Message.ExternalId = $"carousel:{head.Id:N}:{index}";
                 await assistant.SaveChangesAsync(cancellationToken);
                 logger?.LogInformation("WhatsApp carousel sent for batch {BatchId}: {CardCount} of {TotalCount} cards", head.Id, payload.Length, cards.Count);
+                if (needsVisitPicker)
+                    await SendVisitPickerAsync(lead, eligible, cancellationToken);
                 // A missing image/link should not force all the other listings to stack vertically.
                 foreach (var card in cards.Where(c => c.ExternalId is null))
                     await HandleAsync(new SendWhatsAppMessage(card.Id), context, cancellationToken);
@@ -449,6 +486,40 @@ public sealed class SendWhatsAppHandler(
         // Also resumes safely after a partial fallback send. The regular handler skips sent rows.
         await HandleAsync(new SendWhatsAppMessage(headId), context, cancellationToken);
         foreach (var id in ids) await HandleAsync(new SendWhatsAppMessage(id), context, cancellationToken);
+    }
+
+    private async Task SendVisitPickerAsync(Lead lead, (LeadMessage Message, CarouselCard Card)[] eligible, CancellationToken cancellationToken)
+    {
+        var locale = CarouselActions.Locale(eligible[0].Message.ButtonLabel);
+        var text = locale.Pick("Which property would you like to visit?", "أي عقار بدك تشوف؟", "Aya 3a2ar badak tshuf?");
+        // This is a native WhatsApp list, not a text menu; each row maps to the exact delivered card.
+        var options = eligible.Select((item, index) =>
+        {
+            var reference = CarouselActions.Reference(item.Message.Text);
+            var title = reference is null ? locale.Pick($"Property {index + 1}", $"العقار {index + 1}", $"3a2ar {index + 1}") : $"REF {reference}";
+            var description = string.Join(" · ", item.Card.Body.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+            return new CarouselVisitOption(CarouselActions.Id(item.Message.Id, true),
+                title.Length <= 24 ? title : title[..24], description.Length <= 72 ? description : description[..72]);
+        }).ToArray();
+        try
+        {
+            var externalId = await channel.SendVisitPickerAsync(lead.Phone!, text, CarouselActions.Label(locale, true), options, cancellationToken);
+            var created = time.GetUtcNow();
+            var newest = eligible.Max(c => c.Message.CreatedAt);
+            if (created <= newest) created = newest.AddMilliseconds(1);
+            assistant.LeadMessages.Add(new LeadMessage
+            {
+                Id = Guid.CreateVersion7(created), LeadId = lead.Id, Side = MessageSide.Team, Automated = true,
+                Text = text, ExternalId = externalId, CreatedAt = created,
+            });
+            if (created > lead.LastActivityAt) lead.LastActivityAt = created;
+            await assistant.SaveChangesAsync(cancellationToken);
+        }
+        catch (ChannelSendException e)
+        {
+            // The URL carousel and explicit REF instructions are already delivered. Never resend them if the optional picker fails.
+            logger?.LogWarning("WhatsApp visit picker failed: {Code}", e.Code);
+        }
     }
 
     public static string CarouselText(string text)

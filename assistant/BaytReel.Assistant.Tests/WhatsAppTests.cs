@@ -69,12 +69,22 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         public List<(string To, string Body, IReadOnlyList<CarouselCard> Cards, string Key)> Carousels { get; } = [];
         public ChannelSendException? FailCarousel { get; set; }
+        public bool RejectReplyCarousel { get; set; }
 
         public Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken)
         {
             if (FailCarousel is not null) throw FailCarousel;
+            if (RejectReplyCarousel && cards.Any(c => c.ReplyButtons is { Count: > 0 }))
+                throw new ChannelSendException("rejected", false, "provider does not support quick replies in media cards");
             Carousels.Add((to, body, cards, idempotencyKey));
             return Task.FromResult("wamid.carousel");
+        }
+
+        public List<IReadOnlyList<CarouselVisitOption>> VisitPickers { get; } = [];
+        public Task<string> SendVisitPickerAsync(string to, string body, string button, IReadOnlyList<CarouselVisitOption> choices, CancellationToken cancellationToken)
+        {
+            VisitPickers.Add(choices);
+            return Task.FromResult("wamid.picker");
         }
 
         public List<(string To, string Template, IReadOnlyList<string> Params)> Templates { get; } = [];
@@ -694,11 +704,12 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task MultipleListings_SendOneCarousel_OrFallBackWithoutLosingCards(bool rejected, bool missingImage)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public async Task MultipleListings_SendOneCarousel_OrFallBackWithoutLosingCards(bool rejected, bool missingImage, bool rejectQuickReplies)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -721,7 +732,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             await db.SaveChangesAsync();
             return (Head: head.Id, Cards: cards.Select(c => c.Id).ToArray());
         });
-        var channel = new FakeChannel { FailCarousel = rejected ? new ChannelSendException("rejected", false, "unsupported") : null };
+        var channel = new FakeChannel
+        {
+            FailCarousel = rejected ? new ChannelSendException("rejected", false, "unsupported") : null,
+            RejectReplyCarousel = rejectQuickReplies,
+        };
         await RunSendAsync(agency, ids.Head, channel, carouselIds: ids.Cards);
         await RunSendAsync(agency, ids.Head, channel, carouselIds: ids.Cards);
         if (rejected)
@@ -736,12 +751,26 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             Assert.Equal(2, sent.Cards.Count);
             Assert.Contains("CS2001", sent.Cards[0].Body);
             Assert.Contains("CS2002", sent.Cards[1].Body);
+            if (rejectQuickReplies)
+            {
+                Assert.All(sent.Cards, c => Assert.Null(c.ReplyButtons));
+                Assert.Contains("REF", sent.Body);
+                var options = Assert.Single(channel.VisitPickers);
+                Assert.Equal(CarouselActions.Id(ids.Cards[1], true), options[1].Id);
+                Assert.Equal("REF CS2002", options[1].Title);
+            }
+            else
+            {
+                Assert.Equal(CarouselActions.Id(ids.Cards[1], true), sent.Cards[1].ReplyButtons![1].Id);
+                Assert.Equal("Request visit", sent.Cards[1].ReplyButtons![1].Title);
+                Assert.Equal(2, sent.Cards[0].ReplyButtons!.Count);
+            }
             Assert.Empty(channel.Sent);
             Assert.Equal(missingImage ? 1 : 0, channel.Cards.Count);
         }
         var (_, messages) = await ReadLeadAsync(agency, "+9613555876");
         Assert.All(messages.Where(m => m.Side == MessageSide.Team), m => Assert.NotNull(m.ExternalId));
-        Assert.Equal(missingImage ? 4 : 3, messages.Count(m => m.Side == MessageSide.Team));
+        Assert.Equal((missingImage ? 4 : 3) + (rejectQuickReplies ? 1 : 0), messages.Count(m => m.Side == MessageSide.Team));
     }
 
     [Fact]
@@ -782,6 +811,112 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var match = new PropertyMatch(Guid.NewGuid(), "BD139473", "Long portal title", "sale", "Apartment", "Ras Maska, Koura",
             79_000, "USD", null, 3, null, null, 150);
         Assert.Equal(expected, AutoReplies.CardTitle(match, locale));
+    }
+
+    [Theory]
+    [InlineData("Office Space", "Office for sale in Achrafieh", ReplyLocale.Arabizi, "Maktab lal be3")]
+    [InlineData("Commercial", "Warehouse for sale in Hamra", ReplyLocale.Arabizi, "Mestawda3 lal be3")]
+    [InlineData("Other", "Apartment for sale in Beirut", ReplyLocale.Arabizi, "She2a lal be3")]
+    [InlineData("Shop / Retail", "Shop for sale", ReplyLocale.Arabic, "محل للبيع")]
+    [InlineData("Commercial", "Office for sale", ReplyLocale.English, "Office for sale")]
+    public void CardTitle_UsesSpecificPropertyType(string category, string title, ReplyLocale locale, string expected)
+    {
+        var match = new PropertyMatch(Guid.NewGuid(), "HJ142607", title, "sale", category, "Achrafieh, Beirut", 127_000, "USD", null, null, null, null, 70);
+        Assert.Equal(expected, AutoReplies.CardTitle(match, locale));
+        var body = AutoReplies.CarouselBody(match, locale);
+        Assert.Equal(3, body.Split('\n').Length);
+        Assert.Contains("REF HJ142607", body);
+        Assert.Contains("$127,000", body);
+        Assert.True(body.Length <= 160);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CarouselSelection_UsesTheExactSecondPropertyWithoutAi(bool visit)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        (await SetAgentsAsync(agency, [new { code = "AB", name = "Ali", phone = "+9613111222" }, new { code = "CD", name = "Karim", phone = "+9613111223" }])).EnsureSuccessStatusCode();
+        const string from = "96103555874";
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.action-in", from, "apartments in Beirut"));
+        var (lead, _) = await ReadLeadAsync(agency, Normalized(from));
+        var seeded = await InScopeAsync(agency.Id, async sp =>
+        {
+            var core = sp.GetRequiredService<CoreDbContext>();
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            var now = _factory.Time.GetUtcNow();
+            var source = new ListingSource { Id = Guid.NewGuid(), Name = "Selection test", Kind = ListingSourceKind.Website, CreatedAt = now };
+            core.ListingSources.Add(source);
+            var references = new[] { "AB123", "CD456" };
+            var cards = new List<LeadMessage>();
+            var listingIds = new List<Guid>();
+            var batchId = Guid.NewGuid();
+            for (var i = 0; i < references.Length; i++)
+            {
+                var reference = references[i];
+                var listingId = Guid.NewGuid();
+                var url = $"https://agency.example/{reference}";
+                core.Listings.Add(new Listing
+                {
+                    Id = listingId, Vertical = "real_estate", Ref = reference, Status = ListingStatus.Active, DealType = "sale", Category = "Apartment",
+                    Title = "Apartment for sale", Location = i == 0 ? "Achrafieh" : "Hamra", PriceAmount = 200_000, PriceCurrency = "USD",
+                    ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
+                });
+                core.SourceListings.Add(new SourceListing { Id = Guid.NewGuid(), SourceId = source.Id, ExternalId = reference, ListingId = listingId, SourceUrl = url, FirstSeenAt = now, LastSeenAt = now });
+                db.LeadMatches.Add(new LeadMatch { Id = Guid.NewGuid(), LeadId = lead.Id, ListingId = listingId, Position = i + 1 });
+                var card = new LeadMessage
+                {
+                    Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Automated = true, CreatedAt = now,
+                    ExternalId = $"carousel:{batchId:N}:{i}", Text = $"Apartment for sale\nREF {reference}",
+                    ButtonUrl = url, ButtonLabel = "View listing", MediaUrl = $"https://cdn.example.com/{reference}.jpg",
+                };
+                db.LeadMessages.Add(card);
+                cards.Add(card);
+                listingIds.Add(listingId);
+            }
+            await core.SaveChangesAsync();
+            await db.SaveChangesAsync();
+            return (CardId: cards[1].Id, ListingId: listingIds[1]);
+        });
+        var interactive = JsonSerializer.Serialize(new
+        {
+            entry = new[] { new { changes = new[] { new { value = new
+            {
+                metadata = new { phone_number_id = phoneId },
+                messages = new[] { new { id = "wamid.action-choice", from, type = "interactive", interactive = new
+                {
+                    type = "button_reply", button_reply = new { id = CarouselActions.Id(seeded.CardId, visit), title = visit ? "Request visit" : "View details" },
+                } } },
+            } } } } },
+        });
+        await ReceiveAsync(agency, interactive);
+        var (_, messages) = await ReadLeadAsync(agency, Normalized(from));
+        var selected = messages.Single(m => m.ExternalId == "wamid.action-choice");
+        Assert.Contains("REF CD456", selected.Text);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var core = sp.GetRequiredService<CoreDbContext>();
+            var job = await core.Jobs.SingleAsync(j => j.IdempotencyKey == $"assistant-find:{selected.Id:N}:wa");
+            var payload = JsonSerializer.Deserialize<FindMatches>(job.Payload, JsonDefaults.Options)!;
+            Assert.Equal(new CarouselSelection(seeded.CardId, visit), payload.CardSelection);
+            await sp.GetRequiredService<FindMatchesHandler>().HandleAsync(payload, new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default);
+            if (visit)
+            {
+                var alertJob = await core.Jobs.SingleAsync(j => j.IdempotencyKey == $"assistant-agent-alert:{lead.Id:N}:listing:{seeded.ListingId:N}");
+                var alert = JsonSerializer.Deserialize<AgentAlert>(alertJob.Payload, JsonDefaults.Options)!;
+                Assert.Equal("CD", alert.AgentCode);
+                Assert.Equal("CD456", alert.Reference);
+                Assert.Equal(seeded.ListingId, alert.ListingId);
+            }
+            return 0;
+        });
+        var (after, all) = await ReadLeadAsync(agency, Normalized(from));
+        Assert.Equal(visit, after.HandedOff);
+        var reply = all.Last(m => m.Side == MessageSide.Team).Text;
+        if (visit) Assert.Equal(AutoReplies.VisitEn, reply);
+        else Assert.Contains("https://agency.example/CD456", reply);
     }
 
     [Fact]

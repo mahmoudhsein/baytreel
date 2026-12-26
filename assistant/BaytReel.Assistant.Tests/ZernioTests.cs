@@ -300,6 +300,35 @@ public sealed class ZernioTests(ApiFixture fixture)
     }
 
     [Fact]
+    public void CarouselQuickReplyPayload_UsesTwoUniqueActionsAndReadsZernioCallback()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var cards = new[] { first, second }.Select(id => new CarouselCard("https://cdn.test/photo.jpg", "Apartment", "View listing", "https://agency.test/1",
+            [new(CarouselActions.Id(id, false), "View details"), new(CarouselActions.Id(id, true), "Request visit")])).ToArray();
+        using var payload = JsonDocument.Parse(JsonSerializer.Serialize(CarouselPayload.Build("Listings", cards)));
+        var buttons = payload.RootElement.GetProperty("action").GetProperty("cards")[1].GetProperty("action").GetProperty("buttons");
+        Assert.Equal(2, buttons.GetArrayLength());
+        Assert.Equal("quick_reply", buttons[1].GetProperty("type").GetString());
+        var id = buttons[1].GetProperty("quick_reply").GetProperty("id").GetString();
+        Assert.Equal(CarouselActions.Id(second, true), id);
+        Assert.Equal(20, id!.Length);
+
+        var inbound = JsonSerializer.Serialize(new
+        {
+            @event = "message.received", account = new { accountId = "a1" },
+            message = new { id = "m1", platform = "whatsapp", direction = "incoming", conversationId = "c1", sender = new { id = "96181056225" } },
+            metadata = new { interactiveType = "button_reply", interactiveId = id },
+        });
+        using var doc = JsonDocument.Parse(inbound);
+        var parsed = ZernioPayload.Parse(doc.RootElement)!.Message!;
+        Assert.Equal("text", parsed.Type);
+        Assert.Equal(id, parsed.CardActionId);
+        Assert.Equal("c1", parsed.ProviderConversationId);
+        Assert.Equal("Request visit", parsed.Text);
+    }
+
+    [Fact]
     public async Task CarouselWithConversation_UsesV1InboxAndReadsWrappedMessageId()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);

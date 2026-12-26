@@ -83,6 +83,9 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
             cancellationToken, idempotencyKey, providerConversationId);
     }
 
+    public Task<string> SendVisitPickerAsync(string to, string body, string button, IReadOnlyList<CarouselVisitOption> choices, CancellationToken cancellationToken) =>
+        SendAsync(to, new Dictionary<string, object> { ["interactive"] = CarouselPayload.BuildVisitPicker(body, button, choices) }, cancellationToken);
+
     public Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
         SendAsync(
             to,
@@ -310,6 +313,9 @@ public sealed class ProviderChannel(AssistantDbContext assistant, ZernioChannel 
 
     public async Task<string> SendCarouselInConversationAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, string? providerConversationId, CancellationToken cancellationToken) =>
         await (await PickAsync(cancellationToken)).SendCarouselInConversationAsync(to, body, cards, idempotencyKey, providerConversationId, cancellationToken);
+
+    public async Task<string> SendVisitPickerAsync(string to, string body, string button, IReadOnlyList<CarouselVisitOption> choices, CancellationToken cancellationToken) =>
+        await (await PickAsync(cancellationToken)).SendVisitPickerAsync(to, body, button, choices, cancellationToken);
 
     public async Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
         await (await PickAsync(cancellationToken)).SendTemplateAsync(to, templateName, language, bodyParams, cancellationToken);
