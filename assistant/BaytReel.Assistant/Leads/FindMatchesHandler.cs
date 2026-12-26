@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Assistant.Leads;
 
-public sealed record FindMatches(Guid LeadId, Guid MessageId);
+public sealed record FindMatches(Guid LeadId, Guid MessageId, string? ProviderConversationId = null);
 
 /// <summary>
 /// Reads what the lead asked for and finds the agency's listings that fit (job <c>assistant.find_matches</c>). The model
@@ -637,7 +637,7 @@ public sealed class FindMatchesHandler(
         await assistant.SaveChangesAsync(cancellationToken);
         if (outbound is not null && cards.Count > 1)
         {
-            await autoReplies.EnqueueCarouselAsync(outbound, cards, cancellationToken);
+            await autoReplies.EnqueueCarouselAsync(outbound, cards, cancellationToken, payload.ProviderConversationId);
         }
         else
         {

@@ -46,6 +46,7 @@ public sealed class ZernioTests(ApiFixture fixture)
             message = new
             {
                 id = messageId,
+                conversationId = "conversation-1",
                 platform,
                 platformMessageId = "wamid." + messageId,
                 direction,
@@ -299,6 +300,59 @@ public sealed class ZernioTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task CarouselWithConversation_UsesV1InboxAndReadsWrappedMessageId()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        var stub = new ZernioStub(answer: """{"success":true,"data":{"messageId":"wamid.carousel"}}""");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(sp.GetRequiredService<AssistantDbContext>(), stub,
+                Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2", ConnectBaseUrl = "https://api.example.test/v1" }), _factory.Time);
+            var id = await channel.SendCarouselInConversationAsync("+96181056225", "Hayde el khiyarat:", [
+                new("https://cdn.test/1.jpg", "She2a lal be3", "Shuf l 3a2ar", "https://agency.test/1"),
+                new("https://cdn.test/2.jpg", "She2a lal be3", "Shuf l 3a2ar", "https://agency.test/2"),
+            ], "carousel-test-key", "conversation-1", default);
+            Assert.Equal("wamid.carousel", id);
+            return 0;
+        });
+        var request = Assert.Single(stub.Requests);
+        Assert.Equal("https://api.example.test/v1/inbox/conversations/conversation-1/messages", request.Url);
+        Assert.Equal("carousel-test-key", request.IdempotencyKey);
+        using var json = JsonDocument.Parse(request.Body);
+        Assert.Equal(accountId, json.RootElement.GetProperty("accountId").GetString());
+        Assert.False(json.RootElement.TryGetProperty("to", out _));
+        var interactive = json.RootElement.GetProperty("interactive");
+        Assert.Equal("carousel", interactive.GetProperty("type").GetString());
+        Assert.Equal(2, interactive.GetProperty("action").GetProperty("cards").GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "rejected")]
+    [InlineData(HttpStatusCode.BadGateway, "carousel_delivery_unknown")]
+    public async Task InboxCarousel_DistinguishesRejectionFromUnknownDelivery(HttpStatusCode status, string expectedCode)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, AccountId());
+        var stub = new ZernioStub(status, """{"platformError":{"code":131056},"error":"not logged"}""");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(sp.GetRequiredService<AssistantDbContext>(), stub,
+                Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ConnectBaseUrl = "https://api.example.test/v1" }), _factory.Time);
+            var error = await Assert.ThrowsAsync<ChannelSendException>(() => channel.SendCarouselInConversationAsync("+96181056225", "Listings:", [
+                new("https://cdn.test/1.jpg", "Apartment", "View", "https://agency.test/1"),
+                new("https://cdn.test/2.jpg", "Apartment", "View", "https://agency.test/2"),
+            ], "carousel-test-key", "conversation-1", default));
+            Assert.Equal(expectedCode, error.Code);
+            Assert.False(error.Transient);
+            return 0;
+        });
+        var afterSend = await (await _factory.AdminClientAsync()).GetFromJsonAsync<ZernioStatus>(AdminPath(agency), JsonDefaults.Options);
+        Assert.Equal($"failed:{(int)status}:131056", afterSend!.LastSendResult);
+    }
+
+    [Fact]
     public async Task Sending_Failures_AreTransientOnlyWhenWorthRetrying()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
@@ -503,6 +557,8 @@ public sealed class ZernioTests(ApiFixture fixture)
         Assert.False(ZernioEndpoints.ValidSignature(headers, Encoding.UTF8.GetBytes(v2), "whsec_" + Convert.ToBase64String("other"u8.ToArray())));
         using var doc = JsonDocument.Parse(v2);
         Assert.Equal(ZernioPayload.MessageReceived, ZernioPayload.EventOf(doc.RootElement));
+        Assert.Equal("conversation-1", ZernioPayload.Parse(doc.RootElement)!.Message!.ProviderConversationId);
+        Assert.Equal("conversation-1", ZernioPayload.Parse(v1)!.Message!.ProviderConversationId);
         await ReceiveAsync(agency, v2);
         var lead = Assert.Single(await LeadsAsync(agency));
         Assert.Equal("+9613555777", lead.Phone);

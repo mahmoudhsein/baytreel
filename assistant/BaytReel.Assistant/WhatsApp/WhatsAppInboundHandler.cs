@@ -187,7 +187,7 @@ public sealed class WhatsAppInboundHandler(
     /// <param name="From">The lead's phone number, digits with or without a leading +.</param>
     /// <param name="Type"><c>text</c>, <c>audio</c> (a voice note) or anything else (a picture, a location...).</param>
     /// <param name="AudioRef">What the channel needs to download the voice note (<see cref="IMessagingChannel.DownloadMediaAsync"/>).</param>
-    public sealed record InboundMessage(string Id, string From, string? Type, string? Text, string? AudioRef);
+    public sealed record InboundMessage(string Id, string From, string? Type, string? Text, string? AudioRef, string? ProviderConversationId = null);
 
     /// <summary>Makes or continues the lead for one message the lead sent and starts what follows. Shared by every provider.</summary>
     /// <param name="markInbound">Told when the message was stored, so the provider's account row shows the last message.</param>
@@ -375,7 +375,7 @@ public sealed class WhatsAppInboundHandler(
         if (search)
         {
             await jobs.EnqueueAsync(
-                new FindMatches(lead.Id, stored.Id),
+                new FindMatches(lead.Id, stored.Id, inbound.ProviderConversationId),
                 new EnqueueOptions { IdempotencyKey = $"assistant-find:{stored.Id:N}:wa", Priority = JobPriority.Interactive },
                 cancellationToken);
         }

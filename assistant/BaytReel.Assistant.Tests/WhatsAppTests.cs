@@ -694,9 +694,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MultipleListings_SendOneCarousel_OrFallBackWithoutLosingCards(bool rejected)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task MultipleListings_SendOneCarousel_OrFallBackWithoutLosingCards(bool rejected, bool missingImage)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -708,10 +710,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             var db = sp.GetRequiredService<AssistantDbContext>();
             var now = _factory.Time.GetUtcNow();
             var head = new LeadMessage { Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Text = "Here are two options:", Automated = true, CreatedAt = now };
-            var cards = Enumerable.Range(1, 2).Select(i => new LeadMessage
+            var cards = Enumerable.Range(1, missingImage ? 3 : 2).Select(i => new LeadMessage
             {
                 Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Text = $"Apartment for sale\nREF CS200{i}",
-                Automated = true, CreatedAt = now.AddMilliseconds(i), MediaUrl = $"https://cdn.example.com/{i}.jpg",
+                Automated = true, CreatedAt = now.AddMilliseconds(i), MediaUrl = i == 3 ? null : $"https://cdn.example.com/{i}.jpg",
                 ButtonUrl = $"https://agency.example/{i}", ButtonLabel = "View listing",
             }).ToArray();
             db.LeadMessages.Add(head);
@@ -725,7 +727,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         if (rejected)
         {
             Assert.Single(channel.Sent);
-            Assert.Equal(2, channel.Cards.Count);
+            Assert.Equal(missingImage ? 3 : 2, channel.Cards.Count);
             Assert.Empty(channel.Carousels);
         }
         else
@@ -735,11 +737,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             Assert.Contains("CS2001", sent.Cards[0].Body);
             Assert.Contains("CS2002", sent.Cards[1].Body);
             Assert.Empty(channel.Sent);
-            Assert.Empty(channel.Cards);
+            Assert.Equal(missingImage ? 1 : 0, channel.Cards.Count);
         }
         var (_, messages) = await ReadLeadAsync(agency, "+9613555876");
         Assert.All(messages.Where(m => m.Side == MessageSide.Team), m => Assert.NotNull(m.ExternalId));
-        Assert.Equal(3, messages.Count(m => m.Side == MessageSide.Team));
+        Assert.Equal(missingImage ? 4 : 3, messages.Count(m => m.Side == MessageSide.Team));
     }
 
     [Fact]

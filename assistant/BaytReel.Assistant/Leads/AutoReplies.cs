@@ -4,10 +4,11 @@ using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Jobs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Assistant.Leads;
 
-public sealed record SendWhatsAppMessage(Guid MessageId, Guid[]? CarouselCardIds = null);
+public sealed record SendWhatsAppMessage(Guid MessageId, Guid[]? CarouselCardIds = null, string? ProviderConversationId = null);
 
 /// <summary>
 /// What BaytReel says to a WhatsApp lead on its own (docs/assistant-plan.md, step 6): the matching list, and a short
@@ -127,8 +128,8 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             cancellationToken);
 
     /// <summary>Send the lead-in and eligible listing cards together as one native carousel.</summary>
-    public Task EnqueueCarouselAsync(LeadMessage leadIn, IReadOnlyList<LeadMessage> cards, CancellationToken cancellationToken) =>
-        jobs.EnqueueAsync(new SendWhatsAppMessage(leadIn.Id, cards.Select(c => c.Id).ToArray()),
+    public Task EnqueueCarouselAsync(LeadMessage leadIn, IReadOnlyList<LeadMessage> cards, CancellationToken cancellationToken, string? providerConversationId = null) =>
+        jobs.EnqueueAsync(new SendWhatsAppMessage(leadIn.Id, cards.Select(c => c.Id).ToArray(), providerConversationId),
             new EnqueueOptions { IdempotencyKey = $"assistant-wa-send:{leadIn.Id:N}", Priority = JobPriority.Interactive }, cancellationToken);
 
     /// <summary>True when most of the letters are Arabic.</summary>
@@ -296,7 +297,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
 
 /// <summary>Sends a message BaytReel or staff wrote to the lead's WhatsApp (job <c>assistant.send_whatsapp</c>); safe to run twice.</summary>
 public sealed class SendWhatsAppHandler(
-    AssistantDbContext assistant, BaytReel.Core.Data.CoreDbContext core, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
+    AssistantDbContext assistant, BaytReel.Core.Data.CoreDbContext core, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time, ILogger<SendWhatsAppHandler>? logger = null)
     : IJobHandler<SendWhatsAppMessage>
 {
     public const string JobType = "assistant.send_whatsapp";
@@ -319,7 +320,7 @@ public sealed class SendWhatsAppHandler(
     {
         if (payload.CarouselCardIds is { Length: > 1 } ids)
         {
-            await SendCarouselAsync(payload.MessageId, ids, context, cancellationToken);
+            await SendCarouselAsync(payload.MessageId, ids, payload.ProviderConversationId, context, cancellationToken);
             return;
         }
 
@@ -387,7 +388,7 @@ public sealed class SendWhatsAppHandler(
         await assistant.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task SendCarouselAsync(Guid headId, Guid[] ids, JobContext context, CancellationToken cancellationToken)
+    private async Task SendCarouselAsync(Guid headId, Guid[] ids, string? providerConversationId, JobContext context, CancellationToken cancellationToken)
     {
         var head = await assistant.LeadMessages.SingleOrDefaultAsync(m => m.Id == headId, cancellationToken);
         if (head is null) return;
@@ -397,26 +398,41 @@ public sealed class SendWhatsAppHandler(
         var lead = await assistant.Leads.SingleAsync(l => l.Id == head.LeadId, cancellationToken);
         if (AutoReplies.StaffTookOver(lead)) return;
 
-        var payload = cards.Select(c => new CarouselCard(c.MediaUrl ?? "", CarouselText(c.Text), c.ButtonLabel ?? "View", c.ButtonUrl ?? "")).ToArray();
+        var eligible = cards.Select(c => (Message: c, Card: new CarouselCard(c.MediaUrl ?? "", CarouselText(c.Text), c.ButtonLabel ?? "View", c.ButtonUrl ?? "")))
+            .Where(c => CarouselPayload.IsEligible(c.Card)).Take(10).ToArray();
+        var payload = eligible.Select(c => c.Card).ToArray();
         var last = await LastWrittenAsync(assistant, lead.Id, cancellationToken);
         if (AutoReplies.MayAnswer(lead) && last is not null && time.GetUtcNow() - last.Value <= Window
             && head.ExternalId is null && head.SendError is null && head.Text.Length is > 0 and <= 1024
             && cards.All(c => c.ExternalId is null && c.SendError is null)
-            && payload.Length is >= 2 and <= 10 && payload.All(c => c.ImageUrl.Length > 0 && c.ButtonUrl.Length > 0 && c.Body.Length is > 0 and <= 160))
+            && payload.Length >= 2)
         {
             try
             {
-                head.ExternalId = await channel.SendCarouselAsync(lead.Phone!, head.Text, payload, head.Id.ToString("N"), cancellationToken);
+                head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, head.Text, payload, head.Id.ToString("N"), providerConversationId, cancellationToken);
                 // One physical WhatsApp message; child rows retain their listing facts/REFs in the agency inbox.
                 // Synthetic delivery markers are local only; never sent to the channel as message IDs.
-                foreach (var (card, index) in cards.Select((card, index) => (card, index)))
-                    card.ExternalId = $"carousel:{head.Id:N}:{index}";
+                foreach (var (item, index) in eligible.Select((item, index) => (item, index)))
+                    item.Message.ExternalId = $"carousel:{head.Id:N}:{index}";
+                await assistant.SaveChangesAsync(cancellationToken);
+                logger?.LogInformation("WhatsApp carousel sent for batch {BatchId}: {CardCount} of {TotalCount} cards", head.Id, payload.Length, cards.Count);
+                // A missing image/link should not force all the other listings to stack vertically.
+                foreach (var card in cards.Where(c => c.ExternalId is null))
+                    await HandleAsync(new SendWhatsAppMessage(card.Id), context, cancellationToken);
+                return;
+            }
+            catch (ChannelSendException e) when (e.Code == "carousel_delivery_unknown")
+            {
+                // The provider might already have accepted it. Do not duplicate the carousel or send all the cards again.
+                logger?.LogWarning("WhatsApp carousel delivery unknown for batch {BatchId}", head.Id);
+                head.SendError = e.Code;
+                foreach (var card in cards) card.SendError = e.Code;
                 await assistant.SaveChangesAsync(cancellationToken);
                 return;
             }
             catch (ChannelSendException e) when (!e.Transient)
             {
-                // A definite rejection or unsupported provider: deliver all the original individual messages.
+                logger?.LogWarning("WhatsApp carousel rejected for batch {BatchId}: {Code}; delivering individual cards", head.Id, e.Code);
             }
             catch (ChannelSendException e) when (e.Transient && context.Attempt >= context.MaxAttempts)
             {
@@ -426,6 +442,9 @@ public sealed class SendWhatsAppHandler(
                 return;
             }
         }
+
+        if (head.ExternalId is null && head.SendError is null && payload.Length < 2)
+            logger?.LogWarning("WhatsApp carousel skipped for batch {BatchId}: only {EligibleCount} of {TotalCount} eligible cards", head.Id, payload.Length, cards.Count);
 
         // Also resumes safely after a partial fallback send. The regular handler skips sent rows.
         await HandleAsync(new SendWhatsAppMessage(headId), context, cancellationToken);

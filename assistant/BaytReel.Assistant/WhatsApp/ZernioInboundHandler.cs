@@ -110,7 +110,11 @@ public static class ZernioPayload
             type = "text";
         }
 
-        return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef));
+        // Zernio's internal conversation ID (not the platform thread ID or the sender's number).
+        var conversationId = Text(message, "conversationId");
+        if (string.IsNullOrWhiteSpace(conversationId) && root.TryGetProperty("conversation", out var conversation) && conversation.ValueKind == JsonValueKind.Object)
+            conversationId = Text(conversation, "id");
+        return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef, conversationId));
     }
 
     /// <summary>The words of the message: <c>text</c>, else <c>body</c>, <c>content</c> or <c>caption</c>; a text given as an object uses its <c>body</c>.</summary>
