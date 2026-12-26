@@ -4,6 +4,7 @@ using System.Text.Json;
 using BaytReel.Assistant.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Assistant.WhatsApp;
 
@@ -24,7 +25,7 @@ public sealed class ZernioOptions
     /// <summary>The API used to send messages and read media.</summary>
     public string ApiBaseUrl { get; set; } = "https://api.zernio.com/v2";
 
-    /// <summary>The API that starts a WhatsApp connection (the connect flow is documented under v1).</summary>
+    /// <summary>The API for legacy v1 operations: starting a WhatsApp connection and sending media carousels in an inbox conversation.</summary>
     public string ConnectBaseUrl { get; set; } = "https://api.zernio.com/v1";
 
     /// <summary>The Zernio profile the agencies' WhatsApp accounts are connected under.</summary>
@@ -42,7 +43,7 @@ public sealed class ZernioOptions
 /// Sends and fetches through Zernio's API, for the agency's connected WhatsApp account. The key is read only here and never
 /// logged. Free-form text only goes inside the 24-hour window after the lead wrote; templates start anything else.
 /// </summary>
-public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFactory httpClients, IOptions<ZernioOptions> options, TimeProvider time) : IMessagingChannel
+public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFactory httpClients, IOptions<ZernioOptions> options, TimeProvider time, ILogger<ZernioChannel>? logger = null) : IMessagingChannel
 {
     public const string HttpClientName = "zernio";
 
@@ -67,6 +68,20 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
 
     public Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken) =>
         SendAsync(to, new Dictionary<string, object> { ["interactive"] = CarouselPayload.Build(body, cards) }, cancellationToken, idempotencyKey);
+
+    public Task<string> SendCarouselInConversationAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, string? providerConversationId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(providerConversationId))
+        {
+            logger?.LogWarning("Zernio carousel has no provider conversation ID; attempting v2 direct delivery");
+            return SendCarouselAsync(to, body, cards, idempotencyKey, cancellationToken);
+        }
+
+        // The documented Zernio media carousel route is v1/inbox/conversations/{conversationId}/messages.
+        // Keep ordinary text, cards and templates on v2; only this native media carousel uses the inbox route.
+        return SendAsync(to, new Dictionary<string, object> { ["interactive"] = CarouselPayload.Build(body, cards) },
+            cancellationToken, idempotencyKey, providerConversationId);
+    }
 
     public Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
         SendAsync(
@@ -150,19 +165,24 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
             ? throw new ChannelSendException("not_connected", false, "Zernio isn't configured on this server.")
             : new AuthenticationHeaderValue("Bearer", settings.ApiKey);
 
-    private async Task<string> SendAsync(string to, Dictionary<string, object> content, CancellationToken cancellationToken, string? idempotencyKey = null)
+    private async Task<string> SendAsync(string to, Dictionary<string, object> content, CancellationToken cancellationToken, string? idempotencyKey = null, string? conversationId = null)
     {
         var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
             ?? throw new ChannelSendException("not_connected", false, "WhatsApp isn't connected.");
         var settings = options.Value;
         content["accountId"] = account.ZernioAccountId;
-        content["to"] = to.TrimStart('+');
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{settings.ApiBaseUrl.TrimEnd('/')}/messages")
+        var inboxCarousel = conversationId is not null;
+        if (conversationId is "." or "..") throw new ChannelSendException("carousel_invalid", false, "Invalid provider conversation ID.");
+        if (!inboxCarousel) content["to"] = to.TrimStart('+');
+        var endpoint = inboxCarousel
+            ? $"{settings.ConnectBaseUrl.TrimEnd('/')}/inbox/conversations/{Uri.EscapeDataString(conversationId!)}/messages"
+            : $"{settings.ApiBaseUrl.TrimEnd('/')}/messages";
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = new StringContent(JsonSerializer.Serialize(content), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = Bearer(settings);
-        // Required by the endpoint; a retried job sends a new message rather than risk dropping it.
+        // v2 requires this key. Reuse the batch key on carousel sends; v1 does not document idempotent replay.
         request.Headers.Add("Idempotency-Key", idempotencyKey ?? Guid.NewGuid().ToString());
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -175,6 +195,8 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
             await RecordAsync("failed:unreachable", cancellationToken);
+            if (inboxCarousel)
+                throw new ChannelSendException("carousel_delivery_unknown", false, "The carousel delivery could not be confirmed.");
             throw new ChannelSendException("unavailable", true, "WhatsApp couldn't be reached.");
         }
 
@@ -184,15 +206,26 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
             if (!response.IsSuccessStatusCode)
             {
                 // 429 and 5xx are worth another try; 4xx (bad key, window closed, template missing) are not.
-                var transient = (int)response.StatusCode is 429 or >= 500;
-                await RecordAsync($"failed:{(int)response.StatusCode}:{ErrorCode(body)}", cancellationToken);
-                throw new ChannelSendException(transient ? "unavailable" : "rejected", transient, $"WhatsApp answered {(int)response.StatusCode}.");
+                var status = (int)response.StatusCode;
+                var providerCode = ErrorCode(body);
+                var transient = status is 429 or >= 500;
+                await RecordAsync($"failed:{status}:{providerCode}", cancellationToken);
+                if (idempotencyKey is not null)
+                    logger?.LogWarning("Zernio carousel rejected on {Route}: HTTP {Status}, provider code {ProviderCode}",
+                        inboxCarousel ? "v1 inbox" : "v2 direct", status, providerCode);
+                // v1 does not promise idempotent replay. A timeout/5xx can mean the message was already accepted.
+                if (inboxCarousel && (status >= 500 || status == 408))
+                    throw new ChannelSendException("carousel_delivery_unknown", false, "The carousel delivery could not be confirmed.");
+                throw new ChannelSendException(transient ? "unavailable" : "rejected", transient, $"WhatsApp answered {status}.");
             }
 
             try
             {
                 using var json = JsonDocument.Parse(body);
                 var root = json.RootElement;
+                // v1 inbox wraps its platform message ID in data; v2 returns it at the root.
+                if (inboxCarousel && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+                    root = data;
                 if (root.TryGetProperty("messageId", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } messageId)
                 {
                     await RecordAsync("sent", cancellationToken);
@@ -212,21 +245,30 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
             }
 
             await RecordAsync("failed:no_message_id", cancellationToken);
+            if (inboxCarousel)
+                throw new ChannelSendException("carousel_delivery_unknown", false, "WhatsApp accepted the request but did not return a message id.");
             throw new ChannelSendException("rejected", false, "WhatsApp gave no message id.");
         }
     }
 
-    /// <summary>Zernio's machine-readable error code (<c>error.code</c>), cut down to safe characters; never its message, which can name the number.</summary>
+    /// <summary>Only a machine-readable provider error code, never the message, which can name the number.</summary>
     private static string ErrorCode(string body)
     {
         try
         {
             using var json = JsonDocument.Parse(body);
-            if (json.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
-                && error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String)
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return "unknown";
+            foreach (var container in new[] { "platformError", "error", "" })
             {
-                var text = new string((code.GetString() ?? string.Empty).Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.').Take(60).ToArray());
-                return text.Length > 0 ? text : "unknown";
+                var element = root;
+                if (container.Length > 0 && (!root.TryGetProperty(container, out element) || element.ValueKind != JsonValueKind.Object))
+                    continue;
+                if (element.TryGetProperty("code", out var code) && code.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                {
+                    var text = new string(code.ToString().Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.').Take(60).ToArray());
+                    if (text.Length > 0) return text;
+                }
             }
         }
         catch (JsonException)
@@ -265,6 +307,9 @@ public sealed class ProviderChannel(AssistantDbContext assistant, ZernioChannel 
 
     public async Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken) =>
         await (await PickAsync(cancellationToken)).SendCarouselAsync(to, body, cards, idempotencyKey, cancellationToken);
+
+    public async Task<string> SendCarouselInConversationAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, string? providerConversationId, CancellationToken cancellationToken) =>
+        await (await PickAsync(cancellationToken)).SendCarouselInConversationAsync(to, body, cards, idempotencyKey, providerConversationId, cancellationToken);
 
     public async Task<string> SendTemplateAsync(string to, string templateName, string language, IReadOnlyList<string> bodyParams, CancellationToken cancellationToken) =>
         await (await PickAsync(cancellationToken)).SendTemplateAsync(to, templateName, language, bodyParams, cancellationToken);

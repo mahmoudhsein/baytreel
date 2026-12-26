@@ -41,6 +41,10 @@ public interface IMessagingChannel
     Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken) =>
         throw new ChannelSendException("carousel_unsupported", false, "Carousel is not supported by this channel.");
 
+    /// <summary>Send a carousel within the provider's existing conversation when it requires conversation-based delivery.</summary>
+    Task<string> SendCarouselInConversationAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, string? providerConversationId, CancellationToken cancellationToken) =>
+        SendCarouselAsync(to, body, cards, idempotencyKey, cancellationToken);
+
     /// <summary>
     /// Sends an approved message template (the only kind of message allowed outside the 24-hour window, e.g. an alert to an agent who
     /// has not written lately). <paramref name="bodyParams"/> fill {{1}}, {{2}}... in order; each must be one line.
