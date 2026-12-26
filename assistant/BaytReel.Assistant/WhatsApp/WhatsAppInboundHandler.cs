@@ -235,7 +235,7 @@ public sealed class WhatsAppInboundHandler(
                 "SELECT pg_advisory_lock(hashtextextended('assistant.inbound:' || current_setting('app.agency_id'), 0))", cancellationToken);
             try
             {
-                return await StoreMessageAsync(id, phone, text, transcribed, voiceFailed, index, markInbound, cancellationToken);
+                return await StoreMessageAsync(id, phone, text, transcribed, voiceFailed, index, markInbound, inbound.ProviderConversationId, cancellationToken);
             }
             finally
             {
@@ -250,7 +250,7 @@ public sealed class WhatsAppInboundHandler(
     }
 
     private async Task<string> StoreMessageAsync(string id, string phone, string? text, bool transcribed, bool voiceFailed, int index,
-        Action<DateTimeOffset> markInbound, CancellationToken cancellationToken)
+        Action<DateTimeOffset> markInbound, string? providerConversationId, CancellationToken cancellationToken)
     {
         // Another delivery may have written it while this job was transcribing or waiting for the lock.
         if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
@@ -375,7 +375,7 @@ public sealed class WhatsAppInboundHandler(
         if (search)
         {
             await jobs.EnqueueAsync(
-                new FindMatches(lead.Id, stored.Id, inbound.ProviderConversationId),
+                new FindMatches(lead.Id, stored.Id, providerConversationId),
                 new EnqueueOptions { IdempotencyKey = $"assistant-find:{stored.Id:N}:wa", Priority = JobPriority.Interactive },
                 cancellationToken);
         }
