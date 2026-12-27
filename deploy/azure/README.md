@@ -14,13 +14,14 @@ these steps are done; the CI `deploy` job skips itself until then.
   Azure Communication Services or any other works), with the sending domain (e.g. `baytreel.com`)
   verified there (SPF and DKIM records), and its SMTP password or API key.
 - A new Anthropic API key for staging (same account as HomeReel), with a monthly limit set on it.
+- An Azure AI Speech resource (HomeReel's works) for WhatsApp voice notes: its endpoint and a key.
 
 ## Steps
 
 ```powershell
 az login
 .\deploy\azure\azure-setup.ps1      # resources, generated secrets, GitHub deploy login (10-15 minutes)
-.\deploy\azure\azure-secrets.ps1    # email (SMTP), R2, Anthropic keys and the admin emails
+.\deploy\azure\azure-secrets.ps1    # email (SMTP), R2, Anthropic and Speech keys, and the admin emails
 ```
 
 1. Run the setup script. It creates the resource group `baytreel-staging` with PostgreSQL 17, a
