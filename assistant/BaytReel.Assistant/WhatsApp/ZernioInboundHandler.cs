@@ -107,22 +107,23 @@ public static class ZernioPayload
             }
         }
 
-        var text = TextOf(message);
-        // Interactive callbacks can contain no text. Their ID is the selection; the title is only display text.
-        string? cardActionId = null;
-        // Current v2 has metadata beside data.object; v1 has it beside message.
+        var text = TextOf(message) ?? CarouselActions.CallbackTitle(message);
+        // Current v2 has metadata beside data.object; v1 has it beside message. Other webhook variants put
+        // the action on message.metadata or expose Meta's button payload directly.
         var envelope = !nested && payload.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object ? data : root;
-        if (envelope.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object)
+        if (envelope.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object
+            && metadata.TryGetProperty("standby", out var standby) && standby.ValueKind == JsonValueKind.True)
+            return new ZernioMessage(accountId, null, "standby");
+
+        var cardActionId = CarouselActions.CallbackId(envelope, message, root);
+        if (CarouselActions.TryParse(cardActionId, out var visit, out _))
         {
-            if (metadata.TryGetProperty("standby", out var standby) && standby.ValueKind == JsonValueKind.True)
-                return new ZernioMessage(accountId, null, "standby");
-            var actionId = Text(metadata, "interactiveId");
-            if (CarouselActions.TryParse(actionId, out var visit, out _))
-            {
-                cardActionId = actionId;
-                type = "text";
-                text ??= CarouselActions.Label(ReplyLocale.English, visit);
-            }
+            type = "text";
+            text ??= CarouselActions.Label(ReplyLocale.English, visit);
+        }
+        else if (CarouselActions.TryParseTitle(text, out _))
+        {
+            type = "text";
         }
         if (type is null && !string.IsNullOrEmpty(text))
         {
@@ -177,7 +178,11 @@ public static class ZernioPayload
         var attachments = message.TryGetProperty("attachments", out var list) && list.ValueKind == JsonValueKind.Array
             ? string.Join(",", list.EnumerateArray().Select(a => a.ValueKind == JsonValueKind.Object ? Text(a, "type") ?? "?" : "?"))
             : "-";
-        var shape = $"{string.Join(" ", fields)} | attachments: {attachments}";
+        // Record field names, not their values, so a provider callback missing an action ID can be diagnosed.
+        var envelope = payload.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object ? data : root;
+        static string MetadataShape(JsonElement node) => node.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object
+            ? string.Join(",", metadata.EnumerateObject().Select(p => p.Name)) : "-";
+        var shape = $"metadata:{MetadataShape(envelope)} message.metadata:{MetadataShape(message)} | {string.Join(" ", fields)} | attachments: {attachments}";
         return shape.Length <= 300 ? shape : shape[..300];
     }
 

@@ -415,9 +415,10 @@ public sealed class SendWhatsAppHandler(
         {
             var locale = CarouselActions.Locale(c.ButtonLabel);
             var body = carouselBodies is { } bodies && bodies.Length == cards.Count ? bodies[i] : CarouselText(c.Text);
+            var reference = CarouselActions.Reference(c.Text);
             return (Message: c, Card: new CarouselCard(c.MediaUrl ?? "", body, c.ButtonLabel ?? "View", c.ButtonUrl ?? "",
-                [new(CarouselActions.Id(c.Id, false), CarouselActions.Label(locale, false)),
-                 new(CarouselActions.Id(c.Id, true), CarouselActions.Label(locale, true))]));
+                [new(CarouselActions.Id(c.Id, false), CarouselActions.Title(c.Id, reference, locale, false)),
+                 new(CarouselActions.Id(c.Id, true), CarouselActions.Title(c.Id, reference, locale, true))]));
         }).Where(c => CarouselPayload.IsEligible(c.Card)).Take(10).ToArray();
         var payload = eligible.Select(c => c.Card).ToArray();
         var last = await LastWrittenAsync(assistant, lead.Id, cancellationToken);

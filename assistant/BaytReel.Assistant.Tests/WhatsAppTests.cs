@@ -773,7 +773,9 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             else
             {
                 Assert.Equal(CarouselActions.Id(ids.Cards[1], true), sent.Cards[1].ReplyButtons![1].Id);
-                Assert.Equal("Request visit", sent.Cards[1].ReplyButtons![1].Title);
+                Assert.Equal("Request visit CS2002", sent.Cards[1].ReplyButtons![1].Title);
+                Assert.NotEqual(sent.Cards[0].ReplyButtons![1].Title, sent.Cards[1].ReplyButtons![1].Title);
+                Assert.All(sent.Cards, c => Assert.All(c.ReplyButtons!, b => Assert.True(b.Title.Length <= 20)));
                 Assert.Equal(2, sent.Cards[0].ReplyButtons!.Count);
             }
             Assert.Empty(channel.Sent);
@@ -842,9 +844,14 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CarouselSelection_UsesTheExactSecondPropertyWithoutAi(bool visit)
+    [InlineData(false, "meta-interactive")]
+    [InlineData(true, "meta-interactive")]
+    [InlineData(true, "meta-button")]
+    [InlineData(true, "zernio-postback")]
+    [InlineData(true, "zernio-title")]
+    [InlineData(false, "zernio-title")]
+    [InlineData(true, "zernio-v2")]
+    public async Task CarouselSelection_UsesTheExactSecondPropertyWithoutAi(bool visit, string format)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -881,7 +888,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
                 {
                     Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Automated = true, CreatedAt = now,
                     ExternalId = $"carousel:{batchId:N}:{i}", Text = $"Apartment for sale\nREF {reference}",
-                    ButtonUrl = url, ButtonLabel = "View listing", MediaUrl = $"https://cdn.example.com/{reference}.jpg",
+                    ButtonUrl = url, ButtonLabel = format == "zernio-title" ? "Shuf l 3a2ar" : "View listing", MediaUrl = $"https://cdn.example.com/{reference}.jpg",
                 };
                 db.LeadMessages.Add(card);
                 cards.Add(card);
@@ -891,18 +898,41 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             await db.SaveChangesAsync();
             return (CardId: cards[1].Id, ListingId: listingIds[1]);
         });
-        var interactive = JsonSerializer.Serialize(new
+        var actionId = CarouselActions.Id(seeded.CardId, visit);
+        if (format.StartsWith("meta", StringComparison.Ordinal))
         {
-            entry = new[] { new { changes = new[] { new { value = new
+            object callback = format == "meta-button"
+                ? new { id = "wamid.action-choice", from, type = "button", button = new { payload = actionId, text = "Request visit" } }
+                : new { id = "wamid.action-choice", from, type = "interactive", interactive = new
+                    { type = "button_reply", button_reply = new { id = actionId, title = visit ? "Request visit" : "View details" } } };
+            var interactive = JsonSerializer.Serialize(new
             {
-                metadata = new { phone_number_id = phoneId },
-                messages = new[] { new { id = "wamid.action-choice", from, type = "interactive", interactive = new
+                entry = new[] { new { changes = new[] { new { value = new
                 {
-                    type = "button_reply", button_reply = new { id = CarouselActions.Id(seeded.CardId, visit), title = visit ? "Request visit" : "View details" },
-                } } },
-            } } } } },
-        });
-        await ReceiveAsync(agency, interactive);
+                    metadata = new { phone_number_id = phoneId },
+                    messages = new[] { callback },
+                } } } } },
+            });
+            await ReceiveAsync(agency, interactive);
+        }
+        else
+        {
+            // Exercise the actual provider parser and shared inbound job. For the observed failure, the webhook has
+            // only the visible action text, with no interactive ID at all; the property REF travels in that label.
+            var title = CarouselActions.Title(seeded.CardId, "CD456", ReplyLocale.Arabizi, visit);
+            object callback = format == "zernio-v2"
+                ? new { type = "message.received", data = new
+                    { @object = new { id = "wamid.action-choice", accountId = "a1", conversationId = "c1", platform = "whatsapp", direction = "incoming",
+                        message = "Request visit", senderId = from, metadata = new { buttonPayload = actionId } } } }
+                : new { @event = "message.received", account = new { accountId = "a1" },
+                    message = new { id = "wamid.action-choice", conversationId = "c1", platform = "whatsapp", direction = "incoming",
+                        sender = new { id = from }, text = format == "zernio-title" ? title : "Request visit",
+                        metadata = format == "zernio-postback" ? new { postbackPayload = actionId } : null } };
+            using var doc = JsonDocument.Parse(JsonSerializer.Serialize(callback));
+            var inbound = ZernioPayload.Parse(doc.RootElement)!.Message!;
+            await InScopeAsync(agency.Id, sp => sp.GetRequiredService<WhatsAppInboundHandler>().ProcessAsync(inbound, 0, _ => { }, default));
+            _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+        }
         var (_, messages) = await ReadLeadAsync(agency, Normalized(from));
         var selected = messages.Single(m => m.ExternalId == "wamid.action-choice");
         Assert.Contains("REF CD456", selected.Text);
@@ -912,7 +942,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             var job = await core.Jobs.SingleAsync(j => j.IdempotencyKey == $"assistant-find:{selected.Id:N}:wa");
             var payload = JsonSerializer.Deserialize<FindMatches>(job.Payload, JsonDefaults.Options)!;
             Assert.Equal(new CarouselSelection(seeded.CardId, visit), payload.CardSelection);
-            await sp.GetRequiredService<FindMatchesHandler>().HandleAsync(payload, new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default);
+            await sp.GetRequiredService<FindMatchesHandler>().HandleAsync(payload with { ShowTyping = false }, new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default);
             if (visit)
             {
                 var alertJob = await core.Jobs.SingleAsync(j => j.IdempotencyKey == $"assistant-agent-alert:{lead.Id:N}:listing:{seeded.ListingId:N}");
@@ -926,7 +956,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (after, all) = await ReadLeadAsync(agency, Normalized(from));
         Assert.Equal(visit, after.HandedOff);
         var reply = all.Last(m => m.Side == MessageSide.Team).Text;
-        if (visit) Assert.Equal(AutoReplies.VisitEn, reply);
+        if (visit) Assert.Equal(format == "zernio-title" ? AutoReplies.VisitArabizi : AutoReplies.VisitEn, reply);
         else Assert.Contains("https://agency.example/CD456", reply);
     }
 
