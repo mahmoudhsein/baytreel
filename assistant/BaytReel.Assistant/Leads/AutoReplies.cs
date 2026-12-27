@@ -213,7 +213,7 @@ public sealed class AutoReplies(AssistantDbContext assistant, LeadRouter router,
             if (IsWebLink(m.ListingUrl))
             {
                 card.ButtonUrl = m.ListingUrl;
-                card.ButtonLabel = locale.Pick("View listing", "عرض العقار", "Shuf l 3a2ar");
+                card.ButtonLabel = locale.Pick("View details", "شوف التفاصيل", "Shuf details");
             }
 
             cards.Add(card);
@@ -415,10 +415,10 @@ public sealed class SendWhatsAppHandler(
         {
             var locale = CarouselActions.Locale(c.ButtonLabel);
             var body = carouselBodies is { } bodies && bodies.Length == cards.Count ? bodies[i] : CarouselText(c.Text);
-            var reference = CarouselActions.Reference(c.Text);
-            return (Message: c, Card: new CarouselCard(c.MediaUrl ?? "", body, c.ButtonLabel ?? "View", c.ButtonUrl ?? "",
-                [new(CarouselActions.Id(c.Id, false), CarouselActions.Title(c.Id, reference, locale, false)),
-                 new(CarouselActions.Id(c.Id, true), CarouselActions.Title(c.Id, reference, locale, true))]));
+            // Media carousels allow either URL buttons or reply buttons, not both.
+            // Open the actual listing on the agency website and offer visit selection separately.
+            return (Message: c, Card: new CarouselCard(c.MediaUrl ?? "", body,
+                locale.Pick("View details", "شوف التفاصيل", "Shuf details"), c.ButtonUrl ?? ""));
         }).Where(c => CarouselPayload.IsEligible(c.Card)).Take(10).ToArray();
         var payload = eligible.Select(c => c.Card).ToArray();
         var last = await LastWrittenAsync(assistant, lead.Id, cancellationToken);
@@ -429,31 +429,20 @@ public sealed class SendWhatsAppHandler(
         {
             try
             {
-                var needsVisitPicker = false;
-                try
-                {
-                    head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, head.Text, payload, head.Id.ToString("N"), providerConversationId, cancellationToken);
-                }
-                catch (ChannelSendException e) when (!e.Transient && e.Code == "rejected")
-                {
-                    // Some Zernio/Meta versions accept URL media carousels but reject reply-button cards.
-                    // Only retry on a definite rejection, not unknown delivery, and keep horizontal rendering.
-                    logger?.LogWarning("Carousel quick replies rejected for batch {BatchId}; retrying URL carousel", head.Id);
-                    var locale = CarouselActions.Locale(eligible[0].Message.ButtonLabel);
-                    var instruction = locale.Pick("To request a visit, type 'visit' followed by the property's REF.", "لطلب زيارة، اكتب بدي زيارة مع رقم مرجع العقار.", "La totlob ziyara, ektob bde ziyara w el REF taba3 el 3a2ar.");
-                    var body = head.Text.Length + instruction.Length + 1 <= 1024 ? head.Text + "\n" + instruction : instruction;
-                    head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, body,
-                        payload.Select(c => c with { ReplyButtons = null }).ToArray(), head.Id.ToString("N") + "-url", providerConversationId, cancellationToken);
-                    needsVisitPicker = true;
-                }
+                var locale = CarouselActions.Locale(eligible[0].Message.ButtonLabel);
+                var instruction = locale.Pick("To request a visit, choose a property below or type 'visit' with its REF.",
+                    "لطلب زيارة، اختار العقار من اللائحة تحت أو اكتب بدي زيارة مع رقمه المرجعي.",
+                    "La totlob ziyara, ekhtar l 3a2ar men l lista ta7t aw ektob bde ziyara w el REF.");
+                var body = head.Text.Length + instruction.Length + 1 <= 1024 ? head.Text + "\n" + instruction : instruction;
+                head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, body, payload,
+                    head.Id.ToString("N"), providerConversationId, cancellationToken);
                 // One physical WhatsApp message; child rows retain their listing facts/REFs in the agency inbox.
                 // Synthetic delivery markers are local only; never sent to the channel as message IDs.
                 foreach (var (item, index) in eligible.Select((item, index) => (item, index)))
                     item.Message.ExternalId = $"carousel:{head.Id:N}:{index}";
                 await assistant.SaveChangesAsync(cancellationToken);
                 logger?.LogInformation("WhatsApp carousel sent for batch {BatchId}: {CardCount} of {TotalCount} cards", head.Id, payload.Length, cards.Count);
-                if (needsVisitPicker)
-                    await SendVisitPickerAsync(lead, eligible, cancellationToken);
+                await SendVisitPickerAsync(lead, eligible, cancellationToken);
                 // A missing image/link should not force all the other listings to stack vertically.
                 foreach (var card in cards.Where(c => c.ExternalId is null))
                     await HandleAsync(new SendWhatsAppMessage(card.Id), context, cancellationToken);
@@ -494,10 +483,11 @@ public sealed class SendWhatsAppHandler(
         var locale = CarouselActions.Locale(eligible[0].Message.ButtonLabel);
         var text = locale.Pick("Which property would you like to visit?", "أي عقار بدك تشوف؟", "Aya 3a2ar badak tshuf?");
         // This is a native WhatsApp list, not a text menu; each row maps to the exact delivered card.
-        var options = eligible.Select((item, index) =>
+        var options = eligible.Select(item =>
         {
+            // The same deterministic fallback works if Zernio returns only the selected list-row text.
             var reference = CarouselActions.Reference(item.Message.Text);
-            var title = reference is null ? locale.Pick($"Property {index + 1}", $"العقار {index + 1}", $"3a2ar {index + 1}") : $"REF {reference}";
+            var title = CarouselActions.Title(item.Message.Id, reference, CarouselActions.Locale(item.Message.ButtonLabel), true);
             var description = string.Join(" · ", item.Card.Body.Split('\n', StringSplitOptions.RemoveEmptyEntries));
             return new CarouselVisitOption(CarouselActions.Id(item.Message.Id, true),
                 title.Length <= 24 ? title : title[..24], description.Length <= 72 ? description : description[..72]);
