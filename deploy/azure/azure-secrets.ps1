@@ -114,6 +114,12 @@ Write-Host 'Anthropic (console.anthropic.com > API keys; set a monthly limit on 
 Read-Setting 'Anthropic__ApiKey' 'API key (paste with right-click)' -Secret 'anthropic-api-key' -MinLength 40
 
 Write-Host ''
+Write-Host 'Azure AI Speech, for WhatsApp voice notes (portal.azure.com > the Speech resource > Keys and Endpoint; HomeReel''s works).'
+Write-Host 'Without these, the Assistant asks the lead to type instead.'
+Read-Setting 'Speech__Endpoint' 'Speech endpoint (https://...)'
+Read-Setting 'Speech__Key' 'Speech key (paste with right-click)' -Secret 'speech-key' -MinLength 32
+
+Write-Host ''
 Write-Host 'WhatsApp through Zernio (zernio.com > Settings > API keys; the webhook secret is the "secret" you give Zernio when you create'
 Write-Host 'the webhook, any long random text; the profile ID is the Zernio profile the agencies'' numbers are connected under).'
 Read-Setting 'Assistant__Zernio__ApiKey' 'Zernio API key (paste with right-click)' -Secret 'zernio-api-key' -MinLength 20
