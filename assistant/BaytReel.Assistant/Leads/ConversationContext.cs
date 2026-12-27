@@ -95,7 +95,10 @@ internal sealed record ConversationContext(LeadWants? Earlier, string? Language,
         {
             var previous = History.Where(m => m.Side == MessageSide.Lead && m.Id != Pending.Last().Id)
                 .LastOrDefault(m => !global::BaytReel.Assistant.Leads.ReplyLanguage.IsNeutral(m.Text));
-            if (previous is not null && !AutoReplies.IsArabic(previous.Text))
+            // Mixed Arabic-script requests may contain more Latin property words than Arabic letters. They are
+            // not legacy Arabizi sessions merely because Arabic is not the majority script.
+            if (previous is not null && !global::BaytReel.Assistant.Leads.ReplyLanguage.HasArabic(previous.Text)
+                && global::BaytReel.Assistant.Leads.ReplyLanguage.Resolve("arabic", previous.Text, null) == ReplyLocale.Arabizi)
                 prior = "arabizi";
         }
 

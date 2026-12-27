@@ -53,8 +53,9 @@ public static class PropertyCardType
             return locale.Pick("Commercial property", "عقار تجاري", "3a2ar tijare");
         if (category is not null && Regex.IsMatch(category, @"\bresidential\b|سكني", RegexOptions.IgnoreCase))
             return locale.Pick("Residential property", "عقار سكني", "3a2ar sakane");
-        if (!string.IsNullOrWhiteSpace(category) && !Regex.IsMatch(category, @"^(?:other|property|unknown|real estate|عقار|أخرى)$", RegexOptions.IgnoreCase))
-            return category; // Keep a real source category rather than inventing a translation or type.
+        if (!string.IsNullOrWhiteSpace(category) && !Regex.IsMatch(category, @"^(?:other|property|unknown|real estate|عقار|أخرى)$", RegexOptions.IgnoreCase)
+            && (locale == ReplyLocale.Arabic ? AutoReplies.IsArabic(category) : !ReplyLanguage.HasArabic(category)))
+            return category; // Keep a source category only in a compatible script; otherwise use a localized generic label.
         return locale.Pick("Property", "عقار", "3a2ar");
     }
 }

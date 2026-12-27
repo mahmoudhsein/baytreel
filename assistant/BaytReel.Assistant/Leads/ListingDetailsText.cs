@@ -19,7 +19,9 @@ public static class ListingDetailsText
         string Format(string value) => arabic ? ReplyLanguage.Isolate(value) : value;
         var m = details.Match;
         var lines = new List<string>();
-        lines.Add($"{Format(m.Ref ?? "")}: {(locale == ReplyLocale.English ? m.Title : AutoReplies.CardTitle(m, locale))}".Trim(' ', ':'));
+        // Never copy a raw source-language title into the reply. The same localized property type/deal is used on cards.
+        var title = AutoReplies.CardTitle(m, locale) ?? locale.Pick("Property", "عقار", "3a2ar");
+        lines.Add(string.IsNullOrWhiteSpace(m.Ref) ? title : $"{Format(m.Ref)}: {title}");
         if (m.PriceAmount is { } price)
         {
             var period = m.PricePeriod == PricePeriod.Monthly ? locale.Pick(" per month", " شهريًا", " bel shaher") : string.Empty;
@@ -46,11 +48,13 @@ public static class ListingDetailsText
             lines.Add($"{locale.Pick("Size", "المساحة", "Mese7a")}: {Format(size + " m²")}");
         }
 
-        if (!string.IsNullOrWhiteSpace(details.Description))
+        // Source descriptions may be in a different language from the conversation. Do not insert untranslated prose
+        // or invent a translation: retain the structured facts and the original property link in every locale.
+        if (!string.IsNullOrWhiteSpace(details.Description) && ReplyLanguage.Matches(locale, details.Description))
         {
             var text = details.Description.Trim();
             var description = text.Length <= DescriptionMax ? text : text[..DescriptionMax].TrimEnd() + "…";
-            lines.Add(locale == ReplyLocale.English ? description : locale.Pick("", "الوصف الأصلي: ", "El wasef el asle: ") + description);
+            lines.Add(locale == ReplyLocale.English ? description : locale.Pick("", "الوصف: ", "El wasef: ") + description);
         }
 
         if (!string.IsNullOrWhiteSpace(m.ListingUrl))
