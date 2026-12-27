@@ -163,6 +163,36 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
         }
     }
 
+    public async Task SendTypingAsync(string inboundMessageId, string? providerConversationId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(providerConversationId) || providerConversationId is "." or "..") return;
+        var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var settings = options.Value;
+        if (account is null || !settings.Configured) return;
+
+        var conversation = Uri.EscapeDataString(providerConversationId);
+        var client = httpClients.CreateClient(HttpClientName);
+        // The v2 API derives the account and the latest inbound message from the conversation.
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{settings.ApiBaseUrl.TrimEnd('/')}/conversations/{conversation}/typing-indicators");
+        request.Headers.Authorization = Bearer(settings);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (response.IsSuccessStatusCode) return;
+
+        // A legacy inbox may not expose the v2 operation yet (as with media carousels).
+        // Never retry an ambiguous delivery or rate limit just to display a typing indicator.
+        if ((int)response.StatusCode is not (404 or 405))
+            throw new ChannelSendException("typing_rejected", false, $"Zernio answered {(int)response.StatusCode}.");
+
+        using var legacy = new HttpRequestMessage(HttpMethod.Post, $"{settings.ConnectBaseUrl.TrimEnd('/')}/inbox/conversations/{conversation}/typing")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { accountId = account.ZernioAccountId }), Encoding.UTF8, "application/json"),
+        };
+        legacy.Headers.Authorization = Bearer(settings);
+        using var fallback = await client.SendAsync(legacy, cancellationToken);
+        if (!fallback.IsSuccessStatusCode)
+            throw new ChannelSendException("typing_rejected", false, $"Zernio answered {(int)fallback.StatusCode}.");
+    }
+
     private static AuthenticationHeaderValue Bearer(ZernioOptions settings) =>
         string.IsNullOrWhiteSpace(settings.ApiKey)
             ? throw new ChannelSendException("not_connected", false, "Zernio isn't configured on this server.")
@@ -298,6 +328,9 @@ public sealed class ProviderChannel(AssistantDbContext assistant, ZernioChannel 
 {
     private async Task<IMessagingChannel> PickAsync(CancellationToken cancellationToken) =>
         await assistant.ZernioAccounts.AsNoTracking().AnyAsync(cancellationToken) ? zernio : meta;
+
+    public async Task SendTypingAsync(string inboundMessageId, string? providerConversationId, CancellationToken cancellationToken) =>
+        await (await PickAsync(cancellationToken)).SendTypingAsync(inboundMessageId, providerConversationId, cancellationToken);
 
     public async Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken) =>
         await (await PickAsync(cancellationToken)).SendTextAsync(to, text, cancellationToken);

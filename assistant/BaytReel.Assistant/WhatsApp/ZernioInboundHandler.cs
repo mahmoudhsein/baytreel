@@ -42,20 +42,21 @@ public static class ZernioPayload
     public static ZernioMessage? Parse(JsonElement payload)
     {
         var root = Body(payload);
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("account", out var account) || account.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        var accountId = Text(account, "accountId") ?? Text(account, "id");
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        // v1 (and legacy wrapped payloads) have an account and nested message.
+        // Current v2 webhooks have the message itself in data.object and its accountId on that object.
+        var nested = root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object;
+        var accountId = root.TryGetProperty("account", out var account) && account.ValueKind == JsonValueKind.Object
+            ? Text(account, "accountId") ?? Text(account, "id") : Text(root, "accountId");
         if (string.IsNullOrWhiteSpace(accountId))
         {
             return null;
         }
 
-        if (!root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
+        if (!nested)
         {
-            return new ZernioMessage(accountId, null, "no_message");
+            if (Text(root, "direction") is null) return new ZernioMessage(accountId, null, "no_message");
+            message = root;
         }
 
         var platform = Text(message, "platform");
@@ -71,16 +72,17 @@ public static class ZernioPayload
         }
 
         var id = Text(message, "platformMessageId") ?? Text(message, "id");
-        if (string.IsNullOrWhiteSpace(id) || !message.TryGetProperty("sender", out var sender) || sender.ValueKind != JsonValueKind.Object)
+        var hasSender = message.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object;
+        var senderId = hasSender ? Text(sender, "id") : Text(message, "senderId");
+        var from = hasSender ? Text(sender, "phoneNumber") : Text(message, "senderPhoneNumber");
+        if (string.IsNullOrWhiteSpace(id) || (!hasSender && string.IsNullOrWhiteSpace(senderId) && string.IsNullOrWhiteSpace(from)))
         {
             return new ZernioMessage(accountId, null, "no_sender");
         }
 
         // The phone number: sender.phoneNumber (E.164), else sender.id when it is one. A business-scoped user id is not a number.
-        var from = Text(sender, "phoneNumber");
         if (string.IsNullOrWhiteSpace(from))
         {
-            var senderId = Text(sender, "id");
             from = senderId is not null && senderId.TrimStart('+').All(char.IsDigit) ? senderId : null;
         }
 
@@ -108,8 +110,12 @@ public static class ZernioPayload
         var text = TextOf(message);
         // Interactive callbacks can contain no text. Their ID is the selection; the title is only display text.
         string? cardActionId = null;
-        if (root.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object)
+        // Current v2 has metadata beside data.object; v1 has it beside message.
+        var envelope = !nested && payload.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object ? data : root;
+        if (envelope.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object)
         {
+            if (metadata.TryGetProperty("standby", out var standby) && standby.ValueKind == JsonValueKind.True)
+                return new ZernioMessage(accountId, null, "standby");
             var actionId = Text(metadata, "interactiveId");
             if (CarouselActions.TryParse(actionId, out var visit, out _))
             {
@@ -125,9 +131,10 @@ public static class ZernioPayload
 
         // Zernio's internal conversation ID (not the platform thread ID or the sender's number).
         var conversationId = Text(message, "conversationId");
-        if (string.IsNullOrWhiteSpace(conversationId) && root.TryGetProperty("conversation", out var conversation) && conversation.ValueKind == JsonValueKind.Object)
+        if (string.IsNullOrWhiteSpace(conversationId) && envelope.TryGetProperty("conversation", out var conversation) && conversation.ValueKind == JsonValueKind.Object)
             conversationId = Text(conversation, "id");
-        return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef, conversationId, cardActionId));
+        var profileName = hasSender ? Text(sender, "name") ?? Text(sender, "displayName") : Text(message, "senderName");
+        return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef, conversationId, cardActionId, profileName));
     }
 
     /// <summary>The words of the message: <c>text</c>, else <c>body</c>, <c>content</c> or <c>caption</c>; a text given as an object uses its <c>body</c>.</summary>
@@ -159,9 +166,11 @@ public static class ZernioPayload
     public static string Shape(JsonElement payload)
     {
         var root = Body(payload);
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
+        if (root.ValueKind != JsonValueKind.Object) return "no message object";
+        if (!root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
         {
-            return "no message object";
+            if (Text(root, "direction") is null) return "no message object";
+            message = root;
         }
 
         var fields = message.EnumerateObject().Select(p => $"{p.Name}:{p.Value.ValueKind.ToString().ToLowerInvariant()}");

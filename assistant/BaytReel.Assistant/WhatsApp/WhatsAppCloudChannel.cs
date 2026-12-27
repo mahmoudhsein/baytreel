@@ -131,6 +131,28 @@ public sealed class WhatsAppCloudChannel(
         }
     }
 
+    public async Task SendTypingAsync(string inboundMessageId, string? providerConversationId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(inboundMessageId)) return;
+        var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (account is null) return;
+        var settings = options.Value;
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{settings.GraphBaseUrl.TrimEnd('/')}/{Uri.EscapeDataString(account.PhoneNumberId)}/messages")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                messaging_product = "whatsapp",
+                status = "read",
+                message_id = inboundMessageId,
+                typing_indicator = new { type = "text" },
+            }), Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secrets.Unprotect(account.AccessTokenProtected));
+        using var response = await httpClients.CreateClient(HttpClientName).SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new ChannelSendException("typing_rejected", false, $"WhatsApp answered {(int)response.StatusCode}.");
+    }
+
     private async Task<string> SendAsync(string to, string type, object content, CancellationToken cancellationToken)
     {
         var account = await assistant.WhatsAppAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)

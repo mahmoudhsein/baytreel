@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Assistant.Leads;
 
-public sealed record FindMatches(Guid LeadId, Guid MessageId, string? ProviderConversationId = null, CarouselSelection? CardSelection = null);
+public sealed record FindMatches(Guid LeadId, Guid MessageId, string? ProviderConversationId = null, CarouselSelection? CardSelection = null, bool ShowTyping = false);
 
 /// <summary>
 /// Reads what the lead asked for and finds the agency's listings that fit (job <c>assistant.find_matches</c>). The model
@@ -26,7 +26,8 @@ public sealed class FindMatchesHandler(
     AutoReplies autoReplies,
     LeadRouter router,
     TimeProvider time,
-    ILogger<FindMatchesHandler> logger)
+    ILogger<FindMatchesHandler> logger,
+    IMessagingChannel? channel = null)
     : IJobHandler<FindMatches>
 {
     public const string JobType = "assistant.find_matches";
@@ -101,6 +102,22 @@ public sealed class FindMatchesHandler(
         else if (inbound && !AutoReplies.MayAnswer(lead))
         {
             return;
+        }
+
+        // Only a fresh inbound-triggered job that will actually reply, not staff searches or retries.
+        // A typing indicator failing must never block understanding, search or the reply.
+        if (inbound && payload.ShowTyping && context.Attempt == 1 && lead.AutoReplyPending && channel is not null)
+        {
+            using var typingTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            typingTimeout.CancelAfter(TimeSpan.FromSeconds(2));
+            try
+            {
+                await channel.SendTypingAsync(message.ExternalId!, payload.ProviderConversationId, typingTimeout.Token);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogDebug("WhatsApp typing indicator unavailable ({Reason})", e.GetType().Name);
+            }
         }
 
         if (inbound && payload.CardSelection is { } selected)
@@ -254,7 +271,8 @@ public sealed class FindMatchesHandler(
                 };
                 lead.SearchState = earlier is null ? LeadSearchState.None : LeadSearchState.Done;
                 lead.SearchError = null;
-                var reply = lead.AutoReplyPending && AutoReplies.MayAnswer(lead) ? autoReplies.AddList(lead, text) : null;
+                var reply = lead.AutoReplyPending && AutoReplies.MayAnswer(lead)
+                    ? autoReplies.AddList(lead, await PersonalizeFirstAsync(lead, text, locale, cancellationToken)) : null;
                 lead.AutoReplyPending = false;
                 lead.UpdatedAt = time.GetUtcNow();
                 if (await NewerAsync(message, cancellationToken))
@@ -297,7 +315,7 @@ public sealed class FindMatchesHandler(
             {
                 // A new start with a lead we know: the first thing they get says so, before the usual questions or list.
 
-                var welcome = autoReplies.AddList(lead, locale.Pick(AutoReplies.FreshStartEn, AutoReplies.FreshStartAr, AutoReplies.FreshStartArabizi));
+                var welcome = autoReplies.AddList(lead, CustomerGreeting.Personalize(locale.Pick(AutoReplies.FreshStartEn, AutoReplies.FreshStartAr, AutoReplies.FreshStartArabizi), lead.Name, locale));
                 if (await NewerAsync(message, cancellationToken))
                 {
                     return;
@@ -429,7 +447,7 @@ public sealed class FindMatchesHandler(
                         reply += " " + SmallTalk.Questions(locale);
                     }
 
-                    detailMessages = [autoReplies.AddList(lead, reply)];
+                    detailMessages = [autoReplies.AddList(lead, await PersonalizeFirstAsync(lead, reply, locale, cancellationToken))];
                 }
 
                 lead.AutoReplyPending = false;
@@ -827,7 +845,18 @@ public sealed class FindMatchesHandler(
     private async Task<string> WrapAsync(Lead lead, string text, AssistantSettings settings, CancellationToken cancellationToken, ReplyLocale locale)
     {
         var spoken = await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team, cancellationToken);
-        return spoken || (AutoReplies.MayAnswer(lead) && !ReplyLanguage.Matches(locale, settings.Greeting ?? "")) ? text : string.Join("\n", new[] { settings.Greeting, text }.Where(line => !string.IsNullOrWhiteSpace(line)));
+        var wrapped = spoken || (AutoReplies.MayAnswer(lead) && !ReplyLanguage.Matches(locale, settings.Greeting ?? "")) ? text : string.Join("\n", new[] { settings.Greeting, text }.Where(line => !string.IsNullOrWhiteSpace(line)));
+        return await PersonalizeFirstAsync(lead, wrapped, locale, cancellationToken);
+    }
+
+    private async Task<string> PersonalizeFirstAsync(Lead lead, string text, ReplyLocale locale, CancellationToken cancellationToken)
+    {
+        if (!lead.AutoReplyPending || !AutoReplies.MayAnswer(lead) || CustomerGreeting.FirstName(lead.Name) is null) return text;
+        var sessionStart = await assistant.LeadMessages.Where(m => m.LeadId == lead.Id && m.NewSession && m.Side == MessageSide.Lead)
+            .MaxAsync(m => (DateTimeOffset?)m.CreatedAt, cancellationToken);
+        var spoken = await assistant.LeadMessages.AnyAsync(m => m.LeadId == lead.Id && m.Side == MessageSide.Team
+            && (sessionStart == null || m.CreatedAt >= sessionStart), cancellationToken);
+        return spoken ? text : CustomerGreeting.Personalize(text, lead.Name, locale);
     }
 
     /// <summary>The text without any sentence that asks something (ends with ? or ؟).</summary>

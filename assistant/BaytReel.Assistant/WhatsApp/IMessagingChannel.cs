@@ -29,6 +29,9 @@ public interface IMessagingChannel
     /// <exception cref="ChannelSendException">The message was not sent.</exception>
     Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken);
 
+    /// <summary>Best-effort native typing indicator in response to an inbound message, never a chat message.</summary>
+    Task SendTypingAsync(string inboundMessageId, string? providerConversationId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     /// <summary>Downloads a file the lead sent (a voice note) by the channel's id for it; null when it is gone or larger than <paramref name="maxBytes"/>.</summary>
     Task<InboundMedia?> DownloadMediaAsync(string mediaId, int maxBytes, CancellationToken cancellationToken);
 
