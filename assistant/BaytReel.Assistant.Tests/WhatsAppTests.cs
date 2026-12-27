@@ -1332,9 +1332,21 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(profileName, same.Name);
         Assert.DoesNotContain(expected, second.Last(m => m.Side == MessageSide.Team).Text);
         await CloseAsync(agency, lead.Id);
-        var (fresh, third) = await AskAsync(agency, phoneId, "wamid.name3", from, hello, Understood("greeting", language));
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.name3", from, hello));
+        var fresh = (await LeadsOfAsync(agency, Normalized(from))).Last();
         Assert.Equal(profileName, fresh.Name);
-        Assert.Contains(CustomerGreeting.FirstName(profileName)!, third.Single(m => m.Side == MessageSide.Team).Text);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            var inbound = await db.LeadMessages.AsNoTracking().SingleAsync(m => m.LeadId == fresh.Id);
+            _factory.Ai.Answer(JsonSerializer.Serialize(Understood("greeting", language)));
+            await sp.GetRequiredService<FindMatchesHandler>().HandleAsync(new FindMatches(fresh.Id, inbound.Id),
+                new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        var third = await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMessages.AsNoTracking()
+            .SingleAsync(m => m.LeadId == fresh.Id && m.Side == MessageSide.Team));
+        Assert.Contains(CustomerGreeting.FirstName(profileName)!, third.Text);
     }
 
     [Theory]
