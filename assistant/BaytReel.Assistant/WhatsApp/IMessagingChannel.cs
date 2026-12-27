@@ -3,7 +3,10 @@ namespace BaytReel.Assistant.WhatsApp;
 /// <summary>A file a lead sent: its bytes (held in memory only) and type.</summary>
 public sealed record InboundMedia(byte[] Bytes, string ContentType);
 
-public sealed record CarouselCard(string ImageUrl, string Body, string ButtonLabel, string ButtonUrl);
+public sealed record CarouselReplyButton(string Id, string Title);
+public sealed record CarouselVisitOption(string Id, string Title, string Description);
+
+public sealed record CarouselCard(string ImageUrl, string Body, string ButtonLabel, string ButtonUrl, IReadOnlyList<CarouselReplyButton>? ReplyButtons = null);
 
 /// <summary>A message could not be sent. <see cref="Transient"/> means trying again later may work.</summary>
 public sealed class ChannelSendException(string code, bool transient, string message) : Exception(message)
@@ -44,6 +47,10 @@ public interface IMessagingChannel
     /// <summary>Send a carousel within the provider's existing conversation when it requires conversation-based delivery.</summary>
     Task<string> SendCarouselInConversationAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, string? providerConversationId, CancellationToken cancellationToken) =>
         SendCarouselAsync(to, body, cards, idempotencyKey, cancellationToken);
+
+    /// <summary>Native list fallback when a provider only supports URL buttons on media carousels.</summary>
+    Task<string> SendVisitPickerAsync(string to, string body, string button, IReadOnlyList<CarouselVisitOption> choices, CancellationToken cancellationToken) =>
+        throw new ChannelSendException("picker_unsupported", false, "Visit selection list is not supported.");
 
     /// <summary>
     /// Sends an approved message template (the only kind of message allowed outside the 24-hour window, e.g. an alert to an agent who

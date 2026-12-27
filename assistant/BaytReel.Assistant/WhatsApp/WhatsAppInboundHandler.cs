@@ -166,6 +166,24 @@ public sealed class WhatsAppInboundHandler(
             text = body.GetString()?.Trim();
         }
 
+        string? cardActionId = null;
+        if (type == "interactive" && message.TryGetProperty("interactive", out var interactive) && interactive.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var key in new[] { "button_reply", "quick_reply", "list_reply" })
+            {
+                if (interactive.TryGetProperty(key, out var selected) && selected.ValueKind == JsonValueKind.Object
+                    && selected.TryGetProperty("id", out var selectedId) && selectedId.ValueKind == JsonValueKind.String
+                    && CarouselActions.TryParse(selectedId.GetString(), out var visit, out _))
+                {
+                    cardActionId = selectedId.GetString();
+                    type = "text";
+                    text = selected.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String
+                        ? title.GetString() : CarouselActions.Label(ReplyLocale.English, visit);
+                    break;
+                }
+            }
+        }
+
         string? audioRef = null;
         if (type == "audio")
         {
@@ -177,7 +195,7 @@ public sealed class WhatsAppInboundHandler(
             return;
         }
 
-        await ProcessAsync(new InboundMessage(id, from, type, text, audioRef), index, now => account.LastInboundAt = now, cancellationToken);
+        await ProcessAsync(new InboundMessage(id, from, type, text, audioRef, CardActionId: cardActionId), index, now => account.LastInboundAt = now, cancellationToken);
     }
 
     /// <summary>
@@ -187,7 +205,7 @@ public sealed class WhatsAppInboundHandler(
     /// <param name="From">The lead's phone number, digits with or without a leading +.</param>
     /// <param name="Type"><c>text</c>, <c>audio</c> (a voice note) or anything else (a picture, a location...).</param>
     /// <param name="AudioRef">What the channel needs to download the voice note (<see cref="IMessagingChannel.DownloadMediaAsync"/>).</param>
-    public sealed record InboundMessage(string Id, string From, string? Type, string? Text, string? AudioRef, string? ProviderConversationId = null);
+    public sealed record InboundMessage(string Id, string From, string? Type, string? Text, string? AudioRef, string? ProviderConversationId = null, string? CardActionId = null);
 
     /// <summary>Makes or continues the lead for one message the lead sent and starts what follows. Shared by every provider.</summary>
     /// <param name="markInbound">Told when the message was stored, so the provider's account row shows the last message.</param>
@@ -235,7 +253,7 @@ public sealed class WhatsAppInboundHandler(
                 "SELECT pg_advisory_lock(hashtextextended('assistant.inbound:' || current_setting('app.agency_id'), 0))", cancellationToken);
             try
             {
-                return await StoreMessageAsync(id, phone, text, transcribed, voiceFailed, index, markInbound, inbound.ProviderConversationId, cancellationToken);
+                return await StoreMessageAsync(id, phone, text, transcribed, voiceFailed, index, markInbound, inbound.ProviderConversationId, inbound.CardActionId, cancellationToken);
             }
             finally
             {
@@ -250,7 +268,7 @@ public sealed class WhatsAppInboundHandler(
     }
 
     private async Task<string> StoreMessageAsync(string id, string phone, string? text, bool transcribed, bool voiceFailed, int index,
-        Action<DateTimeOffset> markInbound, string? providerConversationId, CancellationToken cancellationToken)
+        Action<DateTimeOffset> markInbound, string? providerConversationId, string? cardActionId, CancellationToken cancellationToken)
     {
         // Another delivery may have written it while this job was transcribing or waiting for the lock.
         if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
@@ -297,6 +315,21 @@ public sealed class WhatsAppInboundHandler(
             lead.SearchError = null;
             var stale = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
             assistant.LeadMatches.RemoveRange(stale);
+        }
+
+        CarouselSelection? selection = null;
+        if (CarouselActions.TryParse(cardActionId, out var visit, out var token))
+        {
+            var candidates = await assistant.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id
+                && m.Side == MessageSide.Team && m.Automated && m.ExternalId != null && m.ExternalId.StartsWith("carousel:")
+                && m.ButtonUrl != null).ToListAsync(cancellationToken);
+            var matching = candidates.Where(c => CarouselActions.Token(c.Id).Equals(token, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            var card = matching.Length == 1 ? matching[0] : null;
+            selection = new CarouselSelection(card?.Id, visit);
+            var locale = card is not null ? CarouselActions.Locale(card.ButtonLabel) : ReplyLanguage.From(ConversationContext.StoredLanguage(lead.WantsJson));
+            var reference = card is null ? null : CarouselActions.Reference(card.Text);
+            // Store readable intent + REF for the agency inbox and for any messages arriving while the job is pending.
+            text = CarouselActions.Label(locale, visit) + (reference is null ? "" : $" (REF {reference})");
         }
 
         var stored = new LeadMessage
@@ -375,7 +408,7 @@ public sealed class WhatsAppInboundHandler(
         if (search)
         {
             await jobs.EnqueueAsync(
-                new FindMatches(lead.Id, stored.Id, providerConversationId),
+                new FindMatches(lead.Id, stored.Id, providerConversationId, selection),
                 new EnqueueOptions { IdempotencyKey = $"assistant-find:{stored.Id:N}:wa", Priority = JobPriority.Interactive },
                 cancellationToken);
         }

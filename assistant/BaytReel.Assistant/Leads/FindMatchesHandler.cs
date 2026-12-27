@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BaytReel.Assistant.Data;
 using BaytReel.Assistant.Settings;
+using BaytReel.Assistant.WhatsApp;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Common;
 using BaytReel.Core.Jobs;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Assistant.Leads;
 
-public sealed record FindMatches(Guid LeadId, Guid MessageId, string? ProviderConversationId = null);
+public sealed record FindMatches(Guid LeadId, Guid MessageId, string? ProviderConversationId = null, CarouselSelection? CardSelection = null);
 
 /// <summary>
 /// Reads what the lead asked for and finds the agency's listings that fit (job <c>assistant.find_matches</c>). The model
@@ -99,6 +100,12 @@ public sealed class FindMatchesHandler(
         }
         else if (inbound && !AutoReplies.MayAnswer(lead))
         {
+            return;
+        }
+
+        if (inbound && payload.CardSelection is { } selected)
+        {
+            await HandleCardSelectionAsync(lead, message, selected, cancellationToken);
             return;
         }
 
@@ -441,6 +448,13 @@ public sealed class FindMatchesHandler(
                 return;
             }
 
+            // A typed REF from the current turn is more reliable than an inferred reference.
+            if (intent is "details" or "visit")
+            {
+                var explicitRefs = LeadRouter.References(pendingText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (explicitRefs.Length == 1) output = output with { Reference = explicitRefs[0] };
+            }
+
             if (intent == "details")
             {
                 // The lead asks about a listing already sent: answer from its own record, and keep the search as it was.
@@ -637,13 +651,74 @@ public sealed class FindMatchesHandler(
         await assistant.SaveChangesAsync(cancellationToken);
         if (outbound is not null && cards.Count > 1)
         {
-            await autoReplies.EnqueueCarouselAsync(outbound, cards, cancellationToken, payload.ProviderConversationId);
+            await autoReplies.EnqueueCarouselAsync(outbound, cards, cancellationToken, payload.ProviderConversationId,
+                found.Select(m => AutoReplies.CarouselBody(m, locale)).ToArray());
         }
         else
         {
             if (outbound is not null) await autoReplies.EnqueueSendAsync(outbound, cancellationToken);
             foreach (var card in cards) await autoReplies.EnqueueSendAsync(card, cancellationToken);
         }
+    }
+
+    /// <summary>Resolve a button from the exact sent card, not the model's guess or the first search result.</summary>
+    private async Task HandleCardSelectionAsync(Lead lead, LeadMessage message, CarouselSelection selection, CancellationToken cancellationToken)
+    {
+        var conversation = await ConversationContext.ReadAsync(assistant, lead, message, cancellationToken);
+        var locale = ReplyLanguage.From(conversation.Language ?? ReplyLanguage.Resolve(null, message.Text, null).Code());
+        var card = selection.CardMessageId is { } cardId
+            ? await assistant.LeadMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == cardId && m.LeadId == lead.Id
+                && m.Side == MessageSide.Team && m.Automated && m.ExternalId != null && m.ExternalId.StartsWith("carousel:")
+                && m.ButtonUrl != null, cancellationToken)
+            : null;
+        PropertyMatch? listing = null;
+        if (card?.ButtonUrl is { } url)
+        {
+            locale = CarouselActions.Locale(card.ButtonLabel);
+            // This is the agency's own source URL stored on the delivered card. Only accept a unique, still-active listing.
+            var ids = await core.SourceListings.AsNoTracking().Where(s => s.SourceUrl == url).Select(s => s.ListingId).Distinct().ToListAsync(cancellationToken);
+            var matches = await search.GetAsync(ids, cancellationToken);
+            var reference = CarouselActions.Reference(card.Text);
+            var matching = matches.Where(m => reference is null || string.Equals(m.Ref, reference, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (matching.Length == 1) listing = matching[0];
+        }
+
+        if (await NewerAsync(message, cancellationToken)) return;
+        var wants = conversation.Earlier ?? new LeadWants(null, null, null, null, null);
+        lead.WantsJson = conversation.Save(wants, message.Id, locale.Code());
+        lead.SearchState = LeadSearchState.Done;
+        lead.SearchError = null;
+        lead.AutoReplyPending = false;
+        lead.UpdatedAt = time.GetUtcNow();
+
+        List<LeadMessage> replies = [];
+        if (AutoReplies.MayAnswer(lead))
+        {
+            if (listing is null)
+            {
+                replies.Add(autoReplies.AddList(lead, locale.Pick(
+                    "I couldn't identify an available property from that card. Please send its REF or search again.",
+                    "ما قدرت حدّد عقار متاح من هيدي البطاقة. ابعتلي رقم المرجع أو جرّب بحث جديد.",
+                    "Ma 2dert 7added 3a2ar metewafer men hayde. Ba3atle el REF aw jarrib ba7es jdid.")));
+            }
+            else if (selection.Visit)
+            {
+                var notice = await autoReplies.HandOffAsync(lead, wants, null, listing.Ref, cancellationToken, "visit", locale, listing.Id);
+                if (notice is not null) replies.Add(notice);
+            }
+            else if (await search.GetDetailsAsync(listing.Id, MaxPhotos, cancellationToken) is { } details)
+            {
+                // Includes the original website link, so switching the carousel to reply buttons doesn't lose it.
+                replies = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, locale), details.PhotoUrls, details.Match.Ref);
+            }
+            else
+            {
+                replies.Add(autoReplies.AddList(lead, locale.Pick("This property is no longer available.", "هيدا العقار ما بقى متاح.", "Hayda l 3a2ar ma ba2a metewafer.")));
+            }
+        }
+
+        await assistant.SaveChangesAsync(cancellationToken);
+        foreach (var reply in replies) await autoReplies.EnqueueSendAsync(reply, cancellationToken);
     }
 
     /// <summary>
@@ -841,6 +916,13 @@ public sealed class FindMatchesHandler(
         if (asked.Position is { } position)
         {
             return position >= 1 && position <= listings.Count ? listings[position - 1].Id : null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(asked.Area))
+        {
+            var location = asked.Area.Trim();
+            var matching = listings.Where(l => l.Location?.Contains(location, StringComparison.OrdinalIgnoreCase) == true).Take(2).ToArray();
+            if (matching.Length == 1) return matching[0].Id;
         }
 
         return listings.Count == 1 ? listings[0].Id : null;

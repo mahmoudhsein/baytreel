@@ -14,12 +14,12 @@ namespace BaytReel.Assistant.Leads;
 /// <param name="AgentCode">The listed agent the REF names; null when none.</param>
 /// <param name="Note">Words staff added when sending the lead by hand; goes after the request.</param>
 /// <param name="Request">What the lead wants in a few plain words, built from the understood request (never the lead's own text).</param>
-public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, string? Reference, string Request, string? Note = null);
+public sealed record AgentAlert(Guid LeadId, string Reason, string? AgentCode, string? Reference, string Request, string? Note = null, Guid? ListingId = null);
 
 /// <summary>
 /// Tells the agent on the lead's REF, on their own WhatsApp number, that a lead needs them (docs/assistant-plan.md, agent alerts).
 /// Agents never sign in, and they are outside the 24-hour window, so it is an approved template. With no agent on the REF the lead waits
-/// in the list as unassigned until staff pick an agent (<c>POST /api/assistant/leads/{id}/agent</c>). Sent once per lead; an agent who replied STOP is not messaged.
+/// in the list as unassigned until staff pick an agent (<c>POST /api/assistant/leads/{id}/agent</c>). Sent once per lead for generic hand-offs, or once per selected property for carousel visit requests; an agent who replied STOP is not messaged.
 /// Only what the agent needs goes out: the lead's first name or number, a chat link, a few words of the request and the REF.
 /// </summary>
 public sealed partial class AgentAlertHandler(AssistantDbContext assistant, CoreDbContext core, IPropertySearchService search, IMessagingChannel channel, IOptions<WhatsAppOptions> options, TimeProvider time)
@@ -32,7 +32,7 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
         // The caller saves the lead right after enqueuing; if this runs first, the job is tried again.
         var lead = await assistant.Leads.SingleOrDefaultAsync(l => l.Id == payload.LeadId, cancellationToken)
             ?? throw new InvalidOperationException("The lead isn't saved yet.");
-        if (lead.AgentAlertStatus is "sent")
+        if (payload.ListingId is null && lead.AgentAlertStatus is "sent")
         {
             return;
         }
@@ -60,12 +60,20 @@ public sealed partial class AgentAlertHandler(AssistantDbContext assistant, Core
 
         var leadLabel = One(string.IsNullOrWhiteSpace(lead.Name) ? $"Lead {lead.Number}" : lead.Name!, 40);
         var phone = new string((lead.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
-        var listingIds = await assistant.LeadMatches.AsNoTracking().Where(m => m.LeadId == lead.Id)
-            .OrderBy(m => m.Position).Select(m => m.ListingId).ToListAsync(cancellationToken);
+        var listingIds = payload.ListingId is { } exactId
+            ? new List<Guid> { exactId }
+            : await assistant.LeadMatches.AsNoTracking().Where(m => m.LeadId == lead.Id)
+                .OrderBy(m => m.Position).Select(m => m.ListingId).ToListAsync(cancellationToken);
         var matches = listingIds.Count == 0 ? [] : await search.GetAsync(listingIds, cancellationToken);
         var wanted = payload.Reference?.Replace("-", string.Empty);
-        var listing = matches.FirstOrDefault(m => wanted is not null && string.Equals(m.Ref?.Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))
-            ?? matches.FirstOrDefault();
+        var listing = payload.ListingId is not null ? matches.FirstOrDefault()
+            : matches.FirstOrDefault(m => wanted is not null && string.Equals(m.Ref?.Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))
+                ?? matches.FirstOrDefault();
+        if (payload.ListingId is not null && listing is null)
+        {
+            await RecordAsync(lead, "failed", name, cancellationToken);
+            return;
+        }
         // Property: the listing's own words ("Apartment for sale in Achrafieh, 2 bedrooms"); with no listing, what the lead asked for.
         var property = One(listing is null ? payload.Request : Describe(listing), 100);
         // Request: why a person is needed ("Wants to arrange a visit"), then the optional note from staff.

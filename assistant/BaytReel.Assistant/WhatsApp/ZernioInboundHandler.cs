@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BaytReel.Assistant.Data;
+using BaytReel.Assistant.Leads;
 using BaytReel.Core.Jobs;
 using BaytReel.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -105,6 +106,18 @@ public static class ZernioPayload
         }
 
         var text = TextOf(message);
+        // Interactive callbacks can contain no text. Their ID is the selection; the title is only display text.
+        string? cardActionId = null;
+        if (root.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object)
+        {
+            var actionId = Text(metadata, "interactiveId");
+            if (CarouselActions.TryParse(actionId, out var visit, out _))
+            {
+                cardActionId = actionId;
+                type = "text";
+                text ??= CarouselActions.Label(ReplyLocale.English, visit);
+            }
+        }
         if (type is null && !string.IsNullOrEmpty(text))
         {
             type = "text";
@@ -114,7 +127,7 @@ public static class ZernioPayload
         var conversationId = Text(message, "conversationId");
         if (string.IsNullOrWhiteSpace(conversationId) && root.TryGetProperty("conversation", out var conversation) && conversation.ValueKind == JsonValueKind.Object)
             conversationId = Text(conversation, "id");
-        return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef, conversationId));
+        return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef, conversationId, cardActionId));
     }
 
     /// <summary>The words of the message: <c>text</c>, else <c>body</c>, <c>content</c> or <c>caption</c>; a text given as an object uses its <c>body</c>.</summary>
