@@ -95,16 +95,24 @@ public static class ZernioPayload
         string? audioRef = null;
         if (message.TryGetProperty("attachments", out var attachments) && attachments.ValueKind == JsonValueKind.Array && attachments.GetArrayLength() > 0)
         {
-            var audio = attachments.EnumerateArray().FirstOrDefault(a => a.ValueKind == JsonValueKind.Object && Text(a, "type") == "audio");
+            var audio = attachments.EnumerateArray().FirstOrDefault(IsAudio);
             if (audio.ValueKind == JsonValueKind.Object)
             {
                 type = "audio";
-                audioRef = Text(audio, "url");
+                audioRef = AudioReference(audio);
             }
             else
             {
                 type = attachments[0].ValueKind == JsonValueKind.Object ? Text(attachments[0], "type") ?? "unsupported" : "unsupported";
             }
+        }
+
+        // Some webhook formats expose the audio object itself rather than an attachment array.
+        if (type is null && IsAudio(message))
+        {
+            type = "audio";
+            audioRef = message.TryGetProperty("audio", out var audio) && audio.ValueKind == JsonValueKind.Object
+                ? AudioReference(audio, includeOwnId: true) : AudioReference(message);
         }
 
         var text = TextOf(message) ?? CarouselActions.CallbackTitle(message);
@@ -136,6 +144,30 @@ public static class ZernioPayload
             conversationId = Text(conversation, "id");
         var profileName = hasSender ? Text(sender, "name") ?? Text(sender, "displayName") : Text(message, "senderName");
         return new ZernioMessage(accountId, new WhatsAppInboundHandler.InboundMessage(id, from, type ?? "unsupported", type == "text" ? text : null, audioRef, conversationId, cardActionId, profileName));
+    }
+
+    private static bool IsAudio(JsonElement node)
+    {
+        if (node.ValueKind != JsonValueKind.Object) return false;
+        var type = Text(node, "type") ?? Text(node, "messageType") ?? Text(node, "attachmentType");
+        if (type?.ToLowerInvariant() is "audio" or "voice" or "voice_note" or "voicenote") return true;
+        var mime = Text(node, "mimeType") ?? Text(node, "mime_type") ?? Text(node, "contentType");
+        if (mime?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true) return true;
+        return node.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object
+            && (Text(payload, "mime_type") ?? Text(payload, "mimeType"))?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    private static string? AudioReference(JsonElement node, bool includeOwnId = false)
+    {
+        // Zernio documents attachments[].payload.id as the Meta media identifier. Prefer it over
+        // the attachment URL, which can omit the accountId required by the download endpoint.
+        if (node.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object)
+        {
+            var id = Text(payload, "id") ?? Text(payload, "mediaId");
+            if (!string.IsNullOrWhiteSpace(id)) return id;
+        }
+
+        return Text(node, "mediaId") ?? Text(node, "media_id") ?? (includeOwnId ? Text(node, "id") : null) ?? Text(node, "url");
     }
 
     /// <summary>The words of the message: <c>text</c>, else <c>body</c>, <c>content</c> or <c>caption</c>; a text given as an object uses its <c>body</c>.</summary>

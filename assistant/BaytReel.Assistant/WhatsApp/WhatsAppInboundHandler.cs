@@ -255,7 +255,9 @@ public sealed class WhatsAppInboundHandler(
         var voiceFailed = false;
         if (type == "audio")
         {
-            text = inbound.AudioRef is null ? null : await TranscribeAsync(inbound.AudioRef, cancellationToken);
+            if (string.IsNullOrWhiteSpace(inbound.AudioRef))
+                logger.LogWarning("WhatsApp voice note has no media reference");
+            text = string.IsNullOrWhiteSpace(inbound.AudioRef) ? null : await TranscribeAsync(inbound.AudioRef, cancellationToken);
             transcribed = text is not null;
             voiceFailed = text is null;
         }
@@ -466,11 +468,15 @@ public sealed class WhatsAppInboundHandler(
             var media = await channel.DownloadMediaAsync(mediaId, VoiceNoteMaxBytes, cancellationToken);
             if (media is null)
             {
+                logger.LogWarning("WhatsApp voice note media is unavailable or invalid");
                 return null;
             }
 
-            var words = (await speech.TranscribeAsync(new MemoryStream(media.Bytes), media.ContentType, cancellationToken)).Trim();
-            return words.Count(char.IsLetter) >= 2 ? words : null;
+            using var audio = new MemoryStream(media.Bytes);
+            var words = (await speech.TranscribeAsync(audio, media.ContentType, cancellationToken)).Trim();
+            if (words.Count(char.IsLetter) >= 2) return words;
+            logger.LogWarning("WhatsApp voice note returned an empty or unusable transcript");
+            return null;
         }
         catch (Exception e) when (e is SpeechUnavailableException or ChannelSendException)
         {

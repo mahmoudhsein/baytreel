@@ -79,13 +79,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         public List<(string To, string Body, IReadOnlyList<CarouselCard> Cards, string Key)> Carousels { get; } = [];
         public ChannelSendException? FailCarousel { get; set; }
-        public bool RejectReplyCarousel { get; set; }
 
         public Task<string> SendCarouselAsync(string to, string body, IReadOnlyList<CarouselCard> cards, string idempotencyKey, CancellationToken cancellationToken)
         {
             if (FailCarousel is not null) throw FailCarousel;
-            if (RejectReplyCarousel && cards.Any(c => c.ReplyButtons is { Count: > 0 }))
-                throw new ChannelSendException("rejected", false, "provider does not support quick replies in media cards");
             Carousels.Add((to, body, cards, idempotencyKey));
             return Task.FromResult("wamid.carousel");
         }
@@ -699,7 +696,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var team = all.Where(m => m.Side == MessageSide.Team).ToList();
         Assert.Equal(2, team.Count);
         Assert.Equal((null, null), (team[0].ButtonUrl, team[0].MediaUrl));
-        Assert.Equal(("https://agency.example/property/CS2001", "View listing", "https://cdn.example.com/CS2001.jpg"), (team[1].ButtonUrl, team[1].ButtonLabel, team[1].MediaUrl));
+        Assert.Equal(("https://agency.example/property/CS2001", "View details", "https://cdn.example.com/CS2001.jpg"), (team[1].ButtonUrl, team[1].ButtonLabel, team[1].MediaUrl));
         Assert.Equal("Apartment for sale\n2 bedrooms · $250,000\nZalka, Metn\nREF CS2001", team[1].Text);
 
         var channel = new FakeChannel();
@@ -715,12 +712,13 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
-    public async Task MultipleListings_SendOneCarousel_OrFallBackWithoutLosingCards(bool rejected, bool missingImage, bool rejectQuickReplies)
+    [InlineData(false, false, "View listing", "View details")]
+    [InlineData(true, false, "View listing", "View details")]
+    [InlineData(false, true, "View listing", "View details")]
+    [InlineData(true, true, "View listing", "View details")]
+    [InlineData(false, false, "شوف التفاصيل", "شوف التفاصيل")]
+    [InlineData(false, false, "Shuf details", "Shuf details")]
+    public async Task MultipleListings_SendOneCarousel_OrFallBackWithoutLosingCards(bool rejected, bool missingImage, string label, string expectedLabel)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -736,7 +734,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             {
                 Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Text = $"Apartment for sale\nREF CS200{i}",
                 Automated = true, CreatedAt = now.AddMilliseconds(i), MediaUrl = i == 3 ? null : $"https://cdn.example.com/{i}.jpg",
-                ButtonUrl = $"https://agency.example/{i}", ButtonLabel = "View listing",
+                ButtonUrl = $"https://agency.example/{i}", ButtonLabel = label,
             }).ToArray();
             db.LeadMessages.Add(head);
             db.LeadMessages.AddRange(cards);
@@ -746,7 +744,6 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var channel = new FakeChannel
         {
             FailCarousel = rejected ? new ChannelSendException("rejected", false, "unsupported") : null,
-            RejectReplyCarousel = rejectQuickReplies,
         };
         await RunSendAsync(agency, ids.Head, channel, carouselIds: ids.Cards);
         await RunSendAsync(agency, ids.Head, channel, carouselIds: ids.Cards);
@@ -762,28 +759,23 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             Assert.Equal(2, sent.Cards.Count);
             Assert.Contains("CS2001", sent.Cards[0].Body);
             Assert.Contains("CS2002", sent.Cards[1].Body);
-            if (rejectQuickReplies)
+            Assert.All(sent.Cards, c =>
             {
-                Assert.All(sent.Cards, c => Assert.Null(c.ReplyButtons));
-                Assert.Contains("REF", sent.Body);
-                var options = Assert.Single(channel.VisitPickers);
-                Assert.Equal(CarouselActions.Id(ids.Cards[1], true), options[1].Id);
-                Assert.Equal("REF CS2002", options[1].Title);
-            }
-            else
-            {
-                Assert.Equal(CarouselActions.Id(ids.Cards[1], true), sent.Cards[1].ReplyButtons![1].Id);
-                Assert.Equal("Request visit CS2002", sent.Cards[1].ReplyButtons![1].Title);
-                Assert.NotEqual(sent.Cards[0].ReplyButtons![1].Title, sent.Cards[1].ReplyButtons![1].Title);
-                Assert.All(sent.Cards, c => Assert.All(c.ReplyButtons!, b => Assert.True(b.Title.Length <= 20)));
-                Assert.Equal(2, sent.Cards[0].ReplyButtons!.Count);
-            }
+                Assert.Null(c.ReplyButtons);
+                Assert.Equal(expectedLabel, c.ButtonLabel);
+            });
+            Assert.Equal("https://agency.example/2", sent.Cards[1].ButtonUrl);
+            Assert.Contains(label == "شوف التفاصيل" ? "المرجعي" : "REF", sent.Body);
+            var options = Assert.Single(channel.VisitPickers);
+            Assert.Equal(CarouselActions.Id(ids.Cards[1], true), options[1].Id);
+            Assert.Equal(CarouselActions.Title(ids.Cards[1], "CS2002", CarouselActions.Locale(label), true), options[1].Title);
+            Assert.NotEqual(options[0].Title, options[1].Title);
             Assert.Empty(channel.Sent);
             Assert.Equal(missingImage ? 1 : 0, channel.Cards.Count);
         }
         var (_, messages) = await ReadLeadAsync(agency, "+9613555876");
         Assert.All(messages.Where(m => m.Side == MessageSide.Team), m => Assert.NotNull(m.ExternalId));
-        Assert.Equal((missingImage ? 4 : 3) + (rejectQuickReplies ? 1 : 0), messages.Count(m => m.Side == MessageSide.Team));
+        Assert.Equal((missingImage ? 4 : 3) + (rejected ? 0 : 1), messages.Count(m => m.Side == MessageSide.Team));
     }
 
     [Fact]
@@ -851,6 +843,8 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     [InlineData(true, "zernio-title")]
     [InlineData(false, "zernio-title")]
     [InlineData(true, "zernio-v2")]
+    [InlineData(true, "zernio-picker-title")]
+    [InlineData(true, "meta-list")]
     public async Task CarouselSelection_UsesTheExactSecondPropertyWithoutAi(bool visit, string format)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
@@ -888,7 +882,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
                 {
                     Id = Guid.NewGuid(), LeadId = lead.Id, Side = MessageSide.Team, Automated = true, CreatedAt = now,
                     ExternalId = $"carousel:{batchId:N}:{i}", Text = $"Apartment for sale\nREF {reference}",
-                    ButtonUrl = url, ButtonLabel = format == "zernio-title" ? "Shuf l 3a2ar" : "View listing", MediaUrl = $"https://cdn.example.com/{reference}.jpg",
+                    ButtonUrl = url, ButtonLabel = format == "zernio-title" ? "Shuf l 3a2ar" : format == "zernio-picker-title" ? "Shuf details" : "View listing", MediaUrl = $"https://cdn.example.com/{reference}.jpg",
                 };
                 db.LeadMessages.Add(card);
                 cards.Add(card);
@@ -903,8 +897,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         {
             object callback = format == "meta-button"
                 ? new { id = "wamid.action-choice", from, type = "button", button = new { payload = actionId, text = "Request visit" } }
-                : new { id = "wamid.action-choice", from, type = "interactive", interactive = new
-                    { type = "button_reply", button_reply = new { id = actionId, title = visit ? "Request visit" : "View details" } } };
+                : format == "meta-list"
+                    ? new { id = "wamid.action-choice", from, type = "interactive", interactive = new
+                        { type = "list_reply", list_reply = new { id = actionId, title = "Request visit CD456" } } }
+                    : new { id = "wamid.action-choice", from, type = "interactive", interactive = new
+                        { type = "button_reply", button_reply = new { id = actionId, title = visit ? "Request visit" : "View details" } } };
             var interactive = JsonSerializer.Serialize(new
             {
                 entry = new[] { new { changes = new[] { new { value = new
@@ -926,7 +923,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
                         message = "Request visit", senderId = from, metadata = new { buttonPayload = actionId } } } }
                 : new { @event = "message.received", account = new { accountId = "a1" },
                     message = new { id = "wamid.action-choice", conversationId = "c1", platform = "whatsapp", direction = "incoming",
-                        sender = new { id = from }, text = format == "zernio-title" ? title : "Request visit",
+                        sender = new { id = from }, text = format is "zernio-title" or "zernio-picker-title" ? title : "Request visit",
                         metadata = format == "zernio-postback" ? new { postbackPayload = actionId } : null } };
             using var doc = JsonDocument.Parse(JsonSerializer.Serialize(callback));
             var inbound = ZernioPayload.Parse(doc.RootElement)!.Message!;
@@ -956,7 +953,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (after, all) = await ReadLeadAsync(agency, Normalized(from));
         Assert.Equal(visit, after.HandedOff);
         var reply = all.Last(m => m.Side == MessageSide.Team).Text;
-        if (visit) Assert.Equal(format == "zernio-title" ? AutoReplies.VisitArabizi : AutoReplies.VisitEn, reply);
+        if (visit) Assert.Equal(format is "zernio-title" or "zernio-picker-title" ? AutoReplies.VisitArabizi : AutoReplies.VisitEn, reply);
         else Assert.Contains("https://agency.example/CD456", reply);
     }
 

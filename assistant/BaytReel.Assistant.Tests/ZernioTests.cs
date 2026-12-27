@@ -222,6 +222,70 @@ public sealed class ZernioTests(ApiFixture fixture)
         Assert.Equal(("image", null), (image.Type, image.Text));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task VoiceNote_DownloadsThroughV1AndContinuesAsText(bool v2, bool payloadHasId)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        const string words = "بدي شقة للبيع ببيروت تلات غرف نوم";
+        var stub = new ZernioStub(audio: "OggS-voice-note"u8.ToArray());
+        var attachment = new
+        {
+            type = "audio",
+            url = "https://api.example.test/v1/whatsapp/media/123456",
+            payload = new { id = payloadHasId ? "123456" : null, mime_type = "audio/ogg", voice = true },
+        };
+        var body = v2 ? JsonSerializer.Serialize(new
+        {
+            type = "message.received",
+            data = new { @object = new { id = "wamid.voice1", accountId, conversationId = "c1",
+                platform = "whatsapp", direction = "incoming", senderId = "96103555444",
+                attachments = new[] { attachment } } },
+        }) : Payload(accountId, "voice1", "+96103555444", null, attachments: [attachment]);
+        var key = StorageKeys.For(agency.Id, "assistant", "zernio", $"{Guid.NewGuid():N}.json");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            var storage = sp.GetRequiredService<IObjectStorage>();
+            var channel = new ZernioChannel(db, stub,
+                Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2", ConnectBaseUrl = "https://api.example.test/v1" }), _factory.Time);
+            var speech = new FakeSpeechTranscriber { Transcript = words };
+            var shared = ActivatorUtilities.CreateInstance<WhatsAppInboundHandler>(sp, channel, speech);
+            await storage.PutAsync(key, new MemoryStream(Encoding.UTF8.GetBytes(body)), "application/json", default);
+            await new ZernioInboundHandler(db, storage, shared).HandleAsync(new ZernioInbound(key),
+                new JobContext(Guid.NewGuid(), ZernioInboundHandler.JobType, agency.Id, 1, 3), default);
+            var message = await db.LeadMessages.SingleAsync(m => m.ExternalId == "wamid.voice1");
+            Assert.Equal(words, message.Text);
+            Assert.True(message.Transcribed);
+            var lead = await db.Leads.SingleAsync();
+            Assert.False(lead.HandedOff);
+            Assert.Equal(LeadSearchState.Searching, lead.SearchState);
+            var core = sp.GetRequiredService<CoreDbContext>();
+            Assert.True(await core.Jobs.AnyAsync(j => j.IdempotencyKey == $"assistant-find:{message.Id:N}:wa"));
+            return 0;
+        });
+        var request = Assert.Single(stub.Requests);
+        Assert.Equal($"https://api.example.test/v1/whatsapp/media/123456?accountId={accountId}", request.Url);
+        Assert.Equal("Bearer sk_test_key", request.Authorization);
+    }
+
+    [Theory]
+    [InlineData("voice_note")]
+    [InlineData("voice")]
+    [InlineData("audio")]
+    public void VoiceAttachment_WithMediaIdentifierAndNoUrl_IsStillReadable(string type)
+    {
+        using var doc = JsonDocument.Parse(Payload("account1", "m1", "+96103555444", null,
+            attachments: [new { type, payload = new { id = "123456", mime_type = "audio/ogg" } }]));
+        var message = ZernioPayload.Parse(doc.RootElement)!.Message!;
+        Assert.Equal("audio", message.Type);
+        Assert.Equal("123456", message.AudioRef);
+    }
+
     [Fact]
     public async Task ASenderWithoutAPhoneNumber_IsNotALead()
     {
@@ -505,18 +569,25 @@ public sealed class ZernioTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         await ConnectAsync(agency, AccountId());
-        var stub = new ZernioStub();
+        var stub = new ZernioStub(audio: "OggS-test"u8.ToArray());
 
         await InScopeAsync(agency.Id, async sp =>
         {
             var channel = new ZernioChannel(
-                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }), _factory.Time);
+                sp.GetRequiredService<AssistantDbContext>(), stub, Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2", ConnectBaseUrl = "https://api.example.test/v1" }), _factory.Time);
             Assert.Null(await channel.DownloadMediaAsync("https://evil.example/steal", 1000, default));
+            Assert.Null(await channel.DownloadMediaAsync("https://api.example.test/v1/accounts", 1000, default));
+            Assert.Null(await channel.DownloadMediaAsync("../accounts", 1000, default));
             Assert.Empty(stub.Requests);
-            Assert.NotNull(await channel.DownloadMediaAsync("https://api.example.test/v1/whatsapp/media/abc", 1000, default));
+            var media = await channel.DownloadMediaAsync("https://api.example.test/v1/whatsapp/media/abc?accountId=wrong-account", 1000, default);
+            Assert.NotNull(media);
+            Assert.Equal("audio/ogg", media.ContentType);
+            Assert.Equal("OggS-test"u8.ToArray(), media.Bytes);
             return 0;
         });
         Assert.Equal("Bearer sk_test_key", stub.Requests.Single().Authorization);
+        Assert.DoesNotContain("wrong-account", stub.Requests.Single().Url);
+        Assert.Matches(@"^https://api\.example\.test/v1/whatsapp/media/abc\?accountId=[a-f0-9]{24}$", stub.Requests.Single().Url);
     }
 
     [Fact]
@@ -769,7 +840,7 @@ public sealed class ZernioTests(ApiFixture fixture)
         Assert.DoesNotContain("96103555002", status.LastPayloadShape);
     }
 
-    private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK, string? answer = null) : HttpMessageHandler, IHttpClientFactory
+    private sealed class ZernioStub(HttpStatusCode status = HttpStatusCode.OK, string? answer = null, byte[]? audio = null) : HttpMessageHandler, IHttpClientFactory
     {
         public List<(string Url, string? Authorization, string? IdempotencyKey, string Body)> Requests { get; } = [];
 
@@ -782,6 +853,12 @@ public sealed class ZernioTests(ApiFixture fixture)
                 request.Headers.Authorization?.ToString(),
                 request.Headers.TryGetValues("Idempotency-Key", out var key) ? key.Single() : null,
                 request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken)));
+            if (audio is not null)
+            {
+                var media = new ByteArrayContent(audio);
+                media.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+                return new HttpResponseMessage(status) { Content = media };
+            }
             return new HttpResponseMessage(status) { Content = new StringContent(answer ?? """{"conversationId":"c-1","messageId":"m-1"}""") };
         }
     }

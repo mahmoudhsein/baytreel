@@ -117,31 +117,31 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
         return SendAsync(to, content, cancellationToken);
     }
 
-    /// <summary>
-    /// <paramref name="mediaId"/> is the address Zernio gave for the attachment in its webhook (it needs the API key) or a bare
-    /// media id. The key is only ever sent to Zernio's own host.
-    /// </summary>
+    /// <summary>Fetch the inbound WhatsApp media through the documented v1 API, using the current agency's
+    /// accountId. Never forward the bearer key or accept an account id supplied by an attachment URL.</summary>
     public async Task<InboundMedia?> DownloadMediaAsync(string mediaId, int maxBytes, CancellationToken cancellationToken)
     {
         var account = await assistant.ZernioAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken)
             ?? throw new ChannelSendException("not_connected", false, "WhatsApp isn't connected.");
         var settings = options.Value;
-        var api = new Uri(settings.ApiBaseUrl.TrimEnd('/') + "/");
-        Uri uri;
+        var legacy = new Uri(settings.ConnectBaseUrl.TrimEnd('/') + "/");
+        var mediaBase = new Uri(legacy, "whatsapp/media/");
+        if (mediaId.StartsWith("/", StringComparison.Ordinal) && !mediaId.StartsWith("//", StringComparison.Ordinal))
+            mediaId = new Uri(legacy, mediaId).AbsoluteUri;
         if (Uri.TryCreate(mediaId, UriKind.Absolute, out var absolute))
         {
-            if (absolute.Scheme != Uri.UriSchemeHttps || !string.Equals(absolute.Host, api.Host, StringComparison.OrdinalIgnoreCase))
-            {
+            if (absolute.Scheme != Uri.UriSchemeHttps || absolute.GetLeftPart(UriPartial.Authority) != mediaBase.GetLeftPart(UriPartial.Authority)
+                || !absolute.AbsolutePath.StartsWith(mediaBase.AbsolutePath, StringComparison.Ordinal))
                 return null;
-            }
 
-            uri = absolute;
-        }
-        else
-        {
-            uri = new Uri(api, $"channels/whatsapp/{Uri.EscapeDataString(account.ZernioAccountId)}/media/{Uri.EscapeDataString(mediaId)}");
+            mediaId = Uri.UnescapeDataString(absolute.AbsolutePath[mediaBase.AbsolutePath.Length..]);
         }
 
+        // The documented media id is an opaque identifier, not a relative path or URL.
+        if (string.IsNullOrWhiteSpace(mediaId) || mediaId.Length > 200 || !mediaId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+            return null;
+
+        var uri = new Uri(mediaBase, $"{Uri.EscapeDataString(mediaId)}?accountId={Uri.EscapeDataString(account.ZernioAccountId)}");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(settings.Timeout);
         try
@@ -149,16 +149,34 @@ public sealed class ZernioChannel(AssistantDbContext assistant, IHttpClientFacto
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Authorization = Bearer(settings);
             using var response = await httpClients.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > maxBytes)
+            if (!response.IsSuccessStatusCode)
             {
+                logger?.LogWarning("Zernio media download rejected ({Status})", (int)response.StatusCode);
                 return null;
             }
+            if (response.Content.Headers.ContentLength > maxBytes) return null;
 
-            var content = await response.Content.ReadAsByteArrayAsync(timeout.Token);
-            return content.Length > maxBytes ? null : new InboundMedia(content, response.Content.Headers.ContentType?.MediaType ?? "audio/ogg");
+            // Enforce the limit even if the streaming response does not provide Content-Length.
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using var bytes = new MemoryStream();
+            var buffer = new byte[8192];
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(), timeout.Token)) > 0)
+            {
+                if (bytes.Length + read > maxBytes) return null;
+                bytes.Write(buffer, 0, read);
+            }
+            if (bytes.Length == 0) return null;
+            var content = bytes.ToArray();
+            var contentType = response.Content.Headers.ContentType?.MediaType;
+            // WhatsApp voice notes are Ogg/Opus; the binary proxy may use a generic MIME type.
+            if (content.AsSpan().StartsWith("OggS"u8)) contentType = "audio/ogg";
+            if (contentType is null || !contentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)) return null;
+            return new InboundMedia(content, contentType);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException && !cancellationToken.IsCancellationRequested)
         {
+            logger?.LogWarning("Zernio media download failed ({Reason})", e.GetType().Name);
             return null;
         }
     }

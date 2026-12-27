@@ -25,8 +25,8 @@ public static class CarouselActions
 
     public static ReplyLocale Locale(string? label) => label switch
     {
-        "عرض العقار" => ReplyLocale.Arabic,
-        "Shuf l 3a2ar" => ReplyLocale.Arabizi,
+        "عرض العقار" or "عرض التفاصيل" or "شوف التفاصيل" => ReplyLocale.Arabic,
+        "Shuf l 3a2ar" or "Shuf details" => ReplyLocale.Arabizi,
         _ => ReplyLocale.English,
     };
 
