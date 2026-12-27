@@ -8,7 +8,7 @@ namespace BaytReel.Core.Search;
 /// <summary>What someone is looking for. Anything left null is not filtered on.</summary>
 /// <param name="DealType">"sale" or "rent".</param>
 /// <param name="Category">The kind of property as the agency writes it ("Apartment"); matched whole, ignoring case.</param>
-/// <param name="Area">Words from the location ("Achrafieh"); matched anywhere in the listing's location or title.</param>
+/// <param name="Area">A location component ("Achrafieh"), optionally qualified by another component ("Hamra, Beirut").</param>
 /// <param name="MaxPrice">Whole US dollars, the most the lead will pay.</param>
 /// <param name="Bedrooms">Exactly this many bedrooms, or at least this many when <paramref name="BedroomsMax"/> is set.</param>
 /// <param name="BedroomsMax">The most bedrooms accepted, for a range ("2 or 3").</param>
@@ -73,12 +73,20 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
 
         if (query.Area?.Trim() is { Length: > 0 } area)
         {
-            // One case-insensitive regular expression with every spelling (translated to Postgres's ~*).
-            // A space or hyphen may sit between any two letters ("Kfarmelki", "Kfar Melki", "Kfar-Melki").
-            var spellings = "(" + string.Join("|", AreaSpellings(area).Select(v => string.Join("[ -]?", v.Replace(" ", string.Empty).Replace("-", string.Empty).Select(c => System.Text.RegularExpressions.Regex.Escape(c.ToString()))))) + ")";
-            listings = listings.Where(l =>
-                (l.Location != null && System.Text.RegularExpressions.Regex.IsMatch(l.Location, spellings, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-                || (l.Title != null && System.Text.RegularExpressions.Regex.IsMatch(l.Title, spellings, System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
+            // Match complete location components, not arbitrary substrings or marketing titles. For example, Hamra
+            // must not match Qornet El Hamra, Metn, or a title saying "near Hamra". A district qualifier must also match.
+            var components = area.Split([',', ';', '/', '|'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (components.Length == 0)
+            {
+                return [];
+            }
+
+            foreach (var component in components)
+            {
+                var pattern = AreaComponentPattern(component);
+                listings = listings.Where(l => l.Location != null
+                    && System.Text.RegularExpressions.Regex.IsMatch(l.Location, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+            }
         }
 
         if (query.MaxPrice is { } max)
@@ -139,16 +147,39 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
         listing.Attributes.TryGetValue("bedrooms", out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) ? n : null;
 
     /// <summary>
-    /// Spellings of one place name that also match its common spellings: "Dbaye", "Dbayeh" and "Dbaie" find each other
-    /// (the ending is dropped), and sh/ch and k/c are interchangeable ("Ashrafieh", "Achrafieh").
+    /// A PostgreSQL-compatible anchored location pattern. Keep the existing spelling variants and flexible spaces/hyphens,
+    /// but require component boundaries. A space in a compound query may also be a comma in the stored location
+    /// ("Hamra Beirut" / "Hamra, Beirut").
     /// </summary>
-    public static IReadOnlyList<string> AreaSpellings(string area)
+    private static string AreaComponentPattern(string area)
+    {
+        var stem = AreaStem(area);
+        var suffix = stem.Length < area.Trim().Length ? "[heyia]{0,4}" : "";
+        var alternatives = AreaSpellings(area).Select(v => string.Join("[[:space:],-]*",
+            v.Split([' ', '-'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(word => string.Join("[ -]?", word.Select(c => System.Text.RegularExpressions.Regex.Escape(c.ToString()))))) + suffix);
+        const string separator = "(?:[,;/|]|[[:space:]]+-[[:space:]]+)";
+        return "(?:^|" + separator + ")[[:space:]]*(?:" + string.Join("|", alternatives)
+            + ")[[:space:]]*(?:$|" + separator + ")";
+    }
+
+    private static string AreaStem(string area)
     {
         var stem = area.Trim().ToLowerInvariant();
         while (stem.Length > 4 && "heyia".Contains(stem[^1]))
         {
             stem = stem[..^1];
         }
+        return stem;
+    }
+
+    /// <summary>
+    /// Spellings of one place name that also match its common spellings: "Dbaye", "Dbayeh" and "Dbaie" find each other
+    /// (the ending is dropped), and sh/ch and k/c are interchangeable ("Ashrafieh", "Achrafieh").
+    /// </summary>
+    public static IReadOnlyList<string> AreaSpellings(string area)
+    {
+        var stem = AreaStem(area);
 
         var variants = new HashSet<string> { stem };
         foreach (var (a, b) in new[] { ("ch", "sh"), ("sh", "ch"), ("k", "c"), ("c", "k"), ("y", "i"), ("i", "y"), ("kh", "ch"), ("ch", "kh"), ("kh", "h"), ("ou", "u"), ("u", "ou"), ("o", "u"), ("u", "o"), ("ph", "f") })

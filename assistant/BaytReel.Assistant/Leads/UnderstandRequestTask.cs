@@ -23,7 +23,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v14";
+    public const string PromptVersion = "v15";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -48,9 +48,15 @@ public static class UnderstandRequestTask
         - dealType: "sale" when they want to buy, "rent" when they want to rent. Null when they don't say.
         - category: the kind of property in English ("Apartment", "Villa", "Office", "Land"...). Null when not stated.
         - area: the area, town or street they name, written in English letters ("Achrafieh", "Hamra", "Jounieh"), even when
-          they wrote it in Arabic. One place only; the first they name. Null when not stated.
+          they wrote it in Arabic. One desired place only; if the customer specifies its district/city, include it as a
+          comma-separated qualifier ("Hamra, Beirut"). When correcting or excluding a place, extract only the place
+          the customer actually wants, not the rejected place: "Hamra Beirut, not Qornet El Hamra" means "Hamra, Beirut".
+          "Other neighborhoods around Beirut are okay" broadens the area to "Beirut", not every location in Lebanon.
+          Null when not stated.
         - maxPrice: the most they will pay, in whole US dollars. "400k" and "400,000$" are 400000; "1.2 million" is 1200000.
-          For rent, the most per month as a number. Null when they give no budget. Never guess a budget.
+          For rent, the most per month as a number. Null when they give no budget. Never guess a budget. A maximum
+          remains a maximum unless the lead explicitly changes or clears it; a request for other areas does not change
+          the budget, bedrooms, category or deal type.
         - bedrooms: the number of bedrooms they want. Null when not stated. When they accept a range ("2 or 3 bedrooms", "2 to 3"),
           the lower number.
         - bedroomsMax: the higher number of a range they accept ("2 or 3" is bedrooms 2, bedroomsMax 3). Null for one number or none.

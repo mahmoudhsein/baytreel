@@ -1530,7 +1530,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.DoesNotContain("bayt", BaytReel.Assistant.Settings.AssistantSettings.DefaultAssistantName, StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task SeedZalkaAsync(TestAgency agency, string reference)
+    private Task SeedZalkaAsync(TestAgency agency, string reference) =>
+        SeedSearchListingAsync(agency, reference, "Zalka, Metn", "sale", "Apartment", 200_000, 2);
+
+    private async Task SeedSearchListingAsync(TestAgency agency, string reference, string location, string deal, string category, long price, int bedrooms)
     {
         await InScopeAsync(agency.Id, async sp =>
         {
@@ -1538,14 +1541,69 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             var now = DateTimeOffset.UtcNow;
             db.Listings.Add(new Listing
             {
-                Id = Guid.NewGuid(), Vertical = "real_estate", Ref = reference, Status = ListingStatus.Active, DealType = "sale", Category = "Apartment",
-                Title = "Apartment in Zalka", PriceAmount = 200_000, PriceCurrency = "USD", Location = "Zalka, Metn",
+                Id = Guid.NewGuid(), Vertical = "real_estate", Ref = reference, Status = ListingStatus.Active, DealType = deal, Category = category,
+                Title = $"{category} in {location}", PriceAmount = price, PriceCurrency = "USD", Location = location,
+                PricePeriod = deal == "rent" ? PricePeriod.Monthly : null,
                 ContentHash = Guid.NewGuid().ToString("N"), FirstSeenAt = now, LastSeenAt = now, UpdatedAt = now,
-                Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(2) },
+                Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(bedrooms) },
             });
             await db.SaveChangesAsync();
             return 0;
         });
+    }
+
+    [Fact]
+    public async Task HamraSearch_DoesNotSendQornetElHamra_EvenAfterACorrection()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SeedSearchListingAsync(agency, "QH1001", "Qornet El Hamra, Metn", "sale", "Apartment", 150_000, 3);
+        await SeedSearchListingAsync(agency, "QH1002", "Qornet El Hamra, Metn", "sale", "Apartment", 250_000, 3);
+        const string from = "96103555817";
+
+        var initial = await AskAsync(agency, phoneId, "wamid.hamra1", from, "Three bedroom apartment to buy in Hamra, max 250k",
+            Wants("search", "sale", "Apartment", "Hamra", 250_000, 3));
+        Assert.EndsWith(NoResultReplies.TeamWillCheckEn, Assert.Single(initial.Messages, m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(0, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == initial.Lead.Id)));
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+        var corrected = await AskAsync(agency, phoneId, "wamid.hamra2", from, "No, Hamra Beirut, not Qornet El Hamra. Same budget and 3 bedrooms.",
+            new { intent = "search", language = "english", area = "Hamra, Beirut", newSearch = false });
+        Assert.Equal(new LeadWants("sale", "Apartment", "Hamra, Beirut", 250_000, 3),
+            JsonSerializer.Deserialize<LeadWants>(corrected.Lead.WantsJson!, JsonDefaults.Options));
+        Assert.EndsWith(NoResultReplies.TeamWillCheckEn, corrected.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.DoesNotContain(corrected.Messages, m => m.Side == MessageSide.Team && (m.Text.Contains("QH1001") || m.Text.Contains("QH1002")));
+        Assert.Equal(0, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == corrected.Lead.Id)));
+    }
+
+    [Fact]
+    public async Task WhatsAppSearch_RespectsAllCriteria_AndOnlyBroadensWhenTheLeadAsks()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SeedSearchListingAsync(agency, "WQ1001", "Achrafieh, Beirut", "rent", "Apartment", 5_000, 4);
+        await SeedSearchListingAsync(agency, "WQ1002", "Achrafieh, Beirut", "rent", "Apartment", 1_500, 2);
+        await SeedSearchListingAsync(agency, "WQ1003", "Achrafieh, Beirut", "rent", "Apartment", 800, 1);
+        await SeedSearchListingAsync(agency, "WQ1004", "Achrafieh, Beirut", "sale", "Apartment", 900, 2);
+        await SeedSearchListingAsync(agency, "WQ1005", "Achrafieh, Beirut", "rent", "Villa", 900, 2);
+        await SeedSearchListingAsync(agency, "WQ1006", "Hamra, Beirut", "rent", "Apartment", 900, 2);
+        const string from = "96103555818";
+
+        var initial = await AskAsync(agency, phoneId, "wamid.strict1", from, "Rent a two-bedroom apartment in Achrafieh, max $1000 per month",
+            Wants("search", "rent", "Apartment", "Achrafieh", 1_000, 2));
+        Assert.EndsWith(NoResultReplies.TeamWillCheckEn, Assert.Single(initial.Messages, m => m.Side == MessageSide.Team).Text);
+        Assert.Equal(0, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == initial.Lead.Id)));
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+        var broadened = await AskAsync(agency, phoneId, "wamid.strict2", from, "Other neighborhoods around Beirut are okay, but same budget and bedrooms.",
+            new { intent = "search", language = "english", area = "Beirut", newSearch = false }, "Here's one option.");
+        Assert.Equal(new LeadWants("rent", "Apartment", "Beirut", 1_000, 2),
+            JsonSerializer.Deserialize<LeadWants>(broadened.Lead.WantsJson!, JsonDefaults.Options));
+        Assert.Contains(broadened.Messages, m => m.Side == MessageSide.Team && m.Text.Contains("WQ1006"));
+        Assert.DoesNotContain(broadened.Messages, m => m.Side == MessageSide.Team && new[] { "WQ1001", "WQ1002", "WQ1003", "WQ1004", "WQ1005" }.Any(r => m.Text.Contains(r)));
+        Assert.Equal(1, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == broadened.Lead.Id)));
     }
 
     [Fact]
