@@ -568,10 +568,11 @@ public sealed class FindMatchesHandler(
                     && (m.Ref is null || !shownRefs.Contains(m.Ref.Replace("-", string.Empty)))).ToList();
             }
 
-            if (found.Count == 0 && !askOnly && intent != "more")
+            if (found.Count == 0 && !askOnly && intent != "more" && !(lead.AutoReplyPending && AutoReplies.MayAnswer(lead)))
             {
-                // Nothing fits exactly: show the closest in the same area and deal type, worded as alternatives. The kind of
-                // deal and the area are never relaxed, and the listings still come from the agency's own data.
+                // Staff can still review explicitly labeled alternatives in a manual search. Never automatically send a
+                // customer listings that violate their requirements. They can broaden a criterion in a later message,
+                // which updates the persisted search before querying again.
                 (found, note) = await ClosestAsync(wants, cancellationToken);
             }
 
@@ -597,7 +598,7 @@ public sealed class FindMatchesHandler(
             var asCards = found.Count > 0 && lead.AutoReplyPending && AutoReplies.MayAnswer(lead);
             if (found.Count == 0 && (intent is "search" or "more"))
             {
-                // Nothing fits, even loosened. Fixed wording, never the model: ask for what the lead hasn't said yet (without
+                // Nothing fits the current criteria. Fixed wording, never the model: ask for what the lead hasn't said yet (without
                 // repeating what they did say); only when there is nothing left to ask, say the team will check.
 
                 var missingFields = NoResultReplies.Missing(wants);
@@ -1009,7 +1010,7 @@ public sealed class FindMatchesHandler(
             && !string.Equals(now.Area.Trim(), earlier.Area.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The closest listings when nothing fits, widening one thing at a time and always staying in the lead's area: first
+    /// Staff-only alternatives when nothing fits, widening one thing at a time and always staying in the lead's area: first
     /// without the bedroom count, then also without the budget, then any kind of property, then the other deal type
     /// (sale for rent, rent for sale). The reply must say plainly what was widened.
     /// </summary>

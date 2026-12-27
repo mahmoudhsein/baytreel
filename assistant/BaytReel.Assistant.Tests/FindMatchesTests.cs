@@ -21,7 +21,7 @@ public sealed class FindMatchesTests(ApiFixture fixture)
     private readonly BaytReelApiFactory _factory = fixture.Factory;
 
     private async Task SeedAsync(Guid agencyId, string reference, string deal, string category, string location, long? price, int? bedrooms,
-        ListingStatus status = ListingStatus.Active, string? pageUrl = null)
+        ListingStatus status = ListingStatus.Active, string? pageUrl = null, string? title = null)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
@@ -36,7 +36,7 @@ public sealed class FindMatchesTests(ApiFixture fixture)
             Status = status,
             DealType = deal,
             Category = category,
-            Title = $"{category} in {location}",
+            Title = title ?? $"{category} in {location}",
             PriceAmount = price,
             PriceCurrency = "USD",
             Location = location,
@@ -308,6 +308,32 @@ public sealed class FindMatchesTests(ApiFixture fixture)
 
         Assert.Contains("mokhtar", PropertySearchService.AreaSpellings("Mochtara"));
         Assert.Contains("kfarmelk", PropertySearchService.AreaSpellings("Kfarmelki"));
+    }
+
+    [Fact]
+    public async Task LocationMatchesWholeComponents_AndRequiresAnyDistrictQualifier()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await SeedAsync(agency.Id, "H1", "sale", "Apartment", "Hamra, Beirut", 200_000, 3);
+        await SeedAsync(agency.Id, "H2", "sale", "Apartment", "Qornet El Hamra, Metn", 150_000, 3);
+        await SeedAsync(agency.Id, "H3", "sale", "Apartment", "Achrafieh, Beirut", 180_000, 3, title: "Apartment near Hamra");
+        await SeedAsync(agency.Id, "H4", "sale", "Apartment", "Hamra, Akkar", 190_000, 3);
+        await SeedAsync(agency.Id, "H5", "sale", "Apartment", "Kfar Melki, Metn", 220_000, 3);
+        await SeedAsync(agency.Id, "H6", "sale", "Apartment", "Dbayeh, Metn", 230_000, 3);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+        var search = scope.ServiceProvider.GetRequiredService<IPropertySearchService>();
+        async Task<string?[]> Refs(string area) => (await search.SearchAsync(
+            new PropertySearchQuery("sale", "Apartment", area, 250_000, 3, 10), default)).Select(m => m.Ref).ToArray();
+
+        Assert.Equal(["H4", "H1"], await Refs("Hamra"));
+        Assert.Equal(["H1"], await Refs("Hamra, Beirut"));
+        Assert.Equal(["H1"], await Refs("Hamra Beirut"));
+        Assert.Equal(["H3", "H1"], await Refs("Beirut"));
+        Assert.Equal(["H2"], await Refs("Qornet El Hamra"));
+        Assert.Equal(["H5"], await Refs("Kfarmelki"));
+        Assert.Equal(["H6"], await Refs("Dbaye"));
     }
 
     [Fact]
