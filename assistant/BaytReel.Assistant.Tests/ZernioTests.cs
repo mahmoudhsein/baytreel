@@ -396,6 +396,33 @@ public sealed class ZernioTests(ApiFixture fixture)
         Assert.Equal("Request visit", parsed.Text);
     }
 
+    [Theory]
+    [InlineData("HJ142607", ReplyLocale.Arabizi, true, "Bde ziyara HJ142607")]
+    [InlineData("HJ142607", ReplyLocale.Arabizi, false, "Details HJ142607")]
+    [InlineData("HJ142607", ReplyLocale.English, true, "Visit HJ142607")]
+    [InlineData("HJ142607", ReplyLocale.Arabic, true, "طلب زيارة HJ142607")]
+    public void CarouselButtons_KeepThePropertyReferenceInTheVisibleLabel(string reference, ReplyLocale locale, bool visit, string expected)
+    {
+        var title = CarouselActions.Title(Guid.NewGuid(), reference, locale, visit);
+        Assert.Equal(expected, title);
+        Assert.True(title.Length <= 20);
+        Assert.True(CarouselActions.TryParseTitle(title, out var isVisit));
+        Assert.Equal(visit, isVisit);
+        Assert.False(CarouselActions.TryParseTitle(CarouselActions.Label(locale, visit), out _));
+    }
+
+    [Fact]
+    public void CarouselButtons_UseShortCardCodesWhenReferenceCannotFit()
+    {
+        var first = CarouselActions.Title(Guid.Parse("a1234567-1234-1234-1234-000012345678"), null, ReplyLocale.Arabizi, true);
+        var second = CarouselActions.Title(Guid.Parse("a1234567-1234-1234-1234-000087654321"), "LONG-REFERENCE-123456789012", ReplyLocale.Arabizi, true);
+        Assert.NotEqual(first, second);
+        Assert.True(first.Length <= 20 && second.Length <= 20);
+        Assert.True(CarouselActions.TryParseTitle(first, out var visit) && visit);
+        Assert.True(CarouselActions.TryParseTitle(second, out visit) && visit);
+        Assert.False(CarouselActions.TryParseTitle("Visit tomorrow", out _));
+    }
+
     [Fact]
     public async Task CarouselWithConversation_UsesV1InboxAndReadsWrappedMessageId()
     {

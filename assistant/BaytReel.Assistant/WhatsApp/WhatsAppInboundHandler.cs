@@ -167,20 +167,21 @@ public sealed class WhatsAppInboundHandler(
         }
 
         string? cardActionId = null;
-        if (type == "interactive" && message.TryGetProperty("interactive", out var interactive) && interactive.ValueKind == JsonValueKind.Object)
+        if (type is "interactive" or "button")
         {
-            foreach (var key in new[] { "button_reply", "quick_reply", "list_reply" })
+            // Media carousel and template quick replies can arrive as type=button with button.payload.
+            // Ordinary interactive replies carry interactive.*_reply.id instead.
+            cardActionId = CarouselActions.CallbackId(message);
+            var title = CarouselActions.CallbackTitle(message);
+            if (CarouselActions.TryParse(cardActionId, out var visit, out _))
             {
-                if (interactive.TryGetProperty(key, out var selected) && selected.ValueKind == JsonValueKind.Object
-                    && selected.TryGetProperty("id", out var selectedId) && selectedId.ValueKind == JsonValueKind.String
-                    && CarouselActions.TryParse(selectedId.GetString(), out var visit, out _))
-                {
-                    cardActionId = selectedId.GetString();
-                    type = "text";
-                    text = selected.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String
-                        ? title.GetString() : CarouselActions.Label(ReplyLocale.English, visit);
-                    break;
-                }
+                type = "text";
+                text = title ?? CarouselActions.Label(ReplyLocale.English, visit);
+            }
+            else if (CarouselActions.TryParseTitle(title, out _))
+            {
+                type = "text";
+                text = title;
             }
         }
 
@@ -338,13 +339,26 @@ public sealed class WhatsAppInboundHandler(
             lead.Name = CustomerGreeting.ProfileName(profileName);
 
         CarouselSelection? selection = null;
-        if (CarouselActions.TryParse(cardActionId, out var visit, out var token))
+        var hasAction = CarouselActions.TryParse(cardActionId, out var visit, out var token);
+        var titleVisit = false;
+        var hasTitle = !hasAction && CarouselActions.TryParseTitle(text, out titleVisit);
+        if (hasAction || hasTitle)
         {
+            if (!hasAction) visit = titleVisit;
             var candidates = await assistant.LeadMessages.AsNoTracking().Where(m => m.LeadId == lead.Id
                 && m.Side == MessageSide.Team && m.Automated && m.ExternalId != null && m.ExternalId.StartsWith("carousel:")
                 && m.ButtonUrl != null).ToListAsync(cancellationToken);
-            var matching = candidates.Where(c => CarouselActions.Token(c.Id).Equals(token, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-            var card = matching.Length == 1 ? matching[0] : null;
+            var matching = hasAction
+                ? candidates.Where(c => CarouselActions.Token(c.Id).Equals(token, StringComparison.OrdinalIgnoreCase)).ToArray()
+                : candidates.Where(c => CarouselActions.Title(c.Id, CarouselActions.Reference(c.Text), CarouselActions.Locale(c.ButtonLabel), visit)
+                    .Equals(text?.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            // The same property may have been shown more than once. A visible REF can match those copies, but never
+            // different source URLs (or different REFs). A duplicated opaque token is always treated as ambiguous.
+            var card = matching.Length == 1 ? matching[0]
+                : !hasAction && matching.Length > 1 && matching.Select(c => (c.ButtonUrl, Reference: CarouselActions.Reference(c.Text))).Distinct().Count() == 1
+                    ? matching.OrderByDescending(c => c.CreatedAt).First() : null;
+            if (card is null)
+                logger.LogWarning("WhatsApp carousel action did not resolve to one delivered property (payload={HasPayload}, title={HasTitle}, matches={Matches})", hasAction, hasTitle, matching.Length);
             selection = new CarouselSelection(card?.Id, visit);
             var locale = card is not null ? CarouselActions.Locale(card.ButtonLabel) : ReplyLanguage.From(ConversationContext.StoredLanguage(lead.WantsJson));
             var reference = card is null ? null : CarouselActions.Reference(card.Text);
