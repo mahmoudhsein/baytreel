@@ -35,6 +35,8 @@ az login
    migrations), releases the worker and the API, and checks `/health/ready`.
 5. Open the API address the setup script printed and sign in with an admin email.
 
+To enter or change settings from the browser instead, follow [Azure Cloud Shell](cloud-shell.md).
+
 Both scripts are safe to run again: they keep the generated secrets, and Enter keeps a value that's
 already set.
 
