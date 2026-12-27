@@ -38,7 +38,7 @@ public sealed class ZernioTests(ApiFixture fixture)
         return (await response.Content.ReadFromJsonAsync<ZernioStatus>(JsonDefaults.Options))!;
     }
 
-    private static string Payload(string accountId, string messageId, string from, string? text, string direction = "incoming", object[]? attachments = null, string platform = "whatsapp") =>
+    private static string Payload(string accountId, string messageId, string from, string? text, string direction = "incoming", object[]? attachments = null, string platform = "whatsapp", string? profileName = null) =>
         JsonSerializer.Serialize(new
         {
             id = Guid.NewGuid().ToString(),
@@ -52,7 +52,7 @@ public sealed class ZernioTests(ApiFixture fixture)
                 direction,
                 text,
                 attachments = attachments ?? [],
-                sender = new { id = from.TrimStart('+'), phoneNumber = from },
+                sender = new { id = from.TrimStart('+'), phoneNumber = from, name = profileName },
             },
             account = new { accountId, platform = "whatsapp" },
             timestamp = "2026-12-21T10:00:00Z",
@@ -231,6 +231,74 @@ public sealed class ZernioTests(ApiFixture fixture)
 
         Assert.Null(ZernioPayload.Parse(doc.RootElement)!.Message);
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task ProfileName_IsReadFromBothZernioWebhookFormats_AndBackfillsAnExistingLead()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        await ReceiveAsync(agency, Payload(accountId, "name1", "+96103555717", "hello"));
+        Assert.Null(Assert.Single(await LeadsAsync(agency)).Name);
+        await ReceiveAsync(agency, Payload(accountId, "name2", "+96103555717", "hello", profileName: "Mahmoud Hussein"));
+        Assert.Equal("Mahmoud Hussein", Assert.Single(await LeadsAsync(agency)).Name);
+
+        var v2 = JsonSerializer.Serialize(new
+        {
+            type = "message.received",
+            apiVersion = 2,
+            data = new
+            {
+                @object = new { id = "wamid.name3", accountId, conversationId = "c1", platform = "whatsapp", direction = "incoming",
+                    message = "hi", senderId = "96103555718", senderPhoneNumber = "+96103555718", senderName = "Sara Ali" },
+                conversation = new { id = "c1" },
+            },
+        });
+        using var doc = JsonDocument.Parse(v2);
+        Assert.Equal("Sara Ali", ZernioPayload.Parse(doc.RootElement)!.Message!.ProfileName);
+        await ReceiveAsync(agency, v2);
+        Assert.Contains(await LeadsAsync(agency), l => l.Name == "Sara Ali" && l.Phone == "+9613555718");
+    }
+
+    [Fact]
+    public async Task Typing_UsesTheV2ConversationEndpoint_WithoutSendingAChatMessage()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        await ConnectAsync(agency, AccountId());
+        var stub = new ZernioStub(answer: """{"sent":true}""");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(sp.GetRequiredService<AssistantDbContext>(), stub,
+                Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2" }), _factory.Time);
+            await channel.SendTypingAsync("wamid.in", "conversation-1", default);
+            await channel.SendTypingAsync("wamid.in", null, default);
+            return 0;
+        });
+        var request = Assert.Single(stub.Requests);
+        Assert.Equal("https://api.example.test/v2/conversations/conversation-1/typing-indicators", request.Url);
+        Assert.Equal("Bearer sk_test_key", request.Authorization);
+        Assert.Empty(request.Body);
+    }
+
+    [Fact]
+    public async Task Typing_FallsBackToTheLegacyInbox_WhenV2RouteIsUnavailable()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var accountId = AccountId();
+        await ConnectAsync(agency, accountId);
+        var stub = new ZernioStub(HttpStatusCode.NotFound);
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var channel = new ZernioChannel(sp.GetRequiredService<AssistantDbContext>(), stub,
+                Options.Create(new ZernioOptions { ApiKey = "sk_test_key", ApiBaseUrl = "https://api.example.test/v2", ConnectBaseUrl = "https://api.example.test/v1" }), _factory.Time);
+            await Assert.ThrowsAsync<ChannelSendException>(() => channel.SendTypingAsync("wamid.in", "conversation-1", default));
+            return 0;
+        });
+        Assert.Equal(2, stub.Requests.Count);
+        Assert.Equal("https://api.example.test/v1/inbox/conversations/conversation-1/typing", stub.Requests[1].Url);
+        using var body = JsonDocument.Parse(stub.Requests[1].Body);
+        Assert.Equal(accountId, body.RootElement.GetProperty("accountId").GetString());
     }
 
     [Fact]

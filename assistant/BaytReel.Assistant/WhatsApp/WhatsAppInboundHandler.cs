@@ -70,7 +70,7 @@ public sealed class WhatsAppInboundHandler(
 
             foreach (var message in messages.EnumerateArray())
             {
-                await HandleMessageAsync(account, message, index++, cancellationToken);
+                await HandleMessageAsync(account, value, message, index++, cancellationToken);
             }
         }
     }
@@ -155,7 +155,7 @@ public sealed class WhatsAppInboundHandler(
         }
     }
 
-    private async Task HandleMessageAsync(WhatsAppAccount account, JsonElement message, int index, CancellationToken cancellationToken)
+    private async Task HandleMessageAsync(WhatsAppAccount account, JsonElement value, JsonElement message, int index, CancellationToken cancellationToken)
     {
         var id = message.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
         var from = message.TryGetProperty("from", out var fromElement) ? fromElement.GetString() : null;
@@ -195,7 +195,23 @@ public sealed class WhatsAppInboundHandler(
             return;
         }
 
-        await ProcessAsync(new InboundMessage(id, from, type, text, audioRef, CardActionId: cardActionId), index, now => account.LastInboundAt = now, cancellationToken);
+        await ProcessAsync(new InboundMessage(id, from, type, text, audioRef, CardActionId: cardActionId, ProfileName: ContactName(value, from)), index, now => account.LastInboundAt = now, cancellationToken);
+    }
+
+    // A webhook can batch contacts: only use the profile belonging to this sender, never the first contact blindly.
+    private static string? ContactName(JsonElement value, string from)
+    {
+        if (!value.TryGetProperty("contacts", out var contacts) || contacts.ValueKind != JsonValueKind.Array) return null;
+        foreach (var contact in contacts.EnumerateArray())
+        {
+            if (contact.ValueKind == JsonValueKind.Object
+                && contact.TryGetProperty("wa_id", out var waId) && waId.ValueKind == JsonValueKind.String
+                && waId.GetString()?.TrimStart('+') == from.TrimStart('+')
+                && contact.TryGetProperty("profile", out var profile) && profile.ValueKind == JsonValueKind.Object
+                && profile.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
+                return name.GetString();
+        }
+        return null;
     }
 
     /// <summary>
@@ -205,7 +221,7 @@ public sealed class WhatsAppInboundHandler(
     /// <param name="From">The lead's phone number, digits with or without a leading +.</param>
     /// <param name="Type"><c>text</c>, <c>audio</c> (a voice note) or anything else (a picture, a location...).</param>
     /// <param name="AudioRef">What the channel needs to download the voice note (<see cref="IMessagingChannel.DownloadMediaAsync"/>).</param>
-    public sealed record InboundMessage(string Id, string From, string? Type, string? Text, string? AudioRef, string? ProviderConversationId = null, string? CardActionId = null);
+    public sealed record InboundMessage(string Id, string From, string? Type, string? Text, string? AudioRef, string? ProviderConversationId = null, string? CardActionId = null, string? ProfileName = null);
 
     /// <summary>Makes or continues the lead for one message the lead sent and starts what follows. Shared by every provider.</summary>
     /// <param name="markInbound">Told when the message was stored, so the provider's account row shows the last message.</param>
@@ -253,7 +269,7 @@ public sealed class WhatsAppInboundHandler(
                 "SELECT pg_advisory_lock(hashtextextended('assistant.inbound:' || current_setting('app.agency_id'), 0))", cancellationToken);
             try
             {
-                return await StoreMessageAsync(id, phone, text, transcribed, voiceFailed, index, markInbound, inbound.ProviderConversationId, inbound.CardActionId, cancellationToken);
+                return await StoreMessageAsync(id, phone, text, transcribed, voiceFailed, index, markInbound, inbound.ProviderConversationId, inbound.CardActionId, inbound.ProfileName, cancellationToken);
             }
             finally
             {
@@ -268,7 +284,7 @@ public sealed class WhatsAppInboundHandler(
     }
 
     private async Task<string> StoreMessageAsync(string id, string phone, string? text, bool transcribed, bool voiceFailed, int index,
-        Action<DateTimeOffset> markInbound, string? providerConversationId, string? cardActionId, CancellationToken cancellationToken)
+        Action<DateTimeOffset> markInbound, string? providerConversationId, string? cardActionId, string? profileName, CancellationToken cancellationToken)
     {
         // Another delivery may have written it while this job was transcribing or waiting for the lock.
         if (await assistant.LeadMessages.AnyAsync(m => m.ExternalId == id, cancellationToken))
@@ -316,6 +332,10 @@ public sealed class WhatsAppInboundHandler(
             var stale = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).ToListAsync(cancellationToken);
             assistant.LeadMatches.RemoveRange(stale);
         }
+
+        // Backfill missing names for existing leads too; never replace a name entered/corrected by agency staff.
+        if (string.IsNullOrWhiteSpace(lead.Name))
+            lead.Name = CustomerGreeting.ProfileName(profileName);
 
         CarouselSelection? selection = null;
         if (CarouselActions.TryParse(cardActionId, out var visit, out var token))
@@ -408,7 +428,7 @@ public sealed class WhatsAppInboundHandler(
         if (search)
         {
             await jobs.EnqueueAsync(
-                new FindMatches(lead.Id, stored.Id, providerConversationId, selection),
+                new FindMatches(lead.Id, stored.Id, providerConversationId, selection, ShowTyping: true),
                 new EnqueueOptions { IdempotencyKey = $"assistant-find:{stored.Id:N}:wa", Priority = JobPriority.Interactive },
                 cancellationToken);
         }

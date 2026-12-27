@@ -37,6 +37,16 @@ public sealed class WhatsAppTests(ApiFixture fixture)
 
         public ChannelSendException? Fail { get; set; }
 
+        public List<string> Typing { get; } = [];
+        public bool FailTyping { get; set; }
+
+        public Task SendTypingAsync(string inboundMessageId, string? providerConversationId, CancellationToken cancellationToken)
+        {
+            Typing.Add(inboundMessageId);
+            if (FailTyping) throw new ChannelSendException("typing_rejected", false, "not supported");
+            return Task.CompletedTask;
+        }
+
         public Task<string> SendTextAsync(string to, string text, CancellationToken cancellationToken)
         {
             if (Fail is not null)
@@ -123,7 +133,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         return (await response.Content.ReadFromJsonAsync<WhatsAppStatus>(JsonDefaults.Options))!;
     }
 
-    private static string Payload(string phoneId, string wamid, string from, string? text, string type = "text") => JsonSerializer.Serialize(new
+    private static string Payload(string phoneId, string wamid, string from, string? text, string type = "text", string? profileName = null) => JsonSerializer.Serialize(new
     {
         entry = new[]
         {
@@ -136,6 +146,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
                         value = new
                         {
                             metadata = new { phone_number_id = phoneId },
+                            contacts = profileName is null ? null : new[] { new { wa_id = "96103999999", profile = new { name = "Wrong Contact" } }, new { wa_id = from.TrimStart('+'), profile = new { name = profileName } } },
                             messages = new[] { new { id = wamid, from, type, text = text is null ? null : new { body = text } } },
                         },
                     },
@@ -443,9 +454,9 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Contains("buy or rent", all.Single(m => m.Side == MessageSide.Team).Text);
     }
 
-    private async Task<(Lead Lead, List<LeadMessage> Messages)> AskAsync(TestAgency agency, string phoneId, string wamid, string from, string text, object understood, string? draft = null)
+    private async Task<(Lead Lead, List<LeadMessage> Messages)> AskAsync(TestAgency agency, string phoneId, string wamid, string from, string text, object understood, string? draft = null, string? profileName = null)
     {
-        await ReceiveAsync(agency, Payload(phoneId, wamid, from, text));
+        await ReceiveAsync(agency, Payload(phoneId, wamid, from, text, profileName: profileName));
         var (lead, messages) = await ReadLeadAsync(agency, Normalized(from));
         _factory.Ai.Answer(JsonSerializer.Serialize(understood));
         if (draft is not null)
@@ -1275,6 +1286,82 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
         Assert.StartsWith(expected, reply);
         Assert.Contains(language == "english" ? "what you're looking for" : language == "arabizi" ? "sho 3am tdawwer" : "شو بتدور عليه", reply);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TypingIndicator_IsBestEffort_AndDoesNotPreventTheAssistantReply(bool fail)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555719";
+        await ReceiveAsync(agency, Payload(phoneId, "wamid.typing", from, "hi"));
+        var (lead, messages) = await ReadLeadAsync(agency, Normalized(from));
+        var channel = new FakeChannel { FailTyping = fail };
+        _factory.Ai.Answer(JsonSerializer.Serialize(Understood("greeting")));
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var handler = ActivatorUtilities.CreateInstance<FindMatchesHandler>(sp, channel);
+            await handler.HandleAsync(new FindMatches(lead.Id, messages.Single().Id, ShowTyping: true),
+                new JobContext(Guid.NewGuid(), FindMatchesHandler.JobType, agency.Id, 1, 3), default);
+            return 0;
+        });
+        Assert.Equal("wamid.typing", Assert.Single(channel.Typing));
+        var (_, after) = await ReadLeadAsync(agency, Normalized(from));
+        Assert.Single(after, m => m.Side == MessageSide.Team);
+    }
+
+    [Theory]
+    [InlineData("hi", "english", "Mahmoud Hussein", "Hi Mahmoud!")]
+    [InlineData("مرحبا", "arabic", "محمود حسين", "أهلًا محمود!")]
+    [InlineData("marhaba", "arabizi", "Mahmoud Hussein", "Ahla Mahmoud!")]
+    public async Task ProfileName_IsStoredAndUsedOncePerSession(string hello, string language, string profileName, string expected)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555715";
+
+        var (lead, first) = await AskAsync(agency, phoneId, "wamid.name1", from, hello, Understood("greeting", language), profileName: profileName);
+        Assert.Equal(profileName, lead.Name);
+        Assert.StartsWith(expected, first.Single(m => m.Side == MessageSide.Team).Text);
+
+        var (same, second) = await AskAsync(agency, phoneId, "wamid.name2", from, hello, Understood("greeting", language), profileName: "Other Person");
+        Assert.Equal(profileName, same.Name);
+        Assert.DoesNotContain(expected, second.Last(m => m.Side == MessageSide.Team).Text);
+        await CloseAsync(agency, lead.Id);
+        var (fresh, third) = await AskAsync(agency, phoneId, "wamid.name3", from, hello, Understood("greeting", language));
+        Assert.Equal(profileName, fresh.Name);
+        Assert.Contains(CustomerGreeting.FirstName(profileName)!, third.Single(m => m.Side == MessageSide.Team).Text);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Unknown")]
+    [InlineData("+96103555715")]
+    [InlineData("🙋")]
+    [InlineData("Bad\nName")]
+    public void UnusableProfileNames_FallBackToTheOrdinaryGreeting(string? name)
+    {
+        Assert.Null(CustomerGreeting.ProfileName(name));
+        Assert.Equal("Welcome!", CustomerGreeting.Personalize("Welcome!", CustomerGreeting.ProfileName(name), ReplyLocale.English));
+    }
+
+    [Fact]
+    public async Task FirstDirectRequest_UsesNameWithoutDiscardingQualification()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        var (_, messages) = await AskAsync(agency, phoneId, "wamid.name4", "96103555716", "Apartment for sale in Beirut",
+            new { intent = "search", language = "english", dealType = "sale", category = "Apartment", area = "Beirut", maxPrice = (long?)null, bedrooms = (int?)null },
+            profileName: "Mahmoud Hussein");
+        var reply = messages.Single(m => m.Side == MessageSide.Team).Text;
+        Assert.StartsWith("Hi Mahmoud!", reply);
+        Assert.Contains("bedrooms", reply);
+        Assert.Contains("budget", reply);
     }
 
     [Fact]
