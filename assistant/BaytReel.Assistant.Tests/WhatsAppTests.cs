@@ -369,7 +369,7 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData("Can I have more details about the first one?", "CS1083: Apartment in Achrafieh", "Bathrooms: 2", "Size: 180 m²")]
+    [InlineData("Can I have more details about the first one?", "CS1083: Apartment for sale", "Bathrooms: 2", "Size: 180 m²")]
     [InlineData("fek t3tene details aktr 3n awal we7de", "CS1083: She2a lal be3", "7ammamet: 2", "Mese7a: 180 m²")]
     [InlineData("فيني أعرف تفاصيل أكتر عن أول شقة؟", "شقة للبيع", "الحمامات: \u20682\u2069", "المساحة: \u2068180 m²\u2069")]
     public async Task AskingForMoreAboutAListedProperty_SendsItsOwnDetailsLinkAndPhotos_FromTheRecordOnly(
@@ -425,7 +425,10 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Contains(expectedTitle, sent[0].Text);
         Assert.Contains(expectedBathrooms, sent[0].Text);
         Assert.Contains(expectedSize, sent[0].Text);
-        Assert.Contains("Bright flat with a sea view.", sent[0].Text);
+        if (request.StartsWith("Can I", StringComparison.Ordinal))
+            Assert.Contains("Bright flat with a sea view.", sent[0].Text);
+        else
+            Assert.DoesNotContain("Bright flat with a sea view.", sent[0].Text);
         Assert.DoesNotContain("arrange a visit", sent[0].Text);
         Assert.Contains("https://agency.example/property/CS1083", sent[0].Text);
         Assert.Equal(
@@ -804,8 +807,57 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     [InlineData("english", "بدي شقة", "english", ReplyLocale.Arabic)]
     [InlineData("english", "I want an apartment", "arabizi", ReplyLocale.English)]
     [InlineData("english", "apartment under 300k", null, ReplyLocale.English)]
+    [InlineData("arabic", "Please send the website link and price", "arabizi", ReplyLocale.English)]
+    [InlineData("arabizi", "Actually, I want to rent", "arabizi", ReplyLocale.English)]
+    [InlineData("english", "Fene shuf details?", "english", ReplyLocale.Arabizi)]
+    [InlineData("english", "بدي apartment for rent ببيروت", "english", ReplyLocale.Arabic)]
+    [InlineData("english", "CS1026", "arabic", ReplyLocale.Arabic)]
+    [InlineData("english", "REF CS1026", "arabizi", ReplyLocale.Arabizi)]
+    [InlineData("english", "ok thanks", "arabizi", ReplyLocale.Arabizi)]
+    [InlineData("english", "That's fine", "english", ReplyLocale.English)]
     public void ReplyLanguage_MirrorsScriptAndKeepsNeutralFollowUps(string detected, string input, string? prior, ReplyLocale expected) =>
         Assert.Equal(expected, ReplyLanguage.Resolve(detected, input, prior));
+
+    [Theory]
+    [InlineData(ReplyLocale.Arabic, "أكيد، هيدي الخيارات. Here are two apartments.", false)]
+    [InlineData(ReplyLocale.Arabic, "هيدي شقة ببيروت.", true)]
+    [InlineData(ReplyLocale.Arabizi, "Akid! Here are two apartments.", false)]
+    [InlineData(ReplyLocale.Arabizi, "Akid, hayde el khiyarat li l2ayta:", true)]
+    [InlineData(ReplyLocale.English, "Here's one. شقة للبيع", false)]
+    [InlineData(ReplyLocale.English, "Here is one apartment in Hamra.", true)]
+    public void ReplyLanguage_RejectsMixedLanguageProse(ReplyLocale locale, string text, bool expected) =>
+        Assert.Equal(expected, ReplyLanguage.Matches(locale, text));
+
+    [Theory]
+    [InlineData(ReplyLocale.English, "Apartment for rent", false)]
+    [InlineData(ReplyLocale.Arabic, "شقة للإيجار", true)]
+    [InlineData(ReplyLocale.Arabizi, "She2a lal ajar", false)]
+    public void ListingDetails_LocalizesTheTitleAndDoesNotCopyForeignLanguageDescription(ReplyLocale locale, string expectedTitle, bool keepDescription)
+    {
+        const string description = "شقة من غرفتي نوم قريبة من الجامعة الأميركية.";
+        const string url = "https://agency.example/property/CS1026";
+        var match = new PropertyMatch(Guid.NewGuid(), "CS1026", "شقة للإيجار في الحمرا", "rent", "Apartment", "Hamra, Beirut",
+            900, "USD", PricePeriod.Monthly, 2, null, url, 100);
+        var text = ListingDetailsText.Build(new PropertyDetails(match, description, 1, 100, []), locale);
+        Assert.Contains(expectedTitle, text);
+        Assert.Contains("CS1026", text);
+        Assert.Contains("$900", text);
+        Assert.Contains(url, text);
+        Assert.Equal(keepDescription, text.Contains(description, StringComparison.Ordinal));
+        Assert.Equal(locale == ReplyLocale.Arabic, ReplyLanguage.HasArabic(text));
+    }
+
+    [Theory]
+    [InlineData("Unknown specific category", ReplyLocale.Arabic, "عقار للبيع")]
+    [InlineData("منشأة خاصة", ReplyLocale.English, "Property for sale")]
+    [InlineData("منشأة خاصة", ReplyLocale.Arabizi, "3a2ar lal be3")]
+    public void UnmappedCardCategories_DoNotLeakTheWrongScript(string category, ReplyLocale locale, string expected)
+    {
+        var match = new PropertyMatch(Guid.NewGuid(), "CS2040", null, "sale", category, "Hamra, Beirut",
+            100_000, "USD", null, null, null, null);
+        Assert.Equal(expected, AutoReplies.CardTitle(match, locale));
+        Assert.StartsWith(expected, AutoReplies.CarouselBody(match, locale));
+    }
 
     [Theory]
     [InlineData(ReplyLocale.English, "Apartment for sale")]
@@ -836,16 +888,18 @@ public sealed class WhatsAppTests(ApiFixture fixture)
     }
 
     [Theory]
-    [InlineData(false, "meta-interactive")]
-    [InlineData(true, "meta-interactive")]
-    [InlineData(true, "meta-button")]
-    [InlineData(true, "zernio-postback")]
-    [InlineData(true, "zernio-title")]
-    [InlineData(false, "zernio-title")]
-    [InlineData(true, "zernio-v2")]
-    [InlineData(true, "zernio-picker-title")]
-    [InlineData(true, "meta-list")]
-    public async Task CarouselSelection_UsesTheExactSecondPropertyWithoutAi(bool visit, string format)
+    [InlineData(false, "meta-interactive", null)]
+    [InlineData(true, "meta-interactive", null)]
+    [InlineData(true, "meta-button", null)]
+    [InlineData(true, "zernio-postback", null)]
+    [InlineData(true, "zernio-title", null)]
+    [InlineData(false, "zernio-title", null)]
+    [InlineData(true, "zernio-v2", null)]
+    [InlineData(true, "zernio-picker-title", null)]
+    [InlineData(true, "meta-list", null)]
+    [InlineData(true, "zernio-picker-title", "english")]
+    [InlineData(false, "meta-interactive", "arabic")]
+    public async Task CarouselSelection_UsesTheExactSecondPropertyWithoutAi(bool visit, string format, string? currentLanguage)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Assistant);
         var phoneId = PhoneId();
@@ -861,6 +915,11 @@ public sealed class WhatsAppTests(ApiFixture fixture)
             var now = _factory.Time.GetUtcNow();
             var source = new ListingSource { Id = Guid.NewGuid(), Name = "Selection test", Kind = ListingSourceKind.Website, CreatedAt = now };
             core.ListingSources.Add(source);
+            if (currentLanguage is not null)
+            {
+                var currentLead = await db.Leads.SingleAsync(l => l.Id == lead.Id);
+                currentLead.WantsJson = JsonSerializer.Serialize(new { _language = currentLanguage });
+            }
             var references = new[] { "AB123", "CD456" };
             var cards = new List<LeadMessage>();
             var listingIds = new List<Guid>();
@@ -953,8 +1012,19 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         var (after, all) = await ReadLeadAsync(agency, Normalized(from));
         Assert.Equal(visit, after.HandedOff);
         var reply = all.Last(m => m.Side == MessageSide.Team).Text;
-        if (visit) Assert.Equal(format is "zernio-title" or "zernio-picker-title" ? AutoReplies.VisitArabizi : AutoReplies.VisitEn, reply);
-        else Assert.Contains("https://agency.example/CD456", reply);
+        var expectedLocale = currentLanguage is not null ? ReplyLanguage.From(currentLanguage)
+            : format is "zernio-title" or "zernio-picker-title" ? ReplyLocale.Arabizi : ReplyLocale.English;
+        if (visit) Assert.Equal(expectedLocale.Pick(AutoReplies.VisitEn, AutoReplies.VisitAr, AutoReplies.VisitArabizi), reply);
+        else
+        {
+            Assert.Contains("https://agency.example/CD456", reply);
+            Assert.Contains(expectedLocale.Pick("Apartment for sale", "شقة للبيع", "She2a lal be3"), reply);
+        }
+        if (currentLanguage is not null)
+        {
+            using var state = JsonDocument.Parse(after.WantsJson!);
+            Assert.Equal(currentLanguage, state.RootElement.GetProperty("_language").GetString());
+        }
     }
 
     [Fact]
@@ -1604,6 +1674,30 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Contains(broadened.Messages, m => m.Side == MessageSide.Team && m.Text.Contains("WQ1006"));
         Assert.DoesNotContain(broadened.Messages, m => m.Side == MessageSide.Team && new[] { "WQ1001", "WQ1002", "WQ1003", "WQ1004", "WQ1005" }.Any(r => m.Text.Contains(r)));
         Assert.Equal(1, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == broadened.Lead.Id)));
+    }
+
+    [Fact]
+    public async Task MixedArabicScript_KeepsItsLanguageForNeutralFollowUps_AndEnglishSwitchOverridesModelLabel()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555819";
+
+        // A short Arabic request with Latin property terminology is still Arabic, even if the model says English.
+        var first = await AskAsync(agency, phoneId, "wamid.lang1", from, "بدي apartment for rent ببيروت 2 bedrooms",
+            Wants("search", "rent", "Apartment", "Beirut", bedrooms: 2));
+        Assert.True(ReplyLanguage.HasArabic(first.Messages.Last(m => m.Side == MessageSide.Team).Text));
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+        var opened = await AskAsync(agency, phoneId, "wamid.lang2", from, "Open", Understood("greeting"));
+        Assert.Equal(NoResultReplies.TeamWillCheckAr, opened.Messages.Last(m => m.Side == MessageSide.Team).Text);
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(5));
+        var switched = await AskAsync(agency, phoneId, "wamid.lang3", from, "Can you help me with something else?", Understood("chat", "arabic"));
+        Assert.Equal("Of course. How can I help you further?", switched.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        using var state = JsonDocument.Parse(switched.Lead.WantsJson!);
+        Assert.Equal("english", state.RootElement.GetProperty("_language").GetString());
     }
 
     [Fact]

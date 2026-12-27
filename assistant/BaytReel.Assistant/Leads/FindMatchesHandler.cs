@@ -693,7 +693,9 @@ public sealed class FindMatchesHandler(
         PropertyMatch? listing = null;
         if (card?.ButtonUrl is { } url)
         {
-            locale = CarouselActions.Locale(card.ButtonLabel);
+            // A button on an older card is an action, not a new language preference. Keep the current conversation
+            // language after a switch; the card's own locale is the fallback for legacy rows without a saved locale.
+            if (conversation.Language is null) locale = CarouselActions.Locale(card.ButtonLabel);
             // This is the agency's own source URL stored on the delivered card. Only accept a unique, still-active listing.
             var ids = await core.SourceListings.AsNoTracking().Where(s => s.SourceUrl == url).Select(s => s.ListingId).Distinct().ToListAsync(cancellationToken);
             var matches = await search.GetAsync(ids, cancellationToken);
