@@ -324,8 +324,8 @@ public sealed class FindMatchesTests(ApiFixture fixture)
         await using var scope = _factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
         var search = scope.ServiceProvider.GetRequiredService<IPropertySearchService>();
-        async Task<string?[]> Refs(string area) => (await search.SearchAsync(
-            new PropertySearchQuery("sale", "Apartment", area, 250_000, 3, 10), default)).Select(m => m.Ref).ToArray();
+        async Task<string[]> Refs(string area) => (await search.SearchAsync(
+            new PropertySearchQuery("sale", "Apartment", area, 250_000, 3, 10), default)).Select(m => m.Ref ?? "").ToArray();
 
         Assert.Equal(["H4", "H1"], await Refs("Hamra"));
         Assert.Equal(["H1"], await Refs("Hamra, Beirut"));
