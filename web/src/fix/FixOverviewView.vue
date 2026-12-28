@@ -5,20 +5,20 @@ import { useI18n } from 'vue-i18n'
 import { bulkApprove, getOverview, undoBulk, type FixOverview, type IssueGroup } from '@/api/fix'
 import { errorMessageKey } from '@/api/errors'
 import { reviewTab, severityOrder } from '@/core/listings/findings'
-import { confidenceFilters, reviewCategories, reviewCategoryFor, reviewSelection, type ReviewCategory, type ReviewConfidence } from './reviewCategories'
+import { confidenceFilters, reviewCategories, reviewCategoryFor, groupReviewTopics, reviewSelection, type ReviewCategory, type ReviewConfidence } from './reviewCategories'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
 import { formatNumber } from '@/core/format'
 import { useFixCountsStore } from '@/core/stores/fixCounts'
 import { useAuthStore } from '@/core/stores/auth'
-import IssueGroupCard from './IssueGroupCard.vue'
+import IssueTopicCard from './IssueTopicCard.vue'
 import FixSummary from './FixSummary.vue'
 import FixHistory from './FixHistory.vue'
 
 /**
  * Review by business impact first; certainty is a separate filter. Existing check groups, decisions and routes remain
- * unchanged. Each group shows evidence from one listing and opens its existing review workflow.
+ * unchanged. Related groups share one business topic; each still shows its own evidence and review action.
  */
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -86,6 +86,9 @@ const skipped = ref<string[]>([])
 const groupKey = (g: IssueGroup) => `${g.kind}-${g.checkCode}`
 const open = computed(() => shown.value.filter((g) => !skipped.value.includes(groupKey(g))))
 const put = computed(() => shown.value.filter((g) => skipped.value.includes(groupKey(g))))
+const shownTopics = computed(() => groupReviewTopics(shown.value))
+const openTopics = computed(() => groupReviewTopics(open.value))
+const skippedTopics = computed(() => groupReviewTopics(put.value))
 const skip = (g: IssueGroup) => (skipped.value = [...skipped.value, groupKey(g)])
 const unskip = (g: IssueGroup) => (skipped.value = skipped.value.filter((k) => k !== groupKey(g)))
 
@@ -173,7 +176,7 @@ async function refresh() {
           <InfoTip :text="t(`fix.categories.${category}About`)" />
           <span class="spacer"></span>
           <span class="muted small">{{
-            t('fix.overview.groups', { n: formatNumber(shown.length, locale) }, shown.length)
+            t('fix.overview.groups', { n: formatNumber(shownTopics.length, locale) }, shownTopics.length)
           }}</span>
         </div>
 
@@ -265,24 +268,24 @@ async function refresh() {
           "
           data-test="empty"
         />
-        <IssueGroupCard
-          v-for="group in open"
-          :key="groupKey(group)"
-          :group="group"
+        <IssueTopicCard
+          v-for="topic in openTopics"
+          :key="topic.id"
+          :topic="topic"
           :return-query="returnQuery"
-          @skip="skip(group)"
+          @skip="skip"
         />
         <template v-if="put.length > 0">
           <h4 class="muted small skipped-head">
             {{ t('fix.overview.skipped', { n: formatNumber(put.length, locale) }, put.length) }}
           </h4>
-          <IssueGroupCard
-            v-for="group in put"
-            :key="groupKey(group)"
-            :group="group"
+          <IssueTopicCard
+            v-for="topic in skippedTopics"
+            :key="topic.id"
+            :topic="topic"
             :return-query="returnQuery"
             skipped
-            @unskip="unskip(group)"
+            @unskip="unskip"
           />
         </template>
       </div>

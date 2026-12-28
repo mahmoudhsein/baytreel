@@ -1126,7 +1126,10 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=tab-check]').text()).toContain('0')
     expect(wrapper.text()).not.toMatch(/\bAI\b|\brules?\b|Serious/)
 
-    const card = wrapper.find('[data-test=group-confirmed-known_typo]')
+    const spelling = wrapper.find('[data-test=topic-spelling]')
+    expect(spelling.find('[data-test=topic-count]').text()).toBe('356 findings')
+    expect(spelling.find('[data-test=group-likely-ai_typo]').exists()).toBe(true)
+    const card = spelling.find('[data-test=group-confirmed-known_typo]')
     expect(card.text()).toContain('Spelling mistakes')
     expect(card.text()).toContain('CD143282')
     expect(card.text()).toContain('painthouse')
@@ -1150,6 +1153,63 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=group-verify-vague_location]').find('[data-test=group-confidence]').text()).toBe('Needs checking')
   })
 
+  it('consolidates room and field conflicts without losing confidence, evidence or individual review routes', async () => {
+    signIn('staff')
+    const rooms = {
+      ...vagueGroup,
+      checkCode: 'counts_vs_text',
+      severity: 'serious',
+      count: 20,
+      listings: 20,
+      example: { ...vagueGroup.example, field: 'attributes.bedrooms', currentValue: '4', suggestedValue: null,
+        params: { text: '3', field: '4' } },
+    }
+    const fields = {
+      ...typoGroup,
+      checkCode: 'ai_mismatch',
+      severity: 'serious',
+      count: 15,
+      listings: 12,
+      // Both checks can concern the same listing. The topic total must count findings, not listings.
+      example: { ...typoGroup.example, field: 'attributes.bedrooms', currentValue: '2', suggestedValue: '3' },
+    }
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups: [rooms, fields, vagueGroup] })
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=accuracy')
+
+    const topic = () => wrapper.find('[data-test=topic-information_conflicts]')
+    expect(topic().text()).toContain('Listing information conflicts')
+    expect(topic().find('[data-test=topic-count]').text()).toBe('35 findings')
+    expect(wrapper.findAll('[data-test=topic-information_conflicts]')).toHaveLength(1)
+    const roomGroup = topic().find('[data-test=group-verify-counts_vs_text]')
+    const fieldGroup = topic().find('[data-test=group-likely-ai_mismatch]')
+    expect(roomGroup.classes()).not.toContain('card')
+    expect(fieldGroup.classes()).not.toContain('card')
+    expect(roomGroup.find('[data-test=group-confidence]').text()).toBe('Needs checking')
+    expect(fieldGroup.find('[data-test=group-confidence]').text()).toBe('Likely fix')
+    expect(roomGroup.find('[data-test=review-counts_vs_text]').attributes('href')).toBe(
+      '/fix/review/issues/verify/counts_vs_text?category=accuracy&confidence=all',
+    )
+    expect(fieldGroup.find('[data-test=review-ai_mismatch]').attributes('href')).toBe(
+      '/fix/review/issues/likely/ai_mismatch?category=accuracy&confidence=all',
+    )
+    expect(wrapper.find('[data-test=group-verify-vague_location]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=tab-likely]').trigger('click')
+    await flushPromises()
+    expect(topic().find('[data-test=topic-count]').text()).toBe('15 findings')
+    expect(topic().find('[data-test=group-verify-counts_vs_text]').exists()).toBe(false)
+    expect(topic().find('[data-test=group-likely-ai_mismatch]').exists()).toBe(true)
+
+    await wrapper.find('[data-test=tab-all]').trigger('click')
+    await flushPromises()
+    await topic().find('[data-test=skip-counts_vs_text]').trigger('click')
+    expect(topic().find('[data-test=topic-count]').text()).toBe('15 findings')
+    expect(wrapper.find('[data-test=unskip-counts_vs_text]').exists()).toBe(true)
+    await wrapper.find('[data-test=unskip-counts_vs_text]').trigger('click')
+    expect(topic().find('[data-test=topic-count]').text()).toBe('35 findings')
+  })
+
   it('groups missing details together without changing their distinct review targets', async () => {
     signIn('staff')
     const missingGroups = [
@@ -1161,7 +1221,10 @@ describe('Fix review', () => {
     const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=completeness')
     expect(wrapper.find('[data-test=category-completeness]').text()).toContain('391')
     expect(wrapper.find('[data-test=category-completeness]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.find('[data-test=group-likely-ai_missing_detail]').text()).toContain('Additional details stated in text')
+    const topic = wrapper.find('[data-test=topic-missing_information]')
+    expect(topic.text()).toContain('Missing property information')
+    expect(topic.find('[data-test=topic-count]').text()).toBe('391 findings')
+    expect(topic.find('[data-test=group-likely-ai_missing_detail]').text()).toContain('Additional details stated in text')
     expect(wrapper.find('[data-test=group-likely-detail_in_text]').text()).toContain('Furnishing, parking & land details')
     expect(wrapper.find('[data-test=review-ai_missing_detail]').attributes('href')).toBe(
       '/fix/review/issues/likely/ai_missing_detail?category=completeness&confidence=all',
@@ -1180,6 +1243,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=category-content]').text()).toContain('جودة المحتوى')
     expect(wrapper.find('[data-test=tab-sure]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-test=group-confidence]').text()).toBe('تصحيح مؤكّد')
+    expect(wrapper.find('[data-test=topic-spelling]').text()).toContain('الأخطاء الإملائية والمطبعية')
   })
 
   it('skips a group for now and puts it back', async () => {
@@ -1205,14 +1269,21 @@ describe('Fix review', () => {
       kind: 'likely',
       example: { ...vagueGroup.example, field: null, currentValue: null },
     }
-    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups: [dupes] })
+    const sameRef = { ...dupes, kind: 'verify', checkCode: 'duplicate_ref', count: 5, listings: 5 }
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups: [dupes, sameRef] })
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
     // No suggested value: it sits under Check, even though its source kind is likely.
     expect(wrapper.find('[data-test=category-integrity]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('[data-test=group-confidence]').text()).toBe('Needs checking')
-    expect(wrapper.find('[data-test=tab-check]').text()).toContain('16')
-    expect(wrapper.find('[data-test=review-near_duplicate]').attributes('href')).toBe(
+    expect(wrapper.find('[data-test=tab-check]').text()).toContain('21')
+    const topic = wrapper.find('[data-test=topic-duplicates]')
+    expect(topic.find('[data-test=topic-count]').text()).toBe('21 findings')
+    expect(topic.find('[data-test=review-duplicate_ref]').attributes('href')).toBe(
+      '/fix/review/issues/verify/duplicate_ref?category=integrity&confidence=all',
+    )
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+    expect(topic.find('[data-test=review-near_duplicate]').attributes('href')).toBe(
       '/fix/duplicates?category=integrity&confidence=all',
     )
     expect(wrapper.find('[data-test=review-near_duplicate]').text()).toContain('Compare')
