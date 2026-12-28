@@ -430,9 +430,9 @@ public sealed class SendWhatsAppHandler(
             try
             {
                 var locale = CarouselActions.Locale(eligible[0].Message.ButtonLabel);
-                var instruction = locale.Pick("To request a visit, choose a property below or type 'visit' with its REF.",
-                    "لطلب زيارة، اختار العقار من اللائحة تحت أو اكتب بدي زيارة مع رقمه المرجعي.",
-                    "La totlob ziyara, ekhtar l 3a2ar men l lista ta7t aw ektob bde ziyara w el REF.");
+                var instruction = locale.Pick("If you'd like to visit, use the Request visit menu or type 'visit' with its REF.",
+                    "إذا حابب تطلب زيارة، استعمل لائحة طلب زيارة أو اكتب بدي زيارة مع رقمه المرجعي.",
+                    "Eza 7abeb ta3mol ziyara, esta3mel lista talab ziyara aw ektob bde ziyara w el REF.");
                 var body = head.Text.Length + instruction.Length + 1 <= 1024 ? head.Text + "\n" + instruction : instruction;
                 head.ExternalId = await channel.SendCarouselInConversationAsync(lead.Phone!, body, payload,
                     head.Id.ToString("N"), providerConversationId, cancellationToken);
@@ -481,7 +481,7 @@ public sealed class SendWhatsAppHandler(
     private async Task SendVisitPickerAsync(Lead lead, (LeadMessage Message, CarouselCard Card)[] eligible, CancellationToken cancellationToken)
     {
         var locale = CarouselActions.Locale(eligible[0].Message.ButtonLabel);
-        var text = locale.Pick("Which property would you like to visit?", "أي عقار بدك تشوف؟", "Aya 3a2ar badak tshuf?");
+        var text = locale.Pick("Interested in a visit? Select a property here.", "إذا حابب تزور عقار، اختاره من هون.", "Eza 7abeb tzour 3a2ar, ekhtaro men hon.");
         // This is a native WhatsApp list, not a text menu; each row maps to the exact delivered card.
         var options = eligible.Select(item =>
         {

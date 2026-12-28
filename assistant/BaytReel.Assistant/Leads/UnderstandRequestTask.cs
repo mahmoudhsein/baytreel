@@ -10,9 +10,11 @@ namespace BaytReel.Assistant.Leads;
 /// <param name="Position">For "details" or "visit": which listing of the list just sent they mean (1 = the first); null when not said.</param>
 /// <param name="Adjustment">"cheaper" or "bigger" when the lead asks for a change with no number ("something cheaper", "a bigger one"); null otherwise.</param>
 /// <param name="AreaAlternative">A second, different area the lead's word could equally mean (Dbayeh or Dibbiyeh from an unclear spelling); null when the area is clear.</param>
+/// <param name="DetailFields">Specific fields requested for a detail reply, empty for a general overview.</param>
+/// <param name="OmitPhotos">True when the lead explicitly requests a text-only response.</param>
 /// <param name="Language">"arabic" for Arabic script, "arabizi" for Latin-script Lebanese Arabic, "english" for English.</param>
 public sealed record UnderstoodRequest(
-    string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, string? Intent = null, string? Reference = null, int? Position = null, string? Language = null, string? Adjustment = null, string? AreaAlternative = null, int? BedroomsMax = null, string[]? ClearFields = null, bool? NewSearch = null);
+    string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, string? Intent = null, string? Reference = null, int? Position = null, string? Language = null, string? Adjustment = null, string? AreaAlternative = null, int? BedroomsMax = null, string[]? ClearFields = null, bool? NewSearch = null, string[]? DetailFields = null, bool? OmitPhotos = null);
 
 /// <summary>
 /// The request-reading task (<c>assistant.understand</c>, architecture §7.3 step 1): turns what a lead wrote or said, in
@@ -23,7 +25,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v16";
+    public const string PromptVersion = "v18";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -72,11 +74,19 @@ public static class UnderstandRequestTask
           "chat" for an ambiguous conversational follow-up that is not any of these intents; never interpret a thanks
           or a follow-up as a fresh search simply because it is short;
           "identity" when they ask whether they are talking to a person, a robot, a bot or an AI ("enta insen?", "are you a bot?", "هل أنا عم إحكي مع روبوت؟"); "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
-          "details" when they ask for more details, photos, pictures or the link of one of the listings
-          already sent to them ("tell me more about the first one", "send photos of CS1083", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing, also in Arabizi or when the message answers a listing just sent ("bde shuf hyde", "badde zour el she2a", "can I see this one?", "بدي شوفها"); "person" when they ask to
+          "details" when they ask for more details, price, photos, pictures, furnishings, sea view, or the link of one of the listings
+          already sent to them ("tell me more about the first one", "send photos of CS1083", "just the price and link for that one", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing, also in Arabizi or when the message answers a listing just sent ("bde shuf hyde", "badde zour el she2a", "can I see this one?", "بدي شوفها"); "person" when they ask to
           talk to a person, an agent or to be called; "negotiation" when they talk about lowering the price, a discount,
           payment terms, a contract, paperwork or legal matters; "other" only for something clearly not about finding a property (a complaint, a job request, spam, abuse); a short or
           vague message inside an ongoing property conversation is "chat", never "other".
+        - detailFields: for "details", select the specific facts explicitly requested from "price", "link", "location",
+          "bedrooms", "bathrooms", "size", "description", "photos", "furnished", "sea_view"; empty array for a general request for all details.
+          For a question about an already shown property, "is it furnished?", "مفروشة؟", "mafrushe?" select furnished; "does it have a sea view?", "بتطل عالبحر؟", "fya etlele 3al ba7er?" select sea_view. Select both if both were asked. Do not treat these as a new search or a visit.
+          A request just for the price and website link selects ["price", "link"], not photos or description.
+          "ade se3ra?", "قديش سعرها؟" select price; "link", "رابط", "website" select link. Include photos only when requested
+          or a general details request. For other intents use an empty array.
+        - omitPhotos: true if the lead requests no photos, pictures or images (including "بلا صور", "bala souwar"),
+          false otherwise. This preference applies to the current response even when asking for general details.
         - reference: for "details" or "visit", the listing REF they wrote (letters then digits, like CS1083), exactly as written. Null otherwise.
         - position: for "details" or "visit", which listing of the list they mean by its place: first (awal, awwal, el 2ewle) = 1,
           second (tene, tani) = 2, third (talet, talit) = 3. Null when they named a REF or no place.
@@ -119,13 +129,15 @@ public static class UnderstandRequestTask
                 ["intent"] = new { type = "string", @enum = new[] { "search", "more", "thanks", "visit_status", "optout", "chat", "greeting", "identity", "details", "visit", "person", "negotiation", "other" } },
                 ["clearFields"] = new { type = "array", items = new { type = "string", @enum = new[] { "deal", "category", "area", "budget", "bedrooms" } } },
                 ["newSearch"] = new { type = "boolean" },
+                ["detailFields"] = new { type = "array", items = new { type = "string", @enum = new[] { "price", "link", "location", "bedrooms", "bathrooms", "size", "description", "photos", "furnished", "sea_view" } } },
+                ["omitPhotos"] = new { type = "boolean" },
                 ["reference"] = new { type = new[] { "string", "null" } },
                 ["position"] = new { type = new[] { "integer", "null" } },
                 ["language"] = new { type = "string", @enum = new[] { "arabic", "arabizi", "english" } },
                 ["areaAlternative"] = new { type = new[] { "string", "null" } },
                 ["adjustment"] = new { anyOf = new object[] { new { type = "string", @enum = new[] { "cheaper", "bigger" } }, new { type = "null" } } },
             },
-            ["required"] = new[] { "dealType", "category", "area", "maxPrice", "bedrooms", "bedroomsMax", "intent", "reference", "position", "language", "adjustment", "areaAlternative", "clearFields", "newSearch" },
+            ["required"] = new[] { "dealType", "category", "area", "maxPrice", "bedrooms", "bedroomsMax", "intent", "reference", "position", "language", "adjustment", "areaAlternative", "clearFields", "newSearch", "detailFields", "omitPhotos" },
             ["additionalProperties"] = false,
         }))!,
     };

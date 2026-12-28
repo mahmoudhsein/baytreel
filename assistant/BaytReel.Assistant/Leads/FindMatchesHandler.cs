@@ -467,48 +467,44 @@ public sealed class FindMatchesHandler(
             }
 
             // A typed REF from the current turn is more reliable than an inferred reference.
-            if (intent is "details" or "visit")
-            {
-                var explicitRefs = LeadRouter.References(pendingText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                if (explicitRefs.Length == 1) output = output with { Reference = explicitRefs[0] };
-            }
+            var explicitRefs = intent is "details" or "visit"
+                ? LeadRouter.References(pendingText).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                : Array.Empty<string>();
+            if (explicitRefs.Length == 1) output = output with { Reference = explicitRefs[0] };
 
             if (intent == "details")
             {
                 // The lead asks about a listing already sent: answer from its own record, and keep the search as it was.
-                var target = await ShownListingAsync(lead, output, cancellationToken);
-                if (target is null)
+                var target = explicitRefs.Length > 1 ? null : await ShownListingAsync(lead, message, output, explicitRefs.Length == 1, cancellationToken);
+                var selection = ListingDetailSelection.From(output, pendingText);
+                var details = target is { } id ? await search.GetDetailsAsync(id, selection.IncludePhotos ? MaxPhotos : 0, cancellationToken) : null;
+                lead.SearchState = LeadSearchState.Done;
+                lead.SearchError = null;
+                if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    intent = "other";
+                    detailMessages = details is not null
+                        ? autoReplies.AddDetails(lead, ListingDetailsText.Build(details, locale, selection.Fields),
+                            selection.IncludePhotos ? details.PhotoUrls : [], details.Match.Ref)
+                        : [autoReplies.AddList(lead, locale.Pick(
+                            "Which property do you mean? Please send its REF or tell me which one from the last results.",
+                            "أي عقار قصدك؟ ابعتلي رقم المرجع أو قلّي أي واحد من آخر الخيارات.",
+                            "Aya 3a2ar asdak? Ba3atle el REF aw elle aya wa7ad men ekher l khiyarat."))];
                 }
-                else if (await search.GetDetailsAsync(target.Value, MaxPhotos, cancellationToken) is { } details)
+
+                lead.AutoReplyPending = false;
+                lead.UpdatedAt = time.GetUtcNow();
+                if (await NewerAsync(message, cancellationToken))
                 {
-                    lead.SearchState = LeadSearchState.Done;
-                    lead.SearchError = null;
-                    if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
-                    {
-                        detailMessages = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, locale), details.PhotoUrls, details.Match.Ref);
-                    }
-
-                    lead.AutoReplyPending = false;
-                    lead.UpdatedAt = time.GetUtcNow();
-                    if (await NewerAsync(message, cancellationToken))
-                    {
-                        return;
-                    }
-
-                    await assistant.SaveChangesAsync(cancellationToken);
-                    foreach (var sent in detailMessages)
-                    {
-                        await autoReplies.EnqueueSendAsync(sent, cancellationToken);
-                    }
-
                     return;
                 }
-                else
+
+                await assistant.SaveChangesAsync(cancellationToken);
+                foreach (var sent in detailMessages)
                 {
-                    intent = "other";
+                    await autoReplies.EnqueueSendAsync(sent, cancellationToken);
                 }
+
+                return;
             }
 
             // On WhatsApp the lead gets either a question or the listings, never both in one reply. While something the
@@ -516,7 +512,7 @@ public sealed class FindMatchesHandler(
             // only that is asked for. Staff, who read the matches on the lead page, still get them.
             if (intent == "visit")
             {
-                var target = await ShownListingAsync(lead, output, cancellationToken);
+                var target = explicitRefs.Length > 1 ? null : await ShownListingAsync(lead, message, output, explicitRefs.Length == 1, cancellationToken);
                 found = target is { } listingId ? await search.GetAsync([listingId], cancellationToken) : [];
                 if (await NewerAsync(message, cancellationToken))
                 {
@@ -528,7 +524,8 @@ public sealed class FindMatchesHandler(
                 LeadMessage? notice = null;
                 if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                 {
-                    var ambiguous = target is null && await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken);
+                    var ambiguous = found.Count == 0 && (explicitRefs.Length > 0 || output.Reference is not null || output.Position is not null
+                        || await assistant.LeadMatches.AnyAsync(m => m.LeadId == lead.Id, cancellationToken));
                     // Only route to a validated shown listing, or use the shared queue if no list was shown.
                     notice = ambiguous
                         ? autoReplies.AddList(lead, locale.Pick("Of course. Which of the properties I sent would you like to visit?", "أكيد، أي عقار من اللي بعتلك ياهن بدك تشوف؟", "Akid! Aya 3a2ar men li ba3atellak yehon badak tshuf?"))
@@ -553,20 +550,26 @@ public sealed class FindMatchesHandler(
             }
 
             var askOnly = (intent is "search" or "more") && lead.AutoReplyPending && AutoReplies.MayAnswer(lead) && NoResultReplies.Missing(wants).Count > 0;
-            found = askOnly
-                ? []
-                : await search.SearchAsync(
-                    new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesStored, wants.BedroomsMax), cancellationToken);
-            string? note = null;
+            var query = new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesStored, wants.BedroomsMax);
             if (intent == "more" && !askOnly)
             {
+                // Exclude the entire current session's shown cards BEFORE the search limit. Filtering only the latest
+                // ten results, or only the model's short history, repeats older cards and hides valid later results.
                 var shownIds = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position)
                     .Take(MatchesPerLead).Select(m => m.ListingId).ToListAsync(cancellationToken);
-                var shownRefs = conversation.History.Where(m => m.Automated).SelectMany(m => LeadRouter.References(m.Text))
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                found = found.Where(m => !shownIds.Contains(m.Id)
-                    && (m.Ref is null || !shownRefs.Contains(m.Ref.Replace("-", string.Empty)))).ToList();
+                var cardsShown = await RecentCardsAsync(lead, message, cancellationToken);
+                var shownRefs = cardsShown.Select(m => CarouselActions.Reference(m.Text)).OfType<string>()
+                    .Select(NormalizeReference).Distinct(StringComparer.Ordinal).ToArray();
+                var shownUrls = cardsShown.Select(m => m.ButtonUrl).OfType<string>().Distinct().ToArray();
+                if (shownUrls.Length > 0)
+                {
+                    shownIds.AddRange(await core.SourceListings.AsNoTracking().Where(s => s.SourceUrl != null && shownUrls.Contains(s.SourceUrl))
+                        .Select(s => s.ListingId).Distinct().ToListAsync(cancellationToken));
+                }
+                query = query with { ExcludedListingIds = shownIds.Distinct().ToArray(), ExcludedReferences = shownRefs };
             }
+            found = askOnly ? [] : await search.SearchAsync(query, cancellationToken);
+            string? note = null;
 
             if (found.Count == 0 && !askOnly && intent != "more" && !(lead.AutoReplyPending && AutoReplies.MayAnswer(lead)))
             {
@@ -929,25 +932,63 @@ public sealed class FindMatchesHandler(
         return null;
     }
 
-    /// <summary>The listing the lead means, only among those already shown to them: by REF, by place in the list, or the only one shown.</summary>
-    private async Task<Guid?> ShownListingAsync(Lead lead, UnderstoodRequest asked, CancellationToken cancellationToken)
+    private static string NormalizeReference(string reference) => reference.Replace("-", string.Empty).Trim().ToUpperInvariant();
+
+    /// <summary>Previously generated cards in the current lead session, independent of the bounded AI context.</summary>
+    private async Task<List<LeadMessage>> RecentCardsAsync(Lead lead, LeadMessage request, CancellationToken cancellationToken)
+    {
+        var cutoff = request.CreatedAt - ConversationWindow;
+        var lastSession = await assistant.LeadMessages.AsNoTracking()
+            .Where(m => m.LeadId == lead.Id && m.NewSession && m.CreatedAt <= request.CreatedAt)
+            .MaxAsync(m => (DateTimeOffset?)m.CreatedAt, cancellationToken);
+        if (lastSession is { } start && start > cutoff) cutoff = start;
+        var messages = await assistant.LeadMessages.AsNoTracking()
+            .Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Team && m.Automated && m.SendError == null
+                && m.CreatedAt >= cutoff && m.CreatedAt < request.CreatedAt)
+            .ToListAsync(cancellationToken);
+        return messages.Where(m => m.ButtonUrl is not null || CarouselActions.Reference(m.Text) is not null).ToList();
+    }
+
+    /// <summary>The listing the lead means, only among those already shown to them: by REF, by place in the last list, or the only one shown.</summary>
+    private async Task<Guid?> ShownListingAsync(Lead lead, LeadMessage request, UnderstoodRequest asked, bool explicitReference, CancellationToken cancellationToken)
     {
         var shown = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position).Take(MatchesPerLead).ToListAsync(cancellationToken);
-        if (shown.Count == 0)
-        {
-            return null;
-        }
-
         var listings = await search.GetAsync(shown.Select(m => m.ListingId).ToList(), cancellationToken);
         if (!string.IsNullOrWhiteSpace(asked.Reference))
         {
-            var wanted = asked.Reference.Replace("-", string.Empty).Trim();
-            return listings.FirstOrDefault(l => string.Equals((l.Ref ?? string.Empty).Replace("-", string.Empty), wanted, StringComparison.OrdinalIgnoreCase))?.Id;
+            var wanted = NormalizeReference(asked.Reference);
+            var current = listings.Where(l => l.Ref is not null && NormalizeReference(l.Ref) == wanted).Take(2).ToArray();
+            if (current.Length == 1 && !explicitReference) return current[0].Id;
+            if (current.Length > 1) return null;
+
+            // A customer may refer to an earlier delivered card after asking for more options or refining a search.
+            // Only explicit REFs may look outside the newest list, and only if a card on this lead was actually sent.
+            if (!explicitReference) return null;
+            var oldCards = (await RecentCardsAsync(lead, request, cancellationToken))
+                .Where(m => m.ExternalId is not null && CarouselActions.Reference(m.Text) is { } reference
+                    && NormalizeReference(reference) == wanted).ToArray();
+            if (oldCards.Length == 0) return current.Length == 1 ? current[0].Id : null;
+            var candidates = await core.Listings.AsNoTracking()
+                .Where(l => l.Ref != null && l.Ref.Replace("-", "").Trim().ToUpper() == wanted)
+                .Select(l => l.Id).ToListAsync(cancellationToken);
+            var urls = oldCards.Select(c => c.ButtonUrl).OfType<string>().Distinct().ToArray();
+            if (urls.Length > 0 && oldCards.All(c => c.ButtonUrl is not null))
+            {
+                var matchingUrls = await core.SourceListings.AsNoTracking()
+                    .Where(s => s.SourceUrl != null && urls.Contains(s.SourceUrl))
+                    .Select(s => s.ListingId).Distinct().ToListAsync(cancellationToken);
+                candidates = candidates.Where(matchingUrls.Contains).ToList();
+            }
+            if (current.Length == 1 && !candidates.Contains(current[0].Id)) candidates.Add(current[0].Id);
+            var active = await search.GetAsync(candidates, cancellationToken);
+            return active.Count == 1 ? active[0].Id : null;
         }
 
         if (asked.Position is { } position)
         {
-            return position >= 1 && position <= listings.Count ? listings[position - 1].Id : null;
+            // Do not renumber the last carousel when an earlier card becomes inactive.
+            return position >= 1 && position <= shown.Count && listings.Any(l => l.Id == shown[position - 1].ListingId)
+                ? shown[position - 1].ListingId : null;
         }
 
         if (!string.IsNullOrWhiteSpace(asked.Area))
@@ -955,9 +996,11 @@ public sealed class FindMatchesHandler(
             var location = asked.Area.Trim();
             var matching = listings.Where(l => l.Location?.Contains(location, StringComparison.OrdinalIgnoreCase) == true).Take(2).ToArray();
             if (matching.Length == 1) return matching[0].Id;
+            return null;
         }
 
-        return listings.Count == 1 ? listings[0].Id : null;
+        // An inactive card does not turn a previously ambiguous list into an unambiguous single selection.
+        return shown.Count == 1 && listings.Count == 1 ? listings[0].Id : null;
     }
 
     /// <summary>

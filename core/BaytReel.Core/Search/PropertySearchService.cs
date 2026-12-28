@@ -12,7 +12,8 @@ namespace BaytReel.Core.Search;
 /// <param name="MaxPrice">Whole US dollars, the most the lead will pay.</param>
 /// <param name="Bedrooms">Exactly this many bedrooms, or at least this many when <paramref name="BedroomsMax"/> is set.</param>
 /// <param name="BedroomsMax">The most bedrooms accepted, for a range ("2 or 3").</param>
-public sealed record PropertySearchQuery(string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, int Take = 3, int? BedroomsMax = null);
+public sealed record PropertySearchQuery(string? DealType, string? Category, string? Area, long? MaxPrice, int? Bedrooms, int Take = 3, int? BedroomsMax = null,
+    Guid[]? ExcludedListingIds = null, string[]? ExcludedReferences = null);
 
 /// <param name="PhotoUrl">The first photo, where the agency's source shows it.</param>
 /// <param name="ListingUrl">The listing's page on the agency's own website, when a source has it.</param>
@@ -60,6 +61,12 @@ public sealed class PropertySearchService(CoreDbContext db) : IPropertySearchSer
     {
         var take = Math.Clamp(query.Take, 1, MaxTake);
         var listings = db.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active);
+
+        // Page through the remaining inventory, not merely the first MaxTake results. Keep the exclusions in SQL.
+        if (query.ExcludedListingIds is { Length: > 0 } excludedIds)
+            listings = listings.Where(l => !excludedIds.Contains(l.Id));
+        if (query.ExcludedReferences is { Length: > 0 } excludedRefs)
+            listings = listings.Where(l => l.Ref == null || !excludedRefs.Contains(l.Ref.Replace("-", "").Trim().ToUpper()));
 
         if (query.DealType?.Trim() is { Length: > 0 } dealType)
         {
