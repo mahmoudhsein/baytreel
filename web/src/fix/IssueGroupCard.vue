@@ -8,7 +8,6 @@ import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
 import {
   checkIcon,
-  decisionChecks,
   fieldLabel,
   findingAction,
   findingMessage,
@@ -80,18 +79,10 @@ const message = computed(() =>
 const action = computed(() =>
   findingAction({ kind: props.group.kind, suggestedValue: props.group.example.suggestedValue }),
 )
-const isDecision = computed(() => decisionChecks.includes(props.group.checkCode))
 const reviewTarget = computed(() =>
   props.group.checkCode === 'near_duplicate'
     ? { name: 'fix-duplicates', query: props.returnQuery }
     : { name: 'fix-group', params: { kind: props.group.kind, code: props.group.checkCode }, query: props.returnQuery },
-)
-const reviewLabel = computed(() =>
-  props.group.checkCode === 'near_duplicate'
-    ? t('fix.review.openDuplicates')
-    : isDecision.value
-      ? t('fix.overview.decideOne')
-      : t('fix.overview.reviewOne'),
 )
 const icon = computed(() => checkIcon(props.group.checkCode))
 const n = (value: number) => formatNumber(value, locale.value)
@@ -158,7 +149,7 @@ const n = (value: number) => formatNumber(value, locale.value)
         class="btn btn-primary"
         :data-test="`review-${group.checkCode}`"
       >
-        {{ reviewLabel }}<AppIcon name="arrow" small class="arrow" />
+        {{ t('fix.overview.reviewOne') }}<AppIcon name="arrow" small class="arrow" />
       </RouterLink>
     </footer>
   </article>

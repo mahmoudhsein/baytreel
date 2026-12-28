@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { bulkApprove, getOverview, type BulkMode, type GroupBulk, type IssueGroup, type Proposal } from '@/api/fix'
+import { bulkApprove, getOverview, undoBulk, type BulkMode, type DuplicateGroup, type GroupBulk, type IssueGroup, type Proposal } from '@/api/fix'
 import {
   getListing,
   getOpenFindings,
@@ -17,7 +17,8 @@ import { formatNumber, formatUsd } from '@/core/format'
 import { reviewTab, severityOrder } from '@/core/listings/findings'
 import { useAuthStore } from '@/core/stores/auth'
 import FindingCard from './FindingCard.vue'
-import { reviewSelection, reviewTopics } from './reviewCategories'
+import FixDuplicatesView from './FixDuplicatesView.vue'
+import { groupsForReviewTopic, reviewGroupKey, reviewSelection, reviewTopics } from './reviewCategories'
 
 /**
  * One issue group, one finding at a time ("Review listing 3 of 310"): the listing it is on beside the change and its
@@ -32,12 +33,18 @@ const auth = useAuthStore()
 
 const kind = computed(() => route.params.kind as FindingKind)
 const code = computed(() => route.params.code as string)
-const isTopic = computed(() => route.params.kind === 'topic' && code.value === 'information_conflicts')
-const topicDefinition = reviewTopics.find(({ id }) => id === 'information_conflicts')!
+const isTopic = computed(() => route.params.kind === 'topic')
+const topicDefinition = computed(() => reviewTopics.find(({ id }) => id === code.value))
+const topicCategory = computed(() => isTopic.value ? reviewSelection(route.query).category : undefined)
+const topicName = computed(() => {
+  if (topicDefinition.value) return t(`fix.topics.${topicDefinition.value.id}`)
+  const check = code.value.replace(/^check-/, '')
+  return te(`fix.checks.${check}`) ? t(`fix.checks.${check}`) : check.replace(/_/g, ' ')
+})
 const topicGroups = ref<IssueGroup[]>([])
 let topicCursor = 0
 let session = 0
-const topicKey = (group: Pick<IssueGroup, 'kind' | 'checkCode'>) => `${group.kind}:${group.checkCode}`
+let pendingMore: Promise<void> | null = null
 const selectedGroupKeys = computed(() => typeof route.query.groups === 'string' ? route.query.groups.split(',') : null)
 const topicGroupQuery = computed(() => isTopic.value ? route.query.groups : undefined)
 
@@ -45,34 +52,78 @@ const findings = ref<Finding[]>([])
 const total = ref(0)
 const index = ref(0)
 const decided = ref<Record<string, Proposal>>({})
+const comparisons = ref<Record<string, DuplicateGroup>>({})
 const listings = ref<Record<string, ListingDetail>>({})
 const loading = ref(true)
+const paging = ref(false)
 const exhausted = ref(false)
 const errorKey = ref<string | null>(null)
 
 const current = computed(() => findings.value[index.value] ?? null)
+const comparisonKey = (finding: Finding): string | null =>
+  isTopic.value && finding.checkCode === 'near_duplicate' ? finding.params.group || null : null
+const currentIsComparison = computed(() => isTopic.value && current.value?.checkCode === 'near_duplicate')
+const currentComparisonKey = computed(() => current.value ? comparisonKey(current.value) : null)
+const currentScope = computed(() => current.value ? reviewGroupKey(current.value) : null)
 const checkName = computed(() => {
   const check = current.value?.checkCode ?? code.value
-  if (isTopic.value && !current.value) return t('fix.topics.information_conflicts')
+  if (isTopic.value && !current.value) return topicName.value
   return te(`fix.checks.${check}`) ? t(`fix.checks.${check}`) : check.replace(/_/g, ' ')
 })
 const listing = computed(() =>
   current.value ? listings.value[current.value.listingId] : undefined,
 )
-const decidedCount = computed(() => Object.keys(decided.value).length)
+// A comparison may include a previously closed member; never count more comparison
+// findings than the open near-duplicate stream contained when this topic was loaded.
+const comparisonTotal = computed(() => topicGroups.value
+  .filter((group) => group.checkCode === 'near_duplicate')
+  .reduce((sum, group) => sum + group.count, 0),
+)
+const comparisonCount = computed(() => Math.min(
+  comparisonTotal.value,
+  Object.values(comparisons.value).reduce((sum, group) => sum + group.listings.length, 0),
+))
+const comparisonApproved = computed(() => Math.min(
+  comparisonCount.value,
+  Object.values(comparisons.value).reduce((sum, group) =>
+    sum + (group.status === 'kept' ? group.listings.length - 1 : 0), 0),
+))
+const decidedCount = computed(() => Object.keys(decided.value).length + comparisonCount.value)
 const left = computed(() => Math.max(0, total.value - decidedCount.value))
 const done = computed(
-  () => !loading.value && ((total.value > 0 && left.value === 0) || bulkDone.value !== null),
+  () => !loading.value && ((total.value > 0 && left.value === 0) || bulkDone.value !== null)
+    // Keep the last side-by-side result on screen so it can still be undone.
+    && !(currentComparisonKey.value && comparisons.value[currentComparisonKey.value])
+    && (!isTopic.value || code.value !== 'duplicates' || (
+      exhausted.value && findings.value.every((finding) => {
+        const key = comparisonKey(finding)
+        return !!decided.value[finding.id] || !!(key && comparisons.value[key])
+      })
+    )),
 )
 
 /**
  * Loads open findings not seen yet. Decided ones leave the open list, so the first page usually
  * holds the next ones; pages after it are read only when skipped findings fill it.
  */
-async function more() {
+function more(): Promise<void> {
+  if (pendingMore) return pendingMore
+  const generation = session
+  paging.value = true
+  pendingMore = loadMore().finally(() => {
+    if (generation === session) {
+      pendingMore = null
+      paging.value = false
+    }
+  })
+  return pendingMore
+}
+
+async function loadMore() {
   if (exhausted.value) return
   const generation = session
   const seen = new Set(findings.value.map((f) => f.id))
+  const compared = new Set(findings.value.map(comparisonKey).filter((key): key is string => key !== null))
   const topic = isTopic.value
   // Within a topic, consume each original check/kind stream before moving to the next.
   // The original API and per-finding decision policy stay intact.
@@ -82,7 +133,14 @@ async function more() {
       const result = await getOpenFindings(group.checkCode, group.kind, page)
       if (generation !== session) return
       if (!topic && page === 1 && findings.value.length === 0) total.value = result.total
-      const fresh = result.items.filter((f) => !seen.has(f.id))
+      const fresh = result.items.filter((f) => {
+        if (seen.has(f.id)) return false
+        const key = comparisonKey(f)
+        if (key && compared.has(key)) return false
+        seen.add(f.id)
+        if (key) compared.add(key)
+        return true
+      })
       if (fresh.length > 0) {
         findings.value.push(...fresh)
         return
@@ -95,22 +153,27 @@ async function more() {
   exhausted.value = true
 }
 
-async function start() {
+async function start(preserveTopicBatch = false) {
   const generation = ++session
+  pendingMore = null
+  paging.value = false
   loading.value = true
   errorKey.value = null
   findings.value = []
   total.value = 0
   decided.value = {}
+  comparisons.value = {}
   index.value = 0
   exhausted.value = false
   topicGroups.value = []
   topicCursor = 0
   bulkMode.value = 'never'
   bulk.value = null
+  bulkTarget.value = null
   bulkOpen.value = false
   bulkDone.value = null
   bulkError.value = null
+  if (!preserveTopicBatch) lastTopicBatch.value = null
   const groupCode = code.value
   const groupKind = kind.value
   try {
@@ -119,12 +182,10 @@ async function start() {
       const overview = await getOverview()
       if (generation !== session) return
       // A selected set of check/kind keys also preserves any groups skipped in the overview.
-      topicGroups.value = overview.groups.filter((group) =>
-        (topicDefinition.checks as readonly string[]).includes(group.checkCode)
-        && (selected === null || selected.includes(topicKey(group))),
-      ).sort((a, b) => selected
-        ? selected.indexOf(topicKey(a)) - selected.indexOf(topicKey(b))
-        : severityOrder[a.severity] - severityOrder[b.severity] || b.count - a.count)
+      const matching = groupsForReviewTopic(overview.groups, groupCode, topicCategory.value, selected)
+      topicGroups.value = selected ? matching : matching.sort(
+        (a, b) => severityOrder[a.severity] - severityOrder[b.severity] || b.count - a.count,
+      )
       total.value = topicGroups.value.reduce((sum, group) => sum + group.count, 0)
     } else {
       // Fail closed if the overview is unavailable; individual review remains available.
@@ -145,14 +206,14 @@ async function start() {
   }
 }
 
-onMounted(start)
-watch([kind, code, topicGroupQuery], start)
+onMounted(() => void start())
+watch([kind, code, topicGroupQuery, topicCategory], () => void start())
 
 // The listing behind the current finding, fetched once.
 watch(
   current,
   async (finding) => {
-    if (!finding || listings.value[finding.listingId]) return
+    if (!finding || (isTopic.value && finding.checkCode === 'near_duplicate') || listings.value[finding.listingId]) return
     try {
       listings.value[finding.listingId] = await getListing(finding.listingId)
     } catch {
@@ -163,6 +224,8 @@ watch(
 )
 
 async function go(step: number) {
+  if (bulkBusy.value || paging.value) return
+  const generation = session
   const next = index.value + step
   if (next < 0) return
   if (next >= findings.value.length) {
@@ -172,21 +235,29 @@ async function go(step: number) {
       errorKey.value = errorMessageKey(error)
       return
     }
-    if (next >= findings.value.length) return
+    if (generation !== session || next >= findings.value.length) return
   }
   index.value = next
 }
 
-/** After a decision, the next undecided one, a moment later so the reviewer sees it was saved. */
-function onDecided(proposal: Proposal) {
-  decided.value = { ...decided.value, [proposal.findingId]: proposal }
+/** After a decision, the next undecided item; never move someone who already navigated away. */
+function advanceLater() {
   const generation = session
+  const from = index.value
+  const original = findings.value[from]
+  const stillDecided = () => {
+    if (!original) return false
+    const key = comparisonKey(original)
+    return !!decided.value[original.id] || !!(key && comparisons.value[key])
+  }
   setTimeout(async () => {
     try {
-      for (let i = index.value + 1; generation === session; i++) {
+      for (let i = from + 1; generation === session && index.value === from && stillDecided() && !bulkBusy.value && !bulkOpen.value; i++) {
         if (i >= findings.value.length) await more()
-        if (generation !== session || i >= findings.value.length) return
-        if (!decided.value[findings.value[i]!.id]) {
+        if (generation !== session || index.value !== from || !stillDecided() || i >= findings.value.length) return
+        const finding = findings.value[i]!
+        const key = comparisonKey(finding)
+        if (!decided.value[finding.id] && !(key && comparisons.value[key])) {
           index.value = i
           return
         }
@@ -197,6 +268,23 @@ function onDecided(proposal: Proposal) {
   }, 500)
 }
 
+function onDecided(proposal: Proposal) {
+  decided.value = { ...decided.value, [proposal.findingId]: proposal }
+  advanceLater()
+}
+
+function onCompared(group: DuplicateGroup) {
+  if (group.status === 'open') return
+  comparisons.value = { ...comparisons.value, [group.key]: group }
+  advanceLater()
+}
+
+function onComparisonUndone(group: DuplicateGroup) {
+  const next = { ...comparisons.value }
+  delete next[group.key]
+  comparisons.value = next
+}
+
 function onUndone(findingId: string) {
   const next = { ...decided.value }
   delete next[findingId]
@@ -204,49 +292,105 @@ function onUndone(findingId: string) {
 }
 
 const approvedCount = computed(
-  () => Object.values(decided.value).filter((p) => p.status !== 'rejected').length,
+  () => Object.values(decided.value).filter((p) => p.status !== 'rejected').length + comparisonApproved.value,
 )
 const keptCount = computed(() => decidedCount.value - approvedCount.value)
 
 /** What bulk approval allows for this group right now; read when the reviewer asks, so the count is current. */
 const bulkMode = ref<BulkMode>('never')
 const bulk = ref<GroupBulk | null>(null)
+const bulkTarget = ref<{ checkCode: string; kind: FindingKind } | null>(null)
 const bulkOpen = ref(false)
 const bulkBusy = ref(false)
 const bulkDone = ref<number | null>(null)
 const bulkError = ref<string | null>(null)
+const lastTopicBatch = ref<{ batchId: string; approved: number } | null>(null)
+const currentTopicPolicy = computed(() =>
+  topicGroups.value.find((g) => reviewGroupKey(g) === currentScope.value)?.bulk,
+)
 const canBulk = computed(
   () =>
     auth.canReview &&
-    !isTopic.value &&
-    bulkMode.value !== 'never' &&
+    !currentIsComparison.value &&
+    (isTopic.value
+      ? !!currentTopicPolicy.value && currentTopicPolicy.value.mode !== 'never' && currentTopicPolicy.value.count > 0
+      : bulkMode.value !== 'never') &&
     reviewTab(current.value ?? { kind: kind.value, suggestedValue: null }) !== 'check',
 )
 
-async function askBulk() {
+watch(() => current.value?.id, () => {
+  bulkOpen.value = false
+  bulkTarget.value = null
+  bulk.value = null
   bulkError.value = null
+})
+
+async function askBulk() {
+  if (bulkBusy.value || paging.value || !canBulk.value || !current.value) return
+  const generation = session
+  const target = { checkCode: current.value.checkCode, kind: current.value.kind }
+  const findingId = current.value.id
+  bulkError.value = null
+  bulkBusy.value = true
   try {
     const overview = await getOverview()
-    const group = overview.groups.find((g) => g.checkCode === code.value && g.kind === kind.value)
-    bulkMode.value = group && group.bulk.count > 0 ? group.bulk.mode : 'never'
-    bulk.value = group?.bulk.unlocked && group.bulk.count > 0 ? group.bulk : null
+    if (generation !== session || current.value?.id !== findingId || currentScope.value !== reviewGroupKey(target)) return
+    const group = overview.groups.find((g) => reviewGroupKey(g) === reviewGroupKey(target))
+    if (isTopic.value) {
+      topicGroups.value = topicGroups.value.map((g) => reviewGroupKey(g) === reviewGroupKey(target) && group ? { ...g, bulk: group.bulk } : g)
+    } else {
+      bulkMode.value = group && group.bulk.count > 0 ? group.bulk.mode : 'never'
+    }
+    bulk.value = group?.bulk.unlocked && group.bulk.mode !== 'never' && group.bulk.count > 0 ? group.bulk : null
+    bulkTarget.value = bulk.value ? target : null
     bulkOpen.value = bulk.value !== null
     if (!bulk.value) bulkError.value = 'fix.group.bulkNotYet'
   } catch (error) {
-    bulkError.value = errorMessageKey(error)
+    if (generation === session) bulkError.value = errorMessageKey(error)
+  } finally {
+    bulkBusy.value = false
   }
 }
 
 async function approveRemaining() {
-  if (!bulk.value) return
+  const target = bulkTarget.value
+  if (bulkBusy.value || !bulk.value || !target || currentScope.value !== reviewGroupKey(target)) return
+  const generation = session
+  const topic = isTopic.value
   bulkBusy.value = true
   try {
-    const result = await bulkApprove(code.value, bulk.value.count, kind.value)
-    bulkDone.value = result.approved
+    const result = await bulkApprove(target.checkCode, bulk.value.count, target.kind)
+    if (generation !== session) return
     bulkOpen.value = false
-    total.value = decidedCount.value
+    if (topic) {
+      // The backend may approve only a subset of the stream. Reload the *open* topic so
+      // other checks and any ineligible findings remain reviewable, without stale cards.
+      lastTopicBatch.value = result
+      await start(true)
+    } else {
+      bulkDone.value = result.approved
+      total.value = decidedCount.value
+    }
   } catch (error) {
-    bulkError.value = errorMessageKey(error)
+    if (generation === session) bulkError.value = errorMessageKey(error)
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
+async function undoTopicBatch() {
+  const batch = lastTopicBatch.value
+  if (!batch || bulkBusy.value) return
+  const generation = session
+  bulkBusy.value = true
+  bulkError.value = null
+  try {
+    await undoBulk(batch.batchId)
+    if (generation !== session) return
+    lastTopicBatch.value = null
+    await start(true)
+  } catch (error) {
+    if (generation === session) bulkError.value = errorMessageKey(error)
   } finally {
     bulkBusy.value = false
   }
@@ -272,7 +416,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <header class="head">
         <div class="row">
           <p class="crumb small muted">
-            {{ isTopic ? t('fix.topics.information_conflicts') : t('fix.group.crumb') }}
+            {{ isTopic ? topicName : t('fix.group.crumb') }}
           </p>
           <span class="spacer"></span>
           <RouterLink
@@ -285,7 +429,7 @@ const n = (value: number) => formatNumber(value, locale.value)
           </RouterLink>
         </div>
         <h2 v-if="total > 0" data-test="position">
-          {{ t(isTopic ? 'fix.topics.position' : 'fix.group.position', { n: n(Math.min(index + 1, total)), total: n(total) }) }}
+          {{ t(isTopic && code === 'duplicates' ? 'fix.topics.duplicatePosition' : isTopic ? 'fix.topics.position' : 'fix.group.position', { n: n(Math.min(index + 1, total)), total: n(total) }) }}
         </h2>
         <h2 v-else>{{ checkName }}</h2>
         <p v-if="total > 0" class="small muted num">
@@ -295,6 +439,13 @@ const n = (value: number) => formatNumber(value, locale.value)
         </p>
       </header>
 
+      <div v-if="lastTopicBatch" class="row wrap banner banner-ok" data-test="topic-bulk-done">
+        <span class="spacer">{{ t('fix.overview.bulkDone', { n: n(lastTopicBatch.approved) }) }}</span>
+        <button v-if="auth.canReview" type="button" class="btn" :disabled="bulkBusy" data-test="topic-bulk-undo" @click="undoTopicBatch">
+          {{ t('fix.queue.bulk.undo') }}
+        </button>
+      </div>
+      <p v-if="bulkError" class="small error-text" role="alert">{{ t(bulkError) }}</p>
       <p v-if="errorKey" class="banner banner-bad" role="alert">{{ t(errorKey) }}</p>
       <p v-else-if="loading" class="muted pad">{{ t('admin.loading') }}</p>
       <EmptyState
@@ -315,7 +466,16 @@ const n = (value: number) => formatNumber(value, locale.value)
       </EmptyState>
 
       <template v-else>
-        <div class="pair">
+        <FixDuplicatesView
+          v-if="currentComparisonKey"
+          :key="currentComparisonKey"
+          :embedded-group-key="currentComparisonKey"
+          class="comparison"
+          @decided="onCompared"
+          @undone="onComparisonUndone"
+        />
+        <p v-else-if="currentIsComparison" class="banner banner-bad" role="alert">{{ t('fix.topics.comparisonUnavailable') }}</p>
+        <div v-else class="pair">
           <section class="listing" data-test="listing">
             <div class="photo">
               <img
@@ -346,7 +506,7 @@ const n = (value: number) => formatNumber(value, locale.value)
               <details
                 v-if="listing?.description"
                 :key="listing.id"
-                :open="isTopic"
+                :open="isTopic && ['information_conflicts', 'pricing', 'missing_information'].includes(code)"
                 class="source-description"
                 data-test="source-description"
               >
@@ -373,7 +533,7 @@ const n = (value: number) => formatNumber(value, locale.value)
               :key="current.id"
               :finding="current"
               :proposal="decided[current.id] ?? null"
-              :can-decide="auth.canReview"
+              :can-decide="auth.canReview && !bulkBusy && !bulkOpen"
               :title="checkName"
               @decided="onDecided"
               @undone="onUndone"
@@ -387,7 +547,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             <button
               type="button"
               class="btn"
-              :disabled="index === 0"
+              :disabled="bulkBusy || paging || index === 0"
               :aria-label="t('fix.group.previous')"
               data-test="previous"
               @click="go(-1)"
@@ -397,7 +557,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             <button
               type="button"
               class="btn"
-              :disabled="exhausted && index >= findings.length - 1"
+              :disabled="bulkBusy || paging || (exhausted && index >= findings.length - 1)"
               :aria-label="t('fix.group.next')"
               data-test="next"
               @click="go(1)"
@@ -414,13 +574,14 @@ const n = (value: number) => formatNumber(value, locale.value)
               type="button"
               class="btn btn-primary"
               data-test="approve-remaining"
+              :disabled="bulkBusy || paging"
               @click="askBulk"
             >
-              {{ t('fix.group.approveRemaining') }}<AppIcon name="arrow" small flip />
+              {{ isTopic ? t('fix.topics.approveCurrentCheck', { check: checkName }) : t('fix.group.approveRemaining') }}<AppIcon name="arrow" small flip />
             </button>
             <div v-else class="row wrap confirm" data-test="confirm">
               <span class="small">{{
-                t('fix.group.confirmRemaining', { n: n(bulk?.count ?? 0) })
+                isTopic ? t('fix.topics.confirmCurrentCheck', { n: n(bulk?.count ?? 0), check: checkName }, bulk?.count ?? 0) : t('fix.group.confirmRemaining', { n: n(bulk?.count ?? 0) })
               }}</span>
               <button
                 type="button"
@@ -435,7 +596,6 @@ const n = (value: number) => formatNumber(value, locale.value)
                 {{ t('admin.cancel') }}
               </button>
             </div>
-            <p v-if="bulkError" class="small error-text" role="alert">{{ t(bulkError) }}</p>
           </div>
         </footer>
       </template>
@@ -488,6 +648,10 @@ const n = (value: number) => formatNumber(value, locale.value)
 
 .pad {
   padding: 18px;
+}
+
+.comparison {
+  padding: 12px;
 }
 
 .pair {

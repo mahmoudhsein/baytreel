@@ -64,7 +64,7 @@ export function reviewSelection(query: Record<string, unknown>): {
 }
 
 /**
- * A business topic collects related checks without changing their individual finding kinds or review routes.
+ * A business topic collects related checks without changing their individual finding kinds or decisions.
  * Broad AI findings are kept together rather than classified by the field of a single example.
  */
 export const reviewTopics = [
@@ -86,6 +86,34 @@ export const reviewTopics = [
 
 type TopicDefinition = (typeof reviewTopics)[number]
 
+function familyFor(checkCode: string): TopicDefinition | null {
+  return reviewTopics.find((topic) => (topic.checks as readonly string[]).includes(checkCode)) ?? null
+}
+
+export function reviewTopicId(checkCode: string): string {
+  return familyFor(checkCode)?.id ?? `check-${checkCode}`
+}
+
+export const reviewGroupKey = (group: Pick<IssueGroup, 'kind' | 'checkCode'>) =>
+  `${group.kind}:${group.checkCode}`
+
+/** Keep route-selected groups in order, and never pull an unrelated check or category into a topic. */
+export function groupsForReviewTopic(
+  groups: readonly IssueGroup[],
+  topicId: string,
+  category?: ReviewCategory,
+  selected: readonly string[] | null = null,
+): IssueGroup[] {
+  const matching = groups.filter((group) =>
+    reviewTopicId(group.checkCode) === topicId
+    && (!category || reviewCategoryFor(group) === category)
+    && (selected === null || selected.includes(reviewGroupKey(group))),
+  )
+  return selected === null ? matching : matching.sort(
+    (a, b) => selected.indexOf(reviewGroupKey(a)) - selected.indexOf(reviewGroupKey(b)),
+  )
+}
+
 export interface ReviewTopic {
   id: string
   family: TopicDefinition | null
@@ -98,7 +126,7 @@ export interface ReviewTopic {
 export function groupReviewTopics(groups: readonly IssueGroup[]): ReviewTopic[] {
   const topics = new Map<string, ReviewTopic>()
   for (const group of groups) {
-    const family = reviewTopics.find((topic) => (topic.checks as readonly string[]).includes(group.checkCode)) ?? null
+    const family = familyFor(group.checkCode)
     const id = family?.id ?? `check-${group.checkCode}`
     let topic = topics.get(id)
     if (!topic) {

@@ -8,6 +8,7 @@ import type { Me, MemberRole } from '@/api/auth'
 import { useAuthStore } from '@/core/stores/auth'
 import FixQueueView from '../FixQueueView.vue'
 import FixOverviewView from '../FixOverviewView.vue'
+import FixHistory from '../FixHistory.vue'
 import RunCard from '../RunCard.vue'
 import FixGroupView from '../FixGroupView.vue'
 import FixReviewView from '../FixReviewView.vue'
@@ -1127,19 +1128,17 @@ describe('Fix review', () => {
 
     const spelling = wrapper.find('[data-test=topic-spelling]')
     expect(spelling.find('[data-test=topic-count]').text()).toBe('356 findings')
-    expect(spelling.find('[data-test=group-likely-ai_typo]').exists()).toBe(true)
-    const card = spelling.find('[data-test=group-confirmed-known_typo]')
-    expect(card.text()).toContain('Spelling mistakes')
-    expect(card.text()).toContain('CD143282')
-    expect(card.text()).toContain('painthouse')
-    expect(card.text()).toContain('penthouse')
-    expect(card.text()).toContain('in 230 listings')
-    expect(card.find('[data-test=group-confidence]').exists()).toBe(false)
-    expect(card.find('[data-test=review-known_typo]').attributes('href')).toBe(
-      '/fix/review/issues/confirmed/known_typo?category=content',
-    )
-    expect(card.find('[data-test=skip-known_typo]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=group-likely-ai_typo]').find('[data-test=group-confidence]').exists()).toBe(false)
+    expect(spelling.find('[data-test=group-likely-ai_typo]').exists()).toBe(false)
+    expect(spelling.find('[data-test=group-confirmed-known_typo]').exists()).toBe(false)
+    const example = spelling.find('[data-test=topic-example]')
+    expect(example.text()).toContain('CD143282')
+    expect(example.text()).toContain('painthouse')
+    expect(example.text()).toContain('penthouse')
+    const url = new URL(spelling.find('[data-test=review-topic-spelling]').attributes('href')!, 'https://example.test')
+    expect(url.pathname).toBe('/fix/review/issues/topic/spelling')
+    expect(url.searchParams.get('groups')).toBe('confirmed:known_typo,likely:ai_typo')
+    expect(spelling.find('[data-test=skip-topic-spelling]').exists()).toBe(true)
+    expect(spelling.findAll('a.btn-primary')).toHaveLength(1)
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(true)
     expect(wrapper.text()).not.toMatch(/Sure fix|Likely fix|Needs checking/)
     await wrapper.find('[data-test=category-accuracy]').trigger('click')
@@ -1179,8 +1178,8 @@ describe('Fix review', () => {
     expect(topic().find('[data-test=topic-example]').exists()).toBe(true)
     expect(topic().find('[data-test=group-verify-counts_vs_text]').exists()).toBe(false)
     expect(topic().find('[data-test=group-likely-ai_mismatch]').exists()).toBe(false)
-    expect(topic().findAll('[data-test=review-conflicts]')).toHaveLength(1)
-    const href = topic().find('[data-test=review-conflicts]').attributes('href')!
+    expect(topic().findAll('[data-test=review-topic-information_conflicts]')).toHaveLength(1)
+    const href = topic().find('[data-test=review-topic-information_conflicts]').attributes('href')!
     const url = new URL(href, 'https://example.test')
     expect(url.pathname).toBe('/fix/review/issues/topic/information_conflicts')
     expect(url.searchParams.get('groups')).toBe('verify:counts_vs_text,likely:ai_mismatch')
@@ -1189,16 +1188,16 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=group-verify-vague_location]').exists()).toBe(true)
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
 
-    await topic().find('[data-test=skip-conflicts]').trigger('click')
+    await topic().find('[data-test=skip-topic-information_conflicts]').trigger('click')
     await flushPromises()
     expect(topic().find('[data-test=topic-count]').text()).toBe('35 findings')
-    expect(wrapper.find('[data-test=skip-conflicts]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=restore-conflicts]').exists()).toBe(true)
-    await wrapper.find('[data-test=restore-conflicts]').trigger('click')
+    expect(wrapper.find('[data-test=skip-topic-information_conflicts]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=restore-topic-information_conflicts]').exists()).toBe(true)
+    await wrapper.find('[data-test=restore-topic-information_conflicts]').trigger('click')
     expect(topic().find('[data-test=topic-count]').text()).toBe('35 findings')
   })
 
-  it('groups missing details together without changing their distinct review targets', async () => {
+  it('consolidates all missing details into one review target', async () => {
     signIn('staff')
     const missingGroups = [
       { ...typoGroup, checkCode: 'ai_missing_detail', count: 277 },
@@ -1212,15 +1211,53 @@ describe('Fix review', () => {
     const topic = wrapper.find('[data-test=topic-missing_information]')
     expect(topic.text()).toContain('Missing property information')
     expect(topic.find('[data-test=topic-count]').text()).toBe('391 findings')
-    expect(topic.find('[data-test=group-likely-ai_missing_detail]').text()).toContain('Additional details stated in text')
-    expect(wrapper.find('[data-test=group-likely-detail_in_text]').text()).toContain('Furnishing, parking & land details')
-    expect(wrapper.find('[data-test=review-ai_missing_detail]').attributes('href')).toBe(
-      '/fix/review/issues/likely/ai_missing_detail?category=completeness',
-    )
-    expect(wrapper.find('[data-test=review-detail_in_text]').attributes('href')).toBe(
-      '/fix/review/issues/likely/detail_in_text?category=completeness',
-    )
+    expect(topic.find('[data-test=group-likely-ai_missing_detail]').exists()).toBe(false)
+    expect(topic.find('[data-test=group-likely-detail_in_text]').exists()).toBe(false)
+    const url = new URL(topic.find('[data-test=review-topic-missing_information]').attributes('href')!, 'https://example.test')
+    expect(url.pathname).toBe('/fix/review/issues/topic/missing_information')
+    expect(url.searchParams.get('groups')).toBe('likely:ai_missing_detail,likely:detail_in_text')
+    expect(topic.findAll('a.btn-primary')).toHaveLength(1)
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+  })
+
+  it.each([
+    { category: 'accuracy', topic: 'pricing', first: 'price_outlier', second: 'price_vs_text' },
+    { category: 'content', topic: 'writing_format', first: 'title_format', second: 'text_wording' },
+    { category: 'media', topic: 'check-shared_cover_photo', first: 'shared_cover_photo', second: 'shared_cover_photo' },
+  ])('shows one $topic card and total with all check/kind streams', async ({ category, topic, first, second }) => {
+    signIn('staff')
+    const groups = [
+      { ...typoGroup, checkCode: first, count: 127 },
+      { ...vagueGroup, severity: 'polish', checkCode: second, count: 30 },
+    ]
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups })
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=' + category)
+    const card = wrapper.find('[data-test=topic-' + topic + ']')
+    expect(card.find('[data-test=topic-count]').text()).toBe('157 findings')
+    expect(card.findAll('a.btn-primary')).toHaveLength(1)
+    expect(card.find('a.btn-primary').text()).toBe('Review one by one')
+    expect(card.findAll('[data-test=topic-example]')).toHaveLength(1)
+    expect(wrapper.find('[data-test=category-' + category + ']').text()).toContain('157')
+    const url = new URL(card.find('[data-test=review-topic-' + topic + ']').attributes('href')!, 'https://example.test')
+    expect(url.pathname).toBe('/fix/review/issues/topic/' + topic)
+    expect(url.searchParams.get('groups')).toBe('likely:' + first + ',verify:' + second)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+  })
+
+  it('keeps incorrect references and availability independent from duplicates', async () => {
+    signIn('staff')
+    const groups = [
+      { ...vagueGroup, checkCode: 'duplicate_ref', count: 2 },
+      { ...typoGroup, checkCode: 'near_duplicate', count: 1 },
+      { ...vagueGroup, checkCode: 'ref_mismatch', count: 3 },
+      { ...vagueGroup, checkCode: 'possibly_outdated', count: 3 },
+    ]
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups })
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=integrity')
+    expect(wrapper.find('[data-test=topic-duplicates]').find('[data-test=topic-count]').text()).toBe('3 findings')
+    expect(wrapper.find('[data-test=group-verify-ref_mismatch]').find('a.btn-primary').text()).toBe('Review one by one')
+    expect(wrapper.find('[data-test=group-verify-possibly_outdated]').find('a.btn-primary').text()).toBe('Review one by one')
+    expect(wrapper.find('[data-test=category-integrity]').text()).toContain('9')
   })
 
   it('localizes the business categories in Arabic and ignores legacy confidence filters', async () => {
@@ -1231,8 +1268,10 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=category-content]').text()).toContain('جودة المحتوى')
     expect(wrapper.find('[data-test=tabs]').exists()).toBe(false)
     expect(wrapper.find('[data-test=group-confidence]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=group-confirmed-known_typo]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=topic-spelling]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=review-topic-spelling]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=group-confirmed-known_typo]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('تصحيح مؤكّد')
     expect(wrapper.find('[data-test=topic-spelling]').text()).toContain('الأخطاء الإملائية والمطبعية')
   })
@@ -1243,16 +1282,36 @@ describe('Fix review', () => {
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
     const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=content')
 
-    await wrapper.find('[data-test=skip-known_typo]').trigger('click')
-    expect(wrapper.find('[data-test=unskip-known_typo]').exists()).toBe(true)
+    await wrapper.find('[data-test=skip-topic-spelling]').trigger('click')
+    expect(wrapper.find('[data-test=restore-topic-spelling]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Skipped for now: 1 group')
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
-    await wrapper.find('[data-test=unskip-known_typo]').trigger('click')
-    expect(wrapper.find('[data-test=skip-known_typo]').exists()).toBe(true)
+    await wrapper.find('[data-test=restore-topic-spelling]').trigger('click')
+    expect(wrapper.find('[data-test=skip-topic-spelling]').exists()).toBe(true)
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(true)
   })
 
-  it('sends a duplicate group to the side-by-side page, never to an approve-all', async () => {
+  it('keeps the whole topic skipped if new check/kind streams arrive during refresh', async () => {
+    signIn('staff')
+    let groups = [spellingGroup]
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups })
+    answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=content')
+    await wrapper.find('[data-test=skip-topic-spelling]').trigger('click')
+    groups = [spellingGroup, typoGroup]
+    wrapper.findComponent(FixHistory).vm.$emit('changed')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test=topic-spelling]')).toHaveLength(1)
+    expect(wrapper.find('[data-test=topic-count]').text()).toBe('356 findings')
+    expect(wrapper.find('[data-test=restore-topic-spelling]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=skip-topic-spelling]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+    await wrapper.find('[data-test=restore-topic-spelling]').trigger('click')
+    expect(wrapper.find('[data-test=skip-topic-spelling]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(true)
+  })
+
+  it('offers one duplicate topic for shared REFs and possible duplicates, without bulk approval', async () => {
     signIn('staff')
     const dupes = {
       ...vagueGroup,
@@ -1270,14 +1329,12 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=category-integrity]').text()).toContain('21')
     const topic = wrapper.find('[data-test=topic-duplicates]')
     expect(topic.find('[data-test=topic-count]').text()).toBe('21 findings')
-    expect(topic.find('[data-test=review-duplicate_ref]').attributes('href')).toBe(
-      '/fix/review/issues/verify/duplicate_ref?category=integrity',
-    )
+    const url = new URL(topic.find('[data-test=review-topic-duplicates]').attributes('href')!, 'https://example.test')
+    expect(url.pathname).toBe('/fix/review/issues/topic/duplicates')
+    expect(url.searchParams.get('groups')).toBe('likely:near_duplicate,verify:duplicate_ref')
+    expect(topic.findAll('a.btn-primary')).toHaveLength(1)
+    expect(topic.find('a.btn-primary').text()).toBe('Review one by one')
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
-    expect(topic.find('[data-test=review-near_duplicate]').attributes('href')).toBe(
-      '/fix/duplicates?category=integrity',
-    )
-    expect(wrapper.find('[data-test=review-near_duplicate]').text()).toContain('Compare')
   })
 
   it('approves all sure fixes at once, sending each count and kind, and undoes', async () => {
@@ -1310,9 +1367,9 @@ describe('Fix review', () => {
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=content')
-    expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=topic-spelling]').exists()).toBe(true)
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=review-ai_typo]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=review-topic-spelling]').exists()).toBe(true)
   })
 
   it('shows the review history and undoes a decision from it', async () => {
@@ -1430,6 +1487,172 @@ describe('Fix review', () => {
 
     await wrapper.find('[data-test=previous]').trigger('click')
     expect(wrapper.find('[data-test=finding-room1]').exists()).toBe(true)
+  })
+
+  it('reviews both cover-photo kinds in the same queue with safe individual actions', async () => {
+    signIn('staff')
+    const fix = { ...titleFinding, id: 'cover1', checkCode: 'shared_cover_photo', kind: 'likely',
+      field: 'photos', currentValue: '1', suggestedValue: '2', params: { count: '5', banner: 'true' } }
+    const verify = { ...fix, id: 'cover2', kind: 'verify', suggestedValue: null }
+    const groups = [
+      { ...typoGroup, checkCode: 'shared_cover_photo', count: 1, example: { ...typoGroup.example, field: 'photos', suggestedValue: '2' } },
+      { ...vagueGroup, checkCode: 'shared_cover_photo', count: 1, example: { ...vagueGroup.example, field: 'photos' } },
+    ]
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups })
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/findings?status=open&code=shared_cover_photo&kind=likely&page=1&pageSize=100'] =
+      () => json(200, { items: [fix], total: 1, page: 1, pageSize: 100 })
+    answers['GET /api/findings?status=open&code=shared_cover_photo&kind=verify&page=1&pageSize=100'] =
+      () => json(200, { items: [verify], total: 1, page: 1, pageSize: 100 })
+    const { wrapper } = await mountView(FixGroupView,
+      '/fix/review/issues/topic/check-shared_cover_photo?category=media&groups=likely:shared_cover_photo,verify:shared_cover_photo',
+    )
+    expect(wrapper.find('[data-test=position]').text()).toBe('Review finding 1 of 2')
+    expect(wrapper.find('[data-test=finding-cover1]').find('[data-test=approve]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=edit]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=approve-remaining]').exists()).toBe(false)
+    await wrapper.find('[data-test=next]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=finding-cover2]').find('[data-test=still-ok]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=edit]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=position]').text()).toBe('Review finding 2 of 2')
+    expect(wrapper.find('[data-test=pause]').attributes('href')).toBe('/fix/review?category=media')
+  })
+
+  it('shows shared REF and embeds one comparison per near-duplicate group; keeps exact API actions and undo', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      signIn('staff')
+      const sameRef = { ...outdatedFinding, id: 'ref1', checkCode: 'duplicate_ref',
+        params: { count: '2' }, field: 'ref', currentValue: 'RH19950' }
+      const near = { ...outdatedFinding, id: 'f-d1', listingId: 'd1', checkCode: 'near_duplicate',
+        kind: 'likely', params: { count: '2', group: 'g1', reasons: 'facts' } }
+      const near2 = { ...near, listingId: 'd2', id: 'f-d2' }
+      const groups = [
+        { ...vagueGroup, checkCode: 'duplicate_ref', count: 1 },
+        { ...typoGroup, checkCode: 'near_duplicate', count: 2 },
+      ]
+      let decided = false
+      answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups })
+      answers['GET /api/listings/l1'] = () => json(200, listing)
+      answers['GET /api/findings?status=open&code=duplicate_ref&kind=verify&page=1&pageSize=100'] =
+        () => json(200, { items: [sameRef], total: 1, page: 1, pageSize: 100 })
+      answers['GET /api/findings?status=open&code=near_duplicate&kind=likely&page=1&pageSize=100'] =
+        () => json(200, { items: decided ? [] : [near], total: decided ? 0 : 2, page: 1, pageSize: 1 })
+      answers['GET /api/findings?status=open&code=near_duplicate&kind=likely&page=2&pageSize=100'] =
+        () => json(200, { items: [near2], total: 2, page: 2, pageSize: 1 })
+      answers['GET /api/fix/duplicates/g1'] = () => json(200, decided ? { ...group, status: 'kept', keptListingId: 'd1' } : group)
+      answers['POST /api/fix/findings/ref1/decision'] = () => json(200, proposal('ref1', 'rejected', null))
+      answers['POST /api/fix/duplicates/g1/decision'] = () => {
+        decided = true
+        return json(200, { ...group, status: 'kept', keptListingId: 'd1' })
+      }
+      answers['DELETE /api/fix/duplicates/g1/decision'] = () => {
+        decided = false
+        return json(204)
+      }
+      const { wrapper } = await mountView(FixGroupView,
+        '/fix/review/issues/topic/duplicates?category=integrity&groups=verify:duplicate_ref,likely:near_duplicate',
+      )
+      expect(wrapper.find('[data-test=finding-ref1]').text()).toContain('2 listings share this REF')
+      expect(wrapper.find('[data-test=still-ok]').exists()).toBe(true)
+      expect(wrapper.find('[data-test=approve-remaining]').exists()).toBe(false)
+      await wrapper.find('[data-test=still-ok]').trigger('click')
+      await flushPromises()
+      vi.advanceTimersByTime(600)
+      await flushPromises()
+      expect(wrapper.find('[data-test=tile-d1]').exists()).toBe(true)
+      expect(wrapper.find('[data-test=tile-d2]').exists()).toBe(true)
+      expect(wrapper.find('[data-test=position]').text()).toBe('Review item 2')
+      expect(wrapper.find('[data-test=approve-remaining]').exists()).toBe(false)
+      expect(wrapper.find('[data-test=approve]').exists()).toBe(false)
+      // The second member is on another page, but must not create a second comparison.
+      await wrapper.find('[data-test=next]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-test=position]').text()).toBe('Review item 2')
+      expect(calls.some((call) => call.key.includes('near_duplicate&kind=likely&page=2'))).toBe(true)
+      expect(calls.filter((call) => call.key === 'GET /api/fix/duplicates/g1')).toHaveLength(1)
+      await wrapper.find('[data-test=keep-d1]').trigger('click')
+      await wrapper.find('[data-test=save-next]').trigger('click')
+      await flushPromises()
+      expect(calls.find((c) => c.key === 'POST /api/fix/duplicates/g1/decision')?.body).toEqual({ action: 'keep', keep: 'd1' })
+      expect(wrapper.text()).toContain('0 remaining')
+      expect(wrapper.find('[data-test=undo]').exists()).toBe(true)
+      await wrapper.find('[data-test=undo]').trigger('click')
+      await flushPromises()
+      expect(calls.some((c) => c.key === 'DELETE /api/fix/duplicates/g1/decision')).toBe(true)
+      expect(wrapper.text()).toContain('2 remaining')
+      expect(wrapper.find('[data-test=save-next]').exists()).toBe(true)
+      expect(calls.some((c) => c.key.startsWith('POST /api/fix/findings/f-d'))).toBe(false)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps after-sample bulk scoped to the exact check/kind and reloads ineligible findings after approval and undo', async () => {
+    signIn('staff')
+    let unlocked = false
+    let applied = false
+    const rule = { ...titleFinding, id: 'rule1', checkCode: 'known_typo', kind: 'likely', currentValue: 'painthouse', suggestedValue: 'penthouse' }
+    const ineligible = { ...rule, id: 'rule2', suggestedValue: null }
+    const ai = { ...titleFinding, id: 'ai1', checkCode: 'ai_typo', kind: 'likely', source: 'ai' }
+    const groups = () => [
+      { ...spellingGroup, kind: 'likely', count: applied ? 1 : 2,
+        bulk: { ...spellingGroup.bulk, mode: 'after_sample', count: applied ? 0 : 1, unlocked } },
+      { ...typoGroup, count: 1 },
+    ]
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups: groups() })
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/findings?status=open&code=known_typo&kind=likely&page=1&pageSize=100'] =
+      () => json(200, { items: applied ? [ineligible] : [rule, ineligible], total: applied ? 1 : 2, page: 1, pageSize: 100 })
+    answers['GET /api/findings?status=open&code=ai_typo&kind=likely&page=1&pageSize=100'] =
+      () => json(200, { items: [ai], total: 1, page: 1, pageSize: 100 })
+    answers['POST /api/fix/bulk-approve'] = () => {
+      applied = true
+      return json(200, { batchId: 'spell-batch', approved: 1 })
+    }
+    answers['DELETE /api/fix/bulk/spell-batch'] = () => {
+      applied = false
+      return json(204)
+    }
+    const { wrapper } = await mountView(FixGroupView,
+      '/fix/review/issues/topic/spelling?category=content&groups=likely:known_typo,likely:ai_typo',
+    )
+    expect(wrapper.find('[data-test=finding-rule1]').exists()).toBe(true)
+    await wrapper.find('[data-test=approve-remaining]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=confirm]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('decide a few more one by one')
+    expect(calls.some((c) => c.key === 'POST /api/fix/bulk-approve')).toBe(false)
+    unlocked = true
+    await wrapper.find('[data-test=approve-remaining]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=confirm]').text()).toContain('Approve 1 eligible correction for')
+    await wrapper.find('[data-test=next]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=finding-rule2]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=confirm]').exists()).toBe(false)
+    await wrapper.find('[data-test=previous]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=confirm]').exists()).toBe(false)
+    await wrapper.find('[data-test=approve-remaining]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test=confirm-yes]').trigger('click')
+    await flushPromises()
+    expect(calls.find((c) => c.key === 'POST /api/fix/bulk-approve')?.body).toEqual({ code: 'known_typo', kind: 'likely', expectedCount: 1 })
+    expect(wrapper.find('[data-test=topic-bulk-done]').text()).toContain('1 approved')
+    expect(wrapper.find('[data-test=finding-rule2]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-remaining]').exists()).toBe(false)
+    await wrapper.find('[data-test=next]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=finding-ai1]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-remaining]').exists()).toBe(false)
+    await wrapper.find('[data-test=topic-bulk-undo]').trigger('click')
+    await flushPromises()
+    expect(calls.some((c) => c.key === 'DELETE /api/fix/bulk/spell-batch')).toBe(true)
+    expect(wrapper.find('[data-test=finding-rule1]').exists()).toBe(true)
   })
 
   it('reviews a group one finding at a time and moves on after a decision', async () => {

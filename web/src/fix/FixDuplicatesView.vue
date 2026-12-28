@@ -27,6 +27,10 @@ import { reviewSelection } from './reviewCategories'
  * The reviewer keeps one (the others go into the export as "take down, duplicate of …") or says
  * they are different. Nothing changes on a listing here; a decision can be undone until exported.
  */
+const props = defineProps<{ embeddedGroupKey?: string }>()
+const emit = defineEmits<{ decided: [group: DuplicateGroup]; undone: [group: DuplicateGroup] }>()
+const embedded = computed(() => props.embeddedGroupKey !== undefined)
+
 const { t, te, locale } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
@@ -42,7 +46,7 @@ const index = ref(0)
 const picked = ref<Record<string, string>>({})
 
 /** Opened from one listing's finding: show just that group, decided or not. */
-const onlyKey = computed(() => (typeof route.query.group === 'string' ? route.query.group : null))
+const onlyKey = computed(() => props.embeddedGroupKey ?? (typeof route.query.group === 'string' ? route.query.group : null))
 
 async function load() {
   index.value = 0
@@ -96,7 +100,11 @@ const pick = (group: DuplicateGroup, listing: DuplicateListing) => {
 /** Saves the decision, then moves on to the next group. */
 async function saveAndNext(group: DuplicateGroup, action: () => Promise<DuplicateGroup>) {
   await run(group, action)
-  if (!groupErrors.value[group.key]) next()
+  if (!groupErrors.value[group.key]) {
+    const updated = groups.value.find((g) => g.key === group.key)
+    if (updated) emit('decided', updated)
+    next()
+  }
 }
 
 const save = (group: DuplicateGroup) => {
@@ -112,7 +120,9 @@ const undo = (group: DuplicateGroup) =>
   run(group, async () => {
     await undoDuplicates(group.key)
     delete picked.value[group.key]
-    replace({ ...group, status: 'open', keptListingId: null })
+    const updated: DuplicateGroup = { ...group, status: 'open', keptListingId: null }
+    replace(updated)
+    emit('undone', updated)
   })
 
 const price = (l: DuplicateListing) =>
@@ -152,8 +162,8 @@ const reasons = (group: DuplicateGroup) =>
 
 <template>
   <div class="stack">
-    <BackLink :to="{ name: 'fix-queue', query: reviewSelection(route.query) }" :label="t('fix.review.backToQueue')" />
-    <div class="card intro">
+    <BackLink v-if="!embedded" :to="{ name: 'fix-queue', query: reviewSelection(route.query) }" :label="t('fix.review.backToQueue')" />
+    <div v-if="!embedded" class="card intro">
       <InfoTip :text="t('fix.duplicates.intro')" />
       <RouterLink v-if="onlyKey" :to="{ name: 'fix-duplicates' }" class="btn">
         {{ t('fix.duplicates.all') }}

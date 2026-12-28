@@ -6,15 +6,14 @@ import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
 import { checkIcon } from '@/core/listings/findings'
 import IssueGroupCard from './IssueGroupCard.vue'
-import type { ReviewCategory, ReviewTopic } from './reviewCategories'
+import { reviewGroupKey, type ReviewCategory, type ReviewTopic } from './reviewCategories'
 
 const props = defineProps<{
   topic: ReviewTopic
   skipped?: boolean
   returnQuery: { category: ReviewCategory }
 }>()
-type TopicGroup = ReviewTopic['groups'][number]
-const emit = defineEmits<{ skip: [group: TopicGroup]; unskip: [group: TopicGroup] }>()
+const emit = defineEmits<{ skip: []; unskip: [] }>()
 
 const { t, te, locale } = useI18n()
 // A mapped topic keeps a stable heading as its findings are reviewed. A standalone check
@@ -37,21 +36,19 @@ const about = computed(() =>
 )
 const icon = computed(() => props.topic.family?.icon ?? checkIcon(code.value))
 
-// Conflicts all require the same individual decision workflow, whatever detector found them.
-const unified = computed(() => props.topic.family?.id === 'information_conflicts')
 const reviewTarget = computed(() => ({
   name: 'fix-group',
   params: { kind: 'topic', code: props.topic.id },
   query: {
     ...props.returnQuery,
-    groups: props.topic.groups.map((group) => `${group.kind}:${group.checkCode}`).join(','),
+    groups: props.topic.groups.map(reviewGroupKey).join(','),
   },
 }))
 function skipTopic() {
-  for (const group of props.topic.groups) emit('skip', group)
+  emit('skip')
 }
 function restoreTopic() {
-  for (const group of props.topic.groups) emit('unskip', group)
+  emit('unskip')
 }
 
 </script>
@@ -69,17 +66,17 @@ function restoreTopic() {
         {{ t('fix.topics.findings', { n: formatNumber(topic.count, locale) }, topic.count) }}
       </span>
     </header>
-    <template v-if="unified">
+    <template v-if="consolidated">
       <IssueGroupCard v-if="topic.groups[0]" :group="topic.groups[0]" embedded preview-only />
       <footer class="row wrap topic-actions">
         <span class="spacer"></span>
-        <button v-if="skipped" type="button" class="btn" data-test="restore-conflicts" @click="restoreTopic">
+        <button v-if="skipped" type="button" class="btn" :data-test="`restore-topic-${topic.id}`" @click="restoreTopic">
           {{ t('fix.overview.unskip') }}
         </button>
-        <button v-else type="button" class="btn" data-test="skip-conflicts" @click="skipTopic">
+        <button v-else type="button" class="btn" :data-test="`skip-topic-${topic.id}`" @click="skipTopic">
           {{ t('fix.overview.skip') }}
         </button>
-        <RouterLink :to="reviewTarget" class="btn btn-primary" data-test="review-conflicts">
+        <RouterLink :to="reviewTarget" class="btn btn-primary" :data-test="`review-topic-${topic.id}`">
           {{ t('fix.overview.reviewOne') }}<AppIcon name="arrow" small flip />
         </RouterLink>
       </footer>
@@ -91,9 +88,8 @@ function restoreTopic() {
         :group="group"
         :return-query="returnQuery"
         :skipped="skipped"
-        :embedded="consolidated"
-        @skip="emit('skip', group)"
-        @unskip="emit('unskip', group)"
+        @skip="skipTopic"
+        @unskip="restoreTopic"
       />
     </template>
   </component>
