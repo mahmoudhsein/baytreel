@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { decide, undoDecision, type DecisionAction, type Proposal } from '@/api/fix'
 import type { Finding } from '@/api/listings'
 import { errorMessageKey, applyApiError } from '@/api/errors'
+import ListingThumb from '@/core/listings/ListingThumb.vue'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import { formatDateTime } from '@/core/format'
@@ -55,6 +56,12 @@ const showDiff = computed(
       props.finding.suggestedValue != null ||
       props.proposal?.newValue != null),
 )
+// Cover findings store photo URLs, not user-facing text. Keep the image intact for comparison.
+const isPhoto = computed(() => props.finding.field === 'photos' || props.finding.checkCode === 'shared_cover_photo')
+const proposedPhoto = computed(() => props.proposal ? props.proposal.newValue : props.finding.suggestedValue)
+const photoSource = (url: string | null | undefined) =>
+  url && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url)) ? url : null
+
 // A change to a piece of a field ("200sqm" → "200 m²"); an empty value removes that piece.
 const part = computed(() => isPart(props.finding))
 const shown = (value: string | null | undefined) =>
@@ -151,7 +158,20 @@ const decidedLine = computed(() => {
       <InfoTip v-if="isVerify && !isDuplicate" :text="t('fix.review.checkWhy')" />
     </div>
 
-    <div v-if="showDiff" class="diff">
+    <div v-if="isPhoto && (finding.currentValue || proposedPhoto)" class="diff photo-diff">
+      <div class="old" data-test="current-cover">
+        <small>{{ t('fix.review.currentCover') }}</small>
+        <ListingThumb :src="photoSource(finding.currentValue)" large contain
+          :alt="t('fix.review.currentCover')" :fallback-label="t('fix.review.photoUnavailable')" />
+      </div>
+      <div v-if="proposedPhoto" class="new" data-test="proposed-cover">
+        <small>{{ t('fix.review.proposedCover') }}</small>
+        <ListingThumb :src="photoSource(proposedPhoto)" large contain
+          :alt="t('fix.review.proposedCover')" :fallback-label="t('fix.review.photoUnavailable')" />
+      </div>
+    </div>
+
+    <div v-else-if="!isPhoto && showDiff" class="diff">
       <div class="old">
         <small
           >{{ t('fix.review.current')
@@ -370,7 +390,7 @@ const decidedLine = computed(() => {
 
 @media (min-width: 620px) {
   .diff {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

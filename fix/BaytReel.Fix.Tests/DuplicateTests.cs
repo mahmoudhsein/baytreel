@@ -9,6 +9,7 @@ using BaytReel.Core.Products;
 using BaytReel.Core.Sources;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
+using BaytReel.Fix.Data;
 using BaytReel.Fix.Duplicates;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
@@ -149,4 +150,129 @@ public sealed class DuplicateTests(ApiFixture fixture)
             [new ExportRow("DP1002", null, "status", null, "removed", NearDuplicateRule.RuleCode, ProposalStatus.Approved, "DP1001", null, DateTimeOffset.UnixEpoch)], "en"));
         Assert.Contains(",status,,removed,near duplicate,Approved,Duplicate of DP1001; take this one down,", csv);
     }
+    [Fact]
+    public async Task PartialExportedGroup_CanCompleteTheOriginalDecision_WithoutChangingExport()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (first, second, _) = await SeedAsync(agency.Id);
+        var group = Assert.Single((await agency.Owner.GetFromJsonAsync<List<DuplicateGroupResponse>>("/api/fix/duplicates", JsonDefaults.Options))!);
+        var keepFinding = group.Listings.Single(l => l.Id == first).FindingId;
+        var removeFinding = group.Listings.Single(l => l.Id == second).FindingId;
+        var url = $"/api/fix/duplicates/{group.Key}/decision";
+
+        // New individual decisions are rejected. History undo now applies to the whole group.
+        await (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{keepFinding}/decision", new { action = "approve" }))
+            .AssertValidationErrorAsync("action", ValidationCodes.NotAllowed);
+        (await agency.Owner.PostAsJsonAsync(url, new { action = "keep", keep = first })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.DeleteAsync($"/api/fix/findings/{keepFinding}/decision")).StatusCode);
+        Assert.All(await FindingsAsync(agency.Id), f => Assert.Equal(FindingStatus.Open, f.Status));
+        (await agency.Owner.PostAsJsonAsync(url, new { action = "keep", keep = first })).EnsureSuccessStatusCode();
+        (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { language = "en" })).EnsureSuccessStatusCode();
+        await (await agency.Owner.DeleteAsync($"/api/fix/findings/{keepFinding}/decision"))
+            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.AlreadyExported);
+
+        // Reproduce data left by the old history Undo endpoint: the kept member reopened,
+        // but the removal on the other member is already in an export.
+        Guid exportedProposal;
+        Guid? exportId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            var fix = scope.ServiceProvider.GetRequiredService<FixDbContext>();
+            var removal = await fix.Proposals.SingleAsync(p => p.FindingId == removeFinding);
+            (exportedProposal, exportId) = (removal.Id, removal.ExportId);
+            Assert.NotNull(exportId);
+            fix.Proposals.Remove(await fix.Proposals.SingleAsync(p => p.FindingId == keepFinding));
+            var finding = await core.Findings.SingleAsync(f => f.Id == keepFinding);
+            finding.Status = FindingStatus.Open;
+            finding.ClosedAt = null;
+            await fix.SaveChangesAsync();
+            await core.SaveChangesAsync();
+        }
+
+        var pending = Assert.Single((await agency.Owner.GetFromJsonAsync<List<DuplicateGroupResponse>>("/api/fix/duplicates", JsonDefaults.Options))!);
+        Assert.Equal(DuplicateEndpoints.Open, pending.Status);
+        Assert.True(pending.Exported);
+        Assert.Equal([first], pending.AllowedKeepIds!);
+        Assert.Equal(2, pending.Listings.Count);
+        var detail = await agency.Owner.GetFromJsonAsync<DuplicateGroupResponse>($"/api/fix/duplicates/{group.Key}", JsonDefaults.Options);
+        Assert.Equal(DuplicateEndpoints.Open, detail!.Status);
+        await (await agency.Owner.PostAsJsonAsync(url, new { action = "not_duplicates" }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.AlreadyExported);
+        await (await agency.Owner.PostAsJsonAsync(url, new { action = "keep", keep = second }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.AlreadyExported);
+        var repaired = await (await agency.Owner.PostAsJsonAsync(url, new { action = "keep", keep = first }))
+            .Content.ReadFromJsonAsync<DuplicateGroupResponse>(JsonDefaults.Options);
+        Assert.Equal((DuplicateEndpoints.Kept, first, true), (repaired!.Status, repaired.KeptListingId, repaired.Exported));
+        Assert.Equal((1, 0), (repaired.ReviewedCount, repaired.ApprovedCount));
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var fix = scope.ServiceProvider.GetRequiredService<FixDbContext>();
+            var removal = await fix.Proposals.SingleAsync(p => p.FindingId == removeFinding);
+            Assert.Equal((exportedProposal, exportId, "removed"), (removal.Id, removal.ExportId, removal.NewValue));
+        }
+
+        await CheckAsync(agency.Id);
+        Assert.DoesNotContain(await FindingsAsync(agency.Id), f => f.Status == FindingStatus.Open);
+        Assert.Empty((await agency.Owner.GetFromJsonAsync<List<DuplicateGroupResponse>>("/api/fix/duplicates", JsonDefaults.Options))!);
+    }
+
+    [Fact]
+    public async Task LegacyIndividualExport_DoesNotPretendTheGroupWasDecided()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (first, second, _) = await SeedAsync(agency.Id);
+        var group = Assert.Single((await agency.Owner.GetFromJsonAsync<List<DuplicateGroupResponse>>("/api/fix/duplicates", JsonDefaults.Options))!);
+        var findingId = group.Listings.Single(l => l.Id == first).FindingId;
+        var legacyId = Guid.NewGuid();
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            var fix = scope.ServiceProvider.GetRequiredService<FixDbContext>();
+            var userId = await core.Memberships.Select(m => m.UserId).SingleAsync();
+            var finding = await core.Findings.SingleAsync(f => f.Id == findingId);
+            finding.Status = FindingStatus.Accepted;
+            finding.ClosedAt = _factory.Time.GetUtcNow();
+            fix.Proposals.Add(new Proposal
+            {
+                Id = legacyId, ListingId = first, FindingId = findingId,
+                Status = ProposalStatus.Approved, DecidedByUserId = userId, DecidedAt = _factory.Time.GetUtcNow(),
+            });
+            await fix.SaveChangesAsync();
+            await core.SaveChangesAsync();
+        }
+        (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { language = "en" })).EnsureSuccessStatusCode();
+        var pending = Assert.Single((await agency.Owner.GetFromJsonAsync<List<DuplicateGroupResponse>>("/api/fix/duplicates", JsonDefaults.Options))!);
+        Assert.Equal(DuplicateEndpoints.Open, pending.Status);
+        Assert.False(pending.Exported);
+        Assert.Equal(2, pending.Listings.Count);
+        var url = $"/api/fix/duplicates/{group.Key}/decision";
+        var decision = await (await agency.Owner.PostAsJsonAsync(url, new { action = "keep", keep = second }))
+            .Content.ReadFromJsonAsync<DuplicateGroupResponse>(JsonDefaults.Options);
+        Assert.Equal((DuplicateEndpoints.Kept, second, false), (decision!.Status, decision.KeptListingId, decision.Exported));
+        Assert.Equal(2, decision.Listings.Count);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var fix = scope.ServiceProvider.GetRequiredService<FixDbContext>();
+            var legacy = await fix.Proposals.SingleAsync(p => p.Id == legacyId);
+            Assert.NotNull(legacy.ExportId);
+            Assert.Null(legacy.NewValue);
+            var removal = await fix.Proposals.SingleAsync(p => p.ListingId == first && p.Id != legacyId);
+            Assert.Null(removal.ExportId);
+            Assert.Equal("removed", removal.NewValue);
+        }
+
+        await CheckAsync(agency.Id);
+        Assert.DoesNotContain(await FindingsAsync(agency.Id), f => f.Status == FindingStatus.Open);
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Owner.DeleteAsync(url)).StatusCode);
+        var reopened = Assert.Single((await agency.Owner.GetFromJsonAsync<List<DuplicateGroupResponse>>("/api/fix/duplicates", JsonDefaults.Options))!);
+        Assert.Equal(DuplicateEndpoints.Open, reopened.Status);
+        Assert.Equal(2, reopened.Listings.Count);
+    }
+
 }

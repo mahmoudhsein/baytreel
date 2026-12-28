@@ -6,7 +6,7 @@ import AppIcon from '@/core/components/AppIcon.vue'
  * A listing's first photo as a small thumbnail. Photos stay on the agency's own site, so a missing
  * or broken one shows a plain placeholder instead.
  */
-const props = defineProps<{ src?: string | null; large?: boolean }>()
+const props = defineProps<{ src?: string | null; large?: boolean; contain?: boolean; alt?: string; fallbackLabel?: string }>()
 const failed = ref(false)
 watch(
   () => props.src,
@@ -15,16 +15,19 @@ watch(
 </script>
 
 <template>
-  <span class="thumb" :class="{ large }" aria-hidden="true">
+  <span class="thumb" :class="{ large, contain }" :aria-hidden="alt ? undefined : true">
     <img
       v-if="src && !failed"
       :src="src"
-      alt=""
+      :alt="alt ?? ''"
       loading="lazy"
       referrerpolicy="no-referrer"
       @error="failed = true"
     />
-    <AppIcon v-else name="image" />
+    <template v-else>
+      <AppIcon name="image" />
+      <span v-if="fallbackLabel" class="small">{{ fallbackLabel }}</span>
+    </template>
   </span>
 </template>
 
@@ -52,5 +55,16 @@ watch(
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+}
+.thumb.contain {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+
+.thumb.contain img {
+  object-fit: contain;
 }
 </style>
