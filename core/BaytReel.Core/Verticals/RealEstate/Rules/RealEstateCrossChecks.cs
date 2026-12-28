@@ -126,11 +126,18 @@ public sealed partial class CountsVsTextRule : IListingRule
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
         // A title's bedroom count is checked by details_contradict; here only the description speaks for bedrooms.
-        var description = TextParts.Digits(l.Description ?? "");
         var all = Cross.Text(l);
-        foreach (var draft in One("attributes.bedrooms", "bedrooms", description, Bedrooms()))
+        if (Re.Int(l, "bedrooms") is { } bedrooms
+            && BedroomCount.Read(l.Description) is { } bedroomReading && bedroomReading.Total != bedrooms)
         {
-            yield return draft;
+            // A separately qualified count in the title may explain the description's shorthand.
+            if (!BedroomCount.MentionsMaster(l.Title) || BedroomCount.Read(l.Title)?.Total == bedroomReading.Total)
+            {
+                yield return Cross.Check("attributes.bedrooms", Cross.Str(bedrooms), FindingSeverity.Serious, new()
+                {
+                    ["field"] = Cross.Str(bedrooms), ["text"] = Cross.Str(bedroomReading.Total), ["what"] = "bedrooms",
+                });
+            }
         }
 
         foreach (var draft in One("attributes.bathrooms", "bathrooms", all, Bathrooms()))
@@ -158,8 +165,6 @@ public sealed partial class CountsVsTextRule : IListingRule
         }
     }
 
-    [GeneratedRegex(@"(?<![\d.])(?<n>\d{1,2})\s*-?\s*(?:bed(?:room)?s?|brs?|bdrs?)\b|(?<![\d.])(?<n>\d{1,2})\s*غرف(?:ة)?\s+نوم", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Bedrooms();
 
     [GeneratedRegex(@"(?<![\d.])(?<n>\d{1,2})\s*-?\s*(?:bath(?:room)?s?|wcs?)\b|(?<![\d.])(?<n>\d{1,2})\s*حمام(?:ات)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Bathrooms();
@@ -500,12 +505,11 @@ public sealed partial class FactConflictRule : IListingRule
         }
 
         // Bedrooms: the title's count against the description's (each must give exactly one number).
-        var fromTitle = Bedrooms().Matches(TextParts.Digits(title)).Select(m => m.Value.Trim()).Distinct().ToList();
-        var fromText = Bedrooms().Matches(TextParts.Digits(l.Description)).Select(m => m.Value.Trim()).Distinct().ToList();
-        if (fromTitle.Count == 1 && fromText.Count == 1
-            && Number(fromTitle[0]) is { } nt && Number(fromText[0]) is { } nd && nt != nd)
+        if (!BedroomCount.MentionsMaster(title) && !BedroomCount.MentionsMaster(l.Description)
+            && BedroomCount.Read(title) is { } fromTitle && BedroomCount.Read(l.Description) is { } fromText
+            && fromTitle.Total != fromText.Total)
         {
-            yield return Conflict("bedrooms", "attributes.bedrooms", Re.Int(l, "bedrooms")?.ToString(CultureInfo.InvariantCulture), "title", fromTitle[0], "description", fromText[0]);
+            yield return Conflict("bedrooms", "attributes.bedrooms", Re.Int(l, "bedrooms")?.ToString(CultureInfo.InvariantCulture), "title", fromTitle.Quote, "description", fromText.Quote);
         }
 
         // Area: the title's own area against the description's own area (a terrace or garden is not a second figure).
@@ -523,8 +527,6 @@ public sealed partial class FactConflictRule : IListingRule
     private static bool Compatible(RealEstateVertical vertical, string a, string b) =>
         a == b || Claims.SameKind(a, b) || vertical.Consistent("property_type", a, b);
 
-    private static long? Number(string quote) =>
-        long.TryParse(Regex.Match(quote, @"\d+").Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
 
     private static List<(long Value, string Quote)> Own(string text) =>
         Area().Matches(text)
@@ -541,8 +543,6 @@ public sealed partial class FactConflictRule : IListingRule
             Key = aspect,
         };
 
-    [GeneratedRegex(@"\b(?<n>\d{1,2})\s*-?\s*(?:bed(?:room)?s?|brs?|bdrs?)\b|(?<n>\d{1,2})\s*غرف(?:ة)?\s+نوم", RegexOptions.IgnoreCase)]
-    private static partial Regex Bedrooms();
 
     [GeneratedRegex(@"(?<![\d.])(?<n>\d+)\s*" + Cross.AreaUnit, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Area();

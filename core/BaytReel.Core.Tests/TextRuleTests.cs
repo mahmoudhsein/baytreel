@@ -320,6 +320,47 @@ public sealed class TextRuleTests
     }
 
     [Theory]
+    [InlineData("3 bedrooms + 1 master bedroom", 4, null)]
+    [InlineData("3 bedrooms + 1 master bedroom", 3, "4")]
+    [InlineData("1 master bedroom and 3 bedrooms", 3, "4")]
+    [InlineData("3 bedrooms, 1 master bedroom", 4, null)]
+    [InlineData("3 bedrooms, 1 master bedroom", 3, null)]
+    [InlineData("3 bedrooms including 1 master bedroom", 3, null)]
+    [InlineData("3 bedrooms including 1 master bedroom", 4, "3")]
+    [InlineData("3 bedrooms (1 master)", 3, null)]
+    [InlineData("3 bedrooms\n1 master bedroom", 4, null)]
+    [InlineData("1 master bedroom", 4, null)]
+    [InlineData("3 bedrooms", 4, "3")]
+    [InlineData("1 to 4 bedrooms", 3, null)]
+    [InlineData("٣ غرف نوم + ١ غرفة نوم رئيسية", 4, null)]
+    [InlineData("٣ غرف نوم + ١ غرفة نوم رئيسية", 3, "4")]
+    public void BedroomTotals_AccountForMasterBedroomsWithoutGuessing(string description, int bedrooms, string? mismatch)
+    {
+        var listing = Listing(title: "Stone house for sale", description: description, bedrooms: bedrooms);
+        var findings = Run("counts_vs_text", listing);
+        if (mismatch is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            var finding = Assert.Single(findings);
+            Assert.Equal(mismatch, finding.Params["text"]);
+            Assert.Equal(FindingKind.Verify, finding.Kind);
+            Assert.Null(finding.SuggestedValue);
+        }
+    }
+
+    [Fact]
+    public void MasterBreakdowns_DoNotCauseFalseTitleOrLanguageConflicts()
+    {
+        var listing = Listing(title: "3-bedroom house", description: "3 bedrooms + 1 master bedroom.\n٤ غرف نوم", bedrooms: 4);
+        Assert.DoesNotContain(Run("details_contradict", listing), d => d.Field == "attributes.bedrooms");
+        Assert.DoesNotContain(Run("fact_conflict", listing), d => d.Field == "attributes.bedrooms");
+        Assert.DoesNotContain(Run("language_mismatch", listing), d => d.Params.GetValueOrDefault("aspect") == "bedrooms");
+    }
+
+    [Theory]
     [InlineData("Luxury Apartment in Vintage Building for Rent/Open & Closed Terraces/Partial Sea View/MANARA,BEIRUT/المنارة/REF#HL142036 !", "Manara, Beirut")]
     [InlineData("Bright Duplex with Huge Terrace & Open Spaces For Sale in Ain Saade REF#PH131156", "Ain Saadeh, Metn")]
     [InlineData("A beautiful and elegant duplex apartment located in Ain Remaneh REF#JS139949", "Ain El Remmaneh, Baabda")]

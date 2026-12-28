@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Verticals;
+using BaytReel.Core.Verticals.RealEstate.Rules;
 
 namespace BaytReel.Fix.AiReview;
 
@@ -47,6 +48,24 @@ public static partial class ListingReviewRules
             }
 
             var current = CurrentValue(listing, issue.Field);
+
+            // A quote such as "3 bedrooms" does not prove a total if a master is listed separately.
+            // Reject ambiguous bedroom suggestions before they can become a likely fix.
+            if (issue.Field == "attributes.bedrooms" && (issue.Type is "mismatch" or "missing_detail")
+                && (BedroomCount.MentionsMaster(listing.Title) || BedroomCount.MentionsMaster(listing.Description)))
+            {
+                var title = BedroomCount.Read(listing.Title);
+                var description = BedroomCount.Read(listing.Description);
+                if ((BedroomCount.MentionsMaster(listing.Title) && title is null)
+                    || (BedroomCount.MentionsMaster(listing.Description) && description is null)
+                    || (title is not null && description is not null && title.Total != description.Total)
+                    || (description ?? title) is not { } total
+                    || !int.TryParse(suggested, NumberStyles.None, CultureInfo.InvariantCulture, out var proposed)
+                    || proposed != total.Total)
+                {
+                    continue;
+                }
+            }
 
             // A rent given for another period (2,500 a month vs "30,000$" a year) is the same rent. The price stays;
             // when neither the listing nor the quote says which period, a person is asked to state it.

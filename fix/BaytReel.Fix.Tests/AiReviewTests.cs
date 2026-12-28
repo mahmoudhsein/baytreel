@@ -466,4 +466,35 @@ public sealed class AiReviewTests(ApiFixture fixture)
 
         Assert.Empty(await SyncFinishedAsync(without.Id));
     }
+
+    [Theory]
+    [InlineData("3 bedrooms + 1 master bedroom", 4, "3 bedrooms", "3", false)]
+    [InlineData("3 bedrooms, 1 master bedroom", 4, "3 bedrooms", "3", false)]
+    [InlineData("3 bedrooms including 1 master bedroom", 4, "3 bedrooms", "3", true)]
+    [InlineData("3 bedrooms including 1 master bedroom", 3, "1 master bedroom", "1", false)]
+    [InlineData("1 master bedroom", 4, "1 master bedroom", "1", false)]
+    [InlineData("3 bedrooms", 4, "3 bedrooms", "3", true)]
+    public void AiBedroomValidation_RejectsMasterSubtotals(string description, int bedrooms, string quote, string suggestion, bool expected)
+    {
+        var vertical = new BaytReel.Core.Verticals.RealEstate.RealEstateVertical();
+        var listing = new Listing
+        {
+            Id = Guid.NewGuid(), Vertical = vertical.Id, Category = "Apartment", ContentHash = "x",
+            Title = "Stone house for sale", Description = description,
+            Attributes = new() { ["bedrooms"] = JsonSerializer.SerializeToElement(bedrooms) },
+        };
+        var answer = new ListingReviewAnswer([new ListingIssue("mismatch", "attributes.bedrooms", quote, suggestion)]);
+        var findings = ListingReviewRules.Check(listing, answer, vertical, new HashSet<string>());
+        if (expected)
+        {
+            var finding = Assert.Single(findings);
+            Assert.Equal(suggestion, finding.SuggestedValue);
+            Assert.Equal(FindingKind.Likely, finding.Kind);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
 }
