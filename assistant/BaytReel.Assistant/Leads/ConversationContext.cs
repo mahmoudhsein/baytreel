@@ -9,7 +9,7 @@ namespace BaytReel.Assistant.Leads;
 
 /// <summary>Bounded, session-local context for one understanding call. The checkpoint is stored alongside the existing
 /// criteria in wants_json; older rows and API readers of LeadWants stay compatible.</summary>
-internal sealed record ConversationContext(LeadWants? Earlier, string? Language, Guid? ProcessedMessageId, IReadOnlyList<LeadMessage> History, IReadOnlyList<LeadMessage> Pending)
+internal sealed record ConversationContext(LeadWants? Earlier, string? Language, Guid? ProcessedMessageId, IReadOnlyList<LeadMessage> History, IReadOnlyList<LeadMessage> Pending, DateTimeOffset? ResultSetStartedAt = null)
 {
     private const int MaxMessages = 16;
     private const int MaxHistoryMessageChars = 500;
@@ -31,6 +31,16 @@ internal sealed record ConversationContext(LeadWants? Earlier, string? Language,
         using var doc = JsonDocument.Parse(json);
         return doc.RootElement.TryGetProperty("_language", out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() : null;
+    }
+
+    // Stored separately from LeadWants so that a detail/thanks turn does not reset the active result set.
+    private static DateTimeOffset? StoredResultSetStart(string? json)
+    {
+        if (json is null) return null;
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.TryGetProperty("_resultSetStartedAt", out var value)
+            && value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out var start)
+            ? start : null;
     }
 
     public static async Task<ConversationContext> ReadAsync(AssistantDbContext db, Lead lead, LeadMessage message, CancellationToken cancellationToken)
@@ -66,7 +76,7 @@ internal sealed record ConversationContext(LeadWants? Earlier, string? Language,
             pending = [message]; // explicit retry of the latest request
         }
 
-        return new(earlier, language, checkpoint, recent, pending);
+        return new(earlier, language, checkpoint, recent, pending, StoredResultSetStart(json));
     }
 
     public IReadOnlyList<AiData> Data(string request) =>
@@ -84,6 +94,7 @@ internal sealed record ConversationContext(LeadWants? Earlier, string? Language,
         var json = JsonSerializer.SerializeToNode(wants, JsonDefaults.Options)!.AsObject();
         json["_processedMessageId"] = messageId.ToString();
         json["_language"] = language;
+        if (ResultSetStartedAt is { } start) json["_resultSetStartedAt"] = start.ToString("O");
         return json.ToJsonString(JsonDefaults.Options);
     }
 
