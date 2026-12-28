@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { bulkApprove, getOverview, type GroupBulk, type Proposal } from '@/api/fix'
+import { bulkApprove, getOverview, type BulkMode, type GroupBulk, type Proposal } from '@/api/fix'
 import {
   getListing,
   getOpenFindings,
@@ -82,6 +82,22 @@ async function start() {
   decided.value = {}
   index.value = 0
   exhausted.value = false
+  bulkMode.value = 'never'
+  bulk.value = null
+  bulkOpen.value = false
+  bulkDone.value = null
+  bulkError.value = null
+  // Fail closed if the overview is unavailable; individual review remains available.
+  const groupCode = code.value
+  const groupKind = kind.value
+  void getOverview()
+    .then((overview) => {
+      if (code.value === groupCode && kind.value === groupKind) {
+        const policy = overview.groups.find((g) => g.checkCode === groupCode && g.kind === groupKind)?.bulk
+        bulkMode.value = policy && policy.count > 0 ? policy.mode : 'never'
+      }
+    })
+    .catch(() => {})
   try {
     await more()
   } catch (error) {
@@ -145,6 +161,7 @@ const approvedCount = computed(
 const keptCount = computed(() => decidedCount.value - approvedCount.value)
 
 /** What bulk approval allows for this group right now; read when the reviewer asks, so the count is current. */
+const bulkMode = ref<BulkMode>('never')
 const bulk = ref<GroupBulk | null>(null)
 const bulkOpen = ref(false)
 const bulkBusy = ref(false)
@@ -153,6 +170,7 @@ const bulkError = ref<string | null>(null)
 const canBulk = computed(
   () =>
     auth.canReview &&
+    bulkMode.value !== 'never' &&
     reviewTab(current.value ?? { kind: kind.value, suggestedValue: null }) !== 'check',
 )
 
@@ -161,6 +179,7 @@ async function askBulk() {
   try {
     const overview = await getOverview()
     const group = overview.groups.find((g) => g.checkCode === code.value && g.kind === kind.value)
+    bulkMode.value = group && group.bulk.count > 0 ? group.bulk.mode : 'never'
     bulk.value = group?.bulk.unlocked && group.bulk.count > 0 ? group.bulk : null
     bulkOpen.value = bulk.value !== null
     if (!bulk.value) bulkError.value = 'fix.group.bulkNotYet'

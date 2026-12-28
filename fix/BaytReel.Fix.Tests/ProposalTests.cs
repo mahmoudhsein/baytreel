@@ -208,7 +208,7 @@ public sealed class ProposalTests(ApiFixture fixture)
             .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.CountChanged);
         // Verify findings are never bulk-approved.
         await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "possibly_outdated", expectedCount = 3 }))
-            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.CountChanged);
+            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.BulkNotAllowed);
 
         var bulk = await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", expectedCount = 2 }))
             .Content.ReadFromJsonAsync<BulkApproveResponse>(JsonDefaults.Options);

@@ -26,11 +26,11 @@ type stays empty; nothing defaults to Sale.
 | Location vs title | place in the title, location field | Different known place (catalog or aliases) | Needs checking | Strip REF suffixes and allow spelling/articles; building descriptions are not place evidence. Catch-all locations belong to the vague-area rule. Unknown names are not treated as contradictions. |
 | Type vs title | property type in the title | Different type | Needs checking | OK. |
 | Title format | title, fields | Keyword lists, all capitals, REF in the title; suggests a fact-based title | Likely | Could state the deal type from the site's tag and one unit's bedrooms for a project. Now the text's deal wins, and a project's title never states bedrooms or size. |
-| Size format, known typos | wording of the description | Fixed word lists ("200sqm" → "200 m²") | Sure fix | Changes only the quoted words; unchanged. |
+| Known typos | wording of the description | Fixed word lists | Sure fix | Changes only the quoted words; standalone size notation retired in the later queue quality pass. |
 | Title vs details | title, description, condition/furnishing fields | Contradictions | Needs checking | Not touched by this audit. |
 | Vague location, language mismatch | location text, English vs Arabic numbers | Rules | Unchanged | Not touched by this audit. |
 | REF mismatch, duplicate REF | title REF, listing REF | Equal after cleanup | Unchanged | Not touched by this audit. |
-| Shared cover photo | first photo file name | Same file or banner name | Unchanged | Not touched by this audit. |
+| Shared cover photo | first photo | Identical image address or banner name | Likely for an explicit banner, otherwise Verify | Refined in the later queue quality pass. |
 | Near duplicates | fields | Pairs with nothing that disagrees | Likely, never bulk | Not touched by this audit. |
 | Missing field, possibly outdated | fields, listing age | Missing or old | Unchanged | Not touched by this audit. |
 
@@ -88,8 +88,8 @@ cannot propose a value; `AiReviewTests` runs the full pipeline and checks the co
 
 Rule changes that follow the BaytReel Cleanup Rule Spec v0.1; each spec fixture has a test in `CleanupSpecTests`.
 
-- **Size format**: decimals (`160.5 SQM`) and codes (`REF160SQM`) handled; when the structured size says another number the
-  finding is Likely (never a sure fix or bulk) and the conflict is raised by `area_vs_text`.
+- **Size format (retired)**: writing `sqm`, `SQM` or `m2` instead of `m²` is not a review task. If the structured
+  size and text disagree, `area_vs_text` still asks a person to verify. Historical findings and decisions remain readable.
 - **Title format**: a slash list that holds a sale/rent headline keeps its words (`Ground-floor shop for rent with high
   ceiling – Mtayleb`); "under construction" is kept; a title with Arabic or ambiguous wording is not rewritten (needs checking).
 - **Text wording** (new, `text_wording`): "2 mine from the beach" asks if minutes were meant; "Paint houses" next to townhouses
@@ -101,3 +101,16 @@ Rule changes that follow the BaytReel Cleanup Rule Spec v0.1; each spec fixture 
 - **Vague location**: "near X" is proximity, not evidence of the area.
 - **Duplicate REF** is now a confirmation (needs checking), not a sure fix; **cover photo**: no "watermark" file-name rule,
   development renderings are never asked to be real photos, and with no other photo nothing is suggested.
+
+## Review queue quality pass (December 2026)
+
+- The rule runner no longer generates standalone cosmetic size-unit rewrites. The next deterministic check resolves
+  unproduced open rule findings; it never alters the synced listing or prior reviewer decisions.
+- Cover reuse is based on the actual HTTP(S) image address, including host, path and query, not the filename or upload
+  stamp. A filename can provide banner evidence, but an identical address alone is a manual verification (no suggested
+  swap); legitimate development renderings remain excluded. This intentionally favors precision over matching potential
+  copies with different addresses.
+- Bulk approval is opt-in only for deterministic `known_typo` and `title_format` suggestions. Confirmed suggestions
+  remain eligible; likely suggestions require the existing 20-decision/90% sample. Only rule findings with a suggested
+  value count toward the sample and eligible count. All AI and all other check codes remain individual review. Overview,
+  approval endpoint and group review controls follow the same server policy.

@@ -51,7 +51,7 @@ public sealed class CheckOptions
     /// <summary>A monthly rent above this looks like a sale.</summary>
     public long RentMaxPrice { get; set; } = 15_000;
 
-    /// <summary>A first photo shared by at least this many listings is a template image, not the property.</summary>
+    /// <summary>A first photo with the same address on at least this many listings warrants a manual check.</summary>
     public int SharedCoverMinListings { get; set; } = 5;
 
     /// <summary>Price per size unit outside median ± k × MAD of its group is an outlier.</summary>
@@ -92,7 +92,7 @@ public sealed class CheckContext
     /// <summary>Active listings per normalized REF.</summary>
     public required IReadOnlyDictionary<string, IReadOnlyList<Guid>> ListingsByRef { get; init; }
 
-    /// <summary>Active listings per normalized first-photo name.</summary>
+    /// <summary>Active listings per actual first-photo address.</summary>
     public required IReadOnlyDictionary<string, int> CoverPhotoUse { get; init; }
 
     /// <summary>
@@ -126,12 +126,17 @@ public sealed class CheckContext
     public static string GroupKey(Listing listing) =>
         $"{listing.Location?.ToLowerInvariant()}|{listing.Category?.ToLowerInvariant()}|{listing.DealType}";
 
-    /// <summary>The photo's file name without query or a trailing upload stamp ("cover-01_1712345.jpg" → "cover-01").</summary>
+    /// <summary>The actual first-photo address, not a filename shared by unrelated listing folders.</summary>
     public static string? CoverKey(Listing listing) =>
         PhotoKey(listing.Photos.OrderBy(p => p.Position).FirstOrDefault()?.SourceUrl);
 
-    /// <summary>A photo's file name without query or a trailing upload stamp ("cover-01_1712345.jpg" → "cover-01").</summary>
-    public static string? PhotoKey(string? url)
+    /// <summary>Preserve host, path, case and query (which may identify the image); only ignore a client fragment.</summary>
+    public static string? PhotoKey(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? uri.GetComponents(UriComponents.HttpRequestUrl, UriFormat.UriEscaped) : null;
+
+    /// <summary>A filename for banner-name heuristics only, never for cross-listing image identity.</summary>
+    public static string? PhotoName(string? url)
     {
         if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {

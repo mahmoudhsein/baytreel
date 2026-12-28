@@ -267,16 +267,31 @@ public sealed class CheckTests(ApiFixture fixture)
     [Fact]
     public void DuplicateRefs_AndSharedCovers_ComeFromTheWholeAgency()
     {
-        var a = Apartment(cover: "https://cdn.example/templates/olx-sale_1712345.jpg");
-        var b = Apartment(cover: "https://cdn.example/templates/olx-sale_1799999.jpg");
-        var others = Enumerable.Range(0, 3).Select(i => Apartment(@ref: $"CD20000{i}", cover: $"https://cdn.example/t/olx-sale.png?v={i}")).ToList();
+        const string shared = "https://cdn.example/templates/cover.jpg";
+        var a = Apartment(cover: shared);
+        var b = Apartment(cover: shared);
+        var others = Enumerable.Range(0, 3).Select(i => Apartment(@ref: $"CD20000{i}", cover: shared)).ToList();
         List<Listing> all = [a, b, .. others];
 
         var findings = Run(all, a);
 
         var duplicate = Assert.Single(findings, f => f.Code == "duplicate_ref").Draft;
         Assert.Equal([b.Id], duplicate.Evidence["listings"].Deserialize<List<Guid>>());
-        Assert.Equal("5", Assert.Single(findings, f => f.Code == "shared_cover_photo").Draft.Params["count"]);
+        var cover = Assert.Single(findings, f => f.Code == "shared_cover_photo").Draft;
+        Assert.Equal("5", cover.Params["count"]);
+        Assert.Equal((FindingKind.Verify, (string?)null), (cover.Kind, cover.SuggestedValue));
+    }
+
+    [Theory]
+    [InlineData("https://cdn.example/listings/{0}/1.jpg")]
+    [InlineData("https://cdn{0}.example/1.jpg")]
+    [InlineData("https://cdn.example/photo.jpg?id={0}")]
+    [InlineData("https://cdn.example/1_{0}.jpg")]
+    public void DifferentImageAddressesWithSimilarNames_AreNotSharedCovers(string address)
+    {
+        var listings = Enumerable.Range(1, 6).Select(i => Apartment(@ref: $"CD{i:000000}",
+            cover: string.Format(System.Globalization.CultureInfo.InvariantCulture, address, i))).ToList();
+        Assert.All(listings, listing => Assert.DoesNotContain(Run(listings, listing), f => f.Code == "shared_cover_photo"));
     }
 
     [Fact]
@@ -468,6 +483,36 @@ public sealed class CheckTests(ApiFixture fixture)
         await using var __ = scope;
         Assert.Equal(2, await db.Listings.CountAsync(l => l.Ref == "CD500001" && l.Status == ListingStatus.Active));
         Assert.Empty(await db.ListingVersions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task RetiredSizeFormat_ResolvesOpenFindingsWithoutChangingOldDecisionsOrListings()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var listing = Apartment(title: "150 sqm apartment for sale in Achrafieh");
+        var statuses = new[] { FindingStatus.Open, FindingStatus.Accepted, FindingStatus.Rejected };
+        var ids = statuses.Select(_ => Guid.NewGuid()).ToArray();
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.Add(listing);
+            db.Findings.AddRange(statuses.Select((status, i) => new Finding
+            {
+                Id = ids[i], ListingId = listing.Id, CheckCode = "size_format", CheckVersion = 2,
+                Kind = FindingKind.Confirmed, Severity = FindingSeverity.Polish, Source = FindingSource.Rule,
+                Field = "title", CurrentValue = "150 sqm", SuggestedValue = "150 m²",
+                Fingerprint = $"retired-size-{i}", Status = status, CreatedAt = Now,
+                ClosedAt = status == FindingStatus.Open ? null : Now,
+            }));
+            return Task.CompletedTask;
+        });
+        var findings = await FindingsAsync(agency.Id);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[0]).Status);
+        Assert.Equal(FindingStatus.Accepted, findings.Single(f => f.Id == ids[1]).Status);
+        Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == ids[2]).Status);
+        Assert.DoesNotContain(findings, f => f.CheckCode == "size_format" && f.Status == FindingStatus.Open);
+        var (scope, db, _) = await ForAgencyAsync(agency.Id);
+        await using var __ = scope;
+        Assert.Equal(listing.Title, (await db.Listings.SingleAsync(l => l.Id == listing.Id)).Title);
     }
 
     [Fact]

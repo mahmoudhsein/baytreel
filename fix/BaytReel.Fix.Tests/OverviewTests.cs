@@ -19,7 +19,7 @@ public sealed class OverviewTests(ApiFixture fixture)
     private readonly BaytReelApiFactory _factory = fixture.Factory;
 
     /// <summary>Adds <paramref name="count"/> likely findings of one check, with suggestions, to a listing.</summary>
-    private async Task<List<Guid>> LikelyAsync(Guid agencyId, Guid listing, int count, string code = "title_format")
+    private async Task<List<Guid>> LikelyAsync(Guid agencyId, Guid listing, int count, string code = "title_format", FindingSource source = FindingSource.Rule, bool suggestion = true)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
@@ -27,7 +27,7 @@ public sealed class OverviewTests(ApiFixture fixture)
         var findings = Enumerable.Range(0, count).Select(i => new Finding
         {
             Id = Guid.NewGuid(), ListingId = listing, CheckCode = code, Kind = FindingKind.Likely, Severity = FindingSeverity.Polish,
-            Source = FindingSource.Ai, Field = "title", CurrentValue = $"old {i}", SuggestedValue = $"new {i}", Fingerprint = $"l{i}{Guid.NewGuid():N}",
+            Source = source, Field = "title", CurrentValue = $"old {i}", SuggestedValue = suggestion ? $"new {i}" : null, Fingerprint = $"l{i}{Guid.NewGuid():N}",
             CreatedAt = DateTimeOffset.UtcNow,
         }).ToList();
         db.Findings.AddRange(findings);
@@ -68,9 +68,9 @@ public sealed class OverviewTests(ApiFixture fixture)
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         var (listing, _, _) = await _factory.SeedFixAsync(agency.Id, "OV2001");
-        var likely = await LikelyAsync(agency.Id, listing, BulkPolicy.SampleSize + 5, "ai_typo");
+        var likely = await LikelyAsync(agency.Id, listing, BulkPolicy.SampleSize + 5, "title_format");
 
-        await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "ai_typo", kind = "likely", expectedCount = likely.Count }))
+        await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", kind = "likely", expectedCount = likely.Count }))
             .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.BulkNotAllowed);
 
         // A sample with one rejection in twenty: 19 of 20 approved is 95%, enough.
@@ -79,16 +79,73 @@ public sealed class OverviewTests(ApiFixture fixture)
             (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{id}/decision", new { action = i == 0 ? "reject" : "approve" })).EnsureSuccessStatusCode();
         }
 
-        var group = Assert.Single((await agency.Owner.GetFromJsonAsync<FixOverview>("/api/fix/overview", JsonDefaults.Options))!.Groups, g => g.CheckCode == "ai_typo");
+        var group = Assert.Single((await agency.Owner.GetFromJsonAsync<FixOverview>("/api/fix/overview", JsonDefaults.Options))!.Groups, g => g.CheckCode == "title_format" && g.Kind == FindingKind.Likely);
         Assert.Equal(new GroupBulk(BulkMode.AfterSample, true, 5, BulkPolicy.SampleSize, BulkPolicy.SampleSize - 1, BulkPolicy.SampleSize), group.Bulk);
 
-        var bulk = await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "ai_typo", kind = "likely", expectedCount = 5 }))
+        var bulk = await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", kind = "likely", expectedCount = 5 }))
             .Content.ReadFromJsonAsync<BulkApproveResponse>(JsonDefaults.Options);
         Assert.Equal(5, bulk!.Approved);
 
         // Verify findings are never approved in bulk.
         await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "possibly_outdated", kind = "verify", expectedCount = 1 }))
             .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.BulkNotAllowed);
+    }
+
+    [Theory]
+    [InlineData("ai_mismatch", FindingSource.Ai)]
+    [InlineData("ai_missing_detail", FindingSource.Ai)]
+    [InlineData("ai_typo", FindingSource.Ai)]
+    [InlineData("detail_in_text", FindingSource.Rule)]
+    [InlineData("shared_cover_photo", FindingSource.Rule)]
+    public async Task RiskyChecks_NeverUnlockBulkEvenAfterAnApprovedSample(string code, FindingSource source)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (listing, _, _) = await _factory.SeedFixAsync(agency.Id, "OV4001");
+        var ids = await LikelyAsync(agency.Id, listing, BulkPolicy.SampleSize + 1, code, source);
+        foreach (var id in ids.Take(BulkPolicy.SampleSize))
+        {
+            (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{id}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
+        }
+
+        var group = Assert.Single((await agency.Owner.GetFromJsonAsync<FixOverview>("/api/fix/overview", JsonDefaults.Options))!.Groups,
+            g => g.CheckCode == code);
+        Assert.Equal(new GroupBulk(BulkMode.Never, false, 0, 0, 0, 0), group.Bulk);
+        await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code, kind = "likely", expectedCount = 1 }))
+            .AssertProblemAsync(HttpStatusCode.Conflict, FixErrorCodes.BulkNotAllowed);
+    }
+
+    [Fact]
+    public async Task BulkSampleAndCount_IncludeOnlyDeterministicSuggestions()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (listing, _, _) = await _factory.SeedFixAsync(agency.Id, "OV4002");
+        var rules = await LikelyAsync(agency.Id, listing, BulkPolicy.SampleSize + 1);
+        var ai = await LikelyAsync(agency.Id, listing, 2, source: FindingSource.Ai);
+        await LikelyAsync(agency.Id, listing, 1, suggestion: false);
+        foreach (var id in rules.Take(BulkPolicy.SampleSize - 1).Append(ai[0]))
+        {
+            (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{id}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
+        }
+
+        async Task<GroupBulk> Bulk() => Assert.Single(
+            (await agency.Owner.GetFromJsonAsync<FixOverview>("/api/fix/overview", JsonDefaults.Options))!.Groups,
+            g => g.CheckCode == "title_format" && g.Kind == FindingKind.Likely).Bulk;
+        var before = await Bulk();
+        Assert.False(before.Unlocked);
+        Assert.Equal(BulkPolicy.SampleSize - 1, before.SampleDecided);
+        Assert.Equal(2, before.Count);
+        (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{rules[BulkPolicy.SampleSize - 1]}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
+
+        var after = await Bulk();
+        Assert.True(after.Unlocked);
+        Assert.Equal(1, after.Count);
+        var bulk = await (await agency.Owner.PostAsJsonAsync("/api/fix/bulk-approve", new { code = "title_format", kind = "likely", expectedCount = 1 }))
+            .Content.ReadFromJsonAsync<BulkApproveResponse>(JsonDefaults.Options);
+        Assert.Equal(1, bulk!.Approved);
+        var remaining = Assert.Single((await agency.Owner.GetFromJsonAsync<FixOverview>("/api/fix/overview", JsonDefaults.Options))!.Groups,
+            g => g.CheckCode == "title_format" && g.Kind == FindingKind.Likely);
+        Assert.Equal(2, remaining.Count); // the AI and no-value finding remain open
+        Assert.Equal(0, remaining.Bulk.Count);
     }
 
     [Fact]

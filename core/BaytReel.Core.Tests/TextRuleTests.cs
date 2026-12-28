@@ -105,31 +105,19 @@ public sealed class TextRuleTests
     }
 
     [Theory]
-    [InlineData("200sqm", "200 m²")]
-    [InlineData("200 SQM", "200 m²")]
-    [InlineData("160 sq.m", "160 m²")]
-    [InlineData("90m2", "90 m²")]
-    [InlineData("1,100 square meters", "1,100 m²")]
-    public void SizeFormat_SuggestsTheVerticalUnit(string written, string expected)
+    [InlineData("200sqm")]
+    [InlineData("200 SQM")]
+    [InlineData("160 sq.m")]
+    [InlineData("90m2")]
+    [InlineData("1,100 square meters")]
+    public void SizeNotation_IsNotAStandaloneFinding(string written)
     {
         var flat = Listing(description: $"A bright flat of {written}. Sea view.");
-        flat.Attributes.Remove("size_sqm"); // no structured size to disagree with (a conflict is not a sure fix)
-        var finding = Assert.Single(Run("size_format", flat));
-        Assert.Equal(FindingKind.Confirmed, finding.Kind);
-        Assert.Equal("description", finding.Field);
-        Assert.Equal(written, finding.CurrentValue);
-        Assert.Equal(expected, finding.SuggestedValue);
-        Assert.Equal("true", finding.Params["part"]);
-    }
-
-    [Fact]
-    public void SizeFormat_LeavesSquareMetresAndTitlesTheTitleCheckRewrites()
-    {
-        Assert.Empty(Run("size_format", Listing(description: "A flat of 200 m² with 2 balconies, 12 sq ft of storage.")));
-        // A keyword-list title is rewritten whole by title_format; size_format doesn't add a second change to it.
-        Assert.Empty(Run("size_format", Listing(title: "APARTMENT/SALE/BATROUN/380SQM")));
-        var finding = Assert.Single(Run("size_format", Listing(title: "380 sqm duplex in Batroun")));
-        Assert.Equal(("title", "380 m²"), (finding.Field, finding.SuggestedValue));
+        flat.Attributes.Remove("size_sqm");
+        var context = CheckRunner.BuildContext([flat], Verticals, new CheckOptions(), Now);
+        Assert.DoesNotContain(RealEstateRules.All, rule => rule.Code == "size_format");
+        Assert.DoesNotContain(RealEstateRules.All.SelectMany(r => r.Check(flat, context)),
+            finding => finding.CurrentValue == written && finding.SuggestedValue?.EndsWith(" m²", StringComparison.Ordinal) == true);
     }
 
     [Fact]
@@ -291,7 +279,7 @@ public sealed class TextRuleTests
 
             شقة مشمسة بمساحة 175 متراً مربعاً، 3 غرف نوم.
             """;
-        var codes = new[] { "size_format", "known_typo", "details_contradict", "vague_location", "starting_price", "language_mismatch" };
+        var codes = new[] { "known_typo", "details_contradict", "vague_location", "starting_price", "language_mismatch" };
         Assert.All(codes, code => Assert.Empty(Run(code, Listing(description: clean, condition: "excellent", furnished: "unfurnished"))));
     }
 

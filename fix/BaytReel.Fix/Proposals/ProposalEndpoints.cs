@@ -449,9 +449,7 @@ public static class ProposalEndpoints
         var now = time.GetUtcNow();
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
         var matching = core.Findings.Where(f => f.Status == FindingStatus.Open && f.Kind == kind && f.CheckCode == code);
-        matching = kind == FindingKind.Confirmed
-            ? matching.Where(f => f.Source == FindingSource.Rule)
-            : matching.Where(f => f.SuggestedValue != null);
+        matching = matching.Where(f => f.Source == FindingSource.Rule && f.SuggestedValue != null);
         var findings = await matching.ToListAsync(cancellationToken);
         if (findings.Count != request.ExpectedCount)
         {
@@ -534,7 +532,8 @@ public static class ProposalEndpoints
         CoreDbContext core, FixDbContext fix, string code, FindingKind kind, CancellationToken cancellationToken)
     {
         var findingIds = await core.Findings.AsNoTracking()
-            .Where(f => f.CheckCode == code && f.Kind == kind && f.Status != FindingStatus.Open && f.Status != FindingStatus.Resolved)
+            .Where(f => f.CheckCode == code && f.Kind == kind && f.Source == FindingSource.Rule && f.SuggestedValue != null
+                && f.Status != FindingStatus.Open && f.Status != FindingStatus.Resolved)
             .Select(f => f.Id).ToListAsync(cancellationToken);
         var decisions = await fix.Proposals.AsNoTracking()
             .Where(p => p.BatchId == null && findingIds.Contains(p.FindingId))
