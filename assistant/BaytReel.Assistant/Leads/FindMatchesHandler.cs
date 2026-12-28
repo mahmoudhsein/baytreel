@@ -218,6 +218,11 @@ public sealed class FindMatchesHandler(
                 intent = "visit_status";
             }
 
+            // Any fresh search/refinement that starts a new result set must have its own pagination boundary.
+            // Subsequent detail questions and "more" requests preserve that boundary, while explicit REF resolution
+            // can still use the whole conversation session.
+            if (intent == "search") conversation = conversation with { ResultSetStartedAt = message.CreatedAt };
+
             // Preserve the state and the processed-message checkpoint even when a turn does not search.
             var state = intent is "search" or "more" ? wants : earlier ?? wants;
             lead.WantsJson = conversation.Save(state, message.Id, understoodLanguage);
@@ -553,11 +558,11 @@ public sealed class FindMatchesHandler(
             var query = new PropertySearchQuery(wants.DealType, wants.Category, wants.Area, wants.MaxPrice, wants.Bedrooms, MatchesStored, wants.BedroomsMax);
             if (intent == "more" && !askOnly)
             {
-                // Exclude the entire current session's shown cards BEFORE the search limit. Filtering only the latest
+                // Exclude the current result set's shown cards BEFORE the search limit. Filtering only the latest
                 // ten results, or only the model's short history, repeats older cards and hides valid later results.
                 var shownIds = await assistant.LeadMatches.Where(m => m.LeadId == lead.Id).OrderBy(m => m.Position)
                     .Take(MatchesPerLead).Select(m => m.ListingId).ToListAsync(cancellationToken);
-                var cardsShown = await RecentCardsAsync(lead, message, cancellationToken);
+                var cardsShown = await RecentCardsAsync(lead, message, cancellationToken, conversation.ResultSetStartedAt);
                 var shownRefs = cardsShown.Select(m => CarouselActions.Reference(m.Text)).OfType<string>()
                     .Select(NormalizeReference).Distinct(StringComparer.Ordinal).ToArray();
                 var shownUrls = cardsShown.Select(m => m.ButtonUrl).OfType<string>().Distinct().ToArray();
@@ -935,13 +940,15 @@ public sealed class FindMatchesHandler(
     private static string NormalizeReference(string reference) => reference.Replace("-", string.Empty).Trim().ToUpperInvariant();
 
     /// <summary>Previously generated cards in the current lead session, independent of the bounded AI context.</summary>
-    private async Task<List<LeadMessage>> RecentCardsAsync(Lead lead, LeadMessage request, CancellationToken cancellationToken)
+    private async Task<List<LeadMessage>> RecentCardsAsync(Lead lead, LeadMessage request, CancellationToken cancellationToken,
+        DateTimeOffset? resultSetStartedAt = null)
     {
         var cutoff = request.CreatedAt - ConversationWindow;
         var lastSession = await assistant.LeadMessages.AsNoTracking()
             .Where(m => m.LeadId == lead.Id && m.NewSession && m.CreatedAt <= request.CreatedAt)
             .MaxAsync(m => (DateTimeOffset?)m.CreatedAt, cancellationToken);
         if (lastSession is { } start && start > cutoff) cutoff = start;
+        if (resultSetStartedAt is { } resultStart && resultStart > cutoff) cutoff = resultStart;
         var messages = await assistant.LeadMessages.AsNoTracking()
             .Where(m => m.LeadId == lead.Id && m.Side == MessageSide.Team && m.Automated && m.SendError == null
                 && m.CreatedAt >= cutoff && m.CreatedAt < request.CreatedAt)

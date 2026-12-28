@@ -894,6 +894,48 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.False(earlier.Lead.HandedOff);
     }
 
+    [Fact]
+    public async Task MoreOptions_AfterExplicitNewSearch_DoesNotExcludeCardsFromThePreviousSearch()
+    {
+        // Live regression: four Batroun listings were displayed across two pages, then an independent search
+        // with the same criteria displayed page one again. Its next page must still include the fourth property.
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555871";
+        for (var i = 1; i <= 4; i++)
+            await SeedSearchListingAsync(agency, $"PX{1100 + i}", "Batroun Town, Batroun", "sale", "Apartment", 100_000 + i * 1000, 2);
+
+        var criteria = new { intent = "search", language = "english", dealType = "sale", category = "Apartment",
+            area = "Batroun", maxPrice = 300_000L, bedrooms = 2, newSearch = true };
+        var original = await AskAsync(agency, phoneId, "wamid.newpages0", from,
+            "New search: 2-bedroom apartments for sale in Batroun up to $300,000", criteria, "Here are some options.");
+        Assert.Equal(3, original.Messages.Count(m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) is not null));
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var fourth = await AskAsync(agency, phoneId, "wamid.newpages1", from, "Any more options?", Understood("more"), "Here is another option.");
+        Assert.Single(fourth.Messages, m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) == "PX1104");
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var restart = await AskAsync(agency, phoneId, "wamid.newpages2", from,
+            "New search: 2-bedroom apartments for sale in Batroun up to $300,000", criteria, "Here are some options.");
+        Assert.Equal(6, restart.Messages.Count(m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) is "PX1101" or "PX1102" or "PX1103"));
+
+        // A detail request in between pages must not reset the boundary.
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        await AskAsync(agency, phoneId, "wamid.newpages3", from, "What is the price of PX1102?",
+            new { intent = "details", language = "english", reference = "PX1102", detailFields = new[] { "price" } });
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var next = await AskAsync(agency, phoneId, "wamid.newpages4", from, "Any more options?", Understood("more"), "Here is another option.");
+        Assert.Equal(2, next.Messages.Count(m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) == "PX1104"));
+        Assert.Equal(6, next.Messages.Count(m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) is "PX1101" or "PX1102" or "PX1103"));
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var exhausted = await AskAsync(agency, phoneId, "wamid.newpages5", from, "Any more options?", Understood("more"));
+        Assert.Contains("no additional matching listings", exhausted.Messages.Last(m => m.Side == MessageSide.Team).Text);
+    }
+
     [Theory]
     [InlineData("What are the details?", null, null)]
     [InlineData("Details about ZX9999", "ZX9999", null)]
