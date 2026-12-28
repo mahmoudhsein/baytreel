@@ -243,12 +243,11 @@ public sealed partial class DetailsContradictRule : IListingRule
 
         if (Re.Int(l, "bedrooms") is { } bedrooms && l.Title is { } title)
         {
-            var stated = Bedrooms().Matches(TextParts.Digits(title))
-                .Select(m => int.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture)).Distinct().ToList();
-            if (stated.Count == 1 && stated[0] != bedrooms)
+            if (BedroomCount.Read(title) is { } stated && stated.Total != bedrooms
+                && (!BedroomCount.MentionsMaster(l.Description) || BedroomCount.Read(l.Description)?.Total == stated.Total))
             {
                 yield return Draft("attributes.bedrooms", bedrooms.ToString(CultureInfo.InvariantCulture),
-                    Bedrooms().Match(TextParts.Digits(title)).Value, "bedrooms");
+                    stated.Quote, "bedrooms");
             }
         }
 
@@ -275,8 +274,6 @@ public sealed partial class DetailsContradictRule : IListingRule
     [GeneratedRegex(@"\bun-?furnished\b|\bnon-?furnished\b|غير\s+مفروشة?", RegexOptions.IgnoreCase)]
     private static partial Regex Unfurnished();
 
-    [GeneratedRegex(@"\b(?<n>\d{1,2})\s*-?\s*(?:bed(?:room)?s?|brs?|bdrs?)\b|(?<n>\d{1,2})\s*غرف(?:ة)?\s+نوم", RegexOptions.IgnoreCase)]
-    private static partial Regex Bedrooms();
 }
 
 /// <summary>
@@ -412,7 +409,25 @@ public sealed partial class LanguageMismatchRule : IListingRule
             yield break;
         }
 
-        foreach (var (aspect, en, ar) in new[] { ("bedrooms", EnBedrooms(), ArBedrooms()), ("size", EnSize(), ArSize()), ("price", EnPrice(), ArPrice()) })
+        // Each language must describe the same total, not merely a master-bedroom subtotal.
+        if (!BedroomCount.MentionsMaster(english) && !BedroomCount.MentionsMaster(arabic)
+            && BedroomCount.Read(english) is { } enRooms && BedroomCount.Read(arabic) is { } arRooms
+            && enRooms.Total != arRooms.Total)
+        {
+            yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Serious)
+            {
+                Field = "description",
+                Params = new()
+                {
+                    ["aspect"] = "bedrooms", ["en"] = enRooms.Total.ToString(CultureInfo.InvariantCulture),
+                    ["ar"] = arRooms.Total.ToString(CultureInfo.InvariantCulture),
+                    ["enQuote"] = enRooms.Quote, ["arQuote"] = arRooms.Quote,
+                },
+                Key = "bedrooms",
+            };
+        }
+
+        foreach (var (aspect, en, ar) in new[] { ("size", EnSize(), ArSize()), ("price", EnPrice(), ArPrice()) })
         {
             var inEnglish = Values(en, english);
             var inArabic = Values(ar, arabic);
@@ -451,14 +466,6 @@ public sealed partial class LanguageMismatchRule : IListingRule
 
     private static List<string> Values(Regex pattern, string text) =>
         pattern.Matches(TextParts.Digits(text)).Select(m => m.Groups["n"].Value.TrimStart('0')).Where(v => v.Length > 0).Distinct().ToList();
-
-    // "3 bedrooms", and "1 master bedroom", "2 regular bedrooms": a text that counts its bedrooms in parts gives
-    // several numbers and is left alone.
-    [GeneratedRegex(@"\b(?<n>\d{1,2})\s*(?:[a-z]+\s+){0,2}bed(?:room)?s?\b", RegexOptions.IgnoreCase)]
-    private static partial Regex EnBedrooms();
-
-    [GeneratedRegex(@"(?<n>\d{1,2})\s*غرف(?:ة)?\s+نوم")]
-    private static partial Regex ArBedrooms();
 
     [GeneratedRegex(@"(?<n>\d{2,7})\s*(?:sq\.?\s*m\w*|sqm|m²|m2|square\s+met)", RegexOptions.IgnoreCase)]
     private static partial Regex EnSize();

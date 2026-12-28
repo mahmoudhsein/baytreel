@@ -1280,7 +1280,8 @@
       "spellingAbout": "Spelling corrections in property titles and descriptions.",
       "writing_format": "Wording and formatting",
       "writing_formatAbout": "Unclear words, titles and inconsistent formatting.",
-      "findings": "1 finding | {n} findings"
+      "findings": "1 finding | {n} findings",
+      "position": "Review finding {n} of {total}"
     },
     "tabs": {
       "all": "All",
