@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { IssueGroup } from '@/api/fix'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
@@ -14,7 +13,8 @@ const props = defineProps<{
   skipped?: boolean
   returnQuery: { category: ReviewCategory; confidence: ReviewConfidence }
 }>()
-const emit = defineEmits<{ skip: [group: IssueGroup]; unskip: [group: IssueGroup] }>()
+type TopicGroup = ReviewTopic['groups'][number]
+const emit = defineEmits<{ skip: [group: TopicGroup]; unskip: [group: TopicGroup] }>()
 
 const { t, te, locale } = useI18n()
 // A mapped topic keeps a stable heading as its findings are reviewed. A standalone check
