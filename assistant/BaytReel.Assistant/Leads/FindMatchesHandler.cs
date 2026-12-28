@@ -477,17 +477,19 @@ public sealed class FindMatchesHandler(
             {
                 // The lead asks about a listing already sent: answer from its own record, and keep the search as it was.
                 var target = await ShownListingAsync(lead, output, cancellationToken);
+                var selection = ListingDetailSelection.From(output, pendingText);
                 if (target is null)
                 {
                     intent = "other";
                 }
-                else if (await search.GetDetailsAsync(target.Value, MaxPhotos, cancellationToken) is { } details)
+                else if (await search.GetDetailsAsync(target.Value, selection.IncludePhotos ? MaxPhotos : 0, cancellationToken) is { } details)
                 {
                     lead.SearchState = LeadSearchState.Done;
                     lead.SearchError = null;
                     if (lead.AutoReplyPending && AutoReplies.MayAnswer(lead))
                     {
-                        detailMessages = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, locale), details.PhotoUrls, details.Match.Ref);
+                        detailMessages = autoReplies.AddDetails(lead, ListingDetailsText.Build(details, locale, selection.Fields),
+                            selection.IncludePhotos ? details.PhotoUrls : [], details.Match.Ref);
                     }
 
                     lead.AutoReplyPending = false;
