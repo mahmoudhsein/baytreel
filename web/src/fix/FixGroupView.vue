@@ -81,12 +81,12 @@ const comparisonTotal = computed(() => topicGroups.value
 )
 const comparisonCount = computed(() => Math.min(
   comparisonTotal.value,
-  Object.values(comparisons.value).reduce((sum, group) => sum + group.listings.length, 0),
+  Object.values(comparisons.value).reduce((sum, group) => sum + (group.reviewedCount ?? group.listings.length), 0),
 ))
 const comparisonApproved = computed(() => Math.min(
   comparisonCount.value,
   Object.values(comparisons.value).reduce((sum, group) =>
-    sum + (group.status === 'kept' ? group.listings.length - 1 : 0), 0),
+    sum + (group.approvedCount ?? (group.status === 'kept' ? group.listings.length - 1 : 0)), 0),
 ))
 const decidedCount = computed(() => Object.keys(decided.value).length + comparisonCount.value)
 const left = computed(() => Math.max(0, total.value - decidedCount.value))

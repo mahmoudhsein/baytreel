@@ -188,6 +188,11 @@ export interface DuplicateGroup {
   /** A removal went to the agency in an export; the decision is final. */
   exported: boolean
   listings: DuplicateListing[]
+  /** When a removal was already exported, only these choices can complete the group. */
+  allowedKeepIds?: string[] | null
+  /** Number of previously open findings actually handled by this decision. */
+  reviewedCount?: number | null
+  approvedCount?: number | null
 }
 
 /** Groups still waiting for a decision. */

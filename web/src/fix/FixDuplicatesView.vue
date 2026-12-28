@@ -287,7 +287,8 @@ const reasons = (group: DuplicateGroup) =>
             </div>
             <button
               v-if="
-                auth.canReview && current.status === 'open' && picked[current.key] !== listing.id
+                auth.canReview && current.status === 'open' && picked[current.key] !== listing.id &&
+                (!current.allowedKeepIds || current.allowedKeepIds.includes(listing.id))
               "
               type="button"
               class="btn"
@@ -305,9 +306,9 @@ const reasons = (group: DuplicateGroup) =>
         </p>
         <div class="row wrap actions">
           <template v-if="current.status === 'open'">
-            <span class="muted small spacer">{{ t('fix.duplicates.keepHint') }}</span>
+            <span class="muted small spacer">{{ t(current.exported ? 'fix.duplicates.finishExported' : 'fix.duplicates.keepHint') }}</span>
             <button
-              v-if="auth.canReview"
+              v-if="auth.canReview && !current.exported"
               type="button"
               class="btn"
               :disabled="busy === current.key"
@@ -330,7 +331,7 @@ const reasons = (group: DuplicateGroup) =>
           <template v-else>
             <span class="small spacer" data-test="decision">{{
               current.status === 'kept'
-                ? t('fix.duplicates.keptDone', { n: current.listings.length - 1 })
+                ? t(current.exported ? 'fix.duplicates.keptExported' : 'fix.duplicates.keptDone', { n: current.listings.length - 1 })
                 : t('fix.duplicates.notDuplicatesDone')
             }}</span>
             <span v-if="current.exported" class="badge badge-sea">{{

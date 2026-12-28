@@ -45,7 +45,10 @@ public sealed record DuplicateGroupResponse(
     string Status,
     Guid? KeptListingId,
     bool Exported,
-    IReadOnlyList<DuplicateListing> Listings);
+    IReadOnlyList<DuplicateListing> Listings,
+    IReadOnlyList<Guid>? AllowedKeepIds = null,
+    int? ReviewedCount = null,
+    int? ApprovedCount = null);
 
 /// <summary>"keep" (with <c>Keep</c>, the listing to keep) or "not_duplicates".</summary>
 public sealed record DuplicateDecisionRequest(string? Action, Guid? Keep);
@@ -80,9 +83,12 @@ public static class DuplicateEndpoints
     private static async Task<Ok<List<DuplicateGroupResponse>>> List(CoreDbContext core, FixDbContext fix, CancellationToken cancellationToken)
     {
         var findings = await core.Findings.AsNoTracking()
-            .Where(f => f.CheckCode == NearDuplicateRule.RuleCode && f.Status == FindingStatus.Open)
+            .Where(f => f.CheckCode == NearDuplicateRule.RuleCode)
             .ToListAsync(cancellationToken);
-        var groups = await ResponsesAsync(core, fix, findings, cancellationToken);
+        // Include the already-reviewed members of a partially reviewed group, not just its open rows.
+        var pending = CurrentFindings(findings).GroupBy(f => f.Params.GetValueOrDefault("group"))
+            .Where(g => g.Any(f => f.Status == FindingStatus.Open)).SelectMany(g => g).ToList();
+        var groups = await ResponsesAsync(core, fix, pending, cancellationToken);
         return TypedResults.Ok(groups.OrderByDescending(g => g.Listings.Count).ThenBy(g => g.Listings[0].Ref, StringComparer.Ordinal).ToList());
     }
 
@@ -126,6 +132,11 @@ public static class DuplicateEndpoints
         }
 
         findings = findings.Where(f => f.Status != FindingStatus.Resolved).ToList();
+        if (findings.Count < 2)
+        {
+            return Problems.WithCode(StatusCodes.Status409Conflict, FixErrorCodes.FindingClosed, "A later sync no longer finds these duplicates.");
+        }
+
         if (action == "keep" && (request.Keep is not { } keepId || findings.All(f => f.ListingId != keepId)))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
@@ -136,7 +147,13 @@ public static class DuplicateEndpoints
 
         var ids = findings.Select(f => f.Id).ToList();
         var existing = await fix.Proposals.Where(p => ids.Contains(p.FindingId)).ToListAsync(cancellationToken);
-        if (existing.Any(p => p.ExportId is not null))
+        var exported = existing.Where(p => p.ExportId is not null).ToList();
+        var open = findings.Where(f => f.Status == FindingStatus.Open).ToList();
+        var partial = open.Count > 0;
+        var reviewedCount = open.Count;
+        var approvedCount = action == "keep" ? open.Count(f => f.ListingId != request.Keep
+            && !exported.Any(p => p.FindingId == f.Id && IsRemoval(p))) : 0;
+        if (exported.Count > 0 && !partial)
         {
             return FixErrorCodes.Exported();
         }
@@ -144,9 +161,58 @@ public static class DuplicateEndpoints
         var now = time.GetUtcNow();
         var listingIds = findings.Select(f => f.ListingId).ToList();
         var refs = await core.Listings.AsNoTracking().Where(l => listingIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Ref, cancellationToken);
-        fix.Proposals.RemoveRange(existing);
-        foreach (var finding in findings)
+        // An actual exported removal is final. An older individual approval with no field/value
+        // was not a removal; retain that history and record the new group decision separately.
+        var removals = exported.Where(IsRemoval).ToList();
+        if (exported.Any(p => !IsRemoval(p) && (p.Field is not null || p.NewValue is not null))
+            || (removals.Count > 0 && (action != "keep" || !AllowedKeepIds(existing, refs).Contains(request.Keep!.Value))))
         {
+            return FixErrorCodes.Exported();
+        }
+
+        var locked = exported.ToDictionary(p => p.FindingId);
+        fix.Proposals.RemoveRange(existing.Where(p => p.ExportId is null));
+        for (var i = 0; i < findings.Count; i++)
+        {
+            var finding = findings[i];
+            if (locked.TryGetValue(finding.Id, out var previous))
+            {
+                if (finding.Status == FindingStatus.Open)
+                {
+                    finding.Status = FindingStatus.Accepted;
+                    finding.ClosedAt = previous.DecidedAt;
+                }
+
+                if (IsRemoval(previous))
+                {
+                    continue; // Never replace an exported take-down.
+                }
+
+                // Keep the previous exported finding/proposal intact. A new finding with the same
+                // fingerprint represents this explicit group review, and will not reappear on sync.
+                var next = new Finding
+                {
+                    Id = Guid.CreateVersion7(now),
+                    AgencyId = finding.AgencyId,
+                    ListingId = finding.ListingId,
+                    CheckCode = finding.CheckCode,
+                    CheckVersion = finding.CheckVersion,
+                    Kind = finding.Kind,
+                    Severity = finding.Severity,
+                    Source = finding.Source,
+                    Field = finding.Field,
+                    CurrentValue = finding.CurrentValue,
+                    SuggestedValue = finding.SuggestedValue,
+                    Params = new(finding.Params),
+                    Evidence = new(finding.Evidence),
+                    Confidence = finding.Confidence,
+                    Fingerprint = finding.Fingerprint,
+                    CreatedAt = now > finding.CreatedAt.AddTicks(10) ? now : finding.CreatedAt.AddTicks(10),
+                };
+                core.Findings.Add(next);
+                findings[i] = finding = next;
+            }
+
             var remove = action == "keep" && finding.ListingId != request.Keep;
             fix.Proposals.Add(new Proposal
             {
@@ -173,11 +239,11 @@ public static class DuplicateEndpoints
         await transaction.CommitAsync(cancellationToken);
 
         var group = (await ResponsesAsync(core, fix, findings, cancellationToken)).Single();
-        return TypedResults.Ok(group);
+        return TypedResults.Ok(group with { ReviewedCount = reviewedCount, ApprovedCount = approvedCount });
     }
 
     /// <summary>Takes a group decision back: its findings open again. Not once a removal went out in an export.</summary>
-    private static async Task<Results<NoContent, ProblemHttpResult>> Undo(
+    internal static async Task<Results<NoContent, ProblemHttpResult>> Undo(
         string key, CoreDbContext core, FixDbContext fix, AuditLog audit, CancellationToken cancellationToken)
     {
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);
@@ -212,7 +278,40 @@ public static class DuplicateEndpoints
     private static async Task<List<Finding>> GroupFindingsAsync(IQueryable<Finding> findings, string key, CancellationToken cancellationToken)
     {
         var all = await findings.Where(f => f.CheckCode == NearDuplicateRule.RuleCode).ToListAsync(cancellationToken);
-        return all.Where(f => f.Params.GetValueOrDefault("group") == key).ToList();
+        return CurrentFindings(all.Where(f => f.Params.GetValueOrDefault("group") == key));
+    }
+
+    // A fresh group review may follow a legacy, individually exported no-op. Show one current
+    // finding per member, while retaining the earlier finding and its export for audit/history.
+    private static List<Finding> CurrentFindings(IEnumerable<Finding> findings) =>
+        findings.GroupBy(f => (f.Params.GetValueOrDefault("group"), f.ListingId))
+            .Select(g => g.OrderByDescending(f => f.Status != FindingStatus.Resolved)
+                .ThenByDescending(f => f.CreatedAt).ThenByDescending(f => f.Id).First()).ToList();
+
+    private static bool IsRemoval(Proposal p) => p.Field == StatusField && p.NewValue == Removed
+        && p.Status != ProposalStatus.Rejected;
+
+    // An exported removal cannot be reversed. Preserve the prior kept listing if known; otherwise
+    // only allow a listing that has not itself been exported for removal.
+    private static List<Guid> AllowedKeepIds(IReadOnlyList<Proposal> proposals, IReadOnlyDictionary<Guid, string?> refs)
+    {
+        var removals = proposals.Where(p => p.ExportId is not null && IsRemoval(p)).ToList();
+        var kept = proposals.FirstOrDefault(p => p.Status == ProposalStatus.Rejected && p.Reason == Kept)?.ListingId;
+        var remaining = refs.Where(r => !removals.Any(p => p.ListingId == r.Key)).ToList();
+        if (kept is not null)
+        {
+            return remaining.Where(r => r.Key == kept).Select(r => r.Key).ToList();
+        }
+
+        // REFs can change on sync. When only one member was not removed, the identity is
+        // unambiguous even if its REF changed. Otherwise use the reference recorded in the export.
+        if (remaining.Count == 1)
+        {
+            return [remaining[0].Key];
+        }
+
+        return remaining.Where(r => removals.All(p => string.IsNullOrEmpty(p.Reason) || p.Reason == r.Value))
+            .Select(r => r.Key).ToList();
     }
 
     private static async Task<List<DuplicateGroupResponse>> ResponsesAsync(
@@ -247,14 +346,19 @@ public static class DuplicateEndpoints
 
             var decided = members.Select(f => proposals.GetValueOrDefault(f.Id)).OfType<Proposal>().ToList();
             var kept = decided.FirstOrDefault(p => p.Status == ProposalStatus.Rejected && p.Reason == Kept)?.ListingId;
-            var status = decided.Count == 0 ? Open : kept is not null ? Kept : NotDuplicates;
+            var open = members.Any(f => f.Status == FindingStatus.Open);
+            var exportedRemoval = decided.Any(p => p.ExportId is not null && IsRemoval(p));
+            var status = open || decided.Count == 0 ? Open : kept is not null ? Kept : NotDuplicates;
+            var allowedKeep = open && exportedRemoval
+                ? AllowedKeepIds(decided, members.ToDictionary(f => f.ListingId, f => listings[f.ListingId].Ref))
+                : null;
             var reasons = (members[0].Params.GetValueOrDefault("reasons") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
             result.Add(new DuplicateGroupResponse(
                 group.Key,
                 reasons,
                 status,
                 kept,
-                decided.Any(p => p.ExportId is not null),
+                exportedRemoval || (!open && decided.Any(p => p.ExportId is not null)),
                 members.Select(f => listings[f.ListingId]).OrderBy(l => l.FirstSeenAt).ThenBy(l => l.Id).Select(l => new DuplicateListing(
                     l.Id,
                     members.First(f => f.ListingId == l.Id).Id,
@@ -270,7 +374,8 @@ public static class DuplicateEndpoints
                     l.Photos.OrderBy(p => p.Position).Select(p => p.SourceUrl).Take(6).ToList(),
                     links.GetValueOrDefault(l.Id),
                     l.FirstSeenAt,
-                    l.LastSeenAt)).ToList()));
+                    l.LastSeenAt)).ToList(),
+                allowedKeep));
         }
 
         return result;

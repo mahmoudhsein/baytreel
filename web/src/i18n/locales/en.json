@@ -982,7 +982,10 @@
       "fix": "Fix",
       "checkWhy": "Someone needs to look at this one. BaytReel doesn’t guess a value, and never marks a listing sold or removed.",
       "current": "Current value",
-      "proposedChange": "Proposed change"
+      "proposedChange": "Proposed change",
+      "currentCover": "Current cover photo",
+      "proposedCover": "Suggested cover photo",
+      "photoUnavailable": "Photo unavailable"
     },
     "exports": {
       "title": "Export",
@@ -1033,6 +1036,8 @@
       "keptBadge": "Keep",
       "removeBadge": "Take down",
       "keptDone": "Kept one; {n} to take down in the next export.",
+      "finishExported": "A removal was already exported. Complete the remaining review without changing that decision.",
+      "keptExported": "Kept one; previous exported removals are unchanged.",
       "notDuplicatesDone": "Marked as different properties. They won't be flagged again.",
       "firstSeen": "First seen {when}",
       "open": "Open listing",

@@ -7,6 +7,7 @@ using BaytReel.Core.Tenancy;
 using BaytReel.Core.Verticals;
 using BaytReel.Core.Web;
 using BaytReel.Fix.Data;
+using BaytReel.Fix.Duplicates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -265,6 +266,12 @@ public static class ProposalEndpoints
             return Problems.WithCode(StatusCodes.Status409Conflict, FixErrorCodes.FindingClosed, "A later sync no longer finds this problem.");
         }
 
+        // Duplicate decisions are atomic for the group, never an individual approval.
+        if (finding.CheckCode == NearDuplicateRule.RuleCode)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["action"] = [ValidationCodes.NotAllowed] });
+        }
+
         var action = request.Action?.Trim().ToLowerInvariant();
         var value = request.Value?.Trim();
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
@@ -381,6 +388,13 @@ public static class ProposalEndpoints
         if (proposal.ExportId is not null)
         {
             return FixErrorCodes.Exported();
+        }
+
+        // History's individual Undo must also undo the whole duplicate group. Otherwise
+        // the kept member could reopen even after another member's removal was exported.
+        if (finding.CheckCode == NearDuplicateRule.RuleCode && finding.Params.GetValueOrDefault("group") is { } key)
+        {
+            return await DuplicateEndpoints.Undo(key, core, fix, audit, cancellationToken);
         }
 
         await using var transaction = await core.BeginSharedTransactionAsync(fix, cancellationToken);

@@ -916,6 +916,26 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=keep-d1]').exists()).toBe(true)
   })
 
+  it('can finish a partial exported group without reversing the exported removal', async () => {
+    signIn('staff')
+    const partial = { ...group, exported: true, allowedKeepIds: ['d1'] }
+    answers['GET /api/fix/duplicates/g1'] = () => json(200, partial)
+    answers['POST /api/fix/duplicates/g1/decision'] = () =>
+      json(200, { ...partial, status: 'kept', keptListingId: 'd1', allowedKeepIds: null })
+    const { wrapper } = await mountView(FixDuplicatesView, '/fix/duplicates?group=g1')
+
+    expect(wrapper.text()).toContain('Complete the remaining review')
+    expect(wrapper.find('[data-test=keep-d1]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=keep-d2]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=not-duplicates]').exists()).toBe(false)
+    await wrapper.get('[data-test=keep-d1]').trigger('click')
+    await wrapper.get('[data-test=save-next]').trigger('click')
+    await flushPromises()
+    expect(last()!.body).toEqual({ action: 'keep', keep: 'd1' })
+    expect(wrapper.get('[data-test=decision]').text()).toContain('exported removals are unchanged')
+    expect(wrapper.find('[data-test=undo]').exists()).toBe(false)
+  })
+
   it('steps through groups one at a time and moves on after saving', async () => {
     signIn('staff')
     const g2 = {
@@ -1492,7 +1512,7 @@ describe('Fix review', () => {
   it('reviews both cover-photo kinds in the same queue with safe individual actions', async () => {
     signIn('staff')
     const fix = { ...titleFinding, id: 'cover1', checkCode: 'shared_cover_photo', kind: 'likely',
-      field: 'photos', currentValue: '1', suggestedValue: '2', params: { count: '5', banner: 'true' } }
+      field: 'photos', currentValue: 'https://agency.example/banner.jpg', suggestedValue: 'https://agency.example/property.jpg', params: { count: '5', banner: 'true' } }
     const verify = { ...fix, id: 'cover2', kind: 'verify', suggestedValue: null }
     const groups = [
       { ...typoGroup, checkCode: 'shared_cover_photo', count: 1, example: { ...typoGroup.example, field: 'photos', suggestedValue: '2' } },
@@ -1509,11 +1529,19 @@ describe('Fix review', () => {
     )
     expect(wrapper.find('[data-test=position]').text()).toBe('Review finding 1 of 2')
     expect(wrapper.find('[data-test=finding-cover1]').find('[data-test=approve]').exists()).toBe(true)
+    expect(wrapper.get('[data-test=current-cover] img').attributes('src')).toBe(fix.currentValue)
+    expect(wrapper.get('[data-test=proposed-cover] img').attributes('src')).toBe(fix.suggestedValue)
+    expect(wrapper.text()).not.toContain(fix.currentValue)
+    expect(wrapper.text()).not.toContain(fix.suggestedValue)
+    await wrapper.get('[data-test=proposed-cover] img').trigger('error')
+    expect(wrapper.get('[data-test=proposed-cover]').text()).toContain('Photo unavailable')
     expect(wrapper.find('[data-test=edit]').exists()).toBe(false)
     expect(wrapper.find('[data-test=approve-remaining]').exists()).toBe(false)
     await wrapper.find('[data-test=next]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test=finding-cover2]').find('[data-test=still-ok]').exists()).toBe(true)
+    expect(wrapper.get('[data-test=current-cover] img').attributes('src')).toBe(verify.currentValue)
+    expect(wrapper.find('[data-test=proposed-cover]').exists()).toBe(false)
     expect(wrapper.find('[data-test=approve]').exists()).toBe(false)
     expect(wrapper.find('[data-test=edit]').exists()).toBe(false)
     expect(wrapper.find('[data-test=position]').text()).toBe('Review finding 2 of 2')
