@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { reviewCategories, reviewCategoryFor, reviewSelection } from '../reviewCategories'
+import { reviewCategories, reviewCategoryFor, reviewSelection, reviewTopics, groupReviewTopics } from '../reviewCategories'
 import type { ReviewCategory } from '../reviewCategories'
+import type { IssueGroup } from '@/api/fix'
 
 describe('agency business categories', () => {
   it('prioritizes property accuracy and integrity ahead of cosmetic work', () => {
@@ -34,5 +35,50 @@ describe('agency business categories', () => {
       category: 'content', confidence: 'sure',
     })
     expect(reviewSelection({ category: 'bogus', confidence: ['sure'] })).toEqual({})
+  })
+})
+
+describe('business issue topics', () => {
+  const issue = (checkCode: string, kind: IssueGroup['kind'] = 'verify', count = 1): IssueGroup => ({
+    checkCode, kind, severity: 'serious', count, listings: 1,
+    example: {
+      findingId: checkCode + kind, listingId: 'shared-listing', listingRef: null, listingTitle: null,
+      photoUrl: null, field: 'attributes.bedrooms', currentValue: '4', suggestedValue: kind === 'verify' ? null : '3', params: {},
+    },
+    bulk: { mode: 'never', unlocked: false, count: 0, sampleDecided: 0, sampleApproved: 0, sampleNeeded: 0 },
+  })
+
+  it('maps related checks to one topic without mixing business categories or double-mapping a check', () => {
+    const seen = new Set<string>()
+    for (const topic of reviewTopics) {
+      const categories = new Set(topic.checks.map((checkCode) => reviewCategoryFor(issue(checkCode))))
+      expect(categories.size).toBe(1)
+      for (const code of topic.checks) {
+        expect(seen.has(code)).toBe(false)
+        seen.add(code)
+      }
+    }
+    expect(seen.size).toBe(25)
+  })
+
+  it('keeps every original group and counts open findings rather than distinct listings', () => {
+    const groups = [
+      issue('counts_vs_text', 'verify', 20),
+      issue('ai_mismatch', 'likely', 15),
+      issue('vague_location', 'verify', 3),
+      issue('price_outlier', 'verify', 4),
+      issue('price_vs_text', 'likely', 2),
+      issue('ai_mismatch', 'verify', 1),
+      issue('new_code', 'verify', 2),
+      issue('new_code', 'likely', 3),
+    ]
+    const topics = groupReviewTopics(groups)
+    expect(topics.map(({ id, count }) => [id, count])).toEqual([
+      ['information_conflicts', 36], ['check-vague_location', 3], ['pricing', 6], ['check-new_code', 5],
+    ])
+    expect(topics[0]?.groups).toEqual([groups[0], groups[1], groups[5]])
+    expect(topics.flatMap((topic) => topic.groups)).toHaveLength(groups.length)
+    expect(topics.reduce((sum, topic) => sum + topic.count, 0)).toBe(groups.reduce((sum, group) => sum + group.count, 0))
+    expect(groupReviewTopics([groups[1]!])[0]?.id).toBe('information_conflicts')
   })
 })

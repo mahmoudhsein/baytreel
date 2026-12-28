@@ -1267,6 +1267,21 @@
       "confirmSure": "Approve {n} sure fixes in {category} across {groups} groups? Each one is certain, and you can undo it until the export.",
       "empty": "Nothing to review here. Choose another category or confidence filter."
     },
+    "topics": {
+      "pricing": "Price and payment details",
+      "pricingAbout": "Review sale and rent prices, payment terms, and prices that may be incomplete or inconsistent.",
+      "information_conflicts": "Listing information conflicts",
+      "information_conflictsAbout": "Property details that disagree with the title, description, other fields, or another language version.",
+      "duplicates": "Duplicate listings",
+      "duplicatesAbout": "Listings with shared references or evidence of the same property. Compare before deciding.",
+      "missing_information": "Missing property information",
+      "missing_informationAbout": "Missing information buyers need, including details already stated in the listing text.",
+      "spelling": "Spelling and typing errors",
+      "spellingAbout": "Spelling corrections in property titles and descriptions.",
+      "writing_format": "Wording and formatting",
+      "writing_formatAbout": "Unclear words, titles and inconsistent formatting.",
+      "findings": "1 finding | {n} findings"
+    },
     "tabs": {
       "all": "All",
       "sure": "Sure",

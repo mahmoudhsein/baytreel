@@ -25,6 +25,7 @@ import type { ReviewCategory, ReviewConfidence } from './reviewCategories'
 const props = defineProps<{
   group: IssueGroup
   skipped?: boolean
+  embedded?: boolean
   returnQuery?: { category: ReviewCategory; confidence: ReviewConfidence }
 }>()
 const emit = defineEmits<{ skip: []; unskip: [] }>()
@@ -101,13 +102,15 @@ const n = (value: number) => formatNumber(value, locale.value)
 
 <template>
   <article
-    :class="['card', 'group', { skipped }]"
+    :class="['group', { card: !embedded, embedded, skipped: skipped && !embedded }]"
     :data-test="`group-${group.kind}-${group.checkCode}`"
   >
     <header class="row head">
-      <span :class="['icon', action]"><AppIcon :name="icon" small /></span>
+      <span v-if="!embedded" :class="['icon', action]"><AppIcon :name="icon" small /></span>
       <div class="titles">
-        <h4>{{ name }} <InfoTip v-if="about" :text="about" /></h4>
+        <component :is="embedded ? 'h5' : 'h4'" class="group-title">
+          {{ name }} <InfoTip v-if="about" :text="about" />
+        </component>
         <span :class="['certainty', certainty]" data-test="group-confidence">
           {{ t(`fix.tabs.pill.${certainty}`) }}
         </span>
@@ -200,9 +203,24 @@ const n = (value: number) => formatNumber(value, locale.value)
   min-inline-size: 0;
 }
 
-.titles h4 {
+.group-title {
   margin: 0;
   font-size: 16px;
+}
+
+.embedded {
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line2);
+  gap: 8px;
+}
+
+.embedded .group-title {
+  font-size: 14px;
+}
+
+.embedded .example {
+  padding-block: 4px;
+  border: 0;
 }
 
 .certainty {
