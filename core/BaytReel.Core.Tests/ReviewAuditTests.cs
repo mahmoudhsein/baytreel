@@ -162,7 +162,7 @@ public sealed class ReviewAuditTests
     {
         var projects = Cases.Where(c => c.Ref.StartsWith("PR", StringComparison.Ordinal)).Select(c => c.Ref).ToHashSet();
         var wrong = Findings()
-            .Where(f => projects.Contains(f.Listing.Ref!) && f.Code != "size_format" && f.Draft.SuggestedValue is { } s && (s.Contains("-bedroom", StringComparison.Ordinal) || s.Contains(" m²", StringComparison.Ordinal)))
+            .Where(f => projects.Contains(f.Listing.Ref!) && f.Draft.SuggestedValue is { } s && (s.Contains("-bedroom", StringComparison.Ordinal) || s.Contains(" m²", StringComparison.Ordinal)))
             .Select(f => $"{f.Listing.Ref} {f.Code} → {f.Draft.SuggestedValue}")
             .ToList();
         Assert.Empty(wrong);

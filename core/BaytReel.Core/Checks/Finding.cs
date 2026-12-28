@@ -58,10 +58,10 @@ public class Finding : ITenantOwned
 
 public enum FindingKind
 {
-    /// <summary>A rule proves it; may have a suggested value; the only kind that can be bulk-approved.</summary>
+    /// <summary>A rule proves it; may have a suggested value. Only explicitly safe rule suggestions can be bulk-approved.</summary>
     Confirmed,
 
-    /// <summary>The AI or statistics suspect it; reviewed one by one.</summary>
+    /// <summary>The AI or statistics suspect it; reviewed one by one except sampled, explicitly safe rule suggestions.</summary>
     Likely,
 
     /// <summary>A person must check; no suggested value.</summary>

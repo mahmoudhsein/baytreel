@@ -100,8 +100,7 @@ public static class OverviewEndpoints
                 Listings = g.Select(f => f.ListingId).Distinct().Count(),
                 Serious = g.Count(f => f.Severity == FindingSeverity.Serious),
                 Missing = g.Count(f => f.Severity == FindingSeverity.Missing),
-                WithSuggestion = g.Count(f => f.SuggestedValue != null),
-                FromRules = g.Count(f => f.Source == FindingSource.Rule),
+                Eligible = g.Count(f => f.Source == FindingSource.Rule && f.SuggestedValue != null),
             })
             .ToListAsync(cancellationToken);
 
@@ -120,8 +119,8 @@ public static class OverviewEndpoints
             var mode = BulkPolicy.ModeFor(c.CheckCode, c.Kind);
             var bulk = mode switch
             {
-                BulkMode.Allowed => new GroupBulk(mode, c.FromRules > 0, c.FromRules, 0, 0, 0),
-                BulkMode.AfterSample => await SampleBulkAsync(core, fix, c.CheckCode, c.Kind, c.WithSuggestion, cancellationToken),
+                BulkMode.Allowed => new GroupBulk(mode, c.Eligible > 0, c.Eligible, 0, 0, 0),
+                BulkMode.AfterSample => await SampleBulkAsync(core, fix, c.CheckCode, c.Kind, c.Eligible, cancellationToken),
                 _ => new GroupBulk(mode, false, 0, 0, 0, 0),
             };
             var severity = c.Serious > 0 ? FindingSeverity.Serious : c.Missing > 0 ? FindingSeverity.Missing : FindingSeverity.Polish;

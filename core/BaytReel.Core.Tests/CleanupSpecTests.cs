@@ -91,33 +91,29 @@ public sealed class CleanupSpecTests
         Assert.Equal([b.Id], finding.Evidence["listings"].Deserialize<List<Guid>>());
     }
 
-    // ---- SIZE-001
+    // ---- SIZE-001 (cosmetic formatting retired; structured area conflicts remain)
 
     [Theory]
-    [InlineData("160SQM apartment", "160SQM", "160 m²")]
-    [InlineData("380 sqm duplex", "380 sqm", "380 m²")]
-    [InlineData("160.5 SQM", "160.5 SQM", "160.5 m²")]
-    public void Size001_OnlyTheNotationChanges(string text, string quote, string expected)
-    {
-        var finding = Assert.Single(Run("size_format", Listing(title: text, size: null)));
-        Assert.Equal((FindingKind.Confirmed, quote, expected), (finding.Kind, finding.CurrentValue, finding.SuggestedValue));
-    }
-
-    [Theory]
+    [InlineData("160SQM apartment")]
+    [InlineData("380 sqm duplex")]
+    [InlineData("160.5 SQM")]
     [InlineData("160 sq ft apartment")]
     [InlineData("160 apartment")]
     [InlineData("REF160SQM123")]
-    public void Size001_SquareFeetBareNumbersAndCodes_GiveNoSuggestion(string text) =>
-        Assert.Empty(Run("size_format", Listing(title: text, size: null)));
+    public void Size001_NotationDoesNotCreateAReviewTask(string text)
+    {
+        var listing = Listing(title: text, size: null);
+        var context = CheckRunner.BuildContext([listing], Verticals, new CheckOptions(), Now);
+        Assert.DoesNotContain(RealEstateRules.All, rule => rule.Code == "size_format");
+        Assert.DoesNotContain(RealEstateRules.All.SelectMany(r => r.Check(listing, context)),
+            finding => finding.Field == "title" && finding.SuggestedValue?.EndsWith(" m²", StringComparison.Ordinal) == true);
+    }
 
     [Fact]
-    public void Size001_ATitleAreaAgainstADifferentInternalArea_IsFact001_AndNeverASureFix()
+    public void Size001_ATitleAreaAgainstADifferentInternalArea_StillRequiresVerification()
     {
         var listing = Listing(title: "160SQM apartment", size: 180);
-
-        var format = Assert.Single(Run("size_format", listing));
-        Assert.Equal((FindingKind.Likely, "160 m²"), (format.Kind, format.SuggestedValue)); // notation only, never "approve all"
-        Assert.Equal(FindingKind.Verify, Assert.Single(Run("area_vs_text", listing)).Kind); // the conflict goes to a person
+        Assert.Equal(FindingKind.Verify, Assert.Single(Run("area_vs_text", listing)).Kind);
     }
 
     // ---- TITLE-001

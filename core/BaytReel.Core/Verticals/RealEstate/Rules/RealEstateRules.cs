@@ -678,46 +678,49 @@ public sealed class DuplicateRefRule : IListingRule
 }
 
 /// <summary>
-/// The cover photo is a template image, not the property: shared by many listings, or named as a banner or logo
-/// ("OLX SALE-01.jpg"). The suggestion is the first photo that is neither, so the agency can make it the cover.
+/// A repeated image address may indicate a shared cover, but can also be a legitimate project photo.
+/// Only a clearly named banner or logo suggests a replacement; a shared address alone asks a person to verify.
 /// </summary>
 public sealed partial class SharedCoverPhotoRule : IListingRule
 {
     public string Code => "shared_cover_photo";
 
-    public int Version => 3;
+    public int Version => 4;
 
     public string Vertical => Re.Vertical;
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
         // A development's rendering is legitimately shared by its units; a file name never proves a banner on its own.
-        if (CheckContext.CoverKey(l) is not { } key || Rendering().IsMatch(key))
+        var photos = l.Photos.OrderBy(p => p.Position).ToList();
+        if (photos.Count == 0 || CheckContext.CoverKey(l) is not { } key
+            || CheckContext.PhotoName(photos[0].SourceUrl) is not { } name || Rendering().IsMatch(name))
         {
             yield break;
         }
 
         var shared = context.CoverPhotoUse.GetValueOrDefault(key);
-        var banner = IsBanner(key);
+        var banner = IsBanner(name);
         if (shared < context.Options.SharedCoverMinListings && !banner)
         {
             yield break;
         }
 
-        var photos = l.Photos.OrderBy(p => p.Position).ToList();
-        var better = photos.Skip(1).FirstOrDefault(p => CheckContext.PhotoKey(p.SourceUrl) is { } k
-            && context.CoverPhotoUse.GetValueOrDefault(k) < context.Options.SharedCoverMinListings && !IsBanner(k));
+        // An identical photo is not proof of a banner. Do not propose a swap without banner evidence.
+        var better = banner ? photos.Skip(1).FirstOrDefault(p => CheckContext.PhotoKey(p.SourceUrl) is { } k
+            && context.CoverPhotoUse.GetValueOrDefault(k) < context.Options.SharedCoverMinListings
+            && CheckContext.PhotoName(p.SourceUrl) is { } alternativeName && !IsBanner(alternativeName)) : null;
         var parameters = new Dictionary<string, string>
         {
             ["count"] = Math.Max(shared, 1).ToString(CultureInfo.InvariantCulture),
-            ["reason"] = shared >= context.Options.SharedCoverMinListings ? "shared" : "banner",
+            ["reason"] = banner ? "banner" : "shared",
         };
         if (better is not null)
         {
             parameters["position"] = (photos.IndexOf(better) + 1).ToString(CultureInfo.InvariantCulture);
         }
 
-        // With no other photo of the listing there is nothing to switch to: a person looks, nothing is suggested.
+        // Without banner evidence or a usable alternative, a person looks; nothing is suggested.
         yield return new FindingDraft(better is null ? FindingKind.Verify : FindingKind.Likely, FindingSeverity.Polish)
         {
             Field = "photos",
@@ -780,7 +783,7 @@ public static class RealEstateRules
         new DealTypePriceRule(), new PricePerSqmRule(), new InstalmentPriceRule(), new PriceOutlierRule(), new MissingFieldsRule(),
         new TitleFormatRule(), new RefMismatchRule(), new DuplicateRefRule(), new SharedCoverPhotoRule(), new PossiblyOutdatedRule(),
         new NearDuplicateRule(Re.Vertical),
-        new SizeFormatRule(), new KnownTypoRule(), new DetailsContradictRule(), new VagueLocationRule(),
+        new KnownTypoRule(), new DetailsContradictRule(), new VagueLocationRule(),
         new StartingPriceRule(), new LanguageMismatchRule(), new TextWordingRule(), new FactConflictRule(),
         new AreaVsTextRule(), new CountsVsTextRule(), new LocationVsTitleRule(), new TypeVsTitleRule(), new PriceVsTextRule(), new DetailsOnlyInTextRule(),
     ];

@@ -1253,6 +1253,30 @@ describe('Fix review', () => {
     expect(calls.map((c) => c.key)).toContain('DELETE /api/fix/findings/f1/decision')
   })
 
+  it.each([
+    { code: 'title_format', kind: 'confirmed', mode: 'allowed', visible: true },
+    { code: 'ai_typo', kind: 'likely', mode: 'never', visible: false },
+  ])('offers group bulk actions only when the server policy permits $code', async ({ code, kind, mode, visible }) => {
+    signIn('staff')
+    answers['GET /api/fix/overview'] = () =>
+      json(200, {
+        ...emptyOverview,
+        groups: [{ ...sizeGroup, checkCode: code, kind, bulk: { ...sizeGroup.bulk, mode, unlocked: visible, count: visible ? 1 : 0 } }],
+      })
+    answers[`GET /api/findings?status=open&code=${code}&kind=${kind}&page=1&pageSize=100`] =
+      () => json(200, {
+        items: [{ ...titleFinding, checkCode: code, kind, source: code === 'ai_typo' ? 'ai' : 'rule' }],
+        total: 1,
+        page: 1,
+        pageSize: 100,
+      })
+    answers['GET /api/listings/l1'] = () => json(200, listing)
+
+    const { wrapper } = await mountView(FixGroupView, `/fix/review/issues/${kind}/${code}`)
+    expect(wrapper.find('[data-test=finding-f1]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-remaining]').exists()).toBe(visible)
+  })
+
   it('reviews a group one finding at a time and moves on after a decision', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     signIn('staff')
@@ -1274,7 +1298,9 @@ describe('Fix review', () => {
         page: 1,
         pageSize: 100,
       })
-    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/fix/overview'] = () => json(200, emptyOverview)
+    answers['GET /api/listings/l1'] = () =>
+      json(200, { ...listing, description: 'An apartment with a paint house above.' })
     answers['GET /api/listings/l2'] = () => json(200, { ...listing, id: 'l2', ref: 'RH2' })
     answers['POST /api/fix/findings/c1/decision'] = () =>
       json(200, { ...proposal('c1', 'approved', 'penthouse'), field: 'description' })
@@ -1290,6 +1316,11 @@ describe('Fix review', () => {
     expect(card.text()).toContain('In Description')
     expect(card.text()).toContain('penthouse')
     expect(wrapper.find('[data-test=listing]').text()).toContain('Mar Mikhael')
+    const source = wrapper.find('[data-test=source-description]')
+    expect(source.exists()).toBe(true)
+    expect(source.find('summary').text()).toBe('Description')
+    expect(source.text()).toContain('An apartment with a paint house above.')
+    expect(source.attributes('open')).toBeUndefined()
 
     await card.find('[data-test=approve]').trigger('click')
     await flushPromises()
@@ -1299,6 +1330,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=finding-c2]').exists()).toBe(true)
     expect(wrapper.find('[data-test=position]').text()).toBe('Review listing 2 of 2')
     expect(wrapper.text()).toContain('1 remaining')
+    expect(wrapper.find('[data-test=source-description]').exists()).toBe(false)
     vi.useRealTimers()
   })
 })

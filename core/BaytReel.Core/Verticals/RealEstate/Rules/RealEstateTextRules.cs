@@ -93,41 +93,6 @@ internal static partial class TextParts
 }
 
 /// <summary>
-/// The size written in ways that don't match ("200sqm", "200 SQM", "160 sq.m", "90m2"): each becomes "200 m²", the
-/// vertical's unit. A title the title check already rewrites is left to it.
-/// </summary>
-public sealed partial class SizeFormatRule : IListingRule
-{
-    public string Code => "size_format";
-
-    public int Version => 2;
-
-    public string Vertical => Re.Vertical;
-
-    public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
-    {
-        var rewritesTitle = l.Title is { } t && TitleFormatRule.Problems(t).Except(TitleFormatRule.HouseStyle(context)).Any()
-            && TitleFormatRule.SuggestTitle(l) is not null;
-        foreach (var (field, text) in TextParts.Texts(l, title: !rewritesTitle))
-        {
-            foreach (var match in Size().Matches(text).DistinctBy(m => m.Value.ToLowerInvariant()).Take(5))
-            {
-                // Only the notation changes, the number stays as written. When the structured size says another number, that
-                // conflict is for a person (area_vs_text): this one is then no sure fix and never part of an "approve all".
-                var number = decimal.TryParse(match.Groups["n"].Value.Replace(",", "", StringComparison.Ordinal), NumberStyles.Number, CultureInfo.InvariantCulture, out var n) ? n : (decimal?)null;
-                var conflict = Re.Int(l, "size_sqm") is { } size && Re.PropertyType(l) != "land" && number is { } value && !Cross.Close(value, size);
-                yield return TextParts.Replace(conflict ? FindingKind.Likely : FindingKind.Confirmed, field, match.Value, $"{match.Groups["n"].Value} m²",
-                    conflict ? new() { ["conflict"] = "size" } : null);
-            }
-        }
-    }
-
-    // A number followed by a square-metre unit written another way. "m²" itself and square feet are left alone.
-    [GeneratedRegex(@"(?<![\p{L}\d.,])(?<n>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:sq\.?\s*m(?:eters?|etres?|trs?)?|sqms?|m2|m\^2|square\s+(?:meters?|metres?))(?![\p{L}\d])", RegexOptions.IgnoreCase)]
-    private static partial Regex Size();
-}
-
-/// <summary>
 /// Spelling mistakes agencies often make in listing words ("Paint houses" for penthouses, "appartment", "dinning
 /// room"): a fixed list per vertical, so each one is certain. Words the AI review finds come as <c>ai_typo</c>.
 /// </summary>
