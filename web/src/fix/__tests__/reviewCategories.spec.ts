@@ -30,9 +30,9 @@ describe('agency business categories', () => {
     expect(reviewCategoryFor({ checkCode: 'constructor', severity: 'polish' })).toBe('content')
   })
 
-  it('only restores valid category and confidence filters from URLs', () => {
+  it('only restores valid business categories from URLs, ignoring old confidence filters', () => {
     expect(reviewSelection({ category: 'content', confidence: 'sure', unrelated: true })).toEqual({
-      category: 'content', confidence: 'sure',
+      category: 'content',
     })
     expect(reviewSelection({ category: 'bogus', confidence: ['sure'] })).toEqual({})
   })

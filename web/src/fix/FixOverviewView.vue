@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { bulkApprove, getOverview, undoBulk, type FixOverview, type IssueGroup } from '@/api/fix'
 import { errorMessageKey } from '@/api/errors'
 import { reviewTab, severityOrder } from '@/core/listings/findings'
-import { confidenceFilters, reviewCategories, reviewCategoryFor, groupReviewTopics, reviewSelection, type ReviewCategory, type ReviewConfidence } from './reviewCategories'
+import { reviewCategories, reviewCategoryFor, groupReviewTopics, reviewSelection, type ReviewCategory } from './reviewCategories'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
@@ -17,8 +17,8 @@ import FixSummary from './FixSummary.vue'
 import FixHistory from './FixHistory.vue'
 
 /**
- * Review by business impact first; certainty is a separate filter. Existing check groups, decisions and routes remain
- * unchanged. Related groups share one business topic; each still shows its own evidence and review action.
+ * Review by business impact, with every finding in its category visible. Confidence remains internal
+ * to bulk-approval eligibility; existing decisions and individual review routes remain unchanged.
  */
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -61,24 +61,16 @@ const selection = computed(() => reviewSelection(route.query))
 const category = computed<ReviewCategory>(
   () => selection.value.category ?? categories.value.find((item) => item.count > 0)?.id ?? 'accuracy',
 )
-const confidence = computed<ReviewConfidence>(() => selection.value.confidence ?? 'all')
 const categoryGroups = computed(
   () => categories.value.find((item) => item.id === category.value)?.groups ?? [],
 )
 const tabOf = (group: IssueGroup) =>
   reviewTab({ kind: group.kind, suggestedValue: group.example.suggestedValue })
-const shown = computed(() =>
-  categoryGroups.value.filter((group) => confidence.value === 'all' || tabOf(group) === confidence.value),
-)
-const remaining = (filter: ReviewConfidence) =>
-  categoryGroups.value.reduce((sum, group) => sum + (filter === 'all' || tabOf(group) === filter ? group.count : 0), 0)
-const returnQuery = computed(() => ({ category: category.value, confidence: confidence.value }))
+const shown = categoryGroups
+const returnQuery = computed(() => ({ category: category.value }))
 
 function selectCategory(value: ReviewCategory) {
   void router.replace({ name: 'fix-queue', query: { category: value } })
-}
-function selectConfidence(value: ReviewConfidence) {
-  void router.replace({ name: 'fix-queue', query: { category: category.value, confidence: value } })
 }
 
 /** Groups put aside for now, for this visit only: nothing is decided or changed by skipping. */
@@ -100,7 +92,7 @@ const approvable = computed(() =>
 )
 const approvableCount = computed(() => approvable.value.reduce((sum, g) => sum + g.bulk.count, 0))
 const confirming = ref(false)
-watch([category, confidence], () => (confirming.value = false))
+watch(category, () => (confirming.value = false))
 const lastBatches = ref<{ batchId: string; approved: number }[]>([])
 const lastApproved = computed(() => lastBatches.value.reduce((sum, b) => sum + b.approved, 0))
 const bulkError = ref<string | null>(null)
@@ -180,30 +172,9 @@ async function refresh() {
           }}</span>
         </div>
 
-        <div class="row wrap filter-head">
-          <div class="tabs" role="tablist" :aria-label="t('fix.categories.confidence')" data-test="tabs">
-            <button
-              v-for="filter in confidenceFilters"
-              :key="filter"
-              type="button"
-              role="tab"
-              class="tab"
-              :aria-selected="confidence === filter"
-              :disabled="bulkBusy"
-              :data-test="`tab-${filter}`"
-              @click="selectConfidence(filter)"
-            >
-              {{ t(`fix.tabs.${filter}`) }} <bdi>{{ formatNumber(remaining(filter), locale) }}</bdi>
-            </button>
-          </div>
-          <InfoTip
-            v-if="confidence !== 'all'"
-            :text="t(`fix.tabs.${confidence}About`)"
-            data-test="tab-about"
-          />
+        <div v-if="auth.canReview && approvableCount > 0 && !confirming" class="row wrap bulk-head">
           <span class="spacer"></span>
           <button
-            v-if="(confidence === 'all' || confidence === 'sure') && auth.canReview && approvableCount > 0 && !confirming"
             type="button"
             class="btn btn-primary"
             :disabled="bulkBusy"
@@ -277,7 +248,7 @@ async function refresh() {
         />
         <template v-if="put.length > 0">
           <h4 class="muted small skipped-head">
-            {{ t('fix.overview.skipped', { n: formatNumber(put.length, locale) }, put.length) }}
+            {{ t('fix.overview.skipped', { n: formatNumber(skippedTopics.length, locale) }, skippedTopics.length) }}
           </h4>
           <IssueTopicCard
             v-for="topic in skippedTopics"
@@ -328,7 +299,7 @@ async function refresh() {
 }
 
 .category-head,
-.filter-head {
+.bulk-head {
   gap: 8px;
   align-items: center;
 }
