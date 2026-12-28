@@ -23,7 +23,7 @@ type stays empty; nothing defaults to Sale.
 | Text price (`price_vs_text`) | stated price in the description | Differs from the price field | Needs checking | Skipped for projects (the text gives ranges). |
 | Starting price | "starting from" in the text | The price is not this unit's | Needs checking | OK. |
 | Size, rooms, detail in text | numbers in the description | Text vs field | Needs checking (detail in text: Likely) | Skipped for projects that sell several units ("1 to 4 bedrooms", "from 120 sqm"). |
-| Location vs title | place in the title, location field | Different place | Needs checking | OK. |
+| Location vs title | place in the title, location field | Different known place (catalog or aliases) | Needs checking | Strip REF suffixes and allow spelling/articles; building descriptions are not place evidence. Catch-all locations belong to the vague-area rule. Unknown names are not treated as contradictions. |
 | Type vs title | property type in the title | Different type | Needs checking | OK. |
 | Title format | title, fields | Keyword lists, all capitals, REF in the title; suggests a fact-based title | Likely | Could state the deal type from the site's tag and one unit's bedrooms for a project. Now the text's deal wins, and a project's title never states bedrooms or size. |
 | Size format, known typos | wording of the description | Fixed word lists ("200sqm" → "200 m²") | Sure fix | Changes only the quoted words; unchanged. |

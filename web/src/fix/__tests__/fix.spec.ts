@@ -1274,7 +1274,8 @@ describe('Fix review', () => {
         page: 1,
         pageSize: 100,
       })
-    answers['GET /api/listings/l1'] = () => json(200, listing)
+    answers['GET /api/listings/l1'] = () =>
+      json(200, { ...listing, description: 'An apartment with a paint house above.' })
     answers['GET /api/listings/l2'] = () => json(200, { ...listing, id: 'l2', ref: 'RH2' })
     answers['POST /api/fix/findings/c1/decision'] = () =>
       json(200, { ...proposal('c1', 'approved', 'penthouse'), field: 'description' })
@@ -1290,6 +1291,11 @@ describe('Fix review', () => {
     expect(card.text()).toContain('In Description')
     expect(card.text()).toContain('penthouse')
     expect(wrapper.find('[data-test=listing]').text()).toContain('Mar Mikhael')
+    const source = wrapper.find('[data-test=source-description]')
+    expect(source.exists()).toBe(true)
+    expect(source.find('summary').text()).toBe('Description')
+    expect(source.text()).toContain('An apartment with a paint house above.')
+    expect(source.attributes('open')).toBeUndefined()
 
     await card.find('[data-test=approve]').trigger('click')
     await flushPromises()
@@ -1299,6 +1305,7 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=finding-c2]').exists()).toBe(true)
     expect(wrapper.find('[data-test=position]').text()).toBe('Review listing 2 of 2')
     expect(wrapper.text()).toContain('1 remaining')
+    expect(wrapper.find('[data-test=source-description]').exists()).toBe(false)
     vi.useRealTimers()
   })
 })

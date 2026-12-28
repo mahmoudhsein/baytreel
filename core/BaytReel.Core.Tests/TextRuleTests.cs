@@ -331,6 +331,27 @@ public sealed class TextRuleTests
         Assert.Empty(Run("counts_vs_text", same));
     }
 
+    [Theory]
+    [InlineData("Luxury Apartment in Vintage Building for Rent/Open & Closed Terraces/Partial Sea View/MANARA,BEIRUT/المنارة/REF#HL142036 !", "Manara, Beirut")]
+    [InlineData("Bright Duplex with Huge Terrace & Open Spaces For Sale in Ain Saade REF#PH131156", "Ain Saadeh, Metn")]
+    [InlineData("A beautiful and elegant duplex apartment located in Ain Remaneh REF#JS139949", "Ain El Remmaneh, Baabda")]
+    [InlineData("A luxurious Fully-furnished and Equipped Apartment for Rent in Adma REF#BT97899", "Adma w Dafnah, Keserouan")]
+    [InlineData("Semi-Detached Property for Sale in Wajh El Hajar - Batroun/وجه الحجر - البترون/REF#RI141065 !", "Other in Batroun, Batroun")]
+    public void LocationVsTitle_DoesNotFlagStagingFalsePositives(string title, string location)
+        => Assert.Empty(Run("location_vs_title", Listing(title: title, location: location)));
+
+    [Fact]
+    public void LocationVsTitle_StillFlagsADifferentCatalogArea_AndCatchAllIsReviewedSeparately()
+    {
+        var known = Listing(title: "Apartment", location: "Kfaraabida, Batroun");
+        var mismatch = Assert.Single(Run("location_vs_title",
+            Listing(title: "Apartment in Kfaraabida REF#AB123456", location: "Batroun Town, Batroun"), known));
+        Assert.Equal("Kfaraabida", mismatch.Params["place"]);
+        var vague = Listing(title: "Apartment in Kfaraabida", location: "Other in Batroun, Batroun");
+        Assert.Empty(Run("location_vs_title", vague, known));
+        Assert.Single(Run("vague_location", vague, known));
+    }
+
     [Fact]
     public void LocationVsTitle_FlagsAnotherPlace_ButNotASpellingVariantOrAnAlias()
     {

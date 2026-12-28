@@ -275,6 +275,15 @@ const n = (value: number) => formatNumber(value, locale.value)
                   · <bdi class="ltr">{{ price }}</bdi></template
                 >
               </span>
+              <details
+                v-if="listing?.description"
+                :key="listing.id"
+                class="source-description"
+                data-test="source-description"
+              >
+                <summary>{{ t('listings.description') }}</summary>
+                <p dir="auto">{{ listing.description }}</p>
+              </details>
               <a
                 v-if="siteUrl"
                 :href="siteUrl"
@@ -463,6 +472,23 @@ const n = (value: number) => formatNumber(value, locale.value)
 .info {
   gap: 6px;
   padding: 0 18px;
+}
+
+.source-description {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.source-description summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.source-description p {
+  white-space: pre-wrap;
+  margin-block: 8px;
+  max-block-size: 280px;
+  overflow-y: auto;
 }
 
 .info .btn {

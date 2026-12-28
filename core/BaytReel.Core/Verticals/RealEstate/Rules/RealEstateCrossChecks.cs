@@ -170,7 +170,7 @@ public sealed partial class LocationVsTitleRule : IListingRule
 {
     public string Code => "location_vs_title";
 
-    public int Version => 1;
+    public int Version => 2;
 
     public string Vertical => Re.Vertical;
 
@@ -185,6 +185,13 @@ public sealed partial class LocationVsTitleRule : IListingRule
 
     private static readonly HashSet<string> Generic = new(["lebanon", "mount lebanon", "the", "north", "south", "town", "area", "city", "center", "centre"]);
 
+    // Build the catalog's location vocabulary once per check run (not once per listing). Contexts expire with their run.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CheckContext, HashSet<string>> KnownPlaces = new();
+
+    private static IEnumerable<string> LocationParts(string location) =>
+        location.Split([',', '-', '/', '|', '،'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(Norm).Where(s => s.Length > 0);
+
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
         if (string.IsNullOrWhiteSpace(l.Location) || string.IsNullOrWhiteSpace(l.Title))
@@ -192,8 +199,18 @@ public sealed partial class LocationVsTitleRule : IListingRule
             yield break;
         }
 
-        var segments = l.Location.Split([',', '-', '/', '|', '،'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(Norm).Where(s => s.Length > 0).ToList();
-        foreach (Match m in InTitle().Matches(l.Title))
+        // A catch-all region is incomplete rather than contradictory. VagueLocationRule already handles it.
+        if (l.Location.TrimStart().StartsWith("Other in ", StringComparison.OrdinalIgnoreCase))
+        {
+            yield break;
+        }
+
+        var segments = LocationParts(l.Location).ToList();
+        var known = KnownPlaces.GetValue(context, ctx => ctx.Active.Select(x => x.Location).OfType<string>()
+            .SelectMany(LocationParts).Where(p => !p.StartsWith("other in ", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal));
+        // REF is a reference, not part of the place. A title may end with "in Ain Saade REF#PH131156".
+        var title = ReferenceTail().Replace(l.Title, " / ");
+        foreach (Match m in InTitle().Matches(title))
         {
             var place = Norm(m.Groups["p"].Value);
             if (place.Length < 4 || Generic.Contains(place))
@@ -204,6 +221,13 @@ public sealed partial class LocationVsTitleRule : IListingRule
             var arabic = TextParts.Arabic().IsMatch(place);
             var comparable = segments.Where(s => TextParts.Arabic().IsMatch(s) == arabic || Group(s) is not null).ToList();
             if (comparable.Count == 0 || comparable.Any(s => Same(place, s)))
+            {
+                continue;
+            }
+
+            // "in Vintage Building" and similar phrases are not proof of a different area. Only flag a candidate
+            // that is a known place (alias list or agency catalog). Prefer no finding over an ungrounded warning.
+            if (Group(place) is null && !known.Contains(place))
             {
                 continue;
             }
@@ -230,9 +254,16 @@ public sealed partial class LocationVsTitleRule : IListingRule
             return a == b;
         }
 
-        // "Broumana" and "Broummana": a spelling variant, not another place.
-        return Cross.Distance(place, segment) <= 2;
+        // "Ain Remaneh" and "Ain El Remmaneh": optional transliterated article plus spelling variation.
+        // Preserve the existing spelling tolerance for known components.
+        return Cross.Distance(WithoutArticles(place), WithoutArticles(segment)) <= 2;
     }
+
+    private static string WithoutArticles(string value) =>
+        string.Join(" ", value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w is not "el" and not "al"));
+
+    [GeneratedRegex(@"\bREF\s*#?\s*[A-Z]{1,8}\s*\d{2,}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ReferenceTail();
 
     [GeneratedRegex(@"\b(?:in|at)\s+(?<p>[A-Z][\p{L}'’\-]+(?:\s+(?:el|al|el-|al-|[A-Z])[\p{L}'’\-]*){0,2})|(?:^|\s)في\s+(?<p>[؀-ۿ]+(?:\s+[؀-ۿ]+)?)", RegexOptions.CultureInvariant)]
     private static partial Regex InTitle();
