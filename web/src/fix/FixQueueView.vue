@@ -24,6 +24,8 @@ import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
 import { useAuthStore } from '@/core/stores/auth'
+import { severityOrder } from '@/core/listings/findings'
+import { reviewCategories, reviewCategoryFor } from './reviewCategories'
 
 /**
  * Every listing with open findings (architecture §5, step 4), worst first, filtered by what to do (fix or check), severity,
@@ -104,14 +106,26 @@ const duplicateCount = computed(() => duplicateGroups.value)
 
 const openTotal = computed(() => (summary.value?.counts ?? []).reduce((sum, c) => sum + c.count, 0))
 
-/** Checks that have open findings, most first. */
-const checks = computed(() => {
-  const byCode = new Map<string, number>()
-  for (const c of summary.value?.counts ?? [])
-    byCode.set(c.checkCode, (byCode.get(c.checkCode) ?? 0) + c.count)
-  return [...byCode.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([value, count]) => ({ value, count }))
+/** The same business categories in the per-listing issue filter; the selected code remains an exact API filter. */
+const checksByCategory = computed(() => {
+  const byCode = new Map<string, { value: string; count: number; severity: FindingSeverity }>()
+  for (const finding of summary.value?.counts ?? []) {
+    const existing = byCode.get(finding.checkCode)
+    const severity = existing && severityOrder[existing.severity] < severityOrder[finding.severity]
+      ? existing.severity : finding.severity
+    byCode.set(finding.checkCode, {
+      value: finding.checkCode, count: (existing?.count ?? 0) + finding.count, severity,
+    })
+  }
+  const checks = [...byCode.values()].sort(
+    (a, b) => severityOrder[a.severity] - severityOrder[b.severity] || b.count - a.count,
+  )
+  return reviewCategories
+    .map(({ id }) => ({
+      id,
+      checks: checks.filter((check) => reviewCategoryFor({ checkCode: check.value, severity: check.severity }) === id),
+    }))
+    .filter((category) => category.checks.length > 0)
 })
 
 const checkName = (value: string) =>
@@ -313,9 +327,15 @@ function clearFilters() {
         data-test="check"
       >
         <option value="">{{ t('fix.queue.allChecks') }}</option>
-        <option v-for="check in checks" :key="check.value" :value="check.value">
-          {{ checkName(check.value) }} ({{ formatNumber(check.count, locale) }})
-        </option>
+        <optgroup
+          v-for="category in checksByCategory"
+          :key="category.id"
+          :label="t(`fix.categories.${category.id}`)"
+        >
+          <option v-for="check in category.checks" :key="check.value" :value="check.value">
+            {{ checkName(check.value) }} ({{ formatNumber(check.count, locale) }})
+          </option>
+        </optgroup>
       </select>
       <select
         v-if="agents.length > 0"

@@ -888,7 +888,7 @@
       "shared_cover_photo": "Shared cover photo",
       "title_format": "Title format",
       "ai_mismatch": "Fields disagree with text",
-      "ai_missing_detail": "Detail only in the text",
+      "ai_missing_detail": "Additional details stated in text",
       "ai_typo": "Title spelling",
       "near_duplicate": "Possible duplicates",
       "ai_rent_period": "Rent period unclear",
@@ -905,7 +905,7 @@
       "location_vs_title": "Location differs from the title",
       "type_vs_title": "Type differs from the title",
       "price_vs_text": "Price differs from the text",
-      "detail_in_text": "Detail only in the text"
+      "detail_in_text": "Furnishing, parking & land details"
     },
     "queue": {
       "title": "Review",
@@ -1056,7 +1056,7 @@
       "shared_cover_photo": "Check shared cover photos and possible banners. A shared photo may be appropriate for a development.",
       "possibly_outdated": "Listed a long time ago and still online. Is it still available?",
       "ai_mismatch": "The text disagrees with a field.",
-      "ai_missing_detail": "The text states a detail whose field is empty.",
+      "ai_missing_detail": "Other property details are stated in the title or description but their fields are empty.",
       "ai_typo": "Spelling mistakes in titles.",
       "ai_rent_period": "The rent doesn't say per month or per year.",
       "near_duplicate": "Listings that look like the same property.",
@@ -1073,7 +1073,7 @@
       "location_vs_title": "The area named in the title is not the location field.",
       "type_vs_title": "The title names another kind of property than the type field.",
       "price_vs_text": "The price the text states is not the price field.",
-      "detail_in_text": "The text states a detail whose field is empty."
+      "detail_in_text": "Furnishing, parking spaces or land area are stated in the text but their fields are empty."
     },
     "overview": {
       "eyebrow": "Catalogue health",
@@ -1250,7 +1250,25 @@
         "other": "something went wrong."
       }
     },
+    "categories": {
+      "label": "Review by business category",
+      "accuracy": "Data accuracy",
+      "accuracyAbout": "Price, deal type, size, location and conflicting property facts that affect buyer searches.",
+      "integrity": "Listing integrity",
+      "integrityAbout": "Duplicate listings, conflicting references and property availability.",
+      "completeness": "Listing completeness",
+      "completenessAbout": "Missing property details that help buyers search and compare.",
+      "content": "Content quality",
+      "contentAbout": "Spelling mistakes, unclear wording and titles.",
+      "media": "Media quality",
+      "mediaAbout": "Shared cover photos and possible banners.",
+      "confidence": "Confidence in the proposed fix",
+      "approveSure": "Approve sure fixes in this category",
+      "confirmSure": "Approve {n} sure fixes in {category} across {groups} groups? Each one is certain, and you can undo it until the export.",
+      "empty": "Nothing to review here. Choose another category or confidence filter."
+    },
     "tabs": {
+      "all": "All",
       "sure": "Sure",
       "likely": "Likely",
       "check": "Check",
@@ -1259,7 +1277,7 @@
         "likely": "Likely fix",
         "check": "Needs checking"
       },
-      "sureAbout": "BaytReel is certain about these. Fix them one by one, or approve all of them at once.",
+      "sureAbout": "These fixes are proven. Review one by one or approve eligible safe fixes together.",
       "likelyAbout": "These are probably right. Look at each one, then fix it or keep it as it is.",
       "checkAbout": "Nothing to apply automatically. A person looks at each one and decides.",
       "empty": "Nothing here. Try another tab."

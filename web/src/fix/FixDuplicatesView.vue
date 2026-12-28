@@ -20,6 +20,7 @@ import { factRows } from '@/core/listings/listingFacts'
 import { formatPrice } from '@/core/listings/price'
 import { formatDateTime, formatNumber } from '@/core/format'
 import { useAuthStore } from '@/core/stores/auth'
+import { reviewSelection } from './reviewCategories'
 
 /**
  * Possible duplicates (architecture §5): listings that look like the same property, side by side.
@@ -151,7 +152,7 @@ const reasons = (group: DuplicateGroup) =>
 
 <template>
   <div class="stack">
-    <BackLink :to="{ name: 'fix-queue' }" :label="t('fix.review.backToQueue')" />
+    <BackLink :to="{ name: 'fix-queue', query: reviewSelection(route.query) }" :label="t('fix.review.backToQueue')" />
     <div class="card intro">
       <InfoTip :text="t('fix.duplicates.intro')" />
       <RouterLink v-if="onlyKey" :to="{ name: 'fix-duplicates' }" class="btn">
