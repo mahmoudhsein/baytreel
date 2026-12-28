@@ -15,7 +15,35 @@ public static class AreaNames
         (["دبيه", "دبية", "الدبيه", "الدبية"], "Dibbiyeh"),
     ];
 
-    /// <summary>The area the lead wrote in Arabic letters when it is one of the look-alike places; otherwise what the model said.</summary>
+    // The source distinguishes Batroun Town from the wider Batroun district (including "Other in Batroun").
+    // Keep the narrower component when the customer explicitly asks for the town itself, even if understanding
+    // shortened it to Batroun. Do not narrow an unqualified district search or override a different chosen place.
+    private static string? ResolveTownScope(string? fromModel, string message)
+    {
+        if (fromModel is null) return null;
+        var area = fromModel.Trim();
+        if (area.Equals("Batroun City", StringComparison.OrdinalIgnoreCase)
+            || area.Equals("Batroun Town", StringComparison.OrdinalIgnoreCase))
+            return "Batroun Town";
+
+        if (!area.Equals("Batroun", StringComparison.OrdinalIgnoreCase)) return fromModel;
+        var text = string.Join(" ", message.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        bool Has(string phrase) => text.Contains(phrase, StringComparison.OrdinalIgnoreCase);
+        if (Has("not only") || Has("not just") || Has("مش بس") || Has("مش فقط") || Has("ليس فقط")
+            || Has("mish bas") || Has("mesh bas") || Has("whole district") || Has("entire district")
+            || Has("nearby villages are fine") || Has("كل القضاء") || Has("القرى كمان مقبولة"))
+            return fromModel;
+
+        if (Has("مدينة البترون نفسها فقط") || Has("بس بمدينة البترون نفسها")
+            || Has("مدينة البترون فقط") || Has("Batroun town only") || Has("Batroun city only")
+            || Has("only in Batroun town") || Has("only in Batroun city")
+            || Has("Batroun town itself only") || Has("madinet l Batroun bas"))
+            return "Batroun Town";
+
+        return fromModel;
+    }
+
+    /// <summary>Preserve explicit town scope or the Arabic spelling of a known look-alike place; otherwise use what the model said.</summary>
     public static string? Resolve(string? fromModel, string message)
     {
         string? found = null;
@@ -32,6 +60,6 @@ public static class AreaNames
             }
         }
 
-        return found ?? fromModel;
+        return found ?? ResolveTownScope(fromModel, message);
     }
 }

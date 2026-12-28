@@ -1874,6 +1874,46 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Equal(0, await InScopeAsync(agency.Id, sp => sp.GetRequiredService<AssistantDbContext>().LeadMatches.CountAsync(m => m.LeadId == corrected.Lead.Id)));
     }
 
+    [Theory]
+    [InlineData("Batroun", "بدي شقة بمدينة البترون نفسها فقط", "Batroun Town")]
+    [InlineData("Batroun", "I want an apartment in Batroun town only", "Batroun Town")]
+    [InlineData("Batroun", "Bde she2a b madinet l Batroun bas", "Batroun Town")]
+    [InlineData("Batroun City", "Apartments in the city", "Batroun Town")]
+    [InlineData("Batroun", "Apartments in Batroun", "Batroun")]
+    [InlineData("Batroun", "Not only in Batroun town; nearby villages are fine", "Batroun")]
+    [InlineData("Batroun", "مش بس بمدينة البترون نفسها، بكل القضاء", "Batroun")]
+    [InlineData("Wajh El Hajar", "Not Batroun town only; I want Wajh El Hajar", "Wajh El Hajar")]
+    public void TownScope_KeepsOnlyExplicitlyRequestedTown(string area, string text, string expected)
+        => Assert.Equal(expected, AreaNames.Resolve(area, text));
+
+    [Fact]
+    public async Task BatrounTownOnly_DoesNotReturnOtherDistrictListings_WhenModelDropsQualifier()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        await SeedSearchListingAsync(agency, "BT9001", "Batroun Town, Batroun", "sale", "Apartment", 260_000, 3);
+        await SeedSearchListingAsync(agency, "BT9002", "Other in Batroun, Batroun", "sale", "Apartment", 295_000, 3);
+        const string from = "96103555873";
+
+        // Reproduce the observed understanding mistake: the explicit town restriction gets reduced to the district.
+        var strict = await AskAsync(agency, phoneId, "wamid.town1", from,
+            "خلينا نبلش بحث جديد: بدي شقة للبيع بمدينة البترون نفسها فقط، ٣ غرف نوم، ميزانيتي ٣٠٠ ألف دولار. ما بدي مناطق ثانية.",
+            Wants("search", "sale", "Apartment", "Batroun", 300_000, 3, "arabic"), "هيدي شقة بتناسب طلبك.");
+        Assert.Equal(new LeadWants("sale", "Apartment", "Batroun Town", 300_000, 3),
+            JsonSerializer.Deserialize<LeadWants>(strict.Lead.WantsJson!, JsonDefaults.Options));
+        Assert.Contains(strict.Messages, m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) == "BT9001");
+        Assert.DoesNotContain(strict.Messages, m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) == "BT9002");
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var broadened = await AskAsync(agency, phoneId, "wamid.town2", from,
+            "طيب بكل قضاء البترون، القرى كمان مقبولة.",
+            new { intent = "search", language = "arabic", area = "Batroun", newSearch = false }, "في خيارات تانية.");
+        Assert.Equal(new LeadWants("sale", "Apartment", "Batroun", 300_000, 3),
+            JsonSerializer.Deserialize<LeadWants>(broadened.Lead.WantsJson!, JsonDefaults.Options));
+        Assert.Contains(broadened.Messages, m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) == "BT9002");
+    }
+
     [Fact]
     public async Task WhatsAppSearch_RespectsAllCriteria_AndOnlyBroadensWhenTheLeadAsks()
     {

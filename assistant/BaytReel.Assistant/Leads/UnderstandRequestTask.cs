@@ -25,7 +25,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v18";
+    public const string PromptVersion = "v19";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -53,7 +53,11 @@ public static class UnderstandRequestTask
           they wrote it in Arabic. One desired place only; if the customer specifies its district/city, include it as a
           comma-separated qualifier ("Hamra, Beirut"). When correcting or excluding a place, extract only the place
           the customer actually wants, not the rejected place: "Hamra Beirut, not Qornet El Hamra" means "Hamra, Beirut".
-          "Other neighborhoods around Beirut are okay" broadens the area to "Beirut", not every location in Lebanon.
+          Preserve the distinction between a town itself and its wider district when the customer explicitly restricts
+          location. "Batroun town only", "مدينة البترون نفسها فقط", "madinet l Batroun bas" mean "Batroun Town",
+          NOT "Batroun" (which includes other villages in the district). Keep the town/city qualifier in the area
+          value; never silently drop it. An unqualified request for Batroun or permission to include the surrounding
+          district means "Batroun". "Other neighborhoods around Beirut are okay" broadens the area to "Beirut", not every location in Lebanon.
           Null when not stated.
         - maxPrice: the most they will pay, in whole US dollars. "400k" and "400,000$" are 400000; "1.2 million" is 1200000.
           For rent, the most per month as a number. Null when they give no budget. Never guess a budget. A maximum
