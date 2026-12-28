@@ -25,7 +25,7 @@ public static class UnderstandRequestTask
 {
     public const string Name = "assistant.understand";
 
-    public const string PromptVersion = "v17";
+    public const string PromptVersion = "v18";
 
     private const string Instructions = """
         You read what someone looking for a property in Lebanon asked a real-estate agency, and turn it into search criteria.
@@ -74,13 +74,14 @@ public static class UnderstandRequestTask
           "chat" for an ambiguous conversational follow-up that is not any of these intents; never interpret a thanks
           or a follow-up as a fresh search simply because it is short;
           "identity" when they ask whether they are talking to a person, a robot, a bot or an AI ("enta insen?", "are you a bot?", "هل أنا عم إحكي مع روبوت؟"); "greeting" when they only say hello or open the chat without saying what they want ("hi", "marhaba", "salam", "hello, anyone there?");
-          "details" when they ask for more details, price, photos, pictures, or the link of one of the listings
+          "details" when they ask for more details, price, photos, pictures, furnishings, sea view, or the link of one of the listings
           already sent to them ("tell me more about the first one", "send photos of CS1083", "just the price and link for that one", "fek t3tene details aktr 3n awal we7de"); "visit" when they want to see, visit or view a property or book a viewing, also in Arabizi or when the message answers a listing just sent ("bde shuf hyde", "badde zour el she2a", "can I see this one?", "بدي شوفها"); "person" when they ask to
           talk to a person, an agent or to be called; "negotiation" when they talk about lowering the price, a discount,
           payment terms, a contract, paperwork or legal matters; "other" only for something clearly not about finding a property (a complaint, a job request, spam, abuse); a short or
           vague message inside an ongoing property conversation is "chat", never "other".
         - detailFields: for "details", select the specific facts explicitly requested from "price", "link", "location",
-          "bedrooms", "bathrooms", "size", "description", "photos"; empty array for a general request for all details.
+          "bedrooms", "bathrooms", "size", "description", "photos", "furnished", "sea_view"; empty array for a general request for all details.
+          For a question about an already shown property, "is it furnished?", "مفروشة؟", "mafrushe?" select furnished; "does it have a sea view?", "بتطل عالبحر؟", "fya etlele 3al ba7er?" select sea_view. Select both if both were asked. Do not treat these as a new search or a visit.
           A request just for the price and website link selects ["price", "link"], not photos or description.
           "ade se3ra?", "قديش سعرها؟" select price; "link", "رابط", "website" select link. Include photos only when requested
           or a general details request. For other intents use an empty array.
@@ -128,7 +129,7 @@ public static class UnderstandRequestTask
                 ["intent"] = new { type = "string", @enum = new[] { "search", "more", "thanks", "visit_status", "optout", "chat", "greeting", "identity", "details", "visit", "person", "negotiation", "other" } },
                 ["clearFields"] = new { type = "array", items = new { type = "string", @enum = new[] { "deal", "category", "area", "budget", "bedrooms" } } },
                 ["newSearch"] = new { type = "boolean" },
-                ["detailFields"] = new { type = "array", items = new { type = "string", @enum = new[] { "price", "link", "location", "bedrooms", "bathrooms", "size", "description", "photos" } } },
+                ["detailFields"] = new { type = "array", items = new { type = "string", @enum = new[] { "price", "link", "location", "bedrooms", "bathrooms", "size", "description", "photos", "furnished", "sea_view" } } },
                 ["omitPhotos"] = new { type = "boolean" },
                 ["reference"] = new { type = new[] { "string", "null" } },
                 ["position"] = new { type = new[] { "integer", "null" } },

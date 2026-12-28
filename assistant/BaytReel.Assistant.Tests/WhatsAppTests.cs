@@ -849,6 +849,104 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Single(second.Messages, m => m.Side == MessageSide.Team && m.Text.Contains("MO1234"));
     }
 
+    [Fact]
+    public async Task MoreOptions_PaginatesBeyondSearchLimitAndConversationHistory_WithoutRepeatingCards()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555874";
+        for (var i = 1; i <= 13; i++)
+            await SeedSearchListingAsync(agency, $"PZ{1000 + i}", "Zalka, Metn", "sale", "Apartment", 100_000 + i * 1000, 2);
+
+        var first = await AskAsync(agency, phoneId, "wamid.pages0", from, "2-bedroom apartment for sale in Zalka up to $300,000",
+            Wants("search", "sale", "Apartment", "Zalka", 300_000, 2), "Here are some options.");
+        Assert.Equal(3, first.Messages.Count(m => m.Side == MessageSide.Team && CarouselActions.Reference(m.Text) is not null));
+
+        // Simulate delivery of the first page. An explicit REF may still be requested after later pages replace LeadMatches.
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<AssistantDbContext>();
+            foreach (var card in await db.LeadMessages.Where(m => m.LeadId == first.Lead.Id && m.Side == MessageSide.Team).ToListAsync())
+                if (CarouselActions.Reference(card.Text) is not null) card.ExternalId = "wamid.page-" + card.Id.ToString("N");
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        for (var page = 1; page <= 4; page++)
+        {
+            _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+            var next = await AskAsync(agency, phoneId, $"wamid.pages{page}", from, "Any more options?", Understood("more"), "Here are more options.");
+            Assert.False(next.Lead.HandedOff);
+        }
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var exhausted = await AskAsync(agency, phoneId, "wamid.pages5", from, "Any more options?", Understood("more"));
+        var refs = exhausted.Messages.Where(m => m.Side == MessageSide.Team).Select(m => CarouselActions.Reference(m.Text)).OfType<string>().ToArray();
+        Assert.Equal(Enumerable.Range(1001, 13).Select(i => $"PZ{i}"), refs);
+        Assert.Contains("no additional matching listings", exhausted.Messages.Last(m => m.Side == MessageSide.Team).Text);
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var earlier = await AskAsync(agency, phoneId, "wamid.pages6", from, "What is the price of PZ1001?",
+            new { intent = "details", language = "english", reference = "PZ1001", detailFields = new[] { "price" } });
+        var detail = earlier.Messages.Last(m => m.Side == MessageSide.Team);
+        Assert.Contains("PZ1001", detail.Text);
+        Assert.Contains("$101,000", detail.Text);
+        Assert.False(earlier.Lead.HandedOff);
+    }
+
+    [Theory]
+    [InlineData("What are the details?", null, null)]
+    [InlineData("Details about ZX9999", "ZX9999", null)]
+    [InlineData("Details about PA1001 and PA1002", "PA1001", null)]
+    [InlineData("Details about the fourth one", null, 4)]
+    public async Task AmbiguousOrUnknownDetailSelection_AsksForAReferenceWithoutHandingOff(string question, string? reference, int? position)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555873";
+        await SeedSearchListingAsync(agency, "PA1001", "Zalka, Metn", "sale", "Apartment", 210_000, 2);
+        await SeedSearchListingAsync(agency, "PA1002", "Zalka, Metn", "sale", "Apartment", 220_000, 2);
+        await AskAsync(agency, phoneId, "wamid.ambiguous0", from, "2-bedroom apartment for sale in Zalka up to $300,000",
+            Wants("search", "sale", "Apartment", "Zalka", 300_000, 2), "Here are two options.");
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var result = await AskAsync(agency, phoneId, "wamid.ambiguous1", from, question, new { intent = "details", language = "english", reference, position });
+        Assert.False(result.Lead.HandedOff);
+        Assert.Contains("Which property do you mean?", result.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.Contains("REF", result.Messages.Last(m => m.Side == MessageSide.Team).Text);
+    }
+
+    [Fact]
+    public async Task RemovedListing_DoesNotRenumberTheLastCards()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Assistant);
+        var phoneId = PhoneId();
+        await ConnectAsync(agency, phoneId);
+        const string from = "96103555872";
+        for (var i = 1; i <= 3; i++)
+            await SeedSearchListingAsync(agency, $"PS{1000 + i}", "Zalka, Metn", "sale", "Apartment", 100_000 + i * 1000, 2);
+        await AskAsync(agency, phoneId, "wamid.stale0", from, "2-bedroom apartment for sale in Zalka up to $300,000",
+            Wants("search", "sale", "Apartment", "Zalka", 300_000, 2), "Here are three options.");
+        await InScopeAsync(agency.Id, async sp =>
+        {
+            var db = sp.GetRequiredService<CoreDbContext>();
+            var removed = await db.Listings.SingleAsync(l => l.Ref == "PS1001");
+            removed.Status = ListingStatus.Removed;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var second = await AskAsync(agency, phoneId, "wamid.stale1", from, "Price of the second one?",
+            new { intent = "details", language = "english", position = 2, detailFields = new[] { "price" } });
+        Assert.Contains("PS1002", second.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        Assert.Contains("$102,000", second.Messages.Last(m => m.Side == MessageSide.Team).Text);
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(20));
+        var first = await AskAsync(agency, phoneId, "wamid.stale2", from, "What about the first one?",
+            new { intent = "details", language = "english", position = 1 });
+        Assert.False(first.Lead.HandedOff);
+        Assert.Contains("Which property do you mean?", first.Messages.Last(m => m.Side == MessageSide.Team).Text);
+    }
+
     [Theory]
     [InlineData("arabic", "bde she2a", null, ReplyLocale.Arabizi)]
     [InlineData("english", "Bs we7de 3ndk?", null, ReplyLocale.Arabizi)]
@@ -894,6 +992,43 @@ public sealed class WhatsAppTests(ApiFixture fixture)
         Assert.Contains("$900", text);
         Assert.Contains(url, text);
         Assert.Equal(keepDescription, text.Contains(description, StringComparison.Ordinal));
+        Assert.Equal(locale == ReplyLocale.Arabic, ReplyLanguage.HasArabic(text));
+    }
+
+    [Theory]
+    [InlineData("Flexible Payment Plan/Fully Furnished/Sea view/البترون", null, "Listed as furnished.", "mentions a sea view.")]
+    [InlineData("Unfurnished apartment", "No sea view", "Listed as unfurnished.", "there is no sea view.")]
+    [InlineData("Semi-furnished", "Possible sea view", "Listed as partially furnished.", "Not confirmed in the listing.")]
+    [InlineData("Apartment", "Can be furnished on request", "Not confirmed in the listing.", "Not confirmed in the listing.")]
+    [InlineData("Fully furnished", "Unfurnished; no sea view", "Not confirmed in the listing.", "there is no sea view.")]
+    [InlineData("مفروشة وإطلالة على البحر", null, "Listed as furnished.", "mentions a sea view.")]
+    public void ListingDetails_AnswersRequestedAmenitiesWithoutInventingFacts(string title, string? description, string furnishing, string view)
+    {
+        var match = new PropertyMatch(Guid.NewGuid(), "CD143282", title, "sale", "Apartment", "Batroun",
+            260_000, "USD", null, 3, null, "https://agency.example/property/52265", 175);
+        var selection = ListingDetailSelection.From(new UnderstoodRequest(null, null, null, null, null,
+            DetailFields: ["furnished", "sea_view"]), "Is it furnished and does it have a sea view?");
+        Assert.False(selection.IncludePhotos);
+        var text = ListingDetailsText.Build(new PropertyDetails(match, description, 3, 175, []), ReplyLocale.English, selection.Fields);
+        Assert.Contains("CD143282", text);
+        Assert.Contains("Furnishing: " + furnishing, text);
+        Assert.Contains("Sea view: " + (view.StartsWith("Not") ? view : view.StartsWith("mentions") ? "The listing " + view : "The listing says " + view), text);
+        Assert.DoesNotContain("$260,000", text);
+        Assert.DoesNotContain("https://", text);
+        Assert.False(ReplyLanguage.HasArabic(text));
+    }
+
+    [Theory]
+    [InlineData(ReplyLocale.Arabic, "العقار مفروش بحسب الإعلان", "إطلالة على البحر")]
+    [InlineData(ReplyLocale.Arabizi, "mafrush 7asab l i3len", "etlele 3al ba7er")]
+    public void ListingDetails_LocalizesAmenityEvidence(ReplyLocale locale, string furnishing, string view)
+    {
+        var match = new PropertyMatch(Guid.NewGuid(), "CD143282", "Fully furnished / Sea view", "sale", "Apartment", "Batroun",
+            260_000, "USD", null, 3, null, null, 175);
+        var text = ListingDetailsText.Build(new PropertyDetails(match, null, 3, 175, []), locale,
+            new HashSet<string> { "furnished", "sea_view" });
+        Assert.Contains(furnishing, text);
+        Assert.Contains(view, text);
         Assert.Equal(locale == ReplyLocale.Arabic, ReplyLanguage.HasArabic(text));
     }
 
