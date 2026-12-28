@@ -4,14 +4,14 @@ import { useI18n } from 'vue-i18n'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import { formatNumber } from '@/core/format'
-import { checkIcon, reviewTab } from '@/core/listings/findings'
+import { checkIcon } from '@/core/listings/findings'
 import IssueGroupCard from './IssueGroupCard.vue'
-import type { ReviewCategory, ReviewConfidence, ReviewTopic } from './reviewCategories'
+import type { ReviewCategory, ReviewTopic } from './reviewCategories'
 
 const props = defineProps<{
   topic: ReviewTopic
   skipped?: boolean
-  returnQuery: { category: ReviewCategory; confidence: ReviewConfidence }
+  returnQuery: { category: ReviewCategory }
 }>()
 type TopicGroup = ReviewTopic['groups'][number]
 const emit = defineEmits<{ skip: [group: TopicGroup]; unskip: [group: TopicGroup] }>()
@@ -39,12 +39,6 @@ const icon = computed(() => props.topic.family?.icon ?? checkIcon(code.value))
 
 // Conflicts all require the same individual decision workflow, whatever detector found them.
 const unified = computed(() => props.topic.family?.id === 'information_conflicts')
-const confidenceCounts = computed(() => (['sure', 'likely', 'check'] as const).map((confidence) => ({
-  confidence,
-  count: props.topic.groups
-    .filter((group) => reviewTab({ kind: group.kind, suggestedValue: group.example.suggestedValue }) === confidence)
-    .reduce((count, group) => count + group.count, 0),
-})).filter(({ count }) => count > 0))
 const reviewTarget = computed(() => ({
   name: 'fix-group',
   params: { kind: 'topic', code: props.topic.id },
@@ -76,11 +70,7 @@ function restoreTopic() {
       </span>
     </header>
     <template v-if="unified">
-      <div class="row wrap confidence-summary" data-test="topic-confidence">
-        <span v-for="item in confidenceCounts" :key="item.confidence" :class="['certainty', item.confidence]" :data-test="`topic-confidence-${item.confidence}`">
-          {{ t(`fix.tabs.pill.${item.confidence}`) }} <bdi>{{ formatNumber(item.count, locale) }}</bdi>
-        </span>
-      </div>
+      <IssueGroupCard v-if="topic.groups[0]" :group="topic.groups[0]" embedded preview-only />
       <footer class="row wrap topic-actions">
         <span class="spacer"></span>
         <button v-if="skipped" type="button" class="btn" data-test="restore-conflicts" @click="restoreTopic">
@@ -138,32 +128,6 @@ function restoreTopic() {
   margin: 0;
   font-size: 17px;
   overflow-wrap: anywhere;
-}
-
-.confidence-summary {
-  gap: 6px;
-}
-
-.certainty {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--slate-tint);
-  color: var(--slate);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.certainty.likely {
-  background: var(--sea-tint);
-  color: var(--sea);
-}
-
-.certainty.sure {
-  background: var(--ok-tint);
-  color: var(--ok);
 }
 
 .topic-actions {

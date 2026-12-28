@@ -39,9 +39,7 @@ let topicCursor = 0
 let session = 0
 const topicKey = (group: Pick<IssueGroup, 'kind' | 'checkCode'>) => `${group.kind}:${group.checkCode}`
 const selectedGroupKeys = computed(() => typeof route.query.groups === 'string' ? route.query.groups.split(',') : null)
-const selectedConfidence = computed(() => reviewSelection(route.query).confidence ?? 'all')
 const topicGroupQuery = computed(() => isTopic.value ? route.query.groups : undefined)
-const topicConfidence = computed(() => isTopic.value ? selectedConfidence.value : null)
 
 const findings = ref<Finding[]>([])
 const total = ref(0)
@@ -118,14 +116,12 @@ async function start() {
   try {
     if (isTopic.value) {
       const selected = selectedGroupKeys.value
-      const confidence = selectedConfidence.value
       const overview = await getOverview()
       if (generation !== session) return
       // A selected set of check/kind keys also preserves any groups skipped in the overview.
       topicGroups.value = overview.groups.filter((group) =>
         (topicDefinition.checks as readonly string[]).includes(group.checkCode)
-        && (selected === null || selected.includes(topicKey(group)))
-        && (confidence === 'all' || reviewTab({ kind: group.kind, suggestedValue: group.example.suggestedValue }) === confidence),
+        && (selected === null || selected.includes(topicKey(group))),
       ).sort((a, b) => selected
         ? selected.indexOf(topicKey(a)) - selected.indexOf(topicKey(b))
         : severityOrder[a.severity] - severityOrder[b.severity] || b.count - a.count)
@@ -150,7 +146,7 @@ async function start() {
 }
 
 onMounted(start)
-watch([kind, code, topicGroupQuery, topicConfidence], start)
+watch([kind, code, topicGroupQuery], start)
 
 // The listing behind the current finding, fetched once.
 watch(

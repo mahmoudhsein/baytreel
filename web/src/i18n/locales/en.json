@@ -925,8 +925,8 @@
       "countMissing": "{n} missing",
       "countPolish": "{n} polish",
       "bulk": {
-        "title": "{n} certain “{check}” fixes match",
-        "body": "Each one is certain. Approving them all records the suggested values for the export; nothing changes on the website yet.",
+        "title": "{n} eligible “{check}” corrections match",
+        "body": "Approving them all records the suggested values for export; nothing changes on the website yet.",
         "approveAll": "Approve",
         "confirm": "Approve {n} fixes?",
         "confirmYes": "Confirm",
@@ -1263,9 +1263,9 @@
       "media": "Media quality",
       "mediaAbout": "Shared cover photos and possible banners.",
       "confidence": "Confidence in the proposed fix",
-      "approveSure": "Approve sure fixes in this category",
-      "confirmSure": "Approve {n} sure fixes in {category} across {groups} groups? Each one is certain, and you can undo it until the export.",
-      "empty": "Nothing to review here. Choose another category or confidence filter."
+      "approveSure": "Approve eligible corrections",
+      "confirmSure": "Approve {n} eligible corrections in {category} across {groups} groups? You can undo them until export.",
+      "empty": "Nothing to review here. Choose another category."
     },
     "topics": {
       "pricing": "Price and payment details",

@@ -12,7 +12,6 @@ import {
   findingAction,
   findingMessage,
   isPart,
-  reviewTab,
 } from '@/core/listings/findings'
 import { displayValue, fieldEditor } from '@/core/listings/fieldValues'
 
@@ -25,7 +24,7 @@ const props = defineProps<{
   finding: Finding
   proposal: Proposal | null
   canDecide: boolean
-  /** The check's name, shown once between the category tag and the description (the one-by-one review). */
+  /** The check's name, shown once above the description (the one-by-one review). */
   title?: string
 }>()
 
@@ -42,7 +41,6 @@ const busy = ref(false)
 const errorKey = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
-const tab = computed(() => reviewTab(props.finding))
 const isDuplicate = computed(() => props.finding.checkCode === 'near_duplicate')
 // Fix: there is a value to apply. Check: a person looks (no value is suggested).
 const isVerify = computed(() => findingAction(props.finding) === 'check')
@@ -132,8 +130,7 @@ const decidedLine = computed(() => {
 
 <template>
   <div :class="['finding', { done: !!proposal || resolved }]" :data-test="`finding-${finding.id}`">
-    <div class="row wrap head">
-      <span :class="['pill', tab]" :data-test="`tab-${tab}`">{{ t(`fix.tabs.pill.${tab}`) }}</span>
+    <div v-if="(field && !title) || statusBadge || proposal?.exported || resolved" class="row wrap head">
       <span v-if="field && !title" class="muted small">{{ field }}</span>
       <span class="spacer"></span>
       <span v-if="statusBadge" :class="['badge', statusBadge.cls]" data-test="status">
@@ -408,20 +405,6 @@ const decidedLine = computed(() => {
 .new .value {
   color: var(--ok);
   font-weight: 600;
-}
-
-.pill {
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--sea-tint);
-  color: var(--sea);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.pill.check {
-  background: var(--line2);
-  color: var(--soft);
 }
 
 /* Lines removed from a description keep their line breaks. */

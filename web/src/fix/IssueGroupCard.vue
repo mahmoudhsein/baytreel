@@ -13,9 +13,8 @@ import {
   findingAction,
   findingMessage,
   isPart,
-  reviewTab,
 } from '@/core/listings/findings'
-import type { ReviewCategory, ReviewConfidence } from './reviewCategories'
+import type { ReviewCategory } from './reviewCategories'
 
 /**
  * One issue group on the review home: what it looks for, how many listings, one real before and after,
@@ -26,7 +25,8 @@ const props = defineProps<{
   group: IssueGroup
   skipped?: boolean
   embedded?: boolean
-  returnQuery?: { category: ReviewCategory; confidence: ReviewConfidence }
+  previewOnly?: boolean
+  returnQuery?: { category: ReviewCategory }
 }>()
 const emit = defineEmits<{ skip: []; unskip: [] }>()
 
@@ -80,9 +80,6 @@ const message = computed(() =>
 const action = computed(() =>
   findingAction({ kind: props.group.kind, suggestedValue: props.group.example.suggestedValue }),
 )
-const certainty = computed(() =>
-  reviewTab({ kind: props.group.kind, suggestedValue: props.group.example.suggestedValue }),
-)
 const isDecision = computed(() => decisionChecks.includes(props.group.checkCode))
 const reviewTarget = computed(() =>
   props.group.checkCode === 'near_duplicate'
@@ -103,17 +100,14 @@ const n = (value: number) => formatNumber(value, locale.value)
 <template>
   <article
     :class="['group', { card: !embedded, embedded, skipped: skipped && !embedded }]"
-    :data-test="`group-${group.kind}-${group.checkCode}`"
+    :data-test="previewOnly ? 'topic-example' : `group-${group.kind}-${group.checkCode}`"
   >
-    <header class="row head">
+    <header v-if="!previewOnly" class="row head">
       <span v-if="!embedded" :class="['icon', action]"><AppIcon :name="icon" small /></span>
       <div class="titles">
         <component :is="embedded ? 'h5' : 'h4'" class="group-title">
           {{ name }} <InfoTip v-if="about" :text="about" />
         </component>
-        <span :class="['certainty', certainty]" data-test="group-confidence">
-          {{ t(`fix.tabs.pill.${certainty}`) }}
-        </span>
       </div>
       <span class="count num" :aria-label="String(group.count)">{{ n(group.count) }}</span>
     </header>
@@ -136,7 +130,7 @@ const n = (value: number) => formatNumber(value, locale.value)
       <p v-else class="message">{{ message }}</p>
     </div>
 
-    <footer class="row wrap foot">
+    <footer v-if="!previewOnly" class="row wrap foot">
       <span class="small muted">
         {{ t('fix.overview.inListings', { n: n(group.listings) }, group.listings) }}
       </span>
@@ -221,27 +215,6 @@ const n = (value: number) => formatNumber(value, locale.value)
 .embedded .example {
   padding-block: 4px;
   border: 0;
-}
-
-.certainty {
-  display: inline-block;
-  margin-block-start: 4px;
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  background: var(--slate-tint);
-  color: var(--slate);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.certainty.sure {
-  background: var(--ok-tint);
-  color: var(--ok);
-}
-
-.certainty.likely {
-  background: var(--sea-tint);
-  color: var(--sea);
 }
 
 .count {

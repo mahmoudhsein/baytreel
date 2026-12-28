@@ -1,6 +1,5 @@
 import type { IssueGroup } from '@/api/fix'
 import type { IconName } from '@/core/components/AppIcon.vue'
-import type { ReviewTab } from '@/core/listings/findings'
 
 /** Business impact determines the review order, independently of certainty or how a check was produced. */
 export const reviewCategories = [
@@ -12,8 +11,6 @@ export const reviewCategories = [
 ] as const satisfies readonly { id: string; icon: IconName }[]
 
 export type ReviewCategory = (typeof reviewCategories)[number]['id']
-export type ReviewConfidence = 'all' | ReviewTab
-export const confidenceFilters: readonly ReviewConfidence[] = ['all', 'sure', 'likely', 'check']
 
 const checkCategories: Record<string, ReviewCategory> = {
   deal_type_price: 'accuracy',
@@ -58,14 +55,12 @@ export function reviewCategoryFor(group: Pick<IssueGroup, 'checkCode' | 'severit
         : 'content'
 }
 
-/** Return-link state is intentionally limited to these two filters. */
+/** Preserve only the business category; older confidence-filter URLs now show the entire category. */
 export function reviewSelection(query: Record<string, unknown>): {
   category?: ReviewCategory
-  confidence?: ReviewConfidence
 } {
   const category = reviewCategories.find(({ id }) => id === query.category)?.id
-  const confidence = confidenceFilters.find((value) => value === query.confidence)
-  return { ...(category ? { category } : {}), ...(confidence ? { confidence } : {}) }
+  return category ? { category } : {}
 }
 
 /**
@@ -99,7 +94,7 @@ export interface ReviewTopic {
   count: number
 }
 
-/** Input is already filtered by category, confidence and skip status, and sorted by impact. */
+/** Input is already filtered by category and skip status, and sorted by impact. */
 export function groupReviewTopics(groups: readonly IssueGroup[]): ReviewTopic[] {
   const topics = new Map<string, ReviewTopic>()
   for (const group of groups) {
