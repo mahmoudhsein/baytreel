@@ -1281,7 +1281,11 @@
       "writing_format": "Wording and formatting",
       "writing_formatAbout": "Unclear words, titles and inconsistent formatting.",
       "findings": "1 finding | {n} findings",
-      "position": "Review finding {n} of {total}"
+      "position": "Review finding {n} of {total}",
+      "duplicatePosition": "Review item {n}",
+      "comparisonUnavailable": "This comparison is no longer available. Continue to the next item or return to the review list.",
+      "approveCurrentCheck": "Approve eligible corrections: {check}",
+      "confirmCurrentCheck": "Approve {n} eligible correction for “{check}”? Other findings remain for review. | Approve {n} eligible corrections for “{check}”? Other findings remain for review."
     },
     "tabs": {
       "all": "All",

@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { bulkApprove, getOverview, undoBulk, type FixOverview, type IssueGroup } from '@/api/fix'
 import { errorMessageKey } from '@/api/errors'
 import { reviewTab, severityOrder } from '@/core/listings/findings'
-import { reviewCategories, reviewCategoryFor, groupReviewTopics, reviewSelection, type ReviewCategory } from './reviewCategories'
+import { reviewCategories, reviewCategoryFor, groupReviewTopics, reviewSelection, reviewTopicId, type ReviewCategory, type ReviewTopic } from './reviewCategories'
 import AppIcon from '@/core/components/AppIcon.vue'
 import InfoTip from '@/core/components/InfoTip.vue'
 import EmptyState from '@/core/components/EmptyState.vue'
@@ -73,26 +73,27 @@ function selectCategory(value: ReviewCategory) {
   void router.replace({ name: 'fix-queue', query: { category: value } })
 }
 
-/** Groups put aside for now, for this visit only: nothing is decided or changed by skipping. */
+/** Put aside a whole business topic for this visit, including any newly loaded check/kind streams. */
 const skipped = ref<string[]>([])
-const groupKey = (g: IssueGroup) => `${g.kind}-${g.checkCode}`
-const open = computed(() => shown.value.filter((g) => !skipped.value.includes(groupKey(g))))
-const put = computed(() => shown.value.filter((g) => skipped.value.includes(groupKey(g))))
+const skipKey = (topicId: string) => category.value + ':' + topicId
+const isSkipped = (topicId: string) => skipped.value.includes(skipKey(topicId))
 const shownTopics = computed(() => groupReviewTopics(shown.value))
-const openTopics = computed(() => groupReviewTopics(open.value))
-const skippedTopics = computed(() => groupReviewTopics(put.value))
-const skip = (g: IssueGroup) => (skipped.value = [...skipped.value, groupKey(g)])
-const unskip = (g: IssueGroup) => (skipped.value = skipped.value.filter((k) => k !== groupKey(g)))
+const openTopics = computed(() => shownTopics.value.filter((topic) => !isSkipped(topic.id)))
+const skippedTopics = computed(() => shownTopics.value.filter((topic) => isSkipped(topic.id)))
+const skip = (topic: ReviewTopic) => {
+  if (!isSkipped(topic.id)) skipped.value = [...skipped.value, skipKey(topic.id)]
+}
+const unskip = (topic: ReviewTopic) => (skipped.value = skipped.value.filter((key) => key !== skipKey(topic.id)))
 
 /** Bulk remains opt-in by server policy, within this category and excluding groups put aside for now. */
 const approvable = computed(() =>
   categoryGroups.value.filter((g) =>
-    tabOf(g) === 'sure' && g.bulk.unlocked && g.bulk.count > 0 && !skipped.value.includes(groupKey(g)),
+    tabOf(g) === 'sure' && g.bulk.unlocked && g.bulk.count > 0 && !isSkipped(reviewTopicId(g.checkCode)),
   ),
 )
 const approvableCount = computed(() => approvable.value.reduce((sum, g) => sum + g.bulk.count, 0))
 const confirming = ref(false)
-watch(category, () => (confirming.value = false))
+watch([category, skipped], () => (confirming.value = false))
 const lastBatches = ref<{ batchId: string; approved: number }[]>([])
 const lastApproved = computed(() => lastBatches.value.reduce((sum, b) => sum + b.approved, 0))
 const bulkError = ref<string | null>(null)
@@ -244,9 +245,9 @@ async function refresh() {
           :key="topic.id"
           :topic="topic"
           :return-query="returnQuery"
-          @skip="skip"
+          @skip="skip(topic)"
         />
-        <template v-if="put.length > 0">
+        <template v-if="skippedTopics.length > 0">
           <h4 class="muted small skipped-head">
             {{ t('fix.overview.skipped', { n: formatNumber(skippedTopics.length, locale) }, skippedTopics.length) }}
           </h4>
@@ -256,7 +257,7 @@ async function refresh() {
             :topic="topic"
             :return-query="returnQuery"
             skipped
-            @unskip="unskip"
+            @unskip="unskip(topic)"
           />
         </template>
       </div>

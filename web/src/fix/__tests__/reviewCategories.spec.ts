@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reviewCategories, reviewCategoryFor, reviewSelection, reviewTopics, groupReviewTopics } from '../reviewCategories'
+import { reviewCategories, reviewCategoryFor, reviewSelection, reviewTopics, groupReviewTopics, groupsForReviewTopic, reviewTopicId, reviewGroupKey } from '../reviewCategories'
 import type { ReviewCategory } from '../reviewCategories'
 import type { IssueGroup } from '@/api/fix'
 
@@ -59,6 +59,31 @@ describe('business issue topics', () => {
       }
     }
     expect(seen.size).toBe(25)
+  })
+
+  it('resolves every family and every kind of a standalone check without widening explicit route scopes', () => {
+    const groups = [
+      ...reviewTopics.flatMap((topic) => topic.checks.map((code) => issue(code))),
+      issue('shared_cover_photo', 'likely', 127),
+      issue('shared_cover_photo', 'verify', 30),
+      issue('ref_mismatch'),
+      issue('possibly_outdated'),
+    ]
+    for (const topic of groupReviewTopics(groups)) {
+      const category = reviewCategoryFor(topic.groups[0]!)
+      expect(groupsForReviewTopic(groups, topic.id, category)).toEqual(topic.groups)
+      const selected = [...topic.groups].reverse().map(reviewGroupKey)
+      expect(groupsForReviewTopic(groups, topic.id, category, selected)).toEqual([...topic.groups].reverse())
+      expect(groupsForReviewTopic(groups, topic.id, category, [])).toEqual([])
+    }
+    expect(reviewTopicId('shared_cover_photo')).toBe('check-shared_cover_photo')
+    expect(reviewTopicId('ref_mismatch')).not.toBe(reviewTopicId('possibly_outdated'))
+    const scoped = groupsForReviewTopic(groups, 'check-shared_cover_photo', 'media', [
+      'verify:shared_cover_photo', 'verify:ref_mismatch', 'likely:shared_cover_photo',
+    ])
+    expect(scoped.map(reviewGroupKey)).toEqual(['verify:shared_cover_photo', 'likely:shared_cover_photo'])
+    expect(groupsForReviewTopic(groups, 'check-shared_cover_photo', 'accuracy')).toEqual([])
+    expect(groupsForReviewTopic(groups, 'unknown-topic')).toEqual([])
   })
 
   it('keeps every original group and counts open findings rather than distinct listings', () => {
