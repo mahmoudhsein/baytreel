@@ -17,6 +17,7 @@ import { formatNumber, formatUsd } from '@/core/format'
 import { reviewTab } from '@/core/listings/findings'
 import { useAuthStore } from '@/core/stores/auth'
 import FindingCard from './FindingCard.vue'
+import { reviewSelection } from './reviewCategories'
 
 /**
  * One issue group, one finding at a time ("Review listing 3 of 310"): the listing it is on beside the change and its
@@ -25,6 +26,7 @@ import FindingCard from './FindingCard.vue'
  * Decisions are the same as on the listing review.
  */
 const route = useRoute()
+const backToReview = computed(() => ({ name: 'fix-queue', query: reviewSelection(route.query) }))
 const { t, te, locale } = useI18n()
 const auth = useAuthStore()
 
@@ -227,7 +229,7 @@ const n = (value: number) => formatNumber(value, locale.value)
           </p>
           <span class="spacer"></span>
           <RouterLink
-            :to="{ name: 'fix-queue' }"
+            :to="backToReview"
             class="close"
             :aria-label="t('fix.group.back')"
             data-test="close"
@@ -260,7 +262,7 @@ const n = (value: number) => formatNumber(value, locale.value)
         "
         data-test="group-done"
       >
-        <RouterLink :to="{ name: 'fix-queue' }" class="btn">{{
+        <RouterLink :to="backToReview" class="btn">{{
           t('fix.group.back')
         }}</RouterLink>
       </EmptyState>
@@ -354,7 +356,7 @@ const n = (value: number) => formatNumber(value, locale.value)
             >
               <AppIcon name="arrow" small flip />
             </button>
-            <RouterLink :to="{ name: 'fix-queue' }" class="btn" data-test="pause">
+            <RouterLink :to="backToReview" class="btn" data-test="pause">
               {{ t('fix.group.pause') }}
             </RouterLink>
           </div>

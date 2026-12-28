@@ -13,14 +13,20 @@ import {
   findingAction,
   findingMessage,
   isPart,
+  reviewTab,
 } from '@/core/listings/findings'
+import type { ReviewCategory, ReviewConfidence } from './reviewCategories'
 
 /**
  * One issue group on the review home: what it looks for, how many listings, one real before and after,
  * and two actions: skip the group for now, or review it one by one. A group that needs a decision between
  * listings (duplicates) opens the side-by-side page instead.
  */
-const props = defineProps<{ group: IssueGroup; skipped?: boolean }>()
+const props = defineProps<{
+  group: IssueGroup
+  skipped?: boolean
+  returnQuery?: { category: ReviewCategory; confidence: ReviewConfidence }
+}>()
 const emit = defineEmits<{ skip: []; unskip: [] }>()
 
 const { t, te, locale } = useI18n()
@@ -73,11 +79,14 @@ const message = computed(() =>
 const action = computed(() =>
   findingAction({ kind: props.group.kind, suggestedValue: props.group.example.suggestedValue }),
 )
+const certainty = computed(() =>
+  reviewTab({ kind: props.group.kind, suggestedValue: props.group.example.suggestedValue }),
+)
 const isDecision = computed(() => decisionChecks.includes(props.group.checkCode))
 const reviewTarget = computed(() =>
   props.group.checkCode === 'near_duplicate'
-    ? { name: 'fix-duplicates' }
-    : { name: 'fix-group', params: { kind: props.group.kind, code: props.group.checkCode } },
+    ? { name: 'fix-duplicates', query: props.returnQuery }
+    : { name: 'fix-group', params: { kind: props.group.kind, code: props.group.checkCode }, query: props.returnQuery },
 )
 const reviewLabel = computed(() =>
   props.group.checkCode === 'near_duplicate'
@@ -99,6 +108,9 @@ const n = (value: number) => formatNumber(value, locale.value)
       <span :class="['icon', action]"><AppIcon :name="icon" small /></span>
       <div class="titles">
         <h4>{{ name }} <InfoTip v-if="about" :text="about" /></h4>
+        <span :class="['certainty', certainty]" data-test="group-confidence">
+          {{ t(`fix.tabs.pill.${certainty}`) }}
+        </span>
       </div>
       <span class="count num" :aria-label="String(group.count)">{{ n(group.count) }}</span>
     </header>
@@ -191,6 +203,27 @@ const n = (value: number) => formatNumber(value, locale.value)
 .titles h4 {
   margin: 0;
   font-size: 16px;
+}
+
+.certainty {
+  display: inline-block;
+  margin-block-start: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--slate-tint);
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.certainty.sure {
+  background: var(--ok-tint);
+  color: var(--ok);
+}
+
+.certainty.likely {
+  background: var(--sea-tint);
+  color: var(--sea);
 }
 
 .count {

@@ -147,8 +147,8 @@ const emptyOverview = {
   },
 }
 
-const sizeGroup = {
-  checkCode: 'size_format',
+const spellingGroup = {
+  checkCode: 'known_typo',
   kind: 'confirmed',
   severity: 'polish',
   count: 326,
@@ -160,9 +160,9 @@ const sizeGroup = {
     listingTitle: 'Apartment in Batroun',
     photoUrl: null,
     field: 'description',
-    currentValue: '175 sqm',
-    suggestedValue: '175 m²',
-    params: { part: 'true', quote: '175 sqm' },
+    currentValue: 'painthouse',
+    suggestedValue: 'penthouse',
+    params: { part: 'true', quote: 'painthouse' },
   },
   bulk: {
     mode: 'allowed',
@@ -175,36 +175,36 @@ const sizeGroup = {
 }
 
 const typoGroup = {
-  ...sizeGroup,
+  ...spellingGroup,
   checkCode: 'ai_typo',
   kind: 'likely',
   count: 30,
   listings: 30,
   example: {
-    ...sizeGroup.example,
+    ...spellingGroup.example,
     field: 'title',
     currentValue: 'Paint houses',
     suggestedValue: 'Penthouses',
   },
   bulk: {
-    mode: 'after_sample',
+    mode: 'never',
     unlocked: false,
-    count: 30,
-    sampleDecided: 8,
-    sampleApproved: 8,
-    sampleNeeded: 20,
+    count: 0,
+    sampleDecided: 0,
+    sampleApproved: 0,
+    sampleNeeded: 0,
   },
 }
 
 const vagueGroup = {
-  ...sizeGroup,
+  ...spellingGroup,
   checkCode: 'vague_location',
   kind: 'verify',
   severity: 'missing',
   count: 16,
   listings: 16,
   example: {
-    ...sizeGroup.example,
+    ...spellingGroup.example,
     field: 'location',
     currentValue: 'Other in Batroun',
     suggestedValue: null,
@@ -228,7 +228,7 @@ const overview = {
     { kind: 'likely', count: 30, groups: 1 },
     { kind: 'verify', count: 16, groups: 1 },
   ],
-  groups: [sizeGroup, typoGroup, vagueGroup],
+  groups: [spellingGroup, typoGroup, vagueGroup],
   verification: {
     exported: 0,
     live: 0,
@@ -1104,50 +1104,97 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=tabs]').exists()).toBe(true)
   })
 
-  it('opens Review with tabs and issue groups with an example', async () => {
+  it('opens the highest-impact business category first and filters certainty within a category', async () => {
     signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
 
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
 
-    // Tabs say how sure BaytReel is, never which engine found it.
+    // Accuracy comes before content even though content has many more findings.
+    expect(wrapper.find('[data-test=category-accuracy]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-test=category-accuracy]').text()).toContain('16')
+    expect(wrapper.find('[data-test=category-content]').text()).toContain('356')
+    expect(wrapper.find('[data-test=tab-all]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=group-verify-vague_location]').text()).toContain('“Other in Batroun”')
+    expect(wrapper.find('[data-test=group-confirmed-known_typo]').exists()).toBe(false)
+
+    await wrapper.find('[data-test=category-content]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=tab-all]').text()).toContain('356')
     expect(wrapper.find('[data-test=tab-sure]').text()).toContain('326')
     expect(wrapper.find('[data-test=tab-likely]').text()).toContain('30')
-    expect(wrapper.find('[data-test=tab-check]').text()).toContain('16')
+    expect(wrapper.find('[data-test=tab-check]').text()).toContain('0')
     expect(wrapper.text()).not.toMatch(/\bAI\b|\brules?\b|Serious/)
 
-    const card = wrapper.find('[data-test=group-confirmed-size_format]')
-    expect(card.text()).toContain('Size written differently')
+    const card = wrapper.find('[data-test=group-confirmed-known_typo]')
+    expect(card.text()).toContain('Spelling mistakes')
     expect(card.text()).toContain('CD143282')
-    expect(card.text()).toContain('175 sqm')
-    expect(card.text()).toContain('175 m²')
+    expect(card.text()).toContain('painthouse')
+    expect(card.text()).toContain('penthouse')
     expect(card.text()).toContain('in 230 listings')
-    expect(card.find('[data-test=review-size_format]').attributes('href')).toBe(
-      '/fix/review/issues/confirmed/size_format',
+    expect(card.find('[data-test=group-confidence]').text()).toBe('Sure fix')
+    expect(card.find('[data-test=review-known_typo]').attributes('href')).toBe(
+      '/fix/review/issues/confirmed/known_typo?category=content&confidence=all',
     )
-    // The group offers two actions only, and the other tabs' groups are not on this tab.
-    expect(card.find('[data-test=see-size_format]').exists()).toBe(false)
-    expect(card.find('[data-test=skip-size_format]').exists()).toBe(true)
-    expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(false)
+    expect(card.find('[data-test=skip-known_typo]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=group-likely-ai_typo]').find('[data-test=group-confidence]').text()).toBe('Likely fix')
 
-    await wrapper.find('[data-test=tab-check]').trigger('click')
-    const vague = wrapper.find('[data-test=group-verify-vague_location]')
-    expect(vague.text()).toContain('“Other in Batroun”')
-    expect(vague.find('[data-test=approve-all-vague_location]').exists()).toBe(false)
+    await wrapper.find('[data-test=tab-likely]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=group-confirmed-known_typo]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(true)
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+    await wrapper.find('[data-test=category-accuracy]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=tab-all]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=group-verify-vague_location]').find('[data-test=group-confidence]').text()).toBe('Needs checking')
+  })
+
+  it('groups missing details together without changing their distinct review targets', async () => {
+    signIn('staff')
+    const missingGroups = [
+      { ...typoGroup, checkCode: 'ai_missing_detail', count: 277 },
+      { ...typoGroup, checkCode: 'detail_in_text', count: 114 },
+    ]
+    answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups: [...overview.groups, ...missingGroups] })
+
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=completeness')
+    expect(wrapper.find('[data-test=category-completeness]').text()).toContain('391')
+    expect(wrapper.find('[data-test=category-completeness]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-test=group-likely-ai_missing_detail]').text()).toContain('Additional details stated in text')
+    expect(wrapper.find('[data-test=group-likely-detail_in_text]').text()).toContain('Furnishing, parking & land details')
+    expect(wrapper.find('[data-test=review-ai_missing_detail]').attributes('href')).toBe(
+      '/fix/review/issues/likely/ai_missing_detail?category=completeness&confidence=all',
+    )
+    expect(wrapper.find('[data-test=review-detail_in_text]').attributes('href')).toBe(
+      '/fix/review/issues/likely/detail_in_text?category=completeness&confidence=all',
+    )
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+  })
+
+  it('localizes the business categories and confidence filters in Arabic', async () => {
+    signIn('staff')
+    i18n.global.locale.value = 'ar'
+    answers['GET /api/fix/overview'] = () => json(200, overview)
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=content&confidence=sure')
+    expect(wrapper.find('[data-test=category-content]').text()).toContain('جودة المحتوى')
+    expect(wrapper.find('[data-test=tab-sure]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test=group-confidence]').text()).toBe('تصحيح مؤكّد')
   })
 
   it('skips a group for now and puts it back', async () => {
     signIn('staff')
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
-    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=content')
 
-    await wrapper.find('[data-test=skip-size_format]').trigger('click')
-    expect(wrapper.find('[data-test=unskip-size_format]').exists()).toBe(true)
+    await wrapper.find('[data-test=skip-known_typo]').trigger('click')
+    expect(wrapper.find('[data-test=unskip-known_typo]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Skipped for now: 1 group')
-    await wrapper.find('[data-test=unskip-size_format]').trigger('click')
-    expect(wrapper.find('[data-test=skip-size_format]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
+    await wrapper.find('[data-test=unskip-known_typo]').trigger('click')
+    expect(wrapper.find('[data-test=skip-known_typo]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(true)
   })
 
   it('sends a duplicate group to the side-by-side page, never to an approve-all', async () => {
@@ -1161,10 +1208,12 @@ describe('Fix review', () => {
     answers['GET /api/fix/overview'] = () => json(200, { ...overview, groups: [dupes] })
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
     const { wrapper } = await mountView(FixOverviewView, '/fix/review')
-    // No suggested value: it sits under "Needs checking", not "Likely fixes".
-    expect(wrapper.find('[data-test=tab-check]').attributes('aria-selected')).toBe('true')
+    // No suggested value: it sits under Check, even though its source kind is likely.
+    expect(wrapper.find('[data-test=category-integrity]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-test=group-confidence]').text()).toBe('Needs checking')
+    expect(wrapper.find('[data-test=tab-check]').text()).toContain('16')
     expect(wrapper.find('[data-test=review-near_duplicate]').attributes('href')).toBe(
-      '/fix/duplicates',
+      '/fix/duplicates?category=integrity&confidence=all',
     )
     expect(wrapper.find('[data-test=review-near_duplicate]').text()).toContain('Compare')
   })
@@ -1176,14 +1225,14 @@ describe('Fix review', () => {
     answers['POST /api/fix/bulk-approve'] = () => json(200, { batchId: 'b1', approved: 326 })
     answers['DELETE /api/fix/bulk/b1'] = () => json(200, { batchId: 'b1', approved: 326 })
 
-    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=content')
     await wrapper.find('[data-test=approve-all-sure]').trigger('click')
     expect(wrapper.find('[data-test=confirm]').text()).toContain('Each one is certain')
     await wrapper.find('[data-test=confirm-yes]').trigger('click')
     await flushPromises()
 
     expect(calls.find((c) => c.key === 'POST /api/fix/bulk-approve')!.body).toEqual({
-      code: 'size_format',
+      code: 'known_typo',
       expectedCount: 326,
       kind: 'confirmed',
     })
@@ -1198,8 +1247,9 @@ describe('Fix review', () => {
     answers['GET /api/fix/overview'] = () => json(200, overview)
     answers['GET /api/fix/decisions?limit=15'] = () => json(200, [])
 
-    const { wrapper } = await mountView(FixOverviewView, '/fix/review')
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=content')
     await wrapper.find('[data-test=tab-likely]').trigger('click')
+    await flushPromises()
     expect(wrapper.find('[data-test=group-likely-ai_typo]').exists()).toBe(true)
     expect(wrapper.find('[data-test=approve-all-sure]').exists()).toBe(false)
     expect(wrapper.find('[data-test=review-ai_typo]').exists()).toBe(true)
@@ -1261,7 +1311,7 @@ describe('Fix review', () => {
     answers['GET /api/fix/overview'] = () =>
       json(200, {
         ...emptyOverview,
-        groups: [{ ...sizeGroup, checkCode: code, kind, bulk: { ...sizeGroup.bulk, mode, unlocked: visible, count: visible ? 1 : 0 } }],
+        groups: [{ ...spellingGroup, checkCode: code, kind, bulk: { ...spellingGroup.bulk, mode, unlocked: visible, count: visible ? 1 : 0 } }],
       })
     answers[`GET /api/findings?status=open&code=${code}&kind=${kind}&page=1&pageSize=100`] =
       () => json(200, {
@@ -1307,9 +1357,10 @@ describe('Fix review', () => {
 
     const { wrapper } = await mountView(
       FixGroupView,
-      '/fix/review/issues/confirmed/known_typo',
+      '/fix/review/issues/confirmed/known_typo?category=content&confidence=sure',
     )
 
+    expect(wrapper.find('[data-test=pause]').attributes('href')).toBe('/fix/review?category=content&confidence=sure')
     expect(wrapper.find('[data-test=position]').text()).toBe('Review listing 1 of 2')
     const card = wrapper.find('[data-test=finding-c1]')
     expect(card.text()).toContain('Spelling mistake')
