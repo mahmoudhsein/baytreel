@@ -149,20 +149,22 @@ async function refresh() {
 
     <div v-if="overview" class="layout">
       <div class="stack">
-        <div class="categories" role="group" :aria-label="t('fix.categories.label')" data-test="categories">
+        <div class="chips" role="group" :aria-label="t('fix.categories.label')" data-test="categories">
           <button
             v-for="item in categories"
             :key="item.id"
             type="button"
-            class="category"
+            class="chip"
             :aria-pressed="category === item.id"
             :disabled="bulkBusy"
             :data-test="`category-${item.id}`"
             @click="selectCategory(item.id)"
           >
-            <AppIcon :name="item.icon" small />
-            <span class="category-name">{{ t(`fix.categories.${item.id}`) }}</span>
-            <bdi class="num category-count">{{ formatNumber(item.count, locale) }}</bdi>
+            <span class="category-label">
+              <AppIcon :name="item.icon" small />
+              <span>{{ t(`fix.categories.${item.id}`) }}</span>
+              <bdi class="num">{{ formatNumber(item.count, locale) }}</bdi>
+            </span>
           </button>
         </div>
 
@@ -315,39 +317,11 @@ async function refresh() {
   }
 }
 
-.categories {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  gap: 8px;
-}
-
-.category {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.category-label {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-block-size: 58px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  color: var(--ink);
-  text-align: start;
-  font-weight: 600;
-}
-
-.category[aria-pressed='true'] {
-  border-color: var(--sea);
-  background: var(--sea-tint);
-  color: var(--sea);
-}
-
-.category-count {
-  font-variant-numeric: tabular-nums;
-}
-
-.category-name {
-  overflow-wrap: anywhere;
+  gap: 6px;
+  white-space: normal;
 }
 
 .category-head,
@@ -359,24 +333,6 @@ async function refresh() {
 .category-head h3 {
   margin: 0;
   font-size: 18px;
-}
-
-@media (max-width: 520px) {
-  .categories {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .category {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .category-name {
-    font-size: 13px;
-  }
-
-  .category-count {
-    grid-column: 2;
-  }
 }
 
 .skipped-head {
