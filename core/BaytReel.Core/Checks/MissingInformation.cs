@@ -53,10 +53,10 @@ public static class MissingInformation
         return vertical.IsApplicableMissingField(listing, field);
     }
 
-    /// <summary>Close only invalid open AI missing-detail findings; preserve reviewer decisions and other AI findings.</summary>
+    /// <summary>Close invalid open AI missing-detail findings, including unsupported suggested values; preserve reviewer decisions and other AI findings.</summary>
     public static async Task<int> ResolveStaleAsync(CoreDbContext db, IReadOnlyList<Listing> listings,
         IReadOnlyDictionary<Guid, IReadOnlySet<string>> catalog, VerticalRegistry verticals, DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlySet<(Guid ListingId, string Field, string Value)>? superseded = null)
     {
         var byId = listings.ToDictionary(l => l.Id);
         var open = await db.Set<Finding>()
@@ -67,7 +67,17 @@ public static class MissingInformation
         {
             if (finding.Field is { } field && byId.TryGetValue(finding.ListingId, out var listing)
                 && catalog.TryGetValue(listing.Id, out var supported) && verticals.Exists(listing.Vertical)
-                && !CanReport(listing, field, verticals.Get(listing.Vertical), supported))
+                && (!CanReport(listing, field, verticals.Get(listing.Vertical), supported)
+                    || (finding.SuggestedValue is { } value && (superseded?.Contains((listing.Id, field, value)) == true
+                        || verticals.Get(listing.Vertical).Review(listing, AiCheckCode,
+                        new FindingDraft(finding.Kind, finding.Severity)
+                        {
+                            Field = field,
+                            CurrentValue = finding.CurrentValue,
+                            SuggestedValue = finding.SuggestedValue,
+                            Params = finding.Params,
+                            Evidence = finding.Evidence,
+                        }) is null))))
             {
                 finding.Status = FindingStatus.Resolved;
                 finding.ClosedAt = now;
