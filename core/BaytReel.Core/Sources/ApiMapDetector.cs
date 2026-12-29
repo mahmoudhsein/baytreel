@@ -50,7 +50,8 @@ public sealed class ApiMapDetector(
         Fields: ref (the listing's reference code), title, dealType (sale or rent wording), category (apartment,
         villa, land...), price (amount, with its currency if it is in the same value), location (area or city
         name), description, photos (image URLs), url (the listing's public web page). Attributes: the vertical
-        attribute names listed in the "attributes" data block. For dealTypeMap, give the API's wording for sale
+        attribute names listed in the "attributes" data block. Map attributes only from structured properties, not
+        inferred from the title or free-form description. For dealTypeMap, give the API's wording for sale
         and for rent if you see it. Never give paths to agent, owner, user or contact details (names, phone
         numbers, emails). Leave out any field you can't find; don't guess.
         """;

@@ -46,8 +46,9 @@ public sealed class CheckRunner(
             .Where(l => Checked.Contains(l.Status))
             .ToListAsync(cancellationToken);
         var sources = await db.ListingSources.AsNoTracking().ToListAsync(cancellationToken);
+        var links = await db.Set<SourceListing>().AsNoTracking().ToListAsync(cancellationToken);
         var outdatedAfter = await db.AgencyProfiles.AsNoTracking().Select(p => (int?)p.OutdatedAfterMonths).SingleOrDefaultAsync(cancellationToken);
-        var context = BuildContext(listings, verticals, options.Value, now, sources, outdatedAfter ?? Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths);
+        var context = BuildContext(listings, verticals, options.Value, now, sources, outdatedAfter ?? Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths, links);
         var byVertical = rules.ToLookup(r => r.Vertical);
 
         // Rule findings that block re-raising: open ones are kept or resolved, closed-by-a-person ones are skipped.
@@ -68,6 +69,14 @@ public sealed class CheckRunner(
                     // The shared evidence step: the vertical reads everything known about the listing first.
                     var reviewed = verticals.Exists(listing.Vertical) ? verticals.Get(listing.Vertical).Review(listing, rule.Code, proposed) : proposed;
                     if (reviewed is not { } draft)
+                    {
+                        continue;
+                    }
+
+                    if ((rule.Code is "missing_field" or "detail_in_text") && draft.Field is { } field
+                        && verticals.Exists(listing.Vertical)
+                        && !MissingInformation.CanReport(listing, field, verticals.Get(listing.Vertical),
+                            context.FieldsByListing!.GetValueOrDefault(listing.Id)))
                     {
                         continue;
                     }
@@ -126,6 +135,7 @@ public sealed class CheckRunner(
             resolved++;
         }
 
+        resolved += await MissingInformation.ResolveStaleAsync(db, listings, context.FieldsByListing!, verticals, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Checked {Count} listings: {Raised} raised, {Kept} kept, {Resolved} resolved", listings.Count, raised, kept, resolved);
         return new CheckRunResult(listings.Count, raised, kept, resolved);
@@ -134,7 +144,8 @@ public sealed class CheckRunner(
     /// <summary>Agency-wide statistics from the active listings.</summary>
     internal static CheckContext BuildContext(
         IReadOnlyList<Listing> listings, VerticalRegistry verticals, CheckOptions options, DateTimeOffset now,
-        IReadOnlyList<ListingSource>? sources = null, int outdatedAfterMonths = Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths)
+        IReadOnlyList<ListingSource>? sources = null, int outdatedAfterMonths = Features.Agencies.AgencyProfile.DefaultOutdatedAfterMonths,
+        IReadOnlyList<SourceListing>? links = null)
     {
         var active = listings.Where(l => l.Status == ListingStatus.Active).ToList();
         var perSize = new Dictionary<string, List<double>>();
@@ -173,7 +184,8 @@ public sealed class CheckRunner(
             }),
             Prices = prices.ToDictionary(p => p.Key, p => (Median(p.Value), p.Value.Count)),
             DuplicateGroups = NearDuplicates.Find(active, verticals, options),
-            FieldsInUse = Checks.FieldsInUse.Of(listings, sources),
+            FieldsInUse = links is null ? Checks.FieldsInUse.Of(listings, sources) : new HashSet<string>(),
+            FieldsByListing = links is null ? null : Checks.FieldsInUse.ForListings(listings, sources ?? [], links),
             Active = active,
             OutdatedAfterMonths = outdatedAfterMonths,
         };

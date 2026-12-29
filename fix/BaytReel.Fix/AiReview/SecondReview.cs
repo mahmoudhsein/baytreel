@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using BaytReel.Core.Ai;
+using BaytReel.Core.Checks;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Verticals;
@@ -160,7 +161,7 @@ public static class SecondReview
 
     /// <summary>The listing for the second reader and the recheck: everything the first reader saw, and the photo count.</summary>
     public static AiRequest Request(Listing listing, VerticalDefinition vertical, IReadOnlyList<AiFindingDraft> drafts,
-        IReadOnlyList<SecondNote?>? judgments = null)
+        IReadOnlyList<SecondNote?>? judgments = null, IReadOnlySet<string>? supported = null)
     {
         var task = judgments is null
             ? "Judge each proposed finding of this listing. Each finding has an id; answer with that id."
@@ -176,7 +177,8 @@ public static class SecondReview
             ["location"] = listing.Location,
             ["photo_count"] = listing.Photos.Count,
         };
-        foreach (var attribute in vertical.Attributes)
+        foreach (var attribute in vertical.Attributes.Where(a => supported is null || supported.Contains("attributes." + a.Name)
+            || !MissingInformation.IsMissing(listing, "attributes." + a.Name)))
         {
             values["attributes." + attribute.Name] = listing.Attributes.TryGetValue(attribute.Name, out var value) ? value : null;
         }

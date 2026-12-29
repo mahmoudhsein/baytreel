@@ -46,6 +46,109 @@ public static class FieldsInUse
         return used;
     }
 
+    // Source mappings are authoritative: an empty attribute map really means no structured attributes.
+    // For files and older sources without a reader map, learn only from that source's populated fields.
+    private static readonly string[] StandardCore = ["title", "deal_type", "category", "price_amount", "location", "description", "ref"];
+    private static readonly Dictionary<string, string> CoreNames = new(StringComparer.Ordinal)
+    {
+        ["title"] = "title", ["dealType"] = "deal_type", ["category"] = "category",
+        ["price"] = "price_amount", ["location"] = "location", ["description"] = "description",
+        ["ref"] = "ref", ["photos"] = Photos,
+    };
+
+    /// <summary>Correctable fields for each listing, scoped to the source supplying its current data.</summary>
+    public static IReadOnlyDictionary<Guid, IReadOnlySet<string>> ForListings(
+        IReadOnlyList<Listing> listings, IReadOnlyList<ListingSource> sources, IReadOnlyList<SourceListing> links)
+    {
+        var sourceById = sources.ToDictionary(s => s.Id);
+        var sourceFor = links.Where(l => sourceById.ContainsKey(l.SourceId))
+            .GroupBy(l => l.ListingId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(l => l.LastSeenAt).ThenBy(l => l.SourceId).First().SourceId);
+        var bySource = listings.Where(l => sourceFor.ContainsKey(l.Id)).ToLookup(l => sourceFor[l.Id]);
+        var catalog = sources.ToDictionary(s => s.Id, s => MappedFields(s) ?? ObservedFields(bySource[s.Id]));
+        // Unlinked/manual records may learn from other manual records of the same vertical, never from synced sources.
+        var manual = listings.Where(l => !sourceFor.ContainsKey(l.Id)).GroupBy(l => l.Vertical)
+            .ToDictionary(g => g.Key, g => ObservedFields(g));
+        return listings.ToDictionary(l => l.Id, l => (IReadOnlySet<string>)(sourceFor.TryGetValue(l.Id, out var source)
+            ? catalog[source] : manual[l.Vertical]));
+    }
+
+    private static HashSet<string> ObservedFields(IEnumerable<Listing> listings)
+    {
+        var fields = new HashSet<string>(StandardCore, StringComparer.Ordinal);
+        foreach (var listing in listings)
+        {
+            foreach (var (name, value) in listing.Attributes)
+            {
+                if (MissingInformation.HasValue(value))
+                {
+                    fields.Add("attributes." + name);
+                }
+            }
+
+            if (listing.Photos.Count > 0)
+            {
+                fields.Add(Photos);
+            }
+        }
+
+        return fields;
+    }
+
+    private static HashSet<string>? MappedFields(ListingSource source)
+    {
+        if (source.Kind is not (ListingSourceKind.Website or ListingSourceKind.Api))
+        {
+            return null;
+        }
+
+        var coreMaps = new[] { "fields", "cardFields", "detailFields" }
+            .Select(key => source.Config.GetValueOrDefault(key))
+            .Where(value => value.ValueKind == JsonValueKind.Object).ToList();
+        var attributes = source.Config.GetValueOrDefault("attributes");
+        if (coreMaps.Count == 0 && attributes.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var readerKey = source.Kind == ListingSourceKind.Website ? "selector" : "path";
+        var core = coreMaps.SelectMany(map => map.EnumerateObject()).ToList();
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        if (coreMaps.Count == 0)
+        {
+            fields.UnionWith(StandardCore);
+        }
+
+        foreach (var entry in core)
+        {
+            if (Reader(entry.Value, readerKey) is not null && CoreNames.TryGetValue(entry.Name, out var name))
+            {
+                fields.Add(name);
+            }
+        }
+
+        // A regex extracting a feature from the title/description is not a separate editable website field.
+        var freeTextReaders = core.Where(p => p.Name is "title" or "description")
+            .Select(p => Reader(p.Value, readerKey)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (attributes.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var entry in attributes.EnumerateObject())
+            {
+                if (Reader(entry.Value, readerKey) is { } reader && !freeTextReaders.Contains(reader))
+                {
+                    fields.Add("attributes." + entry.Name);
+                }
+            }
+        }
+
+        return fields;
+    }
+
+    private static string? Reader(JsonElement value, string key) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(key, out var reader)
+        && reader.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(reader.GetString())
+            ? reader.GetString()!.Trim() : null;
+
     /// <summary>
     /// A website's searchable details that its reader can read, plus photos when it reads them; null when the source
     /// doesn't know its search filters (another kind of source, or a site without a search form).

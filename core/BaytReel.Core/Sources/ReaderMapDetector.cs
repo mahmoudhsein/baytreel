@@ -109,6 +109,8 @@ public sealed partial class ReaderMapDetector(
             Fields: ref (the listing's reference code), title, dealType (sale or rent wording), category (apartment,
             villa, land...), price, location (area name), description, photos (the gallery images; use the attribute
             holding the image URL). Attributes: the vertical attribute names listed in the "attributes" data block.
+            Map attributes only from separately presented structured details (including labeled rows and icons).
+            Never infer an attribute from free-form title or description text or create a field the site does not have.
             For dealTypeMap, give the site's wording for sale and for rent if you see it (on the pages or the cards).
             You may also get listing cards: the tiles a list page shows for listings ("listing_card_N" blocks). For
             fields the listing pages don't show but the cards do (often dealType), give cardFields: selectors that

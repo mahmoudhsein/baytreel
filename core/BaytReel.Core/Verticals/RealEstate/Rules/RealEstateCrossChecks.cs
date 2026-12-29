@@ -375,17 +375,17 @@ public sealed partial class DetailsOnlyInTextRule : IListingRule
         var text = Cross.Text(l);
         var type = Re.PropertyType(l);
 
-        if (type != "land" && Re.Int(l, "land_sqm") is null && context.Carries("attributes.land_sqm") && One(Land(), text) is { } land)
+        if (type != "land" && Re.Int(l, "land_sqm") is null && context.Carries(l, "attributes.land_sqm") && One(Land(), text) is { } land)
         {
             yield return Draft("attributes.land_sqm", land.Value, land.Quote);
         }
 
-        if (Re.Int(l, "parking_spaces") is null && context.Carries("attributes.parking_spaces") && One(Parking(), text) is { } parking)
+        if (Re.Int(l, "parking_spaces") is null && context.Carries(l, "attributes.parking_spaces") && One(Parking(), text) is { } parking)
         {
             yield return Draft("attributes.parking_spaces", parking.Value, parking.Quote);
         }
 
-        if (Re.Text(l, "furnished") is null && context.Carries("attributes.furnished") && Furnishing(text) is { } furnished)
+        if (Re.Text(l, "furnished") is null && context.Carries(l, "attributes.furnished") && Furnishing(text) is { } furnished)
         {
             yield return Draft("attributes.furnished", furnished.Value, furnished.Quote);
         }

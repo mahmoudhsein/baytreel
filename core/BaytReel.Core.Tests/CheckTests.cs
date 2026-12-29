@@ -156,6 +156,73 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
+    public void MissingFields_UseTheListingsOwnMappedSource_NotOtherSourcesOrFreeText()
+    {
+        var site = new ListingSource
+        {
+            Id = Guid.NewGuid(), Name = "Website", Kind = ListingSourceKind.Website,
+            Config = new()
+            {
+                ["fields"] = JsonSerializer.SerializeToElement(new { category = new { selector = ".category" }, description = new { selector = ".description" } }),
+                ["attributes"] = JsonSerializer.SerializeToElement(new
+                {
+                    floor = new { selector = ".floor" },
+                    view = new { selector = ".description", pattern = "Sea view" },
+                }),
+            },
+        };
+        var api = new ListingSource
+        {
+            Id = Guid.NewGuid(), Name = "API", Kind = ListingSourceKind.Api,
+            Config = new()
+            {
+                ["attributes"] = JsonSerializer.SerializeToElement(new { view = new { path = "View" }, parking_spaces = new { path = "Parking" } }),
+            },
+        };
+        var target = Apartment(floor: null, price: null);
+        target.Description = "Sea view, on the 5th floor, 2 parking spaces.";
+        var other = Apartment();
+        other.Attributes["view"] = JsonSerializer.SerializeToElement("Sea view");
+        other.Attributes["parking_spaces"] = JsonSerializer.SerializeToElement(2);
+        var links = new[]
+        {
+            new SourceListing { ListingId = target.Id, SourceId = site.Id, ExternalId = "A", LastSeenAt = Now },
+            new SourceListing { ListingId = other.Id, SourceId = api.Id, ExternalId = "B", LastSeenAt = Now },
+        };
+
+        var context = CheckRunner.BuildContext([target, other], Verticals, new CheckOptions(), Now, [site, api], links: links);
+        Assert.True(context.Carries(target, "attributes.floor")); // supported even though the field is empty
+        Assert.False(context.Carries(target, "attributes.view")); // text extraction is not a structured field
+        Assert.False(context.Carries(target, "attributes.parking_spaces")); // only the other source supports it
+        Assert.True(context.Carries(other, "attributes.view"));
+        Assert.False(context.Carries(target, "price_amount")); // no mapped price field
+        Assert.Equal("attributes.floor", Assert.Single(new MissingFieldsRule().Check(target, context)).Field);
+        Assert.Empty(new DetailsOnlyInTextRule().Check(target, context));
+    }
+
+    [Fact]
+    public void UnmappedFiles_LearnOnlyFromTheirOwnListings()
+    {
+        var sourceA = new ListingSource { Id = Guid.NewGuid(), Name = "File A", Kind = ListingSourceKind.File };
+        var sourceB = new ListingSource { Id = Guid.NewGuid(), Name = "File B", Kind = ListingSourceKind.File };
+        var target = Apartment();
+        var sameFile = Apartment();
+        sameFile.Attributes["view"] = JsonSerializer.SerializeToElement("Sea view");
+        var otherFile = Apartment();
+        otherFile.Attributes["parking_spaces"] = JsonSerializer.SerializeToElement(2);
+        var links = new[]
+        {
+            new SourceListing { ListingId = target.Id, SourceId = sourceA.Id, ExternalId = "A" },
+            new SourceListing { ListingId = sameFile.Id, SourceId = sourceA.Id, ExternalId = "B" },
+            new SourceListing { ListingId = otherFile.Id, SourceId = sourceB.Id, ExternalId = "C" },
+        };
+        var catalog = FieldsInUse.ForListings([target, sameFile, otherFile], [sourceA, sourceB], links);
+        Assert.Contains("attributes.view", catalog[target.Id]);
+        Assert.DoesNotContain("attributes.parking_spaces", catalog[target.Id]);
+        Assert.DoesNotContain("attributes.view", catalog[otherFile.Id]);
+    }
+
+    [Fact]
     public void TypeInTitle_NamesOneTypeOnly()
     {
         Assert.Equal("warehouse", Re.TypeInTitle("Warehouse for rent in Dekwaneh"));
@@ -513,6 +580,48 @@ public sealed class CheckTests(ApiFixture fixture)
         var (scope, db, _) = await ForAgencyAsync(agency.Id);
         await using var __ = scope;
         Assert.Equal(listing.Title, (await db.Listings.SingleAsync(l => l.Id == listing.Id)).Title);
+    }
+
+    [Fact]
+    public async Task CheckRun_ClosesInvalidAiMissingDetailsWithoutReReviewingOrChangingDecisions()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var listing = Apartment(floor: null, title: "Commercial property for rent");
+        listing.Category = "Commercial";
+        listing.Attributes.Clear();
+        listing.Description = "Sea view, divided into 7 separate offices, on the 5th floor.";
+        var source = new ListingSource
+        {
+            Id = Guid.NewGuid(), Name = "Website", Kind = ListingSourceKind.Website,
+            Config = new()
+            {
+                ["attributes"] = JsonSerializer.SerializeToElement(new { property_type = new { selector = ".type" }, floor = new { selector = ".floor" } }),
+            },
+        };
+        var ids = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        await CheckAsync(agency.Id, db =>
+        {
+            db.ListingSources.Add(source);
+            db.Listings.Add(listing);
+            db.Set<SourceListing>().Add(new SourceListing
+            {
+                Id = Guid.NewGuid(), SourceId = source.Id, ListingId = listing.Id, ExternalId = "A", LastSeenAt = Now,
+            });
+            var fields = new[] { "attributes.view", "attributes.property_type", "attributes.floor", "attributes.view" };
+            db.Findings.AddRange(fields.Select((field, index) => new Finding
+            {
+                Id = ids[index], ListingId = listing.Id, Field = field, CheckCode = MissingInformation.AiCheckCode,
+                Source = FindingSource.Ai, Kind = FindingKind.Likely, Severity = FindingSeverity.Missing,
+                Fingerprint = $"old-missing-{index}", Status = index == 3 ? FindingStatus.Rejected : FindingStatus.Open,
+                CreatedAt = Now,
+            }));
+            return Task.CompletedTask;
+        });
+        var findings = await FindingsAsync(agency.Id);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[0]).Status);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[1]).Status);
+        Assert.Equal(FindingStatus.Open, findings.Single(f => f.Id == ids[2]).Status);
+        Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == ids[3]).Status);
     }
 
     [Fact]

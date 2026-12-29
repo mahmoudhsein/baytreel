@@ -46,11 +46,17 @@ public sealed class SubmitAiReviewHandler(
         var reviewed = await fix.AiReviewedListings.AsNoTracking()
             .Where(r => r.PromptVersion == ListingReviewTask.PromptVersion)
             .ToDictionaryAsync(r => r.ListingId, r => r.ContentHash, cancellationToken);
-        var active = await core.Listings.AsNoTracking()
-            .Where(l => l.Status == ListingStatus.Active)
+        var current = await core.Listings.AsNoTracking()
+            .Where(l => l.Status == ListingStatus.Active || l.Status == ListingStatus.PossiblyRemoved)
             .OrderBy(l => l.Id)
             .ToListAsync(cancellationToken);
-        await AiReviewFields.ResolveUncarriedAsync(core, await AiReviewFields.InUseAsync(core, cancellationToken), time.GetUtcNow(), cancellationToken);
+        var catalog = await AiReviewFields.InUseAsync(core, cancellationToken, current);
+        if (await MissingInformation.ResolveStaleAsync(core, current, catalog, verticals, time.GetUtcNow(), cancellationToken) > 0)
+        {
+            await core.SaveChangesAsync(cancellationToken);
+        }
+
+        var active = current.Where(l => l.Status == ListingStatus.Active).ToList();
         var changed = active.Where(l => reviewed.GetValueOrDefault(l.Id) != l.ContentHash).ToList();
         var listings = changed.Take(run.Limit ?? int.MaxValue).ToList();
         run.Unchanged = active.Count - changed.Count;
@@ -77,7 +83,7 @@ public sealed class SubmitAiReviewHandler(
             {
                 var vertical = verticals.Get(group.Key);
                 var requests = group
-                    .Select(l => new AiBatchRequest(l.Id.ToString("N"), Request(l, vertical, reported[l.Id].Select(f => (f.CheckCode, f.Field)))))
+                    .Select(l => new AiBatchRequest(l.Id.ToString("N"), Request(l, vertical, reported[l.Id].Select(f => (f.CheckCode, f.Field)), catalog[l.Id])))
                     .ToList();
                 var batchId = await ai.SubmitBatchAsync(ListingReviewTask.For(vertical), "listing", requests, cancellationToken);
                 batches.Add($"{group.Key}={batchId}");
@@ -119,11 +125,25 @@ public sealed class SubmitAiReviewHandler(
     /// The listing for the model: field names and allowed values (ours) in the task text, the listing's own content
     /// (untrusted) in data blocks. Rule findings already open are named so the AI doesn't repeat them.
     /// </summary>
-    internal static AiRequest Request(Listing listing, VerticalDefinition vertical, IEnumerable<(string Code, string? Field)> reported)
+    internal static AiRequest Request(Listing listing, VerticalDefinition vertical, IEnumerable<(string Code, string? Field)> reported,
+        IReadOnlySet<string>? supported = null)
     {
+        var reviewFields = ListingReviewTask.Fields(vertical)
+            .Where(f => supported is null || supported.Contains(f) || !MissingInformation.IsMissing(listing, f))
+            .ToHashSet(StringComparer.Ordinal);
         var fields = new StringBuilder("Review this listing. Its fields:\n");
-        fields.Append("- title, deal_type (one of: ").Append(string.Join(", ", vertical.DealTypes)).Append("), category, price_amount (whole number), location\n");
-        foreach (var attribute in vertical.Attributes)
+        foreach (var field in ListingReviewTask.CoreFields.Where(reviewFields.Contains))
+        {
+            fields.Append("- ").Append(field);
+            if (field == "deal_type")
+            {
+                fields.Append(" (one of: ").Append(string.Join(", ", vertical.DealTypes)).Append(')');
+            }
+
+            fields.Append('\n');
+        }
+
+        foreach (var attribute in vertical.Attributes.Where(a => reviewFields.Contains("attributes." + a.Name)))
         {
             fields.Append("- attributes.").Append(attribute.Name).Append(" (").Append(attribute.Kind.ToString().ToLowerInvariant());
             if (attribute.AllowedValues.Count > 0)
@@ -133,6 +153,11 @@ public sealed class SubmitAiReviewHandler(
 
             fields.Append(")\n");
         }
+
+        var missing = reviewFields.Where(f => MissingInformation.CanReport(listing, f, vertical, supported)).Order().ToArray();
+        fields.Append("\nMissing_detail may ONLY be reported for these source-supported, applicable, empty fields: ")
+            .Append(missing.Length == 0 ? "none" : string.Join(", ", missing))
+            .Append(". No field outside this list is missing. A populated category/type already supplies the property type. Free text is not a separate field.");
 
         var already = reported.Select(r => r.Field is null ? r.Code : $"{r.Code} on {r.Field}").ToList();
         fields.Append("\nAlready reported (don't repeat): ").Append(already.Count == 0 ? "nothing" : string.Join("; ", already));
@@ -145,7 +170,12 @@ public sealed class SubmitAiReviewHandler(
             ["price_currency"] = listing.PriceCurrency,
             ["location"] = listing.Location,
         };
-        foreach (var attribute in vertical.Attributes)
+        foreach (var field in ListingReviewTask.CoreFields.Where(f => !reviewFields.Contains(f)))
+        {
+            values.Remove(field);
+        }
+
+        foreach (var attribute in vertical.Attributes.Where(a => reviewFields.Contains("attributes." + a.Name)))
         {
             values["attributes." + attribute.Name] = listing.Attributes.TryGetValue(attribute.Name, out var value) ? value : null;
         }
@@ -209,7 +239,7 @@ public sealed class CollectAiReviewHandler(
 
         public Dictionary<Guid, IReadOnlySet<string>> Reported { get; set; } = [];
 
-        public IReadOnlySet<string> InUse { get; set; } = new HashSet<string>();
+        public IReadOnlyDictionary<Guid, IReadOnlySet<string>> InUse { get; set; } = new Dictionary<Guid, IReadOnlySet<string>>();
 
         public Dictionary<Guid, List<AiFindingDraft>> Drafts { get; } = [];
     }
@@ -317,7 +347,7 @@ public sealed class CollectAiReviewHandler(
                         break;
                     case SecondVerdict.Unsure when rechecks is not null && first is not null && first.Listings.TryGetValue(listingId, out var listing):
                         var (result1, decision, why) = SecondReview.Rechecked(listing, verticals.Get(listing.Vertical), draft,
-                            rechecks.GetValueOrDefault(listingId), first.Reported.GetValueOrDefault(listingId) ?? new HashSet<string>(), first.InUse);
+                            rechecks.GetValueOrDefault(listingId), first.Reported.GetValueOrDefault(listingId) ?? new HashSet<string>(), first.InUse.GetValueOrDefault(listingId) ?? new HashSet<string>());
                         if (result1 is null)
                         {
                             run.RecheckDropped++;
@@ -378,7 +408,7 @@ public sealed class CollectAiReviewHandler(
             if (answer is not null && first.Listings.TryGetValue(listingId, out var listing))
             {
                 first.Drafts[listingId] = ListingReviewRules.Check(listing, answer, verticals.Get(listing.Vertical),
-                    first.Reported.GetValueOrDefault(listingId) ?? new HashSet<string>(), first.InUse);
+                    first.Reported.GetValueOrDefault(listingId) ?? new HashSet<string>(), first.InUse.GetValueOrDefault(listingId) ?? new HashSet<string>());
             }
         }
 
@@ -404,7 +434,7 @@ public sealed class CollectAiReviewHandler(
                     var listing = first.Listings[listingId];
                     if (verdicts is null)
                     {
-                        requests.Add(new AiBatchRequest(listingId.ToString("N"), SecondReview.Request(listing, vertical, drafts)));
+                        requests.Add(new AiBatchRequest(listingId.ToString("N"), SecondReview.Request(listing, vertical, drafts, supported: first.InUse.GetValueOrDefault(listingId) ?? new HashSet<string>())));
                         continue;
                     }
 
@@ -412,7 +442,8 @@ public sealed class CollectAiReviewHandler(
                     if (doubted.Count > 0)
                     {
                         requests.Add(new AiBatchRequest(listingId.ToString("N"), SecondReview.Request(
-                            listing, vertical, doubted.Select(d => d.Draft).ToList(), doubted.Select(d => (SecondNote?)new SecondNote("unsure", d.Reason)).ToList())));
+                            listing, vertical, doubted.Select(d => d.Draft).ToList(), doubted.Select(d => (SecondNote?)new SecondNote("unsure", d.Reason)).ToList(),
+                            first.InUse.GetValueOrDefault(listingId) ?? new HashSet<string>())));
                     }
                 }
 
@@ -573,36 +604,17 @@ public sealed class CollectAiReviewHandler(
     private static string? Cut(string? value) => value is { Length: > 1000 } ? value[..1000] : value;
 }
 
-/// <summary>Which optional fields the agency's listings can have (<see cref="FieldsInUse"/>), for the AI review's missing-detail filter.</summary>
+/// <summary>Current source-specific field catalog, shared by all AI review rounds.</summary>
 internal static class AiReviewFields
 {
-    public static async Task<IReadOnlySet<string>> InUseAsync(CoreDbContext core, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> InUseAsync(
+        CoreDbContext core, CancellationToken cancellationToken, IReadOnlyList<Listing>? listings = null)
     {
-        var attributes = await core.Listings.AsNoTracking().Where(l => l.Status == ListingStatus.Active)
-            .Select(l => l.Attributes).ToListAsync(cancellationToken);
-        var sources = await core.ListingSources.AsNoTracking().ToListAsync(cancellationToken);
-        return FieldsInUse.Of(attributes.Select(a => ((IEnumerable<string>)a.Keys, true)), sources);
-    }
-
-    /// <summary>
-    /// Resolves open AI "missing detail" findings for fields the agency's listings can't have, such as ones raised
-    /// before this filter existed. Nothing on a listing changes.
-    /// </summary>
-    public static async Task ResolveUncarriedAsync(CoreDbContext core, IReadOnlySet<string> inUse, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var open = await core.Findings
-            .Where(f => f.Source == FindingSource.Ai && f.Status == FindingStatus.Open && f.CheckCode == ListingReviewRules.MissingDetail)
+        listings ??= await core.Listings.AsNoTracking()
+            .Where(l => l.Status == ListingStatus.Active || l.Status == ListingStatus.PossiblyRemoved)
             .ToListAsync(cancellationToken);
-        var stale = open.Where(f => f.Field is not null && !FieldsInUse.Covers(inUse, f.Field)).ToList();
-        foreach (var finding in stale)
-        {
-            finding.Status = FindingStatus.Resolved;
-            finding.ClosedAt = now;
-        }
-
-        if (stale.Count > 0)
-        {
-            await core.SaveChangesAsync(cancellationToken);
-        }
+        var sources = await core.ListingSources.AsNoTracking().ToListAsync(cancellationToken);
+        var links = await core.Set<SourceListing>().AsNoTracking().ToListAsync(cancellationToken);
+        return FieldsInUse.ForListings(listings, sources, links);
     }
 }

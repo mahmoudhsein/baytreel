@@ -120,6 +120,8 @@ public sealed class AiReviewTests(ApiFixture fixture)
         var request = _factory.Ai.Requests.ElementAt(asked);
         Assert.Contains("<data name=\"description\">", request.User);
         Assert.Contains("price_outlier on price_amount", request.User);
+        Assert.DoesNotContain("attributes.view", request.User);
+        Assert.Contains("empty fields: attributes.floor.", request.User);
 
         var done = (await agency.Owner.GetFromJsonAsync<AiReviewOverview>("/api/fix/ai-review", JsonDefaults.Options))!.Latest!;
         Assert.Equal((AiReviewStatus.Done, 3, 0, 3, 1), (done.Status, done.Listings, done.Unchanged, done.Raised, done.Failed));
