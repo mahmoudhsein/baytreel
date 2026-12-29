@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Listings;
 
@@ -11,7 +12,7 @@ namespace BaytReel.Core.Verticals.RealEstate;
 /// suggested value. Checks that already read the text to make their finding (the text-vs-field cross checks,
 /// typos, formats, vague location, duplicates) stand as they are.
 /// </summary>
-internal static class RealEstateEvidence
+internal static partial class RealEstateEvidence
 {
     private static readonly HashSet<string> PriceChecks = ["deal_type_price", "price_per_sqm", "price_outlier", "instalment_price"];
 
@@ -24,10 +25,51 @@ internal static class RealEstateEvidence
     /// <summary>Text-vs-field checks compare one number with one number; a project's text gives ranges ("1 to 4 bedrooms", "from 120 sqm").</summary>
     private static readonly HashSet<string> OneUnitChecks = ["counts_vs_text", "area_vs_text", "price_vs_text", "detail_in_text"];
 
-    public static FindingDraft? Review(Listing l, string ruleCode, FindingDraft draft) =>
-        OneUnitChecks.Contains(ruleCode) && Rules.Re.IsProject(l) ? null : Read(l, ruleCode, draft) is { } reviewed
-            ? (reviewed.Kind == FindingKind.Confirmed && reviewed.Field is not null && Sensitive.Contains(reviewed.Field) ? reviewed with { Kind = FindingKind.Likely } : reviewed)
+    public static FindingDraft? Review(Listing l, string ruleCode, FindingDraft draft)
+    {
+        // Keep the other one-unit cross-checks unchanged. A building with "2 apartments per floor" may still
+        // advertise a single unit, with its own furnishing and parking.
+        var isOneUnitDetail = ruleCode == "detail_in_text" && (draft.Field is "attributes.furnished" or "attributes.parking_spaces");
+        if (isOneUnitDetail ? Rules.MissingFieldsRule.IsMultiUnitOffering(l)
+            : OneUnitChecks.Contains(ruleCode) && Rules.Re.IsProject(l))
+        {
+            return null;
+        }
+
+        if (ruleCode == MissingInformation.AiCheckCode && !SupportsMissingSuggestion(l, draft))
+        {
+            return null;
+        }
+
+        return Read(l, ruleCode, draft) is { } reviewed
+            ? (reviewed.Kind == FindingKind.Confirmed && reviewed.Field is not null && Sensitive.Contains(reviewed.Field)
+                ? reviewed with { Kind = FindingKind.Likely } : reviewed)
             : null;
+    }
+
+    /// <summary>Read the same evidence as the existing deterministic completeness checks before accepting an AI value.</summary>
+    private static bool SupportsMissingSuggestion(Listing listing, FindingDraft draft)
+    {
+        var text = Rules.Cross.Text(listing);
+        return draft.Field switch
+        {
+            "attributes.floor" => draft.SuggestedValue is { } floor && Rules.MissingFieldsRule.FloorForListing(listing) == floor,
+            "attributes.furnished" => draft.SuggestedValue is { } furnishing
+                && Rules.DetailsOnlyInTextRule.Furnishing(text) is { } statedFurnishing && statedFurnishing.Value == furnishing,
+            "attributes.parking_spaces" => draft.SuggestedValue is { } parking
+                && Rules.DetailsOnlyInTextRule.ParkingIn(text) is { } statedParking && statedParking.Value == parking,
+            // A new building may contain a used unit. Demand independent evidence of the unit when both are mentioned.
+            "attributes.condition" when draft.SuggestedValue == "new" =>
+                !NewBuilding().IsMatch(text) || NewUnit().IsMatch(text),
+            _ => true,
+        };
+    }
+
+    [GeneratedRegex(@"\b(?:brand[\s-]+new|newly\s+(?:built|constructed)|new)\s+(?:(?:commercial|residential|modern)\s+)?(?:building|center|centre|tower)\b|مبنى\s+جديد", RegexOptions.IgnoreCase)]
+    private static partial Regex NewBuilding();
+
+    [GeneratedRegex(@"\b(?:brand[\s-]+new|newly\s+(?:built|constructed)|new)\s+(?:(?:\d+\s*(?:sqm|m²|m2)|commercial|residential|fully\s+decorated|garden|duplex)\s+)*(?:apartment|flat|unit|office|villa|duplex|triplex|penthouse|warehouse|shop|property|residence)\b|\b(?:apartment|flat|unit|office|villa|duplex|property)\s+(?:is\s+)?(?:brand[\s-]+new|never[\s-]+(?:occupied|inhabited))\b|شقة\s+جديدة", RegexOptions.IgnoreCase)]
+    private static partial Regex NewUnit();
 
     private static FindingDraft? Read(Listing l, string ruleCode, FindingDraft draft)
     {
