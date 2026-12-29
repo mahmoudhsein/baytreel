@@ -119,10 +119,13 @@ public sealed class DemoTests(ApiFixture fixture) : IAsyncLifetime
 
         await scope.ServiceProvider.GetRequiredService<CheckRunner>().RunAsync(default);
         var codes = await db.Findings.Select(f => f.CheckCode).Distinct().ToListAsync();
-        foreach (var expected in new[] { "deal_type_price", "price_outlier", "missing_field", "title_format", "ref_mismatch", "duplicate_ref", "shared_cover_photo", "possibly_outdated" })
+        foreach (var expected in new[] { "deal_type_price", "price_outlier", "missing_field", "title_format", "ref_mismatch", "duplicate_ref", "possibly_outdated" })
         {
             Assert.Contains(expected, codes);
         }
+        // The five demo listings with a common cover belong to the same development.
+        // Reusing a project cover is intentional; filenames alone cannot establish a bad cover.
+        Assert.DoesNotContain("shared_cover_photo", codes);
     }
 
     [Fact]

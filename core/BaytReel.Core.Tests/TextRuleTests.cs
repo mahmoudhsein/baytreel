@@ -423,10 +423,11 @@ public sealed class TextRuleTests
     [Fact]
     public void TypeVsTitle_FlagsAnotherKindOfProperty_ButNotAMoreSpecificOne()
     {
-        var house = Assert.Single(Run("type_vs_title", Listing(title: "House for Rent in Batroun")));
+        var house = Assert.Single(Run("type_vs_title", Listing(title: "Detached house for Rent in Batroun")));
         Assert.Equal((FindingKind.Verify, "attributes.property_type", "house", "apartment"),
             (house.Kind, house.Field, house.Params["title"], house.Params["type"]));
 
+        Assert.Empty(Run("type_vs_title", Listing(title: "House for Rent in Batroun")));
         Assert.Empty(Run("type_vs_title", Listing(title: "Stone-finished duplex in Batroun")));
         Assert.Empty(Run("type_vs_title", Listing(title: "Apartment with land in Batroun")));
         Assert.Empty(Run("type_vs_title", Listing(title: "Penthouse for sale in Batroun")));

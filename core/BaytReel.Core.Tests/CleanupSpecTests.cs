@@ -201,11 +201,10 @@ public sealed class CleanupSpecTests
     // ---- IMG-COVER-001
 
     [Fact]
-    public void ImgCover001_ABannerCoverWithARealPhoto_IsASwitch_ByImageAddress()
+    public void ImgCover001_ABrandedFilenameWithAnotherPhoto_DoesNotProveAnIssue()
     {
         var listing = Listing(photos: ["https://cdn.example/OLX SALE-01.jpg", "https://cdn.example/living-room.jpg"]);
-        var finding = Assert.Single(Run("shared_cover_photo", listing));
-        Assert.Equal((FindingKind.Likely, "https://cdn.example/living-room.jpg"), (finding.Kind, finding.SuggestedValue)); // identity, never "photo 2"
+        Assert.Empty(Run("shared_cover_photo", listing));
     }
 
     [Fact]
@@ -221,10 +220,14 @@ public sealed class CleanupSpecTests
     }
 
     [Fact]
-    public void ImgCover001_ABannerWithNothingElseToShow_OnlyAsksAPerson()
+    public void ImgCover001_AReusedCoverWithNoAlternative_OnlyAsksAPerson()
     {
-        var finding = Assert.Single(Run("shared_cover_photo", Listing(photos: ["https://cdn.example/OLX SALE-01.jpg"])));
+        const string cover = "https://cdn.example/OLX SALE-01.jpg";
+        var units = Enumerable.Range(0, 5).Select(i => Listing(@ref: $"AB10000{i}", photos: [cover])).ToArray();
+        Assert.Empty(Run("shared_cover_photo", units[0]));
+        var finding = Assert.Single(Run("shared_cover_photo", units[0], units[1..]));
         Assert.Equal((FindingKind.Verify, (string?)null), (finding.Kind, finding.SuggestedValue));
+        Assert.Equal("5", finding.Params["count"]);
     }
 
     // ---- FACT-001
