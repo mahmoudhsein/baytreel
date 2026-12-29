@@ -505,8 +505,7 @@ const n = (value: number) => formatNumber(value, locale.value)
               </span>
               <details
                 v-if="listing?.description"
-                :key="listing.id"
-                :open="isTopic && ['information_conflicts', 'pricing', 'missing_information'].includes(code)"
+                :key="current.id"
                 class="source-description"
                 data-test="source-description"
               >
