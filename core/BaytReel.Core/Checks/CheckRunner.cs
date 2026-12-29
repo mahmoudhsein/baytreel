@@ -58,6 +58,7 @@ public sealed class CheckRunner(
             .ToListAsync(cancellationToken);
         var byKey = existing.GroupBy(f => (f.ListingId, f.Fingerprint)).ToDictionary(g => g.Key, g => g.ToList());
         var produced = new HashSet<Guid>();
+        var missingSuggestions = new HashSet<(Guid ListingId, string Field, string Value)>();
         int raised = 0, kept = 0;
 
         foreach (var listing in listings)
@@ -79,6 +80,13 @@ public sealed class CheckRunner(
                             context.FieldsByListing!.GetValueOrDefault(listing.Id)))
                     {
                         continue;
+                    }
+
+                    // Prefer the free, current rule's evidence to an earlier AI suggestion of the same value.
+                    if ((rule.Code is "missing_field" or "detail_in_text") && draft.Field is { } missingField
+                        && draft.SuggestedValue is { } missingValue)
+                    {
+                        missingSuggestions.Add((listing.Id, missingField, missingValue));
                     }
 
                     var fingerprint = Fingerprint(rule, draft);
@@ -135,7 +143,7 @@ public sealed class CheckRunner(
             resolved++;
         }
 
-        resolved += await MissingInformation.ResolveStaleAsync(db, listings, context.FieldsByListing!, verticals, now, cancellationToken);
+        resolved += await MissingInformation.ResolveStaleAsync(db, listings, context.FieldsByListing!, verticals, now, cancellationToken, missingSuggestions);
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Checked {Count} listings: {Raised} raised, {Kept} kept, {Resolved} resolved", listings.Count, raised, kept, resolved);
         return new CheckRunResult(listings.Count, raised, kept, resolved);
