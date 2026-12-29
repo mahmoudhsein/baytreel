@@ -328,8 +328,8 @@ public sealed partial class MissingFieldsRule : IListingRule
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        // Only fields the agency's listings can have: its site's search filters, or fields its listings use (FieldsInUse).
-        return Drafts().Where(d => context.Carries(d.Field!));
+        // Only fields this listing's own source supports.
+        return Drafts().Where(d => context.Carries(l, d.Field!));
 
         IEnumerable<FindingDraft> Drafts()
         {
@@ -341,7 +341,7 @@ public sealed partial class MissingFieldsRule : IListingRule
 
             if (type == "land" ? Re.Int(l, "land_sqm") is null && Re.Int(l, "size_sqm") is null : Re.Int(l, "size_sqm") is null)
             {
-                yield return Missing(type == "land" ? "attributes.land_sqm" : "attributes.size_sqm");
+                yield return Missing(type == "land" && context.Carries(l, "attributes.land_sqm") ? "attributes.land_sqm" : "attributes.size_sqm");
             }
 
             if (Re.IsResidential(type) && Re.Int(l, "bedrooms") is null)

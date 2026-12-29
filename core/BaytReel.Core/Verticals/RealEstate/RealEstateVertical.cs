@@ -24,6 +24,32 @@ public sealed class RealEstateVertical : VerticalDefinition
     public override Checks.FindingDraft? Review(Listings.Listing listing, string ruleCode, Checks.FindingDraft draft) =>
         RealEstateEvidence.Review(listing, ruleCode, draft);
 
+    public override bool IsApplicableMissingField(Listings.Listing listing, string field)
+    {
+        var type = Rules.Re.PropertyType(listing);
+        if (type == "land")
+        {
+            if (field is "attributes.bedrooms" or "attributes.bathrooms" or "attributes.floor" or "attributes.furnished"
+                or "attributes.condition" or "attributes.year_built")
+            {
+                return false;
+            }
+
+            if (field == "attributes.size_sqm" && !Checks.MissingInformation.IsMissing(listing, "attributes.land_sqm")
+                || field == "attributes.land_sqm" && !Checks.MissingInformation.IsMissing(listing, "attributes.size_sqm"))
+            {
+                return false;
+            }
+        }
+
+        if (field == "attributes.bedrooms" && type is not (null or "studio" or "other") && !Rules.Re.IsResidential(type))
+        {
+            return false;
+        }
+
+        return field != "attributes.floor" || type is null or "commercial" or "other" || Rules.MissingFieldsRule.OnAFloor.Contains(type);
+    }
+
     public override IReadOnlyList<string> DuplicateMatchAttributes { get; } = ["property_type", "bedrooms", "bathrooms", "floor"];
 
     public override string? KindAttribute => "property_type";

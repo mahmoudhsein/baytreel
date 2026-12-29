@@ -59,6 +59,9 @@ public abstract class VerticalDefinition
     /// </summary>
     public virtual Checks.FindingDraft? Review(Listings.Listing listing, string ruleCode, Checks.FindingDraft draft) => draft;
 
+    /// <summary>Whether an empty field applies to this kind of listing.</summary>
+    public virtual bool IsApplicableMissingField(Listings.Listing listing, string field) => true;
+
     /// <summary>The integer attribute prices are compared per unit of ("size_sqm"), if the vertical has one.</summary>
     public virtual string? SizeAttribute => null;
 

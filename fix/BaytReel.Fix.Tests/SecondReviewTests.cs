@@ -28,6 +28,28 @@ public sealed class SecondReviewTests
     private static (SecondVerdict Verdict, string Reason) Judge(AiFindingDraft draft, string decision) =>
         SecondReview.Apply([draft], Judged(draft, decision, "because")).Select(x => (x.Verdict, x.Reason)).Single();
 
+    [Fact]
+    public void MissingDetails_RequireAnEmptyApplicableSourceField_AndDoNotDuplicateCategory()
+    {
+        var listing = Listing("Commercial for sale", "Divided into 7 separate offices. Sea view. On the 5th floor.",
+            "sale", "Commercial", 246_000, PricePeriod.Total);
+        var supported = new HashSet<string> { "category", "attributes.property_type", "attributes.floor" };
+        var answer = new ListingReviewAnswer([
+            new("missing_detail", "attributes.property_type", "7 separate offices", "office"),
+            new("missing_detail", "attributes.view", "Sea view", "Sea view"),
+            new("missing_detail", "attributes.floor", "5th floor", "5"),
+        ]);
+
+        var valid = Assert.Single(ListingReviewRules.Check(listing, answer, Vertical, None, supported));
+        Assert.Equal("attributes.floor", valid.Field);
+
+        supported.Add("attributes.view");
+        Assert.Contains(ListingReviewRules.Check(listing, answer, Vertical, None, supported), d => d.Field == "attributes.view");
+        listing.Attributes["view"] = JsonSerializer.SerializeToElement("Sea view");
+        listing.Attributes["floor"] = JsonSerializer.SerializeToElement(0);
+        Assert.Empty(ListingReviewRules.Check(listing, answer, Vertical, None, supported));
+    }
+
     // A project that sells units of several sizes, in the three languages agencies write in.
     public static TheoryData<string, string, string> Projects => new()
     {

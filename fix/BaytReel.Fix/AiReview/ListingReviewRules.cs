@@ -22,14 +22,13 @@ public static partial class ListingReviewRules
 {
     public const string Mismatch = "ai_mismatch";
     private const decimal Tolerance = 0.02m;
-    public const string MissingDetail = "ai_missing_detail";
+    public const string MissingDetail = MissingInformation.AiCheckCode;
     public const string Typo = "ai_typo";
 
     /// <summary>The text gives the rent for another period without saying which: ask for the period, never change the price.</summary>
     public const string RentPeriod = "ai_rent_period";
 
-    /// <param name="fieldsInUse">Optional fields the agency's listings can have (<see cref="FieldsInUse"/>); a missing detail
-    /// for any other field (the site has no View filter) is dropped. Null: no such filter.</param>
+    /// <param name="fieldsInUse">Fields the listing source actually supports; missing details not in this set are dropped. Null: no source filter.</param>
     public static List<AiFindingDraft> Check(Listing listing, ListingReviewAnswer answer, VerticalDefinition vertical, IReadOnlySet<string> fieldsAlreadyReported,
         IReadOnlySet<string>? fieldsInUse = null)
     {
@@ -87,7 +86,7 @@ public static partial class ListingReviewRules
                     && !SpellingVariant(issue.Field, value, current)
                     ? MismatchDraft(issue.Field, current, value, quote, text)
                     : null,
-                "missing_detail" when current is null && (fieldsInUse is null || FieldsInUse.Covers(fieldsInUse, issue.Field)) => Value(issue.Field, suggested, quote, vertical) is { } value
+                "missing_detail" when MissingInformation.CanReport(listing, issue.Field, vertical, fieldsInUse) => Value(issue.Field, suggested, quote, vertical) is { } value
                     ? new AiFindingDraft(MissingDetail, FindingSeverity.Missing, issue.Field, null, value, quote)
                     : null,
                 "typo" when issue.Field == "title" && current is not null && IsSmallCorrection(current, suggested)

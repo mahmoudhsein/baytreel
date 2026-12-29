@@ -107,11 +107,17 @@ public sealed class CheckContext
     /// <summary>Optional fields the agency's listings can have (see <see cref="Checks.FieldsInUse"/>); missing-field checks ask only for these.</summary>
     public IReadOnlySet<string> FieldsInUse { get; init; } = new HashSet<string>();
 
+    /// <summary>Source-specific fields for each listing. Null only for contexts built without source links.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlySet<string>>? FieldsByListing { get; init; }
+
     /// <summary>The agency's active listings, for rules that look at its habits as a whole.</summary>
     public IReadOnlyList<Listing> Active { get; init; } = [];
 
     /// <summary>Whether a check may ask for this field to be filled in.</summary>
     public bool Carries(string field) => Checks.FieldsInUse.Covers(FieldsInUse, field);
+
+    public bool Carries(Listing listing, string field) =>
+        FieldsByListing is null ? Carries(field) : FieldsByListing.TryGetValue(listing.Id, out var fields) && fields.Contains(field);
 
     /// <summary>Near-duplicate group of each listing that is in one (see <see cref="NearDuplicates"/>).</summary>
     public IReadOnlyDictionary<Guid, DuplicateGroup> DuplicateGroups { get; init; } = new Dictionary<Guid, DuplicateGroup>();
