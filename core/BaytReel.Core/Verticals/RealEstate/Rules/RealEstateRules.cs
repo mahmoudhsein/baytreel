@@ -484,7 +484,7 @@ public sealed partial class MissingFieldsRule : IListingRule
         var floors = new HashSet<int>();
         foreach (var line in Lines().Split(TextParts.Digits(description)))
         {
-            // "10th and 11th floors" is deliberately not collapsed into one of the two.
+            // "10th and 11th floors" or "7th floor and 8th floor" must not collapse into one of the two.
             // A plural span could also be parking floors, so only evaluate it in the unit's context.
             if (MultipleFloors().Matches(line).Any(m => IsUnitMention(line, m, requirePosition)))
             {
@@ -554,7 +554,7 @@ public sealed partial class MissingFieldsRule : IListingRule
     [GeneratedRegex(@"\b(?<n>\d{1,2})(?:st|nd|rd|th)[\s-]+floors?\b|\b(?<m>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[\s-]+floors?\b|\bfloor\s*(?:no\.?|number|#|:)?\s*(?<m>-?\d{1,2})\b(?!\s*(?:floors|apartments|units|bedrooms|bathrooms|parking|sqm|m²|m2)\b)|الطابق\s*(?<m>-?\d{1,2}|الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex FloorNumber();
 
-    [GeneratedRegex(@"\b" + Ordinal + @"\s*(?:and|&|/|to|-)\s*" + Ordinal + @"[\s-]+floors?\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b" + Ordinal + @"(?:[\s-]+floors?)?\s*(?:and|&|/|to|-)\s*" + Ordinal + @"[\s-]+floors?\b", RegexOptions.IgnoreCase)]
     private static partial Regex MultipleFloors();
 
     [GeneratedRegex(@"\bground[\s-]+floor\b|الطابق\s+(?:الأرضي|الارضي)", RegexOptions.IgnoreCase)]
