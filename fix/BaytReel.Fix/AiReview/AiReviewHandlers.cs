@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using BaytReel.Core.Ai;
 using BaytReel.Core.Checks;
@@ -599,7 +597,7 @@ public sealed class CollectAiReviewHandler(
     internal static int Version => int.Parse(ListingReviewTask.PromptVersion.TrimStart('v'), System.Globalization.CultureInfo.InvariantCulture);
 
     internal static string Fingerprint(AiFindingDraft draft) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{draft.Code}|{Version}|{draft.Field}|{draft.SuggestedValue}")));
+        CheckRunner.Fingerprint(draft.Code, Version, draft.Field, draft.SuggestedValue);
 
     private static string? Cut(string? value) => value is { Length: > 1000 } ? value[..1000] : value;
 }

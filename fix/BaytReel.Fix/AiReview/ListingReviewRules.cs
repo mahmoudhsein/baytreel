@@ -95,16 +95,23 @@ public static partial class ListingReviewRules
             };
             if (draft is not null)
             {
-                // Apply the vertical's existing evidence review to AI missing details too. A valid quote does not
-                // establish a floor, furnishing state, parking total, or unit condition taken out of context.
-                if (draft.Code == MissingDetail && vertical.Review(listing, draft.Code, new FindingDraft(draft.Kind, draft.Severity)
+                // Read the vertical's evidence before accepting missing details and payment-term discrepancies.
+                // It can reject a misleading quote or normalize the proposal to the agency's payment classification.
+                if (draft.Code == MissingDetail || (draft.Code == Mismatch && draft.Field == "attributes.payment_terms"))
+                {
+                    var reviewed = vertical.Review(listing, draft.Code, new FindingDraft(draft.Kind, draft.Severity)
                     {
                         Field = draft.Field,
+                        CurrentValue = draft.CurrentValue,
                         SuggestedValue = draft.SuggestedValue,
                         Params = new() { ["quote"] = draft.Quote },
-                    }) is null)
-                {
-                    continue;
+                    });
+                    if (reviewed is null)
+                    {
+                        continue;
+                    }
+
+                    draft = draft with { Kind = reviewed.Kind, CurrentValue = reviewed.CurrentValue ?? draft.CurrentValue, SuggestedValue = reviewed.SuggestedValue };
                 }
 
                 drafts.Add(draft);

@@ -773,6 +773,52 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task CheckRun_ReconcilesAdvanceRentPaymentProposals_WithoutChangingReviewDecisions()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var cash = Rental("PAY1", "Cash", "1 month commission 6 months in advance");
+        var installments = Rental("PAY2", "Installments Available", "450$ per month (3 months in advance)");
+        var priorDecision = Rental("PAY3", "Installments Available", "450$ per month (3 months in advance)");
+        var cashFinding = OldFinding(cash, "6 months in advance + 1 month commission");
+        var installmentFinding = OldFinding(installments, "3 months in advance");
+        var priorFinding = OldFinding(priorDecision, "3 months in advance");
+        var rejected = OldFinding(priorDecision, "Cash");
+        rejected.Status = FindingStatus.Rejected;
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.AddRange(cash, installments, priorDecision);
+            db.Findings.AddRange(cashFinding, installmentFinding, priorFinding, rejected);
+            return Task.CompletedTask;
+        });
+        await CheckAsync(agency.Id); // idempotent: do not recreate the corrected suggestion
+        var findings = (await FindingsAsync(agency.Id)).Where(f => f.CheckCode == "ai_mismatch").ToList();
+        Assert.All(new[] { cashFinding.Id, installmentFinding.Id, priorFinding.Id }, id =>
+            Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == id).Status));
+        Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == rejected.Id).Status);
+        var corrected = Assert.Single(findings.Where(f => f.Status == FindingStatus.Open));
+        Assert.Equal((installments.Id, "Installments Available", "Cash", FindingKind.Likely),
+            (corrected.ListingId, corrected.CurrentValue, corrected.SuggestedValue, corrected.Kind));
+
+        static Listing Rental(string reference, string payment, string description)
+        {
+            var listing = Apartment(@ref: reference, dealType: "rent", price: 450, title: "Apartment for rent");
+            listing.Description = description;
+            listing.Attributes["payment_terms"] = JsonSerializer.SerializeToElement(payment);
+            return listing;
+        }
+
+        static Finding OldFinding(Listing listing, string proposal) => new()
+        {
+            Id = Guid.NewGuid(), ListingId = listing.Id, CheckCode = "ai_mismatch", CheckVersion = 3,
+            Source = FindingSource.Ai, Kind = FindingKind.Likely, Severity = FindingSeverity.Serious,
+            Field = "attributes.payment_terms", CurrentValue = listing.Attributes["payment_terms"].GetString(),
+            SuggestedValue = proposal, Params = new() { ["quote"] = listing.Description! },
+            Fingerprint = CheckRunner.Fingerprint("ai_mismatch", 3, "attributes.payment_terms", proposal),
+            CreatedAt = Now,
+        };
+    }
+
+    [Fact]
     public async Task CheckRun_RefreshesIncorrectAiCompletenessSuggestions_WithoutChangingReviewDecisions()
     {
         var agency = await _factory.CreateAgencyAsync();

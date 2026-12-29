@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Listings;
@@ -36,6 +37,11 @@ internal static partial class RealEstateEvidence
             return null;
         }
 
+        if (ruleCode == "ai_mismatch" && draft.Field == "attributes.payment_terms")
+        {
+            return ReviewRentalPayment(l, draft);
+        }
+
         if (ruleCode == MissingInformation.AiCheckCode && !SupportsMissingSuggestion(l, draft))
         {
             return null;
@@ -46,6 +52,66 @@ internal static partial class RealEstateEvidence
                 ? reviewed with { Kind = FindingKind.Likely } : reviewed)
             : null;
     }
+
+    /// <summary>
+    /// Lebanese rental listings use Cash / Installments Available for the payment classification. The number
+    /// of months paid in advance and the broker's commission are terms of the rental, not alternative methods.
+    /// </summary>
+    private static FindingDraft? ReviewRentalPayment(Listing listing, FindingDraft draft)
+    {
+        if (!string.Equals(listing.DealType, "rent", StringComparison.OrdinalIgnoreCase)
+            || !listing.Attributes.TryGetValue("payment_terms", out var attribute) || attribute.ValueKind != JsonValueKind.String
+            || attribute.GetString()?.Trim() is not { } current
+            || !draft.Params.TryGetValue("quote", out var quote))
+        {
+            return draft;
+        }
+
+        var isCash = current.Equals("Cash", StringComparison.OrdinalIgnoreCase)
+            || current.Equals("Cash only", StringComparison.OrdinalIgnoreCase);
+        var isInstallments = InstallmentValue().IsMatch(current);
+        if (!isCash && !isInstallments)
+        {
+            return draft;
+        }
+
+        // A quoted advance schedule or fee must still occur in the listing (including on a subsequent sync).
+        var fullText = $"{listing.Title}\n{listing.Description}";
+        if (!PaymentWhitespace().Replace(fullText, " ").Contains(PaymentWhitespace().Replace(quote.Trim(), " "), StringComparison.OrdinalIgnoreCase))
+        {
+            return draft;
+        }
+
+        var advance = AdvanceRent().IsMatch(quote);
+        if ((!advance && !RentalFee().IsMatch(quote)) || AlternativePayment().IsMatch(quote))
+        {
+            return draft;
+        }
+
+        // Fee-only text never proves that installments are wrong. Where the listing explicitly mentions a
+        // different payment option, do not infer Cash from an isolated schedule.
+        if (isCash || !advance || AlternativePayment().IsMatch(fullText))
+        {
+            return null;
+        }
+
+        return draft with { CurrentValue = current, SuggestedValue = "Cash", Kind = FindingKind.Likely };
+    }
+
+    [GeneratedRegex(@"^(?:instal{1,2}ments?(?:\s+available)?)$", RegexOptions.IgnoreCase)]
+    private static partial Regex InstallmentValue();
+
+    [GeneratedRegex(@"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*[- ]?\s*months?\s+(?:(?:rent|payment|paid)\s+)?(?:in\s+advance|advance|up[\s-]?front)\b|\b\d+\s+mois\s+d['’]avance\b|\d+\s*(?:أشهر|اشهر|شهور|شهر)\s*(?:مقدم[ااً]?|سلف[ااً]?)", RegexOptions.IgnoreCase)]
+    private static partial Regex AdvanceRent();
+
+    [GeneratedRegex(@"\b(?:commission|broker(?:age)?\s+fee|security\s+deposit)\b|عمولة|تأمين", RegexOptions.IgnoreCase)]
+    private static partial Regex RentalFee();
+
+    [GeneratedRegex(@"\b(?:instal{1,2}ments?|payment\s+plans?|financ(?:ing|ed)|mortgage|bank\s+transfer|cheques?|checks?|credit\s+card|debit\s+card|wire\s+transfer)\b|تقسيط|أقساط|اقساط|تحويل\s+بنكي|شيك", RegexOptions.IgnoreCase)]
+    private static partial Regex AlternativePayment();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex PaymentWhitespace();
 
     /// <summary>Read the same evidence as the existing deterministic completeness checks before accepting an AI value.</summary>
     private static bool SupportsMissingSuggestion(Listing listing, FindingDraft draft)
