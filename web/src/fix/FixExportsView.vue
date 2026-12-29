@@ -33,6 +33,7 @@ const overview = ref<ExportsOverview | null>(null)
 const pending = ref<PendingFixes | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
+const previewError = ref(false)
 const busy = ref(false)
 const language = ref(locale.value === 'ar' ? 'ar' : 'en')
 const format = ref<ExportFormat>('xlsx')
@@ -50,8 +51,10 @@ async function load() {
       getExports(),
       getPendingExport().catch(() => null),
     ])
+    previewError.value = pending.value === null
     errorKey.value = null
   } catch (error) {
+    pending.value = null
     errorKey.value = errorMessageKey(error)
   } finally {
     loading.value = false
@@ -71,12 +74,14 @@ async function create() {
       format.value,
       byAgent.value && !!overview.value?.agentsInRefs,
     )
+    await load()
   } catch (error) {
+    // Refresh in case another teammate exported first; retain the request's error afterwards.
+    await load()
     errorKey.value = errorMessageKey(error)
   } finally {
     busy.value = false
   }
-  await load()
 }
 
 async function download(id: string) {
@@ -151,6 +156,12 @@ const statusBadge = (status: string) =>
             {{ t('fix.exports.pendingMore', { n: formatNumber(more, locale) }) }}
           </p>
         </details>
+        <div v-if="previewError && waiting > 0" class="row wrap" data-test="preview-error">
+          <p class="error-text" role="alert">{{ t('fix.exports.previewError') }}</p>
+          <button type="button" class="btn" data-test="retry-preview" @click="load">
+            {{ t('fix.exports.retryPreview') }}
+          </button>
+        </div>
         <div v-if="auth.canReview" class="row wrap actions">
           <select
             v-model="language"
@@ -182,7 +193,7 @@ const statusBadge = (status: string) =>
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="busy || waiting === 0"
+            :disabled="busy || waiting === 0 || !pending"
             data-test="create"
             @click="create"
           >
@@ -221,6 +232,9 @@ const statusBadge = (status: string) =>
                 }}</RouterLink>
               </template>
               <template v-if="item.requestedByName"> · {{ item.requestedByName }}</template>
+            </span>
+            <span v-if="item.status === 'failed'" class="muted small" data-test="failed-hint">
+              {{ t('fix.exports.failedHint') }}
             </span>
           </span>
           <span :class="['badge', statusBadge(item.status)]" data-test="status">{{

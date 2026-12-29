@@ -5,6 +5,7 @@ using BaytReel.Core.Jobs;
 using BaytReel.Core.Products;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
+using BaytReel.Fix.Exports;
 using BaytReel.Fix.Report;
 using BaytReel.Fix.Verification;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,10 +27,13 @@ public sealed class ReportTests(ApiFixture fixture)
         (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{title1}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
         (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{title2}/decision", new { action = "reject" })).EnsureSuccessStatusCode();
         (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{outdated1}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
-        (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { language = "en" })).EnsureSuccessStatusCode();
+        var export = (await (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { language = "en" }))
+            .Content.ReadFromJsonAsync<ExportResponse>(JsonDefaults.Options))!;
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            await scope.ServiceProvider.GetRequiredService<BuildExportHandler>()
+                .HandleAsync(new BuildFixExport(export.Id), new JobContext(Guid.NewGuid(), BuildExportHandler.JobType, agency.Id, 1, 3), default);
             await scope.ServiceProvider.GetRequiredService<VerifyFixesHandler>()
                 .HandleAsync(new VerifyFixes(Guid.NewGuid()), new JobContext(Guid.NewGuid(), VerifyFixesHandler.JobType, agency.Id, 1, 3), default);
         }

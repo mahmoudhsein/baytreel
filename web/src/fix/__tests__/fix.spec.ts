@@ -743,6 +743,64 @@ describe('Fix review', () => {
     }
   })
 
+  it('preserves an export request error when refreshing the list', async () => {
+    signIn('staff')
+    answers['GET /api/fix/exports'] = () => json(200, { waiting: 1, items: [] })
+    answers['GET /api/fix/exports/pending'] = () => json(200, { total: 1, items: [] })
+    answers['POST /api/fix/exports'] = () => json(409, { errorCode: 'nothing_to_export' })
+
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    await wrapper.find('[data-test=create]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toContain('No approved fix is waiting for an export.')
+    expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('prevents exporting blind when the preview fails, and retries the preview', async () => {
+    signIn('staff')
+    answers['GET /api/fix/exports'] = () => json(200, { waiting: 1, items: [] })
+    answers['GET /api/fix/exports/pending'] = () => json(500)
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+
+    expect(wrapper.find('[data-test=preview-error]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeDefined()
+
+    answers['GET /api/fix/exports/pending'] = () => json(200, { total: 1, items: [] })
+    await wrapper.find('[data-test=retry-preview]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test=preview-error]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('explains how to export again after file generation fails', async () => {
+    signIn('staff')
+    answers['GET /api/fix/exports'] = () =>
+      json(200, {
+        waiting: 1,
+        items: [
+          {
+            id: 'failed',
+            status: 'failed',
+            language: 'en',
+            format: 'xlsx',
+            rows: 1,
+            requestedAt: '2026-12-02T20:00:00Z',
+            completedAt: '2026-12-02T20:01:00Z',
+          },
+        ],
+      })
+    answers['GET /api/fix/exports/pending'] = () => json(200, { total: 1, items: [] })
+    const { wrapper } = await mountView(FixExportsView, '/fix/exports')
+    expect(wrapper.find('[data-test=failed-hint]').text()).toContain('available to export again')
+    expect(wrapper.find('[data-test=create]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-test=download]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('exports a CSV split per agent and shows how many fixes are live', async () => {
     signIn('staff')
     answers['GET /api/fix/exports'] = () =>

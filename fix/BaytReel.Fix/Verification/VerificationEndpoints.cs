@@ -4,6 +4,7 @@ using BaytReel.Core.Listings;
 using BaytReel.Core.Products;
 using BaytReel.Core.Web;
 using BaytReel.Fix.Data;
+using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -48,8 +49,12 @@ public static class VerificationEndpoints
         return app;
     }
 
-    private static IQueryable<Proposal> Exported(FixDbContext fix) =>
-        fix.Proposals.AsNoTracking().Where(p => p.ExportId != null && p.Status != ProposalStatus.Rejected);
+    // A claimed proposal is locked while its export is being built, but has not yet been delivered.
+    internal static IQueryable<Proposal> ReadyExported(FixDbContext fix) =>
+        fix.Proposals.Where(p => p.ExportId != null && p.Status != ProposalStatus.Rejected
+            && fix.Exports.Any(e => e.Id == p.ExportId && e.Status == FixExportStatus.Ready));
+
+    private static IQueryable<Proposal> Exported(FixDbContext fix) => ReadyExported(fix).AsNoTracking();
 
     public static async Task<VerificationSummary> SummaryAsync(FixDbContext fix, CancellationToken cancellationToken)
     {
@@ -98,8 +103,8 @@ public static class VerificationEndpoints
         var rows = await (from p in Exported(fix)
                           join e in fix.Exports.AsNoTracking() on p.ExportId equals e.Id
                           where p.LiveCheck == check
-                          orderby e.RequestedAt, p.ListingId, p.Id
-                          select new { Proposal = p, ExportedAt = e.RequestedAt })
+                          orderby e.CompletedAt ?? e.RequestedAt, p.ListingId, p.Id
+                          select new { Proposal = p, ExportedAt = e.CompletedAt ?? e.RequestedAt })
             .Take(limit)
             .ToListAsync(cancellationToken);
 

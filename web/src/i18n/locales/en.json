@@ -1017,7 +1017,10 @@
       "byAgent": "One file per agent",
       "perAgent": "one file per agent",
       "live": "{n} live on the site",
-      "downloadAs": "{format}"
+      "downloadAs": "{format}",
+      "failedHint": "File generation failed. Any unexported fixes are available to export again.",
+      "previewError": "The export preview could not be loaded.",
+      "retryPreview": "Retry preview"
     },
     "duplicates": {
       "title": "Possible duplicates",

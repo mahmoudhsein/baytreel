@@ -34,13 +34,13 @@ public sealed class VerifyFixesHandler(CoreDbContext core, FixDbContext fix, Tim
     public async Task HandleAsync(VerifyFixes payload, JobContext context, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var listingIds = await fix.Proposals.Where(p => p.ExportId != null && p.Status != ProposalStatus.Rejected)
+        var listingIds = await VerificationEndpoints.ReadyExported(fix)
             .Select(p => p.ListingId).Distinct().ToListAsync(cancellationToken);
         var (live, notLive) = (0, 0);
         foreach (var chunk in listingIds.Chunk(Chunk))
         {
-            var proposals = await fix.Proposals
-                .Where(p => p.ExportId != null && p.Status != ProposalStatus.Rejected && chunk.Contains(p.ListingId))
+            var proposals = await VerificationEndpoints.ReadyExported(fix)
+                .Where(p => chunk.Contains(p.ListingId))
                 .ToListAsync(cancellationToken);
             var listings = await core.Listings.AsNoTracking().Where(l => chunk.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
             var findingIds = proposals.Select(p => p.FindingId).ToList();

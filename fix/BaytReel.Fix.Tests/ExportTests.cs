@@ -8,6 +8,7 @@ using BaytReel.Core.Products;
 using BaytReel.Core.Storage;
 using BaytReel.Core.Tenancy;
 using BaytReel.Core.Tests.Infrastructure;
+using BaytReel.Fix.Data;
 using BaytReel.Fix.Exports;
 using BaytReel.Fix.Proposals;
 using Microsoft.EntityFrameworkCore;
@@ -130,6 +131,93 @@ public sealed class ExportTests(ApiFixture fixture)
         Assert.Empty((await other.Owner.GetFromJsonAsync<ExportsOverview>("/api/fix/exports", JsonDefaults.Options))!.Items);
         var withoutFix = await _factory.CreateAgencyAsync();
         await (await withoutFix.Owner.GetAsync("/api/fix/exports")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+    }
+
+    [Fact]
+    public async Task AFailedExport_ReleasesItsFixesForAnotherExport_OnlyAfterTheLastAttempt()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (_, title, _) = await _factory.SeedFixAsync(agency.Id, "EX3001");
+        (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
+        var export = (await (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { })).Content.ReadFromJsonAsync<ExportResponse>(JsonDefaults.Options))!;
+
+        async Task FailAsync(int attempt)
+        {
+            await using var scope = _factory.Services.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            services.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var handler = new BuildExportHandler(services.GetRequiredService<CoreDbContext>(),
+                services.GetRequiredService<FixDbContext>(), new UnavailableStorage(),
+                services.GetRequiredService<ITenantContext>(), services.GetRequiredService<TimeProvider>());
+            await Assert.ThrowsAsync<IOException>(() => handler.HandleAsync(new BuildFixExport(export.Id),
+                new JobContext(Guid.NewGuid(), BuildExportHandler.JobType, agency.Id, attempt, 3), default));
+        }
+
+        await FailAsync(1);
+        var overview = (await agency.Owner.GetFromJsonAsync<ExportsOverview>("/api/fix/exports", JsonDefaults.Options))!;
+        Assert.Equal((0, FixExportStatus.Pending), (overview.Waiting, Assert.Single(overview.Items).Status));
+
+        await FailAsync(3);
+        overview = (await agency.Owner.GetFromJsonAsync<ExportsOverview>("/api/fix/exports", JsonDefaults.Options))!;
+        Assert.Equal((1, FixExportStatus.Failed), (overview.Waiting, Assert.Single(overview.Items).Status));
+        var pending = (await agency.Owner.GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options))!;
+        Assert.Equal(title, Assert.Single(pending.Items).FindingId);
+        await (await agency.Owner.GetAsync($"/api/fix/exports/{export.Id}/download"))
+            .AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+
+        var retry = (await (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { })).Content.ReadFromJsonAsync<ExportResponse>(JsonDefaults.Options))!;
+        Assert.NotEqual(export.Id, retry.Id);
+        await RunExportJobAsync(agency.Id, retry.Id);
+        await RunExportJobAsync(agency.Id, export.Id); // a stale job cannot revive the failed export
+        overview = (await agency.Owner.GetFromJsonAsync<ExportsOverview>("/api/fix/exports", JsonDefaults.Options))!;
+        Assert.Equal(0, overview.Waiting);
+        Assert.Equal(FixExportStatus.Failed, Assert.Single(overview.Items, e => e.Id == export.Id).Status);
+        Assert.Equal(FixExportStatus.Ready, Assert.Single(overview.Items, e => e.Id == retry.Id).Status);
+        Assert.Contains("EX3001", await ReadFileAsync(agency.Id, retry.Id));
+    }
+
+    [Fact]
+    public async Task AnOlderFailedExport_WithLockedFixes_CanBeExportedAgain()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (_, title, _) = await _factory.SeedFixAsync(agency.Id, "EX3003");
+        (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
+        var export = (await (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { })).Content.ReadFromJsonAsync<ExportResponse>(JsonDefaults.Options))!;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
+            var db = scope.ServiceProvider.GetRequiredService<FixDbContext>();
+            // Before this fix a worker could mark the export failed without releasing its proposals.
+            await db.Exports.Where(e => e.Id == export.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, FixExportStatus.Failed));
+        }
+
+        var preview = (await agency.Owner.GetFromJsonAsync<PendingFixes>("/api/fix/exports/pending", JsonDefaults.Options))!;
+        Assert.Equal(title, Assert.Single(preview.Items).FindingId);
+        var retry = (await (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { })).Content.ReadFromJsonAsync<ExportResponse>(JsonDefaults.Options))!;
+        await RunExportJobAsync(agency.Id, retry.Id);
+        Assert.Contains("EX3003", await ReadFileAsync(agency.Id, retry.Id));
+    }
+
+    private sealed class UnavailableStorage : IObjectStorage
+    {
+        public Task PutAsync(string key, Stream content, string contentType, CancellationToken cancellationToken) =>
+            Task.FromException(new IOException("Storage is unavailable."));
+        public string PresignPut(string key, string contentType) => throw new NotSupportedException();
+        public string PresignGet(string key, string? downloadName = null) => throw new NotSupportedException();
+        public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<long?> GetSizeAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task DeleteAsync(IEnumerable<string> keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData("en", "Check and follow up")]
+    [InlineData("ar", "للتحقّق والمتابعة")]
+    public void FollowUpWithAFieldButNoProposedValue_IsNotAnApprovedFieldReplacement(string language, string expected)
+    {
+        var row = new ExportRow("EX3002", null, "attributes.floor", null, null, "missing_field",
+            ProposalStatus.Approved, null, "Rana", DateTimeOffset.UtcNow);
+        Assert.Equal(expected, ExportCsv.Cells(row, language)[6]);
     }
 
     [Fact]
