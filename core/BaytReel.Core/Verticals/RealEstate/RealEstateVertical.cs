@@ -47,7 +47,7 @@ public sealed class RealEstateVertical : VerticalDefinition
             return false;
         }
 
-        return field != "attributes.floor" || type is null or "commercial" or "other" || Rules.MissingFieldsRule.OnAFloor.Contains(type);
+        return field != "attributes.floor" || Rules.MissingFieldsRule.ShouldCheckMissingFloor(listing, type);
     }
 
     public override IReadOnlyList<string> DuplicateMatchAttributes { get; } = ["property_type", "bedrooms", "bathrooms", "floor"];

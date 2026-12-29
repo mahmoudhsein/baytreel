@@ -252,6 +252,60 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Null(MissingFieldsRule.FloorIn("Building of 8 floors, apartments on the 2nd floor and 6th floor"));
     }
 
+    [Theory]
+    [InlineData("commercial", "Commercial", "Office for sale")]
+    [InlineData("shop", "Commercial", "Prime location shop for sale")]
+    [InlineData("land", "Land", "Land for sale")]
+    [InlineData(null, "Commercial", "Office for sale")]
+    [InlineData(null, "Commercial", "Prime location shop for sale")]
+    public void MissingFloor_IsNotAskedForCommercialShopsOrLand(string? type, string category, string title)
+    {
+        var listing = Apartment(floor: null, title: title);
+        listing.Category = category;
+        listing.Attributes.Remove("property_type");
+        if (type is not null)
+        {
+            listing.Attributes["property_type"] = JsonSerializer.SerializeToElement(type);
+        }
+
+        listing.Description = "On the 3rd floor.";
+        var supported = new HashSet<string> { "attributes.floor" };
+        Assert.False(MissingInformation.CanReport(listing, "attributes.floor", new RealEstateVertical(), supported));
+        var context = CheckRunner.BuildContext([listing, Apartment(@ref: "CD100002")], Verticals, new CheckOptions(), Now);
+        Assert.DoesNotContain(new MissingFieldsRule().Check(listing, context), f => f.Field == "attributes.floor");
+    }
+
+    [Theory]
+    [InlineData("penthouse", "Penthouse for sale", "Panoramic sea view.", null)]
+    [InlineData("apartment", "Penthouse for sale", "Panoramic sea view.", null)]
+    [InlineData("penthouse", "Penthouse for sale", "Located on the top floor.", null)]
+    [InlineData("penthouse", "Penthouse for sale", "Parking on the 2nd floor.", null)]
+    [InlineData("penthouse", "Penthouse for sale", "On the 7th floor.", "7")]
+    [InlineData("penthouse", "Penthouse on the 7th floor", "Panoramic sea view.", "7")]
+    [InlineData("penthouse", "Penthouse on the 7th floor", "On the 8th floor.", null)]
+    [InlineData("apartment", "Apartment for sale", "Panoramic sea view.", "")]
+    [InlineData("office", "Office for sale", "Panoramic sea view.", "")]
+    public void MissingFloor_PenthouseNeedsExplicitFloorEvidence_OrdinaryUnitsStillRequireIt(
+        string type, string title, string description, string? expectedFloor)
+    {
+        var listing = Apartment(floor: null, title: title);
+        listing.Attributes["property_type"] = JsonSerializer.SerializeToElement(type);
+        listing.Category = type;
+        listing.Description = description;
+        var supported = new HashSet<string> { "attributes.floor" };
+        Assert.Equal(expectedFloor is not null, MissingInformation.CanReport(listing, "attributes.floor", new RealEstateVertical(), supported));
+        var context = CheckRunner.BuildContext([listing, Apartment(@ref: "CD100002")], Verticals, new CheckOptions(), Now);
+        var findings = new MissingFieldsRule().Check(listing, context).Where(f => f.Field == "attributes.floor").ToList();
+        if (expectedFloor is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal(expectedFloor == "" ? null : expectedFloor, Assert.Single(findings).SuggestedValue);
+        }
+    }
+
     [Fact]
     public void AFloorFromTheDescription_IsTheUnits_NotTheParkingsOrTheBuildings()
     {
@@ -582,12 +636,14 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Equal(listing.Title, (await db.Listings.SingleAsync(l => l.Id == listing.Id)).Title);
     }
 
-    [Fact]
-    public async Task CheckRun_ClosesInvalidAiMissingDetailsWithoutReReviewingOrChangingDecisions()
+    [Theory]
+    [InlineData("Commercial", FindingStatus.Resolved)]
+    [InlineData("Office", FindingStatus.Open)]
+    public async Task CheckRun_ClosesInvalidAiMissingDetailsWithoutReReviewingOrChangingDecisions(string category, FindingStatus expectedFloorStatus)
     {
         var agency = await _factory.CreateAgencyAsync();
-        var listing = Apartment(floor: null, title: "Commercial property for rent");
-        listing.Category = "Commercial";
+        var listing = Apartment(floor: null, title: $"{category} property for rent");
+        listing.Category = category;
         listing.Attributes.Clear();
         listing.Description = "Sea view, divided into 7 separate offices, on the 5th floor.";
         var source = new ListingSource
@@ -620,7 +676,7 @@ public sealed class CheckTests(ApiFixture fixture)
         var findings = await FindingsAsync(agency.Id);
         Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[0]).Status);
         Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[1]).Status);
-        Assert.Equal(FindingStatus.Open, findings.Single(f => f.Id == ids[2]).Status);
+        Assert.Equal(expectedFloorStatus, findings.Single(f => f.Id == ids[2]).Status);
         Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == ids[3]).Status);
     }
 
