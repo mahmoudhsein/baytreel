@@ -111,18 +111,18 @@ const n = (value: number) => formatNumber(value, locale.value)
         </template>
         <template v-if="example.field"> · {{ fieldLabel(example.field, t, te) }} </template>
       </div>
-      <template v-if="hasChange">
+      <div v-if="hasChange" class="example-change" data-test="example-change">
         <bdi dir="auto" class="before">{{ example.currentValue || t('listings.emptyValue') }}</bdi>
         <span class="after">
           <AppIcon name="arrow" small class="arrow" />
           <bdi dir="auto">{{ after }}</bdi>
         </span>
-      </template>
+      </div>
       <p v-else class="message">{{ message }}</p>
     </div>
 
     <footer v-if="!previewOnly" class="row wrap foot">
-      <span class="small muted">
+      <span v-if="group.listings !== group.count" class="small muted" data-test="affected-listings">
         {{ t('fix.overview.inListings', { n: n(group.listings) }, group.listings) }}
       </span>
       <span class="spacer"></span>
@@ -234,7 +234,15 @@ const n = (value: number) => formatNumber(value, locale.value)
   font-weight: 700;
 }
 
+.example-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
 .before {
+  min-inline-size: 0;
   display: -webkit-box;
   overflow: hidden;
   color: var(--soft);
@@ -246,6 +254,7 @@ const n = (value: number) => formatNumber(value, locale.value)
 }
 
 .after {
+  min-inline-size: 0;
   display: flex;
   gap: 6px;
   align-items: flex-start;

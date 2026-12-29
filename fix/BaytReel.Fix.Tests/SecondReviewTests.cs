@@ -77,6 +77,35 @@ public sealed class SecondReviewTests
         Assert.Equal(expected, ListingReviewRules.Check(listing, answer, Vertical, None, supported).Count == 1);
     }
 
+    [Theory]
+    [InlineData("attributes.furnished", "Almost furnished. شبه مفروشة", "furnished", "furnished", false)]
+    [InlineData("attributes.furnished", "Almost furnished. شبه مفروشة", "Almost furnished", "semi_furnished", true)]
+    [InlineData("attributes.furnished", "The apartment can be rented furnished or unfurnished.", "unfurnished", "unfurnished", false)]
+    [InlineData("attributes.furnished", "Fully furnished apartment.", "Fully furnished", "furnished", true)]
+    [InlineData("attributes.parking_spaces", "2 parking spots underground and 2 parkings facing.", "2 parking spots", "2", false)]
+    [InlineData("attributes.parking_spaces", "1 covered parking and 6 visitor parking spots.", "6 visitor parking spots", "6", false)]
+    [InlineData("attributes.parking_spaces", "1 covered parking and 6 visitor parking spots.", "1 covered parking", "1", true)]
+    [InlineData("attributes.floor", "Located on 5th floor. Parking on 2nd floor.", "2nd floor", "2", false)]
+    [InlineData("attributes.floor", "Located on 5th floor. Parking on 2nd floor.", "5th floor", "5", true)]
+    [InlineData("attributes.floor", "Second floor apartment. Features: 3rd floors.", "3rd floors", "3", false)]
+    [InlineData("attributes.condition", "Apartment in a brand new building.", "brand new building", "new", false)]
+    [InlineData("attributes.condition", "Brand-new apartment in a new building.", "Brand-new apartment", "new", true)]
+    public void MissingDetailAi_RequiresWholeListingEvidence(string field, string description, string quote, string value, bool expected)
+    {
+        var listing = Listing("Apartment for sale", description, "sale", "Apartment", 246_000, PricePeriod.Total);
+        var answer = new ListingReviewAnswer([new("missing_detail", field, quote, value)]);
+        var supported = new HashSet<string> { field };
+        Assert.Equal(expected, ListingReviewRules.Check(listing, answer, Vertical, None, supported).Count == 1);
+    }
+
+    [Fact]
+    public void MissingFloorAi_DoesNotInterpretTheDuplexInternalLayoutAsBuildingFloor()
+    {
+        var listing = Listing("Duplex apartment", "The second floor offers 150 sqm of open space.", "sale", "Apartment", 246_000, PricePeriod.Total);
+        var answer = new ListingReviewAnswer([new("missing_detail", "attributes.floor", "second floor", "2")]);
+        Assert.Empty(ListingReviewRules.Check(listing, answer, Vertical, None, new HashSet<string> { "attributes.floor" }));
+    }
+
     // A project that sells units of several sizes, in the three languages agencies write in.
     public static TheoryData<string, string, string> Projects => new()
     {

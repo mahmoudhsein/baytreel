@@ -319,6 +319,98 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Equal("0", MissingFieldsRule.FloorIn("Ground floor apartment with a garden"));
     }
 
+    [Theory]
+    [InlineData("This spacious 200 sqm 1st-floor apartment offers privacy with only 1 apartment per floor.", "1")]
+    [InlineData("Apartment on the 5th floor (not last floor), 2 parking spaces.", "5")]
+    [InlineData("Ground-Floor Home with a private terrace", "0")]
+    [InlineData("شقة رائعة في الطابق الأرضي", "0")]
+    [InlineData("يقع في الطابق -١.", "-1")]
+    [InlineData("Heating system installed - floor -2 Price 330,000$", "-2")]
+    [InlineData("Fully decorated, 3nd Floor", "3")]
+    [InlineData("Apartment on 9th Floor with 2 apartments per floor.", "9")]
+    [InlineData("Apartment on 5th floor. 1 parking spot on the 2nd floor.", "5")]
+    [InlineData("Parking on the 2nd floor and storage on the ground floor.", null)]
+    [InlineData("Second floor apartment. Features: 3rd floors.", null)]
+    [InlineData("Duplex with views from the 10th and 11th floors.", null)]
+    public void FloorExtraction_ReadsOnlyTheUnitsActualFloor(string description, string? expected)
+    {
+        Assert.Equal(expected, MissingFieldsRule.FloorIn(description));
+    }
+
+    [Theory]
+    [InlineData("apartment", "Apartment with 2 apartments per floor", "Located on 5th floor.", "5")]
+    [InlineData("apartment", "Under construction apartment", "Starting $140,000. Modern building with 10 floors, 100 sqm apartments.", null)]
+    [InlineData("apartment", "Under construction project", "Starting price $246,000, offering 112 sqm apartments.", null)]
+    [InlineData("apartment", "Under construction project", "Pick the apartment, floor, layout and terrace.", null)]
+    [InlineData("apartment", "Two adjacent apartments", "Each apartment has a separate deed.", null)]
+    [InlineData("duplex", "Penthouse duplex", "Panoramic view", null)]
+    [InlineData("duplex", "Duplex apartment", "First floor: salon. Second floor: bedrooms.", null)]
+    [InlineData("apartment", "Duplex apartment", "The second floor offers 150 sqm of open space.", null)]
+    [InlineData("apartment", "Exclusive apartment for sale", "This brand-new duplex offers spacious interiors. The second floor offers 150 sqm of open space.", null)]
+    [InlineData("duplex", "Duplex apartment", "Located on the 7th floor of a building.", "7")]
+    [InlineData("duplex", "Duplex apartment", "Panoramic view.", "")]
+    public void FloorMissing_OnlySingleUnitBuildingFloors(string type, string title, string description, string? expected)
+    {
+        var listing = Apartment(floor: null, title: title);
+        listing.Attributes["property_type"] = JsonSerializer.SerializeToElement(type);
+        listing.Category = type;
+        listing.Description = description;
+        var supported = new HashSet<string> { "attributes.floor" };
+        var context = CheckRunner.BuildContext([listing, Apartment(@ref: "CD100002")], Verticals, new CheckOptions(), Now);
+        var drafts = new MissingFieldsRule().Check(listing, context).Where(d => d.Field == "attributes.floor").ToList();
+        Assert.Equal(expected is not null, MissingInformation.CanReport(listing, "attributes.floor", new RealEstateVertical(), supported));
+        if (expected is null)
+        {
+            Assert.Empty(drafts);
+        }
+        else
+        {
+            Assert.Equal(expected == "" ? null : expected, Assert.Single(drafts).SuggestedValue);
+        }
+    }
+
+    [Fact]
+    public void CommercialDuplex_DoesNotNeedBedroomsOrFloor_ButItsStatedSizeIsSuggested()
+    {
+        var listing = Apartment(floor: null, bedrooms: null, size: null, title: "Duplex Office for rent");
+        listing.Category = "Commercial";
+        listing.Attributes["property_type"] = JsonSerializer.SerializeToElement("duplex");
+        listing.Description = "New Duplex Office for Rent 250 sqm. Total m2: 250 m2. Divided into 125 m2 on each level.";
+        var context = CheckRunner.BuildContext([listing, Apartment(@ref: "CD100002")], Verticals, new CheckOptions(), Now);
+        var draft = Assert.Single(new MissingFieldsRule().Check(listing, context));
+        Assert.Equal(("attributes.size_sqm", "250"), (draft.Field, draft.SuggestedValue));
+        Assert.False(MissingInformation.CanReport(listing, "attributes.bedrooms", new RealEstateVertical(),
+            new HashSet<string> { "attributes.bedrooms" }));
+    }
+
+    [Theory]
+    [InlineData("Almost furnished. شبه مفروشة", "semi_furnished")]
+    [InlineData("Fully furnished. مفروشة بالكامل", "furnished")]
+    [InlineData("Unfurnished office. غير مفروشة", "unfurnished")]
+    [InlineData("The apartment can be rented furnished or unfurnished.", null)]
+    [InlineData("Also available fully furnished and equipped.", null)]
+    [InlineData("High-end furnishing and modern decor", null)]
+    public void FurnishingEvidence_RecognizesQualifiersAndOptionalChoices(string description, string? expected)
+    {
+        Assert.Equal(expected, DetailsOnlyInTextRule.Furnishing(description)?.Value);
+    }
+
+    [Theory]
+    [InlineData("2 underground parking spaces and additional visitor parking", "2")]
+    [InlineData("1 covered parking, 6 visitor parking spots", "1")]
+    [InlineData("2 Underground Parking Spots. 2 parking spots.", "2")]
+    [InlineData("Parking for 3 cars.", "3")]
+    [InlineData("Underground Parking Fits 2 Cars", "2")]
+    [InlineData("parking 1", "1")]
+    [InlineData("12 dedicated parking spaces", "12")]
+    [InlineData("2 Parking Spots underground 2 parkings facing", null)]
+    [InlineData("A private parking space. Features: 4 parking.", null)]
+    [InlineData("6 visitor parking spots", null)]
+    public void ParkingEvidence_RecognizesAssignedSpacesAndRejectsAmbiguousTotals(string description, string? expected)
+    {
+        Assert.Equal(expected, DetailsOnlyInTextRule.ParkingIn(description)?.Value);
+    }
+
     [Fact]
     public void TitleHabitsMostOfTheAgencysTitlesShare_AreItsHouseStyle_NotAFinding()
     {
@@ -678,6 +770,54 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[1]).Status);
         Assert.Equal(expectedFloorStatus, findings.Single(f => f.Id == ids[2]).Status);
         Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == ids[3]).Status);
+    }
+
+    [Fact]
+    public async Task CheckRun_RefreshesIncorrectAiCompletenessSuggestions_WithoutChangingReviewDecisions()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var listing = Apartment(floor: null);
+        listing.Description = "First floor apartment with almost furnished interior. 2 underground parking spots.";
+        var source = new ListingSource
+        {
+            Id = Guid.NewGuid(), Name = "Website", Kind = ListingSourceKind.Website,
+            Config = new()
+            {
+                ["attributes"] = JsonSerializer.SerializeToElement(new
+                {
+                    floor = new { selector = ".floor" },
+                    furnished = new { selector = ".furnishing" },
+                    parking_spaces = new { selector = ".parking" },
+                }),
+            },
+        };
+        var ids = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        await CheckAsync(agency.Id, db =>
+        {
+            db.ListingSources.Add(source);
+            db.Listings.Add(listing);
+            db.Set<SourceListing>().Add(new SourceListing
+            {
+                Id = Guid.NewGuid(), SourceId = source.Id, ListingId = listing.Id, ExternalId = "B", LastSeenAt = Now,
+            });
+            var fields = new[] { "attributes.furnished", "attributes.floor", "attributes.parking_spaces", "attributes.furnished" };
+            var values = new[] { "furnished", "2", "2", "furnished" };
+            db.Findings.AddRange(fields.Select((field, index) => new Finding
+            {
+                Id = ids[index], ListingId = listing.Id, Field = field, CheckCode = MissingInformation.AiCheckCode,
+                Source = FindingSource.Ai, Kind = FindingKind.Likely, Severity = FindingSeverity.Missing,
+                SuggestedValue = values[index], Fingerprint = $"old-detail-{index}",
+                Status = index == 3 ? FindingStatus.Rejected : FindingStatus.Open, CreatedAt = Now,
+            }));
+            return Task.CompletedTask;
+        });
+        var findings = await FindingsAsync(agency.Id);
+        Assert.All(ids.Take(3), id => Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == id).Status));
+        Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == ids[3]).Status);
+        var current = findings.Where(f => f.Status == FindingStatus.Open && f.Severity == FindingSeverity.Missing).ToList();
+        Assert.Contains(current, f => f.Field == "attributes.floor" && f.SuggestedValue == "1");
+        Assert.Contains(current, f => f.Field == "attributes.furnished" && f.SuggestedValue == "semi_furnished");
+        Assert.Single(current, f => f.Field == "attributes.parking_spaces" && f.SuggestedValue == "2");
     }
 
     [Fact]

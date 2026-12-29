@@ -95,6 +95,18 @@ public static partial class ListingReviewRules
             };
             if (draft is not null)
             {
+                // Apply the vertical's existing evidence review to AI missing details too. A valid quote does not
+                // establish a floor, furnishing state, parking total, or unit condition taken out of context.
+                if (draft.Code == MissingDetail && vertical.Review(listing, draft.Code, new FindingDraft(draft.Kind, draft.Severity)
+                    {
+                        Field = draft.Field,
+                        SuggestedValue = draft.SuggestedValue,
+                        Params = new() { ["quote"] = draft.Quote },
+                    }) is null)
+                {
+                    continue;
+                }
+
                 drafts.Add(draft);
             }
         }

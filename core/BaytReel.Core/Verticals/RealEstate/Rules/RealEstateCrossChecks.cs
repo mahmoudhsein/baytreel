@@ -380,7 +380,7 @@ public sealed partial class DetailsOnlyInTextRule : IListingRule
             yield return Draft("attributes.land_sqm", land.Value, land.Quote);
         }
 
-        if (Re.Int(l, "parking_spaces") is null && context.Carries(l, "attributes.parking_spaces") && One(Parking(), text) is { } parking)
+        if (Re.Int(l, "parking_spaces") is null && context.Carries(l, "attributes.parking_spaces") && ParkingIn(text) is { } parking)
         {
             yield return Draft("attributes.parking_spaces", parking.Value, parking.Quote);
         }
@@ -406,35 +406,65 @@ public sealed partial class DetailsOnlyInTextRule : IListingRule
         return matches.Count == 1 ? (matches[0].Groups["n"].Value, matches[0].Value.Trim()) : null;
     }
 
-    private static (string Value, string Quote)? Furnishing(string text)
+    /// <summary>Assigned parking only. Repeated descriptions of one count are fine; competing counts/groups are not.</summary>
+    internal static (string Value, string Quote)? ParkingIn(string text)
     {
-        if (Unfurnished().Match(text) is { Success: true } none)
+        var matches = Parking().Matches(text)
+            .Where(m => !VisitorParking().IsMatch(m.Value))
+            .ToList();
+        var counts = matches.Select(m => m.Groups["n"].Success ? m.Groups["n"].Value : "1").Distinct().ToList();
+        if (counts.Count != 1)
         {
-            return ("unfurnished", none.Value);
+            return null;
         }
 
-        if (Semi().Match(text) is { Success: true } semi)
+        // Identical numbers can still describe separate groups (2 underground plus 2 facing the shop).
+        if (matches.Any(m => UndergroundParking().IsMatch(m.Value)) && matches.Any(m => FacingParking().IsMatch(m.Value)))
         {
-            return ("semi_furnished", semi.Value);
+            return null;
         }
 
-        return Furnished().Match(text) is { Success: true } yes ? ("furnished", yes.Value) : null;
+        return int.TryParse(counts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 100
+            ? (n.ToString(CultureInfo.InvariantCulture), matches[0].Value.Trim())
+            : null;
+    }
+
+    /// <summary>Read the whole claim: "almost furnished", "شبه مفروشة", and alternatives aren't fully furnished.</summary>
+    internal static (string Value, string Quote)? Furnishing(string text)
+    {
+        if (OptionalFurnishing().IsMatch(text))
+        {
+            return null;
+        }
+
+        var matches = FurnishingClaim().Matches(text)
+            .Select(m => (Value: m.Groups["semi"].Success ? "semi_furnished" : m.Groups["none"].Success ? "unfurnished" : "furnished",
+                Quote: m.Value.Trim()))
+            .ToList();
+        return matches.Select(m => m.Value).Distinct().Count() == 1 ? matches[0] : null;
     }
 
     [GeneratedRegex(@"(?<![\d.])(?<n>\d+)\s*" + Cross.AreaUnit + @"\s*(?:of\s+)?(?:land|plot)\b|\b(?:land|plot)(?:\s+area)?(?:\s+of)?\s*[:\-]?\s*(?<n>\d+)\s*" + Cross.AreaUnit + @"|أرض\s+مساحتها\s+(?<n>\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Land();
 
-    [GeneratedRegex(@"(?<![\d.])(?<n>\d{1,2})\s*(?:covered\s+|outdoor\s+|underground\s+|indoor\s+)?(?:car\s+)?(?:parking|garage)(?:\s+(?:spaces?|spots?|lots?|places?))?\b|(?<![\d.])(?<n>\d{1,2})\s*مواقف", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![\d.])(?<n>\d{1,3})\s*(?:(?:covered|outdoor|underground|indoor|assigned|dedicated|private|visitor'?s?|visitors'?)\s+)*(?:car\s+)?(?:parkings?|garage)(?:\s+(?:spaces?|spots?|lots?|places?))?(?:\s+(?:underground|facing|for\s+visitors?))?\b|\b(?:parking(?:\s+space)?\s+(?:for|fits?|accommodates?)\s+(?:up\s+to\s+)?)(?<n>\d{1,3})\s+cars?\b|\bparking(?:\s+(?:spots?|spaces?))?\s*[:=]?\s+(?<n>\d{1,3})\b(?!\s*(?:sqm|m²|m2|bedrooms?|bathrooms?))|\b(?:a|one)\s+private\s+parking\s+(?:space|spot)\b|(?<![\d.])(?<n>\d{1,3})\s*مواقف(?:\s+للزوار)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Parking();
 
-    [GeneratedRegex(@"\bun-?furnished\b|\bnon-?furnished\b|غير\s+مفروشة?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Unfurnished();
+    [GeneratedRegex(@"\bvisitors?\b|للزوار", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VisitorParking();
 
-    [GeneratedRegex(@"\bsemi[\s-]?furnished\b|\bpartially\s+furnished\b|نصف\s+مفروشة?|مفروشة?\s+جزئي", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Semi();
+    [GeneratedRegex(@"\bunderground\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UndergroundParking();
 
-    [GeneratedRegex(@"(?<!\b(?:un|non|semi|semi-|partially|partly)\s?-?)\b(?:fully\s+)?furnished\b|(?<!غير\s|نصف\s)مفروشة?(?!\s+جزئي)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Furnished();
+    [GeneratedRegex(@"\bfacing\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FacingParking();
+
+    [GeneratedRegex(@"(?<none>\b(?:un-?furnished|non-?furnished|not\s+furnished)\b|غير\s+مفروشة?)|(?<semi>\b(?:semi[\s-]?furnished|(?:almost|partially|partly)\s+furnished)\b|(?:نصف|شبه)\s+مفروشة?|مفروشة?\s+جزئي(?:ا|اً|ّاً)?)|(?<yes>\b(?:fully\s+)?furnished\b|\bwith\s+(?:(?:new|elegant|modern|tasteful|high-end|decorations?|and)\s+){0,6}furniture\b|مفروشة?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FurnishingClaim();
+
+    [GeneratedRegex(@"\b(?:also\s+available|option(?:al)?(?:ly)?|can\s+be\s+(?:rented|sold)|upon\s+request|on\s+request)\b[^.!?\r\n]{0,55}\bfurnished\b|\bfurnished\b[^.!?\r\n]{0,20}\b(?:optional|upon\s+request|on\s+request)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OptionalFurnishing();
+
 }
 
 /// <summary>
