@@ -42,7 +42,15 @@ public sealed class RealEstateVertical : VerticalDefinition
             }
         }
 
-        if (field == "attributes.bedrooms" && type is not (null or "studio" or "other") && !Rules.Re.IsResidential(type))
+        if (field == "attributes.bedrooms" && (Rules.MissingFieldsRule.IsCommercialCategory(listing)
+            || Rules.MissingFieldsRule.IsCommercialDuplex(listing)
+            || type is not (null or "studio" or "other") && !Rules.Re.IsResidential(type)))
+        {
+            return false;
+        }
+
+        // A project listing does not provide the parking count of any single advertised unit.
+        if (field == "attributes.parking_spaces" && Rules.MissingFieldsRule.IsMultiUnitOffering(listing))
         {
             return false;
         }
