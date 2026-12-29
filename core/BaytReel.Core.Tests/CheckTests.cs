@@ -222,6 +222,40 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.DoesNotContain("attributes.view", catalog[otherFile.Id]);
     }
 
+    [Theory]
+    [InlineData("commercial", "Office for rent", "Office for rent", false)]
+    [InlineData("commercial", "Shop for rent", "Shop for rent", false)]
+    [InlineData("commercial", "Warehouse for rent", "Warehouse for rent", false)]
+    [InlineData("apartment", "House for sale", "Apartment for sale", false)]
+    [InlineData("apartment", "بيت للبيع", "Apartment for sale", false)]
+    [InlineData("apartment", "Detached house for sale", "Apartment for sale", true)]
+    [InlineData("apartment", "Villa for sale", "Apartment for sale", true)]
+    [InlineData("office", "Shop for rent", "Shop for rent", true)]
+    [InlineData("house", "Apartment for sale", "Apartment for sale", true)]
+    public void TypeInTitle_RespectsBroadCategoriesAndGenericHomeWording(string type, string title, string description, bool conflict)
+    {
+        var listing = Apartment(title: title);
+        listing.Attributes["property_type"] = JsonSerializer.SerializeToElement(type);
+        listing.Description = description;
+        var context = CheckRunner.BuildContext([listing], Verticals, new CheckOptions(), Now);
+        Assert.Equal(conflict, new TypeVsTitleRule().Check(listing, context).Any());
+    }
+
+    [Theory]
+    [InlineData("House for sale", "Apartment for sale", false)]
+    [InlineData("بيت للبيع", "Apartment for sale", false)]
+    [InlineData("Apartment for sale", "بيت للبيع", false)]
+    [InlineData("Detached house for sale", "Apartment for sale", true)]
+    [InlineData("Villa for sale", "Apartment for sale", true)]
+    [InlineData("Office for sale", "Shop for sale", true)]
+    public void TypeInDescription_RespectsGenericHomeWordingButKeepsRealConflicts(string title, string description, bool conflict)
+    {
+        var listing = Apartment(title: title);
+        listing.Description = description;
+        var context = CheckRunner.BuildContext([listing], Verticals, new CheckOptions(), Now);
+        Assert.Equal(conflict, new FactConflictRule().Check(listing, context).Any(f => f.Field == "attributes.property_type"));
+    }
+
     [Fact]
     public void TypeInTitle_NamesOneTypeOnly()
     {
@@ -770,6 +804,35 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[1]).Status);
         Assert.Equal(expectedFloorStatus, findings.Single(f => f.Id == ids[2]).Status);
         Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == ids[3]).Status);
+    }
+
+    [Fact]
+    public async Task CheckRun_ResolvesCompatibleAiPropertyTypeFindings()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var listing = Apartment(title: "Office for sale");
+        listing.Category = "Commercial";
+        listing.Attributes["property_type"] = JsonSerializer.SerializeToElement("commercial");
+        listing.Description = "Office for sale";
+        var fields = new[] { "category", "attributes.property_type", "attributes.property_type" };
+        var proposed = new[] { "Office", "office", "villa" };
+        var ids = Enumerable.Range(0, fields.Length).Select(_ => Guid.NewGuid()).ToArray();
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.Add(listing);
+            db.Findings.AddRange(fields.Select((field, i) => new Finding
+            {
+                Id = ids[i], ListingId = listing.Id, Source = FindingSource.Ai, CheckCode = "ai_mismatch",
+                CheckVersion = 3, Kind = FindingKind.Likely, Severity = FindingSeverity.Serious, Field = field,
+                CurrentValue = "Commercial", SuggestedValue = proposed[i], Fingerprint = CheckRunner.Fingerprint("ai_mismatch", 3, field, proposed[i]),
+                Params = new() { ["quote"] = "Office for sale" }, CreatedAt = Now,
+            }));
+            return Task.CompletedTask;
+        });
+        var findings = await FindingsAsync(agency.Id);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[0]).Status);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[1]).Status);
+        Assert.Equal(FindingStatus.Open, findings.Single(f => f.Id == ids[2]).Status);
     }
 
     [Fact]

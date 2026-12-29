@@ -144,23 +144,24 @@ public sealed class CheckRunner(
         }
 
         resolved += await MissingInformation.ResolveStaleAsync(db, listings, context.FieldsByListing!, verticals, now, cancellationToken, missingSuggestions);
-        var paymentReview = await ReconcileAiPaymentTermsAsync(listings, now, cancellationToken);
-        resolved += paymentReview.Resolved;
-        raised += paymentReview.Raised;
+        var fieldReview = await ReconcileAiFieldConflictsAsync(listings, now, cancellationToken);
+        resolved += fieldReview.Resolved;
+        raised += fieldReview.Raised;
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Checked {Count} listings: {Raised} raised, {Kept} kept, {Resolved} resolved", listings.Count, raised, kept, resolved);
         return new CheckRunResult(listings.Count, raised, kept, resolved);
     }
 
-    /// <summary>Reconcile previously generated payment-term proposals with the same free evidence check.
+    /// <summary>Reconcile previously generated payment-term and property-type proposals with the same free evidence check.
     /// Close a misleading proposal; if the evidence supports a different value, raise it under its own fingerprint.
     /// No reviewed decision or listing is changed, and no AI call is needed.</summary>
-    private async Task<(int Raised, int Resolved)> ReconcileAiPaymentTermsAsync(
+    private async Task<(int Raised, int Resolved)> ReconcileAiFieldConflictsAsync(
         IReadOnlyList<Listing> listings, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var byId = listings.ToDictionary(l => l.Id);
         var existing = await db.Findings.Where(f => f.Source == FindingSource.Ai
-            && f.CheckCode == "ai_mismatch" && f.Field == "attributes.payment_terms").ToListAsync(cancellationToken);
+            && f.CheckCode == "ai_mismatch" && (f.Field == "attributes.payment_terms"
+                || f.Field == "attributes.property_type" || f.Field == "category")).ToListAsync(cancellationToken);
         var fingerprints = existing.Select(f => (f.ListingId, f.Fingerprint)).ToHashSet();
         int raised = 0, resolved = 0;
         foreach (var finding in existing.Where(f => f.Status == FindingStatus.Open))

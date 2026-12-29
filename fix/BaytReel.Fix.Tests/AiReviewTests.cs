@@ -317,6 +317,30 @@ public sealed class AiReviewTests(ApiFixture fixture)
         Assert.Single(await AiFindingsAsync(agency.Id));
     }
 
+    [Theory]
+    [InlineData("commercial", "Office for sale", "office", false)]
+    [InlineData("commercial", "Shop for sale", "shop", false)]
+    [InlineData("apartment", "House for sale", "house", false)]
+    [InlineData("apartment", "بيت للبيع", "house", false)]
+    [InlineData("apartment", "Detached house for sale", "house", true)]
+    [InlineData("apartment", "Villa for sale", "villa", true)]
+    [InlineData("office", "Shop for sale", "shop", true)]
+    [InlineData("house", "Apartment for sale", "apartment", true)]
+    public void AITypeMismatch_UsesTheSameCategoryAndTextCompatibility(string type, string title, string proposed, bool conflict)
+    {
+        var vertical = new BaytReel.Core.Verticals.RealEstate.RealEstateVertical();
+        var listing = new Listing
+        {
+            Vertical = vertical.Id, ContentHash = "x", Title = title, Category = type,
+            Attributes = new() { ["property_type"] = JsonSerializer.SerializeToElement(type) },
+        };
+        foreach (var field in new[] { "category", "attributes.property_type" })
+        {
+            var answer = new ListingReviewAnswer([new ListingIssue("mismatch", field, title, proposed)]);
+            Assert.Equal(conflict, ListingReviewRules.Check(listing, answer, vertical, new HashSet<string>()).Count == 1);
+        }
+    }
+
     [Fact]
     public void AMoreSpecificKind_IsNotAMismatch_ButAnotherKindIs()
     {

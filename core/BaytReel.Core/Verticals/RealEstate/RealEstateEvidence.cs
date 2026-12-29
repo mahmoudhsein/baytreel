@@ -37,9 +37,21 @@ internal static partial class RealEstateEvidence
             return null;
         }
 
-        if (ruleCode == "ai_mismatch" && draft.Field == "attributes.payment_terms")
+        if (ruleCode == "ai_mismatch")
         {
-            return ReviewRentalPayment(l, draft);
+            if (draft.Field == "attributes.payment_terms")
+            {
+                return ReviewRentalPayment(l, draft);
+            }
+
+            if ((draft.Field is "category" or "attributes.property_type") && draft.SuggestedValue is { } proposed)
+            {
+                var current = draft.Field == "category" ? l.Category : Rules.Re.Text(l, "property_type");
+                if (current is not null && new RealEstateVertical().ConsistentWithText(current, proposed, $"{l.Title}\n{l.Description}"))
+                {
+                    return null;
+                }
+            }
         }
 
         if (ruleCode == MissingInformation.AiCheckCode && !SupportsMissingSuggestion(l, draft))

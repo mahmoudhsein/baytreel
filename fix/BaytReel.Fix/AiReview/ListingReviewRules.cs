@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using BaytReel.Core.Checks;
 using BaytReel.Core.Listings;
 using BaytReel.Core.Verticals;
+using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Core.Verticals.RealEstate.Rules;
 
 namespace BaytReel.Fix.AiReview;
@@ -82,7 +83,7 @@ public static partial class ListingReviewRules
             var draft = issue.Type switch
             {
                 "mismatch" when current is not null => Value(issue.Field, suggested, quote, vertical) is { } value && !Same(value, current)
-                    && !SameKind(issue.Field, value, current, vertical) && !Negligible(issue.Field, value, current)
+                    && !SameKind(issue.Field, value, current, vertical, listing) && !Negligible(issue.Field, value, current)
                     && !SpellingVariant(issue.Field, value, current)
                     ? MismatchDraft(issue.Field, current, value, quote, text)
                     : null,
@@ -236,10 +237,12 @@ public static partial class ListingReviewRules
     /// A more specific kind isn't a contradiction: a listing typed "apartment" whose text says "duplex" is right as
     /// it is (the vertical decides which values are consistent). Applies to the kind attribute and the category.
     /// </summary>
-    private static bool SameKind(string field, string suggested, string current, VerticalDefinition vertical) =>
+    private static bool SameKind(string field, string suggested, string current, VerticalDefinition vertical, Listing listing) =>
         vertical.KindAttribute is { } kind
         && (field == "category" || field == "attributes." + kind)
-        && vertical.Consistent(kind, suggested, current);
+        && (vertical is RealEstateVertical realEstate
+            ? realEstate.ConsistentWithText(current, suggested, $"{listing.Title}\n{listing.Description}")
+            : vertical.Consistent(kind, suggested, current));
 
     /// <summary>
     /// A rent's price for another period isn't a contradiction: 2,500 a month and "30,000$" a year are the same rent.
