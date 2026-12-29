@@ -182,6 +182,7 @@ export interface PostSummary {
   createdAt: string
   formats: PostFormat[]
   languages: Array<'en' | 'ar'>
+  publications?: Array<{ platform: SocialPlatform; status: 'publishing' | 'published' | 'failed' }>
 }
 
 export interface PostsOverview {
@@ -198,6 +199,7 @@ export interface PostFrame {
   priceAmount: number | null
   dealType: string | null
   primaryColor: string | null
+  pricePeriod?: 'total' | 'monthly' | 'yearly' | null
 }
 
 export type PostFormat = 'instagram_post' | 'instagram_story' | 'facebook_post'
@@ -239,6 +241,7 @@ export interface PostEdit {
   facebookEn: string | null
   facebookAr: string | null
   coverPhotoId: string | null
+  formats?: PostFormat[]
 }
 
 export const getPosts = () => getJson<PostsOverview>('/api/studio/posts')
@@ -253,6 +256,11 @@ export interface PostableSyncedListing {
   ref: string | null
   location: string | null
   cover: string | null
+  category?: string | null
+  dealType?: string | null
+  priceAmount?: number | null
+  priceCurrency?: string | null
+  pricePeriod?: 'total' | 'monthly' | 'yearly' | null
 }
 export const getPostListings = (search?: string) =>
   getJson<PostableSyncedListing[]>(`/api/studio/posts/listings${search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''}`)
@@ -313,6 +321,7 @@ export interface Publication {
   postId: string
   platform: SocialPlatform
   accountName: string | null
+  accountId?: string | null
   status: PublicationState
   publishedUrl: string | null
   error: string | null

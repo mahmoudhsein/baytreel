@@ -12,7 +12,7 @@ shared platform:
 | Product | What it does for the agency | How it is sold |
 | --- | --- | --- |
 | **BaytReel Fix** | Finds and proposes fixes for problems in the listings the agency already publishes: wrong Sale/Rent tags, bad prices, messy titles, duplicates, stale listings. Staff approve, edit or reject every fix and export the approved ones. | One-time service, priced by listing count |
-| **BaytReel Studio** | Creates new listings from agents' emails or notes (Arabic and English; French words common in Lebanese notes are still understood), social posts and reels, and paperwork drafts. | Subscription (billing in Phase 4) |
+| **BaytReel Studio** | Creates new listings from agents' written or voice notes (Arabic and English; French words common in Lebanese notes are still understood), social posts and reels, and paperwork drafts. | Subscription (billing in Phase 4) |
 | **BaytReel Assistant** | Answers leads in a web chat widget on the agency's site, later on its own WhatsApp number, understands Lebanese dialect and Arabizi, suggests matching listings and hands the lead to the right agent. | Subscription (billing in Phase 4) |
 
 First pilot: **Confidence Real Estate** (about 8,595 live listings). The pilot sets the scale to
@@ -894,7 +894,9 @@ website or CRM; the output is an export the agency applies, which the next night
 
 ## 6. BaytReel Studio
 
-### 6.1 New listings from agent emails and notes
+### 6.1 New listings from agent notes (email intake deferred)
+
+Email intake is disabled by default (`Studio:Inbound:Enabled=false`) for the current Studio release. Staff create drafts from written or voice notes and photos. The inbound implementation is retained for future opt-in and existing drafts remain accessible; no forwarding address is shown in the agency UI. The email design below is deferred.
 
 1. **Inbox per agency.** Each agency gets an address like `<agency-slug>@in.baytreel.com` (or a
    forwarding address on its own domain). Postmark Inbound posts each email as JSON to
@@ -927,14 +929,14 @@ voice fill), or photos uploaded with a few words.
 - Posts for a listing (caption per language and platform, hashtags), themed posts (area guides,
   market notes, seasonal), and a weekly plan picking listings to promote, as in the social-studio
   demo. Facts the checks could not confirm are left out of the copy.
-- Cover suggestion: best photo behind the agency's branded frame (photo-check scores).
+- Cover suggestion: choose a photo and fit the full original within the target aspect ratio, with a separate branded footer so original agency artwork is not clipped.
 - **Reels from photos, rendered in the browser** (Mediabunny/WebCodecs, ported from homereel): the
   server produces a reel *plan* (photo order, text overlays, durations, music track choice from a
   licensed library); the browser renders and downloads the MP4. No server-side video processing.
 - Publishing: staff can still download or share a post by hand. **Publish to Facebook and Instagram**
   goes through Zernio (the same provider as WhatsApp, API v2 at `https://api.zernio.com/v2`; v1 is
-  legacy) and stays approve-first: staff pick the connected pages and confirm, nothing posts on its
-  own, and the request and its result are audited.
+  legacy) and stays staff-initiated: the preview shows the destination pages and Share starts publication with one explicit press. Nothing posts on its
+  own, and the request and its result are audited. The history shows publication status by platform and prevents a repeated Share to the same already-published or pending account.
   - The agency's Zernio **profile is made by the app** the first time it connects a page (never by
     hand): `zernio_profiles` holds its id and a random `externalId` that every webhook carries back
     (route `core.channel_routes`, channel `zernio-social`). Pages live in `zernio_social_accounts`.
@@ -1189,7 +1191,7 @@ Phase 0 is cut down to what Fix needs; anything only Studio or Assistant uses is
 | **0a Extraction check** (days, before the platform) | Read a sample of the pilot agency's site (a few hundred listings) with the generic adapter config; measure field coverage, REF format, price formats, photo URLs | We know the site can be read reliably, or we know to ask for a CSV |
 | **0 Foundation** | Repo, solution, Docker, CI/CD; agencies, members, roles, sign-in OTP (WhatsApp, moved to email in Dec 2026, then to email and password with an agency code on Dec 7, §4.2); RLS tenancy; products per agency; agency profile (basic); job queue + scheduler; AI service with cost caps and call ledger; object storage; listing model + vertical schema (real estate); website source with completeness checks, source health and SSRF protection; nightly sync; shared rule checks; admin page; security items marked 0 (§9) | The pilot agency's listings synced nightly with versions and rule findings, source health green, leak tests passing |
 | **1 Fix** | AI review (batches), basic near-duplicates (structured + photo hashes + trigram), Fix engagements/runs, review screen with finding kinds, export, verification, summary report, quote calculator; CSV/XLSX upload as an optional source | The pilot agency completes a cleanup: findings reviewed, export delivered, applied fixes verified by the next sync. First revenue |
-| **2 Studio** | Inbound email + notes → drafts → checks → approve → export; agency profile (voice, templates); feature tagging; file scanning; social studio (posts, plan, browser reels) | Agents create real listings from email and staff approve them; first subscriptions |
+| **2 Studio** | Written/voice notes → drafts → checks → approve → export (inbound email deferred); agency profile (voice, templates); feature tagging; file scanning; social studio (posts, plan, browser reels) | Agents create real listings from notes and staff approve them; first subscriptions |
 | **2b Documents** | Lawyer-reviewed or agency templates, versioned documents, approval status | An agency produces a real reservation or lease from a listing |
 | **3 Assistant (web chat)** | Embeddings, `IPropertySearchService`, messaging abstraction, web chat widget, understanding (dialect, Arabizi), replies checked against results, handoff and routing rules, agent inbox and notifications | The widget on the pilot agency's site answers real leads with a handoff rate and reply quality agreed with them |
 | **3b Assistant (WhatsApp)** | WhatsApp Cloud API adapter, manual connection and setup checklist; Embedded Signup once BaytReel is a Meta Tech Provider | An agency's own number answers leads through the same pipeline |

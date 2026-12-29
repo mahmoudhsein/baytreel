@@ -13,7 +13,7 @@ namespace BaytReel.Studio.Social;
 /// A listing is mapped onto the same shape, as unsaved <see cref="Draft"/> and <see cref="DraftPhoto"/> values, so the
 /// writer, the reel planner and the cover frame read both the same way. Nothing here is ever saved.
 /// </summary>
-public sealed record PostSource(Draft Facts, IReadOnlyList<DraftPhoto> Photos)
+public sealed record PostSource(Draft Facts, IReadOnlyList<DraftPhoto> Photos, PricePeriod? PricePeriod = null)
 {
     /// <summary>The source of a post, or null when its draft or listing is gone.</summary>
     public static async Task<PostSource?> LoadAsync(SocialPost post, StudioDbContext studio, CoreDbContext core, CancellationToken cancellationToken)
@@ -71,6 +71,6 @@ public sealed record PostSource(Draft Facts, IReadOnlyList<DraftPhoto> Photos)
                 Status = PhotoStatus.Ready,
             })
             .ToList();
-        return new PostSource(facts, photos);
+        return new PostSource(facts, photos, listing.PricePeriod);
     }
 }

@@ -13,7 +13,7 @@ import StudioPostView from './StudioPostView.vue'
 
 /**
  * Studio's Recent posts page: the history of the posts made. Like Drafts, the list stays and the chosen post opens
- * beside it with its preview and Share button; Share can be pressed again to reshare the same post.
+ * beside it with a preview, editing and current publication state.
  */
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -32,6 +32,10 @@ function platforms(p: PostSummary): string[] {
   return [...new Set(names)].map((n) => t(`studio.recent.platform.${n}`))
 }
 const languages = (p: PostSummary) => p.languages.map((l) => t(`language.${l}`)).join(' · ')
+const publicationLabels = (p: PostSummary) => {
+  const platforms = (['instagram', 'facebook'] as const).filter(platform => p.formats.includes(platform === 'instagram' ? 'instagram_post' : 'facebook_post'))
+  return platforms.map(platform => ({ platform, state: p.publications?.find(x => x.platform === platform)?.status ?? 'draft' }))
+}
 
 async function remove() {
   const post = deleting.value
@@ -88,6 +92,10 @@ onMounted(async () => {
                 <b>{{ p.title }}</b>
                 <span class="muted small">{{ platforms(p).join(' · ') }}<template v-if="p.languages.length"> · {{ languages(p) }}</template></span>
                 <span class="muted small">{{ formatDateTime(p.createdAt, locale) }}</span>
+                <span v-if="p.status === 'ready'" class="publication-states">
+                  <span v-for="item in publicationLabels(p)" :key="item.platform" class="pub-state" :class="item.state" data-test="recent-publication-state">{{ t(`studio.share.platform.${item.platform}`) }} · {{ t(`studio.share.state.${item.state}`) }}</span>
+                  <span v-if="p.formats.includes('instagram_story')" class="pub-state">{{ t('studio.recent.storyReady') }}</span>
+                </span>
               </span>
               <span v-if="p.status !== 'ready'" class="badge">{{ t(`studio.social.status.${p.status}`) }}</span>
             </RouterLink>
@@ -101,7 +109,7 @@ onMounted(async () => {
         </ul>
         <EmptyState v-else icon="image" :text="t('studio.recent.empty')" data-test="recent-empty" />
       </div>
-      <StudioPostView v-if="openId" :key="openId" class="detail" />
+      <StudioPostView v-if="openId" :key="openId" :post-id="openId" class="detail" @publication-changed="refresh" @post-changed="refresh" />
       <EmptyState v-else class="pick card" icon="image" plain :text="t('studio.social.pick')" data-test="recent-pick" />
     </template>
     <ConfirmDialog
@@ -148,20 +156,23 @@ onMounted(async () => {
 }
 
 @media (min-width: 820px) {
-  .shell {
-    grid-template-columns: 340px minmax(0, 1fr);
+  .shell:not(.has-detail) {
+    grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
   }
-
-  .shell.has-detail .list-pane,
-  .pick {
-    display: flex;
-  }
-
-  .shell > :deep(.detail .back),
-  .shell > .detail :deep(.back) {
-    display: none;
-  }
+  .pick { display: flex; }
 }
+
+/* Keep the preview wide enough for two columns; on narrower desktops the back link returns to the history. */
+@media (min-width: 1160px) {
+  .shell.has-detail { grid-template-columns: minmax(240px, 27%) minmax(0, 1fr); }
+  .shell.has-detail .list-pane { display: flex; }
+  .shell > .detail :deep(.back) { display: none; }
+}
+.publication-states { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 4px; }
+.pub-state { border-radius: 6px; padding: 2px 5px; background: var(--bg); font-size: 11px; font-weight: 600; }
+.pub-state.published { color: var(--sea); background: var(--sea-tint); }
+.pub-state.failed { color: #b42318; }
+
 
 .listing-row {
   position: relative;
@@ -214,4 +225,5 @@ onMounted(async () => {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+.text b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 </style>

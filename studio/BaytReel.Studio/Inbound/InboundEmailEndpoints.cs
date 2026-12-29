@@ -16,11 +16,13 @@ namespace BaytReel.Studio.Inbound;
 
 /// <summary>
 /// Inbound email through Postmark (architecture §6.1). <c>Studio:Inbound:Password</c> is the secret Postmark sends as
-/// the webhook's basic-auth password; until it and <c>Studio:InboxDomain</c> are set, the endpoint doesn't exist.
+/// the webhook's basic-auth password. Email intake is deferred unless explicitly enabled with Studio:Inbound:Enabled.
 /// </summary>
 public sealed class StudioInboundOptions
 {
     public const string SectionName = "Studio:Inbound";
+
+    public bool Enabled { get; set; }
 
     public string Username { get; set; } = "postmark";
 
@@ -58,7 +60,7 @@ public static class InboundEmailEndpoints
     {
         var settings = inbound.Value;
         var domain = inbox.Value.InboxDomain?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(settings.Password) || string.IsNullOrEmpty(domain))
+        if (!settings.Enabled || string.IsNullOrEmpty(settings.Password) || string.IsNullOrEmpty(domain))
         {
             return Results.NotFound();
         }

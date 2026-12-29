@@ -9,6 +9,7 @@ import StudioSocialView from '../StudioSocialView.vue'
 import StudioRecentPostsView from '../StudioRecentPostsView.vue'
 import StudioNewPostView from '../StudioNewPostView.vue'
 import { studioFeatures } from '../features'
+import { fitPhoto } from '../coverImage'
 
 const { renderCover, saveAs } = vi.hoisted(() => ({
   renderCover: vi.fn<(...args: unknown[]) => Promise<Blob>>(() => Promise.resolve(new Blob(['x'], { type: 'image/jpeg' }))),
@@ -110,7 +111,7 @@ describe('Studio social', () => {
       ],
       posts: [],
     }
-    stub([[200, overview], [200, overview]])
+    stub([[200, overview], [200, []], [200, overview]])
     const router = makeRouter()
     // The page beside the list is its own view, tested below; here only the navigation counts.
     router.addRoute({ path: '/studio/social/new/:draftId', name: 'studio-post-new', component: { template: '<p />' } })
@@ -118,6 +119,8 @@ describe('Studio social', () => {
     const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
+    expect(wrapper.find('[data-test=social-source-listings]').attributes('aria-selected')).toBe('true')
+    await wrapper.find('[data-test=social-source-drafts]').trigger('click')
     expect(wrapper.find('[data-test=social-listings]').text()).toContain('2-bedroom apartment in Badaro')
     expect(wrapper.find('[data-test=social-make-d2]').exists()).toBe(false)
     expect(wrapper.find('[data-test=step-choose]').attributes('aria-current')).toBe('step')
@@ -161,21 +164,22 @@ describe('Studio social', () => {
     expect(shown('new-settings')).toBe(true)
   })
 
-  it('switches to My listings, searches them and opens one for a new post', async () => {
+  it('defaults to My listings, searches them and opens one for a new post', async () => {
     vi.useFakeTimers()
     setActivePinia(createPinia())
     const overview: PostsOverview = { listings: [], posts: [] }
-    const mine = [{ id: 'l1', title: 'Sea view flat', ref: 'R-1', location: 'Hamra', cover: null }]
+    const mine = [{ id: 'l1', title: 'Sea view flat', ref: 'R-1', location: 'Hamra', cover: null, category: 'apartment', dealType: 'rent', priceAmount: 900, priceCurrency: 'USD', pricePeriod: 'monthly' }]
     const calls = stub([[200, overview], [200, mine], [200, mine]])
     const router = makeRouter()
     await router.push('/studio/social')
     const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    await wrapper.find('[data-test=social-source-listings]').trigger('click')
-    await flushPromises()
+    expect(wrapper.find('[data-test=social-source-listings]').attributes('aria-selected')).toBe('true')
     expect(calls[1]?.url).toBe('/api/studio/posts/listings')
     expect(wrapper.find('[data-test=social-my-listings]').text()).toContain('Sea view flat')
+    expect(wrapper.find('[data-test=social-my-listings]').text()).toContain('Apartment · Rent')
+    expect(wrapper.find('[data-test=social-my-listings]').text()).toContain('$900 / month')
 
     await wrapper.find('[data-test=social-listing-search]').setValue('sea')
     await vi.advanceTimersByTimeAsync(400)
@@ -189,12 +193,13 @@ describe('Studio social', () => {
   })
 
   it('says so when nothing is approved yet', async () => {
-    stub([[200, { listings: [], posts: [] }]])
+    stub([[200, { listings: [], posts: [] }], [200, []]])
     const router = makeRouter()
     await router.push('/studio/social')
     const wrapper = mount(StudioSocialView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
+    await wrapper.find('[data-test=social-source-drafts]').trigger('click')
     expect(wrapper.find('[data-test=social-no-listings]').exists()).toBe(true)
   })
 
@@ -211,6 +216,27 @@ describe('Studio social', () => {
     expect(wrapper.findAll('.card')).toHaveLength(1)
     expect(wrapper.find('[data-test=post-info]').exists()).toBe(false)
     expect(wrapper.find('textarea').exists()).toBe(false)
+  })
+
+  it('fits a landscape cover into a portrait image without losing any edge', () => {
+    expect(fitPhoto(1600, 1000, 1080, 1231)).toEqual({ x: 0, y: 278, width: 1080, height: 675 })
+  })
+
+  it('shows a known rental period and only the saved language; edits the caption from Recent posts', async () => {
+    const rental: Post = { ...post, captionAr: null, frame: { ...post.frame, priceAmount: 900, dealType: 'rent', pricePeriod: 'monthly' } }
+    const calls = stub([[200, rental], [200, { ...rental, captionEn: 'Edited locally' }]])
+    const router = makeRouter()
+    await router.push('/studio/recent/p1')
+    const wrapper = mount(StudioPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test=post-cover]').text()).toContain('$900 / month')
+    expect(wrapper.find('[data-test=post-lang-ar]').exists()).toBe(false)
+    await wrapper.find('[data-test=post-edit-caption]').trigger('click')
+    await wrapper.find('[data-test=post-edit-text]').setValue('Edited locally')
+    await wrapper.find('[data-test=post-save-caption]').trigger('click')
+    await flushPromises()
+    expect(calls.find(c => c.method === 'PUT')?.body).toMatchObject({captionEn: 'Edited locally', captionAr: '', formats: ['instagram_post']})
+    expect(wrapper.find('[data-test=post-caption]').text()).toContain('Edited locally')
   })
 
   it('hides the reel button for now', async () => {
@@ -257,7 +283,7 @@ describe('Studio social', () => {
     await wrapper.find('[data-test=new-generate]').trigger('click')
     await flushPromises()
 
-    expect(calls[2]).toMatchObject({ method: 'PUT', url: '/api/studio/posts/p1', body: { facebookEn: 'Edited Facebook', facebookAr: 'نص فيسبوك', storyEn: 'Story text' } })
+    expect(calls[2]).toMatchObject({ method: 'PUT', url: '/api/studio/posts/p1', body: { facebookEn: 'Edited Facebook', facebookAr: 'نص فيسبوك', storyEn: null, captionEn: null, formats: ['facebook_post'] } })
     expect(router.currentRoute.value.name).not.toBe('studio-post')
     expect(wrapper.find('[data-test=new-preview]').exists()).toBe(true)
     expect(wrapper.find('[data-test=post-download]').exists()).toBe(true)
@@ -373,7 +399,7 @@ describe('Studio social', () => {
     setActivePinia(createPinia())
     const overview: PostsOverview = {
       listings: [],
-      posts: [{ id: 'p1', draftId: 'd1', listingId: null, title: 'Flat', status: 'ready', cover: null, createdAt: '2026-12-10T10:00:00Z', formats: ['instagram_post', 'instagram_story'], languages: ['en', 'ar'] }],
+      posts: [{ id: 'p1', draftId: 'd1', listingId: null, title: 'Flat', status: 'ready', cover: null, createdAt: '2026-12-10T10:00:00Z', formats: ['instagram_post', 'instagram_story'], languages: ['en', 'ar'], publications: [{platform: 'instagram', status: 'published'}] }],
     }
     const calls = stub([[200, overview], [204, null]])
     const router = makeRouter()
@@ -383,6 +409,7 @@ describe('Studio social', () => {
 
     expect(wrapper.find('[data-test=post-p1]').text()).toContain('Flat')
     expect(wrapper.find('[data-test=post-p1]').text()).toContain('Instagram · English · العربية')
+    expect(wrapper.find('[data-test=recent-publication-state]').text()).toContain('Published')
     expect(wrapper.find('[data-test=confirm-dialog]').exists()).toBe(false)
     await wrapper.find('[data-test=post-delete-p1]').trigger('click')
     expect(wrapper.find('[data-test=confirm-dialog]').text()).toContain('Delete this post?')

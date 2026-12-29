@@ -3,6 +3,7 @@ using BaytReel.Core.Ai;
 using BaytReel.Core.Common;
 using BaytReel.Core.Data;
 using BaytReel.Core.Jobs;
+using BaytReel.Core.Listings;
 using BaytReel.Core.Tenancy;
 using BaytReel.Studio.Data;
 using BaytReel.Studio.Drafts;
@@ -36,7 +37,7 @@ public sealed class WritePostHandler(
             await photoCopier.EnsureAsync(listingId, cancellationToken);
         }
 
-        var draft = (await PostSource.LoadAsync(post, studio, core, cancellationToken))?.Facts
+        var source = await PostSource.LoadAsync(post, studio, core, cancellationToken)
             ?? throw new PermanentJobFailureException("The post's draft or listing doesn't exist.");
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var agencyName = await core.Agencies.AsNoTracking().Where(a => a.Id == tenant.AgencyId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
@@ -52,7 +53,7 @@ public sealed class WritePostHandler(
                     Task = "Write the requested formats, in English and Arabic, for this listing.",
                     Data =
                     [
-                        new AiData("listing", Facts(draft)),
+                        new AiData("listing", Facts(source.Facts, source.PricePeriod)),
                         new AiData("agency", Agency(profile, agencyName)),
                         new AiData("formats", JsonSerializer.Serialize(PostFormats.Split(post.Formats))),
                     ],
@@ -94,13 +95,14 @@ public sealed class WritePostHandler(
     }
 
     /// <summary>The confirmed facts of the listing, as JSON the model reads as data.</summary>
-    internal static string Facts(Draft draft) => JsonSerializer.Serialize(new
+    internal static string Facts(Draft draft, PricePeriod? pricePeriod = null) => JsonSerializer.Serialize(new
     {
         title = draft.Title,
         dealType = draft.DealType,
         category = draft.Category,
         location = draft.Location,
         priceUsd = draft.PriceAmount,
+        pricePeriod = pricePeriod,
         attributes = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(draft.AttributesJson, JsonDefaults.Options) ?? [],
         description = draft.DescriptionEn,
     }, JsonDefaults.Options);

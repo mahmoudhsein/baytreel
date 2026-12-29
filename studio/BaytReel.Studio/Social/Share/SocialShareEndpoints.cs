@@ -32,7 +32,7 @@ public sealed record SharePostRequest(IReadOnlyList<ShareTarget>? Targets);
 /// <param name="Status"><c>queued</c>, <c>publishing</c>, <c>published</c>, <c>failed</c> or <c>cancelled</c>.</param>
 public sealed record PublicationResponse(
     Guid Id, Guid PostId, string Platform, string? AccountName, string Status, string? PublishedUrl, string? Error, string? ErrorDetail,
-    DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt);
+    DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt, Guid? AccountId = null);
 
 /// <summary>
 /// Sharing an approved post to the agency's connected Facebook Pages and Instagram accounts. Nothing posts on its own: staff press
@@ -53,7 +53,7 @@ public static class SocialShareEndpoints
     internal static string ImageKey(Guid agencyId, Guid postId, Guid imageId) => $"agencies/{agencyId}/studio/share/{postId:N}/{imageId:N}.jpg";
 
     internal static PublicationResponse Wire(SocialPublication p) => new(
-        p.Id, p.PostId, p.Platform, p.AccountName, p.Status.ToString().ToLowerInvariant(), p.PublishedUrl, p.Error, p.ErrorDetail, p.CreatedAt, p.PublishedAt);
+        p.Id, p.PostId, p.Platform, p.AccountName, p.Status.ToString().ToLowerInvariant(), p.PublishedUrl, p.Error, p.ErrorDetail, p.CreatedAt, p.PublishedAt, p.AccountId);
 
     /// <summary>A pre-signed address for the browser to PUT one JPEG it drew (the frame and photo), as with photos: files never pass through the API.</summary>
     private static async Task<Results<Ok<ShareImageResponse>, ValidationProblem, ProblemHttpResult>> StartImage(

@@ -12,6 +12,7 @@ using BaytReel.Core.Verticals;
 using BaytReel.Core.Verticals.RealEstate;
 using BaytReel.Core.Web;
 using BaytReel.Studio.Data;
+using BaytReel.Studio.Inbound;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -125,11 +126,11 @@ public static class DraftEndpoints
     }
 
     private static async Task<Ok<DraftsOverview>> List(
-        CoreDbContext core, StudioDbContext studio, ITenantContext tenant, IOptions<StudioInboxOptions> options, CancellationToken cancellationToken)
+        CoreDbContext core, StudioDbContext studio, ITenantContext tenant, IOptions<StudioInboxOptions> options, IOptions<StudioInboundOptions> inbound, CancellationToken cancellationToken)
     {
         var domain = options.Value.InboxDomain?.Trim();
         string? address = null;
-        if (!string.IsNullOrEmpty(domain))
+        if (inbound.Value.Enabled && !string.IsNullOrEmpty(inbound.Value.Password) && !string.IsNullOrEmpty(domain))
         {
             var slug = await core.Agencies.AsNoTracking()
                 .Where(a => a.Id == tenant.AgencyId).Select(a => a.Slug).SingleOrDefaultAsync(cancellationToken);

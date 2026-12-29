@@ -643,8 +643,6 @@
     "drafts": {
       "pick": "Choose a draft",
       "title": "Drafts",
-      "inboxLabel": "Agents forward new listings to",
-      "copy": "Copy",
       "copied": "Copied",
       "status": {
         "to_review": "To review",
@@ -652,9 +650,9 @@
         "ready": "Ready",
         "exported": "Exported"
       },
-      "empty": "New listings that agents send by email or note will show up here, ready for you to check.",
+      "empty": "New listings you create from a written or voice note will appear here.",
       "loadFailed": "We couldn't load the drafts.",
-      "new": "Add",
+      "new": "New draft",
       "open": "Open",
       "delete": "Delete",
       "deleteTitle": "Delete this draft?",
@@ -737,7 +735,7 @@
       "speech_rejected": "We couldn't understand this recording. Fill in the details below.",
       "no_text": "There was nothing to read in this recording. Fill in the details below.",
       "voiceNote": "Voice note",
-      "held": "This email came from {from}, which isn't on your team. Use it only if you trust it: BaytReel will then read it and write a draft.",
+      "held": "This draft came from {from}, who isn't on your team. Use it only if you trust the sender.",
       "release": "Use",
       "discard": "Discard",
       "budget_exceeded": "This month's reading allowance for your agency is used up, so the note wasn't read. Fill in the details below, or ask BaytReel to raise it.",
@@ -755,7 +753,8 @@
       "platform": {
         "instagram": "Instagram",
         "facebook": "Facebook"
-      }
+      },
+      "storyReady": "Story · Download"
     },
     "social": {
       "step": {
@@ -818,8 +817,10 @@
         "instagram_story": "Story",
         "facebook_post": "Facebook"
       },
-      "download": "Download",
-      "share_blocked": "The photos couldn’t be loaded to share. Try again in a moment."
+      "share_blocked": "We couldn’t prepare the photos. Reopen the post and try again.",
+      "editCaption": "Edit caption",
+      "captionRequired": "Enter text for every selected format and language before previewing.",
+      "budgetExceeded": "This month's caption allowance is used up. You can still write the captions yourself."
     },
     "reel": {
       "title": "Reel",
@@ -841,11 +842,11 @@
     },
     "newPost": {
       "settings": "Post settings",
-      "whereFor": "Where for",
+      "whereFor": "Format",
       "language": "Language",
       "title": "New post",
-      "generate": "Generate",
-      "generating": "Generating…",
+      "generate": "Preview post",
+      "generating": "Saving…",
       "notFound": "This listing is not ready for a post. Create its listing from the draft first.",
       "back": "Back to social",
       "selected": "Selected",
@@ -856,8 +857,7 @@
       "publish": "Share",
       "sharing": "Sharing…",
       "cancel": "Cancel",
-      "confirmMessage": "It will be posted now to {pages}.",
-      "open": "Open",
+      "open": "View post",
       "platform": {
         "facebook": "Facebook",
         "instagram": "Instagram"
@@ -871,8 +871,15 @@
         "payment_required": "Publishing is paused until BaytReel's payment method is added. Tell BaytReel support.",
         "cancelled": "It was cancelled."
       },
-      "confirm": "Share now",
-      "confirmTitle": "Share this post?"
+      "connect": "Connect account",
+      "destination": "Share to: {pages}",
+      "refresh": "Check status",
+      "state": {
+        "draft": "Draft",
+        "publishing": "Publishing",
+        "published": "Published",
+        "failed": "Failed"
+      }
     }
   },
   "fix": {

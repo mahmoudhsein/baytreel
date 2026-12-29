@@ -28,7 +28,7 @@ import StudioPostView from './StudioPostView.vue'
  * Generate is removed again.
  */
 const step = defineModel<number>('step', { default: 1 })
-const { t, te, locale } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 /** The post is made for an approved draft, or for one of the agency's synced listings (My listings). */
 const draftId = route.params.draftId ? String(route.params.draftId) : null
@@ -70,9 +70,10 @@ const writing = computed(() => !post.value || post.value.status === 'writing')
 const boxes = computed(() =>
   formats.value.flatMap((format) => LANGUAGES.filter((l) => languages.value.includes(l)).map((language) => ({ format, language, key: textKey(format, language) }))),
 )
+const captionsReady = computed(() => boxes.value.length > 0 && boxes.value.every(b => !!form[b.key]?.trim()))
 const writerMessage = computed(() => {
   const code = post.value?.writerError ?? ''
-  return te(`studio.draft.${code}`) ? t(`studio.draft.${code}`) : t('studio.post.writerFailed')
+  return code === 'budget_exceeded' ? t('studio.post.budgetExceeded') : t('studio.post.writerFailed')
 })
 
 function fill(p: Post) {
@@ -124,11 +125,11 @@ function toggle(format: PostFormat) {
 }
 
 async function generate() {
-  if (busy.value || writing.value || !post.value || formats.value.length === 0 || languages.value.length === 0) return
+  if (busy.value || writing.value || !post.value || !captionsReady.value) return
   errorKey.value = null
   busy.value = true
   try {
-    const text = (key: string) => form[key] || null
+    const text = (key: string) => boxes.value.some((box) => box.key === key) ? form[key]?.trim() || null : null
     await updatePost(post.value.id, {
       captionEn: text('captionEn'),
       captionAr: text('captionAr'),
@@ -137,6 +138,7 @@ async function generate() {
       facebookEn: text('facebookEn'),
       facebookAr: text('facebookAr'),
       coverPhotoId: post.value.coverPhotoId,
+      formats: formats.value,
     })
     generated.value = true
     previewKey.value++
@@ -269,11 +271,12 @@ onBeforeUnmount(() => {
           </div>
         </template>
         </div>
+      <p v-if="!writing && boxes.length && !captionsReady" class="muted small">{{ t('studio.post.captionRequired') }}</p>
       <p v-if="errorKey" class="error-text" role="alert" data-test="new-error">{{ t(errorKey) }}</p>
       <button
         type="button"
         class="btn btn-primary"
-        :disabled="busy || writing || formats.length === 0 || languages.length === 0"
+        :disabled="busy || writing || !captionsReady"
         data-test="new-generate"
         @click="generate"
       >
@@ -368,7 +371,7 @@ h3 {
 
 .captions {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   gap: 12px 16px;
   margin-block-start: 4px;
 }

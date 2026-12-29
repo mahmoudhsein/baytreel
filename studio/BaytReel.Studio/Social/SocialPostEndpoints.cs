@@ -9,6 +9,7 @@ using BaytReel.Core.Web;
 using BaytReel.Studio.Data;
 using BaytReel.Core.Listings;
 using BaytReel.Studio.Drafts;
+using BaytReel.Studio.Social.Share;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -25,17 +26,20 @@ public sealed record CreatePostRequest(Guid? DraftId, Guid? CoverPhotoId, IReadO
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole post.</summary>
 public sealed record UpdatePostRequest(
-    string? CaptionEn, string? CaptionAr, Guid? CoverPhotoId, string? StoryEn = null, string? StoryAr = null, string? FacebookEn = null, string? FacebookAr = null);
+    string? CaptionEn, string? CaptionAr, Guid? CoverPhotoId, string? StoryEn = null, string? StoryAr = null, string? FacebookEn = null, string? FacebookAr = null, IReadOnlyList<string>? Formats = null);
 
 /// <param name="Cover">A short-lived link to the cover photo, or null when the listing has no photos.</param>
 /// <param name="Formats">The formats the post was made for (<see cref="PostFormats"/>).</param>
 /// <param name="Languages">The languages the post has text in: <c>en</c> and/or <c>ar</c>.</param>
 public sealed record PostSummary(
     Guid Id, Guid? DraftId, string Title, string Status, string? Cover, DateTimeOffset CreatedAt,
-    IReadOnlyList<string> Formats, IReadOnlyList<string> Languages, Guid? ListingId = null);
+    IReadOnlyList<string> Formats, IReadOnlyList<string> Languages, Guid? ListingId = null, IReadOnlyList<PostPlatformStatus>? Publications = null);
+
+public sealed record PostPlatformStatus(string Platform, string Status);
 
 /// <summary>A synced listing a post can be made for; only listings with a usable photo are offered.</summary>
-public sealed record PostableSyncedListing(Guid Id, string Title, string? Ref, string? Location, string? Cover);
+public sealed record PostableSyncedListing(Guid Id, string Title, string? Ref, string? Location, string? Cover,
+    string? Category = null, string? DealType = null, long? PriceAmount = null, string? PriceCurrency = null, PricePeriod? PricePeriod = null);
 
 /// <summary>A listing that can have a post made for it: an approved draft.</summary>
 public sealed record PostableListing(Guid Id, string Title, string? Cover, DateTimeOffset ApprovedAt);
@@ -64,7 +68,7 @@ public sealed record PostResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-public sealed record PostFrame(string? AgencyNameEn, string? AgencyNameAr, string? Title, string? Location, long? PriceAmount, string? DealType, string? PrimaryColor);
+public sealed record PostFrame(string? AgencyNameEn, string? AgencyNameAr, string? Title, string? Location, long? PriceAmount, string? DealType, string? PrimaryColor, PricePeriod? PricePeriod = null);
 
 /// <param name="Url">A short-lived link to the frame's photo.</param>
 public sealed record ReelFrameResponse(Guid PhotoId, string Url, string TextEn, string TextAr, int Seconds);
@@ -108,6 +112,18 @@ public static class SocialPostEndpoints
         var approved = await studio.Drafts.AsNoTracking().Where(d => d.Status == DraftStatus.Ready)
             .OrderByDescending(d => d.DecidedAt).ThenByDescending(d => d.Id).Take(50).ToListAsync(cancellationToken);
         var posts = await studio.SocialPosts.AsNoTracking().OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id).Take(50).ToListAsync(cancellationToken);
+        var postIds = posts.Select(p => p.Id).ToList();
+        var publicationRows = await studio.SocialPublications.AsNoTracking().Where(p => postIds.Contains(p.PostId))
+            .Select(p => new { p.PostId, p.Platform, p.ZernioAccountId, p.Status, p.CreatedAt, p.Id }).ToListAsync(cancellationToken);
+        // Use the latest attempt per account, not an older failure from before a successful retry.
+        var publicationStates = publicationRows.GroupBy(p => p.PostId).ToDictionary(g => g.Key, g => (IReadOnlyList<PostPlatformStatus>)g
+            .GroupBy(p => p.Platform).Select(platform =>
+            {
+                var latest = platform.GroupBy(p => p.ZernioAccountId).Select(a => a.OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id).First().Status).ToList();
+                var state = latest.Any(s => s is PublicationStatus.Queued or PublicationStatus.Publishing) ? "publishing"
+                    : latest.Any(s => s is PublicationStatus.Failed or PublicationStatus.Cancelled) ? "failed" : "published";
+                return new PostPlatformStatus(platform.Key, state);
+            }).ToList());
         var draftIds = approved.Select(d => d.Id).Concat(posts.Where(p => p.DraftId != null).Select(p => p.DraftId!.Value)).Distinct().ToList();
         var listingIds = posts.Where(p => p.ListingId != null).Select(p => p.ListingId!.Value).Distinct().ToList();
         var listings = await core.Listings.AsNoTracking().Include(l => l.Photos).Where(l => listingIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
@@ -148,7 +164,7 @@ public static class SocialPostEndpoints
         return TypedResults.Ok(new PostsOverview(
             approved.Select(d => new PostableListing(d.Id, Title(d.Id), CoverUrl(d.Id, null), d.DecidedAt ?? d.UpdatedAt)).ToList(),
             posts.Select(p => new PostSummary(p.Id, p.DraftId, PostTitle(p), Wire(p.Status), PostCover(p), p.CreatedAt,
-                p.Formats.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), Languages(p), p.ListingId)).ToList()));
+                VisibleFormats(p), Languages(p), p.ListingId, publicationStates.GetValueOrDefault(p.Id) ?? [])).ToList()));
     }
 
     /// <summary>The agency's active synced listings that have at least one photo, newest first; listings without photos are left out.</summary>
@@ -167,9 +183,25 @@ public static class SocialPostEndpoints
         {
             // Shown as the site's own picture until our copy exists.
             var first = l.Photos.OrderBy(p => p.Position).ThenBy(p => p.Id).First();
-            return new PostableSyncedListing(l.Id, l.Title ?? l.Ref ?? string.Empty, l.Ref, l.Location, first.StorageKey is { } key ? storage.PresignGet(key) : first.SourceUrl);
+            return new PostableSyncedListing(l.Id, l.Title ?? l.Ref ?? string.Empty, l.Ref, l.Location, first.StorageKey is { } key ? storage.PresignGet(key) : first.SourceUrl,
+                l.Category, l.DealType, l.PriceAmount, l.PriceCurrency, l.PricePeriod);
         }).ToList();
         return TypedResults.Ok(items);
+    }
+
+    // Older posts saved all formats even when only one was selected. Don't advertise empty formats when text exists for another.
+    private static IReadOnlyList<string> VisibleFormats(SocialPost p)
+    {
+        var all = PostFormats.Split(p.Formats);
+        if (p.Status == PostStatus.Writing) return all;
+        var withText = all.Where(f => f switch
+        {
+            PostFormats.InstagramPost => !string.IsNullOrWhiteSpace(p.CaptionEn) || !string.IsNullOrWhiteSpace(p.CaptionAr),
+            PostFormats.InstagramStory => !string.IsNullOrWhiteSpace(p.StoryEn) || !string.IsNullOrWhiteSpace(p.StoryAr),
+            PostFormats.FacebookPost => !string.IsNullOrWhiteSpace(p.FacebookEn) || !string.IsNullOrWhiteSpace(p.FacebookAr),
+            _ => false,
+        }).ToList();
+        return withText.Count > 0 ? withText : all;
     }
 
     private static IReadOnlyList<string> Languages(SocialPost p)
@@ -308,6 +340,8 @@ public static class SocialPostEndpoints
         }
 
         var errors = new Dictionary<string, string[]>();
+        var formats = request.Formats is null ? PostFormats.Split(post.Formats) : PostFormats.Normalize(request.Formats);
+        if (formats is null) errors["formats"] = [ValidationCodes.NotAllowed];
         CheckLength(errors, "captionEn", request.CaptionEn);
         CheckLength(errors, "captionAr", request.CaptionAr);
         CheckLength(errors, "storyEn", request.StoryEn, SocialPostConfiguration.StoryMaxLength);
@@ -324,19 +358,20 @@ public static class SocialPostEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        var before = new { post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr, post.CoverPhotoId };
-        post.CaptionEn = Blank(request.CaptionEn);
-        post.CaptionAr = Blank(request.CaptionAr);
-        post.StoryEn = Blank(request.StoryEn);
-        post.StoryAr = Blank(request.StoryAr);
-        post.FacebookEn = Blank(request.FacebookEn);
-        post.FacebookAr = Blank(request.FacebookAr);
+        var before = new { post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr, post.CoverPhotoId, post.Formats };
+        post.Formats = string.Join(',', formats!);
+        post.CaptionEn = formats!.Contains(PostFormats.InstagramPost) ? Blank(request.CaptionEn) : null;
+        post.CaptionAr = formats!.Contains(PostFormats.InstagramPost) ? Blank(request.CaptionAr) : null;
+        post.StoryEn = formats!.Contains(PostFormats.InstagramStory) ? Blank(request.StoryEn) : null;
+        post.StoryAr = formats!.Contains(PostFormats.InstagramStory) ? Blank(request.StoryAr) : null;
+        post.FacebookEn = formats!.Contains(PostFormats.FacebookPost) ? Blank(request.FacebookEn) : null;
+        post.FacebookAr = formats!.Contains(PostFormats.FacebookPost) ? Blank(request.FacebookAr) : null;
         post.CoverPhotoId = request.CoverPhotoId;
         post.UpdatedAt = time.GetUtcNow();
         await using (var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken))
         {
             await studio.SaveChangesAsync(cancellationToken);
-            audit.Record(core, "studio.post_edited", "social_post", post.Id.ToString(), before: before, after: new { post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr, post.CoverPhotoId });
+            audit.Record(core, "studio.post_edited", "social_post", post.Id.ToString(), before: before, after: new { post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr, post.CoverPhotoId, post.Formats });
             await core.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -409,10 +444,10 @@ public static class SocialPostEndpoints
         var profile = await core.AgencyProfiles.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var agencyName = await core.Agencies.AsNoTracking().Where(a => a.Id == tenant.AgencyId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
         return new PostResponse(
-            post.Id, post.DraftId, post.ListingId, Wire(post.Status), PostFormats.Split(post.Formats), post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr,
+            post.Id, post.DraftId, post.ListingId, Wire(post.Status), VisibleFormats(post), post.CaptionEn, post.CaptionAr, post.StoryEn, post.StoryAr, post.FacebookEn, post.FacebookAr,
             photos.FirstOrDefault(p => p.Id == post.CoverPhotoId)?.Id ?? photos.FirstOrDefault()?.Id,
             photos.Select(p => new PhotoResponse(p.Id, PhotoEndpoints.Wire(p.Status), storage.PresignGet(p.StorageKey))).ToList(),
-            new PostFrame(profile?.DisplayNameEn ?? agencyName, profile?.DisplayNameAr, draft.Title, draft.Location, draft.PriceAmount, draft.DealType, profile?.PrimaryColor),
+            new PostFrame(profile?.DisplayNameEn ?? agencyName, profile?.DisplayNameAr, draft.Title, draft.Location, draft.PriceAmount, draft.DealType, profile?.PrimaryColor, source.PricePeriod),
             post.WriterError is not null, post.WriterError, post.WriterDetail, post.CreatedAt, post.UpdatedAt);
     }
 

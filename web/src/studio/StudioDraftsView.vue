@@ -12,8 +12,7 @@ import StudioNewNoteView from './StudioNewNoteView.vue'
 import { formatDateTime } from '@/core/format'
 
 /**
- * Studio's first page (architecture §6.1): new listings that arrived by email or note, with
- * what each one needs. Drafts themselves arrive with the next steps; the page is ready for them.
+ * Studio's draft list: new properties entered from notes, voice recordings and photos.
  */
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -25,7 +24,6 @@ const adding = computed(() => route.name === 'studio-new')
 const overview = ref<DraftsOverview | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
-const copied = ref(false)
 const deleting = ref<DraftSummary | null>(null)
 const removing = ref(false)
 
@@ -48,17 +46,6 @@ async function remove() {
 }
 
 const items = computed(() => overview.value?.items ?? [])
-
-async function copyAddress() {
-  if (!overview.value?.inboxAddress) return
-  try {
-    await navigator.clipboard.writeText(overview.value.inboxAddress)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 2000)
-  } catch {
-    // Clipboard can be blocked; the address stays on screen to copy by hand.
-  }
-}
 
 /** Reload the list after a draft is made, becomes ready or is changed on the right. */
 async function refresh() {
@@ -91,17 +78,6 @@ onMounted(async () => {
           <AppIcon name="plus" small />{{ t('studio.drafts.new') }}
         </RouterLink>
       </div>
-      <div v-if="overview.inboxAddress" class="card inbox" data-test="drafts-inbox">
-        <span class="mark" aria-hidden="true"><AppIcon name="mail" /></span>
-        <span class="text">
-          <span class="muted small">{{ t('studio.drafts.inboxLabel') }}</span>
-          <bdi dir="ltr" class="address">{{ overview.inboxAddress }}</bdi>
-        </span>
-        <button type="button" class="btn" data-test="drafts-copy" @click="copyAddress">
-          <AppIcon name="copy" small />{{ copied ? t('studio.drafts.copied') : t('studio.drafts.copy') }}
-        </button>
-      </div>
-
       <ul v-if="items.length" class="list" data-test="drafts-list">
         <li v-for="d in items" :key="d.id" class="listing-row">
           <RouterLink
@@ -110,7 +86,7 @@ onMounted(async () => {
             :class="{ open: d.id === openId }"
             :data-test="`draft-${d.id}`"
           >
-            <span class="mark" aria-hidden="true"><AppIcon name="mail" /></span>
+            <span class="mark" aria-hidden="true"><AppIcon name="text" /></span>
             <span class="text">
               <b class="name">{{ d.title }}</b>
               <span class="muted small">
@@ -128,13 +104,13 @@ onMounted(async () => {
       </ul>
       <EmptyState
         v-else
-        icon="mail"
+        icon="text"
         :text="t('studio.drafts.empty')"
         data-test="drafts-empty"
       />
       </div>
       <StudioNewNoteView v-if="openId || adding" :key="openId ?? 'new'" :open-id="openId ?? undefined" class="detail" @changed="refresh" />
-      <EmptyState class="pick card" icon="mail" plain :text="t('studio.drafts.pick')" data-test="drafts-pick" v-else />
+      <EmptyState class="pick card" icon="text" plain :text="t('studio.drafts.pick')" data-test="drafts-pick" v-else />
     </template>
     <ConfirmDialog
       :open="deleting !== null"
@@ -185,13 +161,6 @@ onMounted(async () => {
   }
 }
 
-.inbox {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .mark {
   display: grid;
   place-items: center;
@@ -209,10 +178,7 @@ onMounted(async () => {
   min-inline-size: 0;
 }
 
-.address {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
+
 
 
 
