@@ -261,14 +261,42 @@ public sealed class TextRuleTests
         Assert.Equal((FindingKind.Verify, "bedrooms", "3", "4"), (finding.Kind, finding.Params["aspect"], finding.Params["en"], finding.Params["ar"]));
     }
 
-    [Fact]
-    public void SharedCover_SuggestsTheFirstRealPhotoAndCatchesBannerNames()
+    [Theory]
+    [InlineData("OLX SALE-01_639311951539704120.jpg")]
+    [InlineData("banner.jpg")]
+    [InlineData("logo.jpg")]
+    [InlineData("for-sale.jpg")]
+    [InlineData("for-rent.jpg")]
+    public void BrandedCoverNames_DoNotProveAnInvalidPropertyPhoto(string file)
     {
-        var olx = "https://confidence-cdn.example/OLX SALE-01_639311951539704120.jpg";
-        var listing = Listing(photos: [olx, "https://confidence-cdn.example/43430561_639311951719025509.JPG"]);
-        var finding = Assert.Single(Run("shared_cover_photo", listing));
-        Assert.Equal((FindingKind.Likely, "banner", "2"), (finding.Kind, finding.Params["reason"], finding.Params["position"]));
-        Assert.Equal(listing.Photos[1].SourceUrl, finding.SuggestedValue);
+        var cover = $"https://confidence-cdn.example/{file}";
+        var listing = Listing(photos: [cover, "https://confidence-cdn.example/43430561_639311951719025509.JPG"]);
+        Assert.Empty(Run("shared_cover_photo", listing));
+        var others = Enumerable.Range(0, 5).Select(i => Listing(photos: [$"https://confidence-cdn.example/{i}/{file}"])).ToArray();
+        Assert.Empty(Run("shared_cover_photo", listing, others));
+    }
+
+    [Fact]
+    public void ReusedCover_RequiresReviewWithoutSuggestingADifferentPhoto()
+    {
+        const string cover = "https://cdn.example/banner.jpg";
+        var listing = Listing(photos: [cover, "https://cdn.example/other.jpg"]);
+        var others = Enumerable.Range(0, 4).Select(i => Listing(photos: [cover], location: $"Area {i}")).ToArray();
+        var finding = Assert.Single(Run("shared_cover_photo", listing, others));
+        Assert.Equal((FindingKind.Verify, "shared", "5"), (finding.Kind, finding.Params["reason"], finding.Params["count"]));
+        Assert.Null(finding.SuggestedValue);
+        Assert.False(finding.Params.ContainsKey("position"));
+    }
+
+    [Theory]
+    [InlineData("Apartment for sale", "rendering.jpg")]
+    [InlineData("New project apartments for sale", "cover.jpg")]
+    public void ReusedProjectCover_IsNotFlagged(string title, string file)
+    {
+        var cover = $"https://cdn.example/{file}";
+        var listing = Listing(title: title, photos: [cover]);
+        var others = Enumerable.Range(0, 4).Select(_ => Listing(title: title, photos: [cover])).ToArray();
+        Assert.Empty(Run("shared_cover_photo", listing, others));
     }
 
     [Fact]
@@ -395,10 +423,11 @@ public sealed class TextRuleTests
     [Fact]
     public void TypeVsTitle_FlagsAnotherKindOfProperty_ButNotAMoreSpecificOne()
     {
-        var house = Assert.Single(Run("type_vs_title", Listing(title: "House for Rent in Batroun")));
+        var house = Assert.Single(Run("type_vs_title", Listing(title: "Detached house for Rent in Batroun")));
         Assert.Equal((FindingKind.Verify, "attributes.property_type", "house", "apartment"),
             (house.Kind, house.Field, house.Params["title"], house.Params["type"]));
 
+        Assert.Empty(Run("type_vs_title", Listing(title: "House for Rent in Batroun")));
         Assert.Empty(Run("type_vs_title", Listing(title: "Stone-finished duplex in Batroun")));
         Assert.Empty(Run("type_vs_title", Listing(title: "Apartment with land in Batroun")));
         Assert.Empty(Run("type_vs_title", Listing(title: "Penthouse for sale in Batroun")));

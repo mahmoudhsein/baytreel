@@ -144,9 +144,83 @@ public sealed class CheckRunner(
         }
 
         resolved += await MissingInformation.ResolveStaleAsync(db, listings, context.FieldsByListing!, verticals, now, cancellationToken, missingSuggestions);
+        var fieldReview = await ReconcileAiFieldConflictsAsync(listings, now, cancellationToken);
+        resolved += fieldReview.Resolved;
+        raised += fieldReview.Raised;
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Checked {Count} listings: {Raised} raised, {Kept} kept, {Resolved} resolved", listings.Count, raised, kept, resolved);
         return new CheckRunResult(listings.Count, raised, kept, resolved);
+    }
+
+    /// <summary>Reconcile previously generated payment-term and property-type proposals with the same free evidence check.
+    /// Close a misleading proposal; if the evidence supports a different value, raise it under its own fingerprint.
+    /// No reviewed decision or listing is changed, and no AI call is needed.</summary>
+    private async Task<(int Raised, int Resolved)> ReconcileAiFieldConflictsAsync(
+        IReadOnlyList<Listing> listings, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var byId = listings.ToDictionary(l => l.Id);
+        var existing = await db.Findings.Where(f => f.Source == FindingSource.Ai
+            && f.CheckCode == "ai_mismatch" && (f.Field == "attributes.payment_terms"
+                || f.Field == "attributes.property_type" || f.Field == "category")).ToListAsync(cancellationToken);
+        var fingerprints = existing.Select(f => (f.ListingId, f.Fingerprint)).ToHashSet();
+        int raised = 0, resolved = 0;
+        foreach (var finding in existing.Where(f => f.Status == FindingStatus.Open))
+        {
+            if (!byId.TryGetValue(finding.ListingId, out var listing) || !verticals.Exists(listing.Vertical))
+            {
+                continue;
+            }
+
+            var draft = new FindingDraft(finding.Kind, finding.Severity)
+            {
+                Field = finding.Field,
+                CurrentValue = finding.CurrentValue,
+                SuggestedValue = finding.SuggestedValue,
+                Params = finding.Params,
+                Evidence = finding.Evidence,
+            };
+            var reviewed = verticals.Get(listing.Vertical).Review(listing, finding.CheckCode, draft);
+            if (reviewed is not null && reviewed.SuggestedValue == finding.SuggestedValue)
+            {
+                continue;
+            }
+
+            finding.Status = FindingStatus.Resolved;
+            finding.ClosedAt = now;
+            resolved++;
+            if (reviewed?.SuggestedValue is not { } value)
+            {
+                continue;
+            }
+
+            var fingerprint = Fingerprint(finding.CheckCode, finding.CheckVersion, finding.Field, value);
+            if (!fingerprints.Add((finding.ListingId, fingerprint)))
+            {
+                continue;
+            }
+
+            db.Findings.Add(new Finding
+            {
+                AgencyId = finding.AgencyId,
+                Id = Guid.CreateVersion7(),
+                ListingId = finding.ListingId,
+                CheckCode = finding.CheckCode,
+                CheckVersion = finding.CheckVersion,
+                Source = FindingSource.Ai,
+                Kind = reviewed.Kind,
+                Severity = finding.Severity,
+                Field = finding.Field,
+                CurrentValue = reviewed.CurrentValue,
+                SuggestedValue = value,
+                Params = new(finding.Params),
+                Evidence = new() { ["quote"] = System.Text.Json.JsonSerializer.SerializeToElement(finding.Params.GetValueOrDefault("quote")) },
+                Fingerprint = fingerprint,
+                CreatedAt = now,
+            });
+            raised++;
+        }
+
+        return (raised, resolved);
     }
 
     /// <summary>Agency-wide statistics from the active listings.</summary>
@@ -218,8 +292,11 @@ public sealed class CheckRunner(
 
     /// <summary>"The same finding" across runs: rule, rule version, field, suggestion and the draft's key, if any.</summary>
     internal static string Fingerprint(IListingRule rule, FindingDraft draft) =>
+        Fingerprint(rule.Code, rule.Version, draft.Field, draft.SuggestedValue, draft.Key);
+
+    public static string Fingerprint(string code, int version, string? field, string? suggestedValue, string? key = null) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{rule.Code}|{rule.Version}|{draft.Field}|{draft.SuggestedValue}" + (draft.Key is null ? "" : $"|{draft.Key}"))));
+            $"{code}|{version}|{field}|{suggestedValue}" + (key is null ? "" : $"|{key}"))));
 
     private static string? Clip(string? value) => value is { Length: > 1000 } ? value[..1000] : value;
 }

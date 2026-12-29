@@ -222,6 +222,40 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.DoesNotContain("attributes.view", catalog[otherFile.Id]);
     }
 
+    [Theory]
+    [InlineData("commercial", "Office for rent", "Office for rent", false)]
+    [InlineData("commercial", "Shop for rent", "Shop for rent", false)]
+    [InlineData("commercial", "Warehouse for rent", "Warehouse for rent", false)]
+    [InlineData("apartment", "House for sale", "Apartment for sale", false)]
+    [InlineData("apartment", "بيت للبيع", "Apartment for sale", false)]
+    [InlineData("apartment", "Detached house for sale", "Apartment for sale", true)]
+    [InlineData("apartment", "Villa for sale", "Apartment for sale", true)]
+    [InlineData("office", "Shop for rent", "Shop for rent", true)]
+    [InlineData("house", "Apartment for sale", "Apartment for sale", true)]
+    public void TypeInTitle_RespectsBroadCategoriesAndGenericHomeWording(string type, string title, string description, bool conflict)
+    {
+        var listing = Apartment(title: title);
+        listing.Attributes["property_type"] = JsonSerializer.SerializeToElement(type);
+        listing.Description = description;
+        var context = CheckRunner.BuildContext([listing], Verticals, new CheckOptions(), Now);
+        Assert.Equal(conflict, new TypeVsTitleRule().Check(listing, context).Any());
+    }
+
+    [Theory]
+    [InlineData("House for sale", "Apartment for sale", false)]
+    [InlineData("بيت للبيع", "Apartment for sale", false)]
+    [InlineData("Apartment for sale", "بيت للبيع", false)]
+    [InlineData("Detached house for sale", "Apartment for sale", true)]
+    [InlineData("Villa for sale", "Apartment for sale", true)]
+    [InlineData("Office for sale", "Shop for sale", true)]
+    public void TypeInDescription_RespectsGenericHomeWordingButKeepsRealConflicts(string title, string description, bool conflict)
+    {
+        var listing = Apartment(title: title);
+        listing.Description = description;
+        var context = CheckRunner.BuildContext([listing], Verticals, new CheckOptions(), Now);
+        Assert.Equal(conflict, new FactConflictRule().Check(listing, context).Any(f => f.Field == "attributes.property_type"));
+    }
+
     [Fact]
     public void TypeInTitle_NamesOneTypeOnly()
     {
@@ -770,6 +804,107 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[1]).Status);
         Assert.Equal(expectedFloorStatus, findings.Single(f => f.Id == ids[2]).Status);
         Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == ids[3]).Status);
+    }
+
+    [Fact]
+    public async Task CheckRun_ResolvesOldFilenameOnlyCoverSuggestions()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var listing = Apartment(cover: "https://cdn.example/OLX-sale-banner.jpg");
+        var alternative = "https://cdn.example/interior.jpg";
+        listing.Photos.Add(new ListingPhoto { ListingId = listing.Id, Position = 1, SourceUrl = alternative });
+        var old = new Finding
+        {
+            Id = Guid.NewGuid(), ListingId = listing.Id, CheckCode = "shared_cover_photo", CheckVersion = 4,
+            Source = FindingSource.Rule, Kind = FindingKind.Likely, Severity = FindingSeverity.Polish,
+            Field = "photos", CurrentValue = listing.Photos[0].SourceUrl, SuggestedValue = alternative,
+            Params = new() { ["reason"] = "banner", ["position"] = "2" },
+            Fingerprint = CheckRunner.Fingerprint("shared_cover_photo", 4, "photos", alternative), CreatedAt = Now,
+        };
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.Add(listing);
+            db.Findings.Add(old);
+            return Task.CompletedTask;
+        });
+        var cover = Assert.Single(await FindingsAsync(agency.Id), f => f.CheckCode == "shared_cover_photo");
+        Assert.Equal(old.Id, cover.Id);
+        Assert.Equal(FindingStatus.Resolved, cover.Status);
+    }
+
+    [Fact]
+    public async Task CheckRun_ResolvesCompatibleAiPropertyTypeFindings()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var listing = Apartment(title: "Office for sale");
+        listing.Category = "Commercial";
+        listing.Attributes["property_type"] = JsonSerializer.SerializeToElement("commercial");
+        listing.Description = "Office for sale";
+        var fields = new[] { "category", "attributes.property_type", "attributes.property_type" };
+        var proposed = new[] { "Office", "office", "villa" };
+        var ids = Enumerable.Range(0, fields.Length).Select(_ => Guid.NewGuid()).ToArray();
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.Add(listing);
+            db.Findings.AddRange(fields.Select((field, i) => new Finding
+            {
+                Id = ids[i], ListingId = listing.Id, Source = FindingSource.Ai, CheckCode = "ai_mismatch",
+                CheckVersion = 3, Kind = FindingKind.Likely, Severity = FindingSeverity.Serious, Field = field,
+                CurrentValue = "Commercial", SuggestedValue = proposed[i], Fingerprint = CheckRunner.Fingerprint("ai_mismatch", 3, field, proposed[i]),
+                Params = new() { ["quote"] = "Office for sale" }, CreatedAt = Now,
+            }));
+            return Task.CompletedTask;
+        });
+        var findings = await FindingsAsync(agency.Id);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[0]).Status);
+        Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == ids[1]).Status);
+        Assert.Equal(FindingStatus.Open, findings.Single(f => f.Id == ids[2]).Status);
+    }
+
+    [Fact]
+    public async Task CheckRun_ReconcilesAdvanceRentPaymentProposals_WithoutChangingReviewDecisions()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var cash = Rental("PAY1", "Cash", "1 month commission 6 months in advance");
+        var installments = Rental("PAY2", "Installments Available", "450$ per month (3 months in advance)");
+        var priorDecision = Rental("PAY3", "Installments Available", "450$ per month (3 months in advance)");
+        var cashFinding = OldFinding(cash, "6 months in advance + 1 month commission");
+        var installmentFinding = OldFinding(installments, "3 months in advance");
+        var priorFinding = OldFinding(priorDecision, "3 months in advance");
+        var rejected = OldFinding(priorDecision, "Cash");
+        rejected.Status = FindingStatus.Rejected;
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.AddRange(cash, installments, priorDecision);
+            db.Findings.AddRange(cashFinding, installmentFinding, priorFinding, rejected);
+            return Task.CompletedTask;
+        });
+        await CheckAsync(agency.Id); // idempotent: do not recreate the corrected suggestion
+        var findings = (await FindingsAsync(agency.Id)).Where(f => f.CheckCode == "ai_mismatch").ToList();
+        Assert.All(new[] { cashFinding.Id, installmentFinding.Id, priorFinding.Id }, id =>
+            Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == id).Status));
+        Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == rejected.Id).Status);
+        var corrected = Assert.Single(findings, f => f.Status == FindingStatus.Open);
+        Assert.Equal((installments.Id, "Installments Available", "Cash", FindingKind.Likely),
+            (corrected.ListingId, corrected.CurrentValue, corrected.SuggestedValue, corrected.Kind));
+
+        static Listing Rental(string reference, string payment, string description)
+        {
+            var listing = Apartment(@ref: reference, dealType: "rent", price: 450, title: "Apartment for rent");
+            listing.Description = description;
+            listing.Attributes["payment_terms"] = JsonSerializer.SerializeToElement(payment);
+            return listing;
+        }
+
+        static Finding OldFinding(Listing listing, string proposal) => new()
+        {
+            Id = Guid.NewGuid(), ListingId = listing.Id, CheckCode = "ai_mismatch", CheckVersion = 3,
+            Source = FindingSource.Ai, Kind = FindingKind.Likely, Severity = FindingSeverity.Serious,
+            Field = "attributes.payment_terms", CurrentValue = listing.Attributes["payment_terms"].GetString(),
+            SuggestedValue = proposal, Params = new() { ["quote"] = listing.Description! },
+            Fingerprint = CheckRunner.Fingerprint("ai_mismatch", 3, "attributes.payment_terms", proposal),
+            CreatedAt = Now,
+        };
     }
 
     [Fact]

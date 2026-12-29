@@ -304,7 +304,7 @@ public sealed partial class TypeVsTitleRule : IListingRule
 
         var named = Words.Where(w => w.Pattern.IsMatch(l.Title)).Select(w => w.Type).Distinct().ToList();
         // Two types in a title ("apartment with land") say nothing certain; neither does a more specific kind of the same thing.
-        if (named.Count != 1 || named[0] == type || new RealEstateVertical().Consistent("property_type", named[0], type)
+        if (named.Count != 1 || named[0] == type || new RealEstateVertical().ConsistentWithText(type, named[0], l.Title)
             || (named[0] is "house" or "villa" && type is "house" or "villa"))
         {
             yield break;
@@ -512,11 +512,11 @@ public sealed partial class FactConflictRule : IListingRule
             var titleType = Claims.Type(title);
             var fieldType = Re.Text(l, "property_type");
             var vertical = new RealEstateVertical();
-            if (titleType is { } tt && tt.Value != dt.Value && !Compatible(vertical, tt.Value, dt.Value))
+            if (titleType is { } tt && tt.Value != dt.Value && !Compatible(vertical, tt.Value, dt.Value, title, lead))
             {
                 yield return Conflict("type", "attributes.property_type", fieldType, "title", tt.Quote, "description", dt.Quote);
             }
-            else if (titleType is null && fieldType is { } ft && !Compatible(vertical, ft, dt.Value))
+            else if (titleType is null && fieldType is { } ft && !Compatible(vertical, ft, dt.Value, null, lead))
             {
                 yield return Conflict("type", "attributes.property_type", ft, "field", ft, "description", dt.Quote);
             }
@@ -554,8 +554,9 @@ public sealed partial class FactConflictRule : IListingRule
         }
     }
 
-    private static bool Compatible(RealEstateVertical vertical, string a, string b) =>
-        a == b || Claims.SameKind(a, b) || vertical.Consistent("property_type", a, b);
+    private static bool Compatible(RealEstateVertical vertical, string a, string b, string? aText, string bText) =>
+        a == b || Claims.SameKind(a, b) || vertical.ConsistentWithText(a, b, bText)
+        || (aText is not null && vertical.ConsistentWithText(b, a, aText));
 
 
     private static List<(long Value, string Quote)> Own(string text) =>

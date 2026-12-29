@@ -854,8 +854,9 @@ public sealed class DuplicateRefRule : IListingRule
 }
 
 /// <summary>
-/// A repeated image address may indicate a shared cover, but can also be a legitimate project photo.
-/// Only a clearly named banner or logo suggests a replacement; a shared address alone asks a person to verify.
+/// The same actual cover address on several listings warrants a manual check. Marketing overlays and
+/// branded property photos are valid; filenames alone cannot prove a bad photo. Project renderings may
+/// legitimately be shared, and a different photo is never suggested without visual evidence.
 /// </summary>
 public sealed partial class SharedCoverPhotoRule : IListingRule
 {
@@ -867,53 +868,34 @@ public sealed partial class SharedCoverPhotoRule : IListingRule
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
-        // A development's rendering is legitimately shared by its units; a file name never proves a banner on its own.
-        var photos = l.Photos.OrderBy(p => p.Position).ToList();
-        if (photos.Count == 0 || CheckContext.CoverKey(l) is not { } key
-            || CheckContext.PhotoName(photos[0].SourceUrl) is not { } name || Rendering().IsMatch(name))
+        if (CheckContext.CoverKey(l) is not { } key
+            || context.CoverPhotoUse.GetValueOrDefault(key) < Math.Max(2, context.Options.SharedCoverMinListings))
         {
             yield break;
         }
 
-        var shared = context.CoverPhotoUse.GetValueOrDefault(key);
-        var banner = IsBanner(name);
-        if (shared < context.Options.SharedCoverMinListings && !banner)
+        var cover = l.Photos.OrderBy(p => p.Position).First();
+        // Project listings and recognizable renderings can reuse images deliberately. These are exemptions,
+        // never positive evidence that a filename describes the actual image.
+        if (Re.IsProject(l) || (CheckContext.PhotoName(cover.SourceUrl) is { } name && Rendering().IsMatch(name)))
         {
             yield break;
         }
 
-        // An identical photo is not proof of a banner. Do not propose a swap without banner evidence.
-        var better = banner ? photos.Skip(1).FirstOrDefault(p => CheckContext.PhotoKey(p.SourceUrl) is { } k
-            && context.CoverPhotoUse.GetValueOrDefault(k) < context.Options.SharedCoverMinListings
-            && CheckContext.PhotoName(p.SourceUrl) is { } alternativeName && !IsBanner(alternativeName)) : null;
-        var parameters = new Dictionary<string, string>
-        {
-            ["count"] = Math.Max(shared, 1).ToString(CultureInfo.InvariantCulture),
-            ["reason"] = banner ? "banner" : "shared",
-        };
-        if (better is not null)
-        {
-            parameters["position"] = (photos.IndexOf(better) + 1).ToString(CultureInfo.InvariantCulture);
-        }
-
-        // Without banner evidence or a usable alternative, a person looks; nothing is suggested.
-        yield return new FindingDraft(better is null ? FindingKind.Verify : FindingKind.Likely, FindingSeverity.Polish)
+        yield return new FindingDraft(FindingKind.Verify, FindingSeverity.Polish)
         {
             Field = "photos",
-            CurrentValue = photos[0].SourceUrl,
-            SuggestedValue = better?.SourceUrl,
-            Params = parameters,
+            CurrentValue = cover.SourceUrl,
+            Params = new()
+            {
+                ["count"] = context.CoverPhotoUse[key].ToString(CultureInfo.InvariantCulture),
+                ["reason"] = "shared",
+            },
         };
     }
 
     [GeneratedRegex(@"render|rendering|3d|perspective|masterplan|master[\s_-]?plan", RegexOptions.IgnoreCase)]
     private static partial Regex Rendering();
-
-    private static bool IsBanner(string key) => Banner().IsMatch(Uri.UnescapeDataString(key));
-
-    // Words a portal banner, a logo or a "for sale" card carries in its file name. Image text itself needs the AI.
-    [GeneratedRegex(@"(?:^|[\s_-])(?:olx|banner|logo|for[\s_-]?sale|for[\s_-]?rent|sold|placeholder|coming[\s_-]?soon)(?:$|[\s_-]|\d)", RegexOptions.IgnoreCase)]
-    private static partial Regex Banner();
 }
 
 /// <summary>

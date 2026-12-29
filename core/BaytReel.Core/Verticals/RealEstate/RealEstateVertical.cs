@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace BaytReel.Core.Verticals.RealEstate;
 
 /// <summary>
@@ -65,6 +67,24 @@ public sealed class RealEstateVertical : VerticalDefinition
     /// <summary>Kinds of apartment: a duplex or a penthouse is still an apartment, so neither contradicts "apartment".</summary>
     public static readonly IReadOnlySet<string> ApartmentKinds = new HashSet<string>(["apartment", "duplex", "triplex", "penthouse", "studio", "loft"]);
 
+    /// <summary>Commercial is the agency's broad category, not a conflicting specific property type.</summary>
+    private static readonly IReadOnlySet<string> CommercialKinds = new HashSet<string>(
+        ["commercial", "office", "shop", "showroom", "warehouse", "factory", "restaurant", "hotel"]);
+
+    private static readonly Regex SpecificHouse = new(
+        @"\b(?:detached|stand[\s-]?alone|independent|single[\s-]family)\s+(?:house|home)\b|(?:بيت|منزل)\s+مستقل",
+        RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+
+    /// <summary>
+    /// A generic "house", "بيت" or "منزل" in Lebanese listing prose can just mean a home.
+    /// Treat that wording as compatible with an apartment, unless it specifically describes a separate house.
+    /// A structured House field is not treated as generic when the text says Apartment.
+    /// </summary>
+    public bool ConsistentWithText(string otherType, string textType, string? text) =>
+        Consistent("property_type", otherType, textType)
+        || (Kind(textType) == "house" && Kind(otherType) is { } other && ApartmentKinds.Contains(other)
+            && !SpecificHouse.IsMatch(text ?? ""));
+
     public override bool Consistent(string attribute, string a, string b)
     {
         if (base.Consistent(attribute, a, b))
@@ -79,15 +99,17 @@ public sealed class RealEstateVertical : VerticalDefinition
 
         // The free-text category ("Apartment for sale") names a type somewhere in it.
         var (x, y) = (Kind(a), Kind(b));
-        return x is not null && y is not null && (x == y || (ApartmentKinds.Contains(x) && ApartmentKinds.Contains(y) && (x == "apartment" || y == "apartment")));
+        return x is not null && y is not null && (x == y
+            || (ApartmentKinds.Contains(x) && ApartmentKinds.Contains(y) && (x == "apartment" || y == "apartment"))
+            || (CommercialKinds.Contains(x) && CommercialKinds.Contains(y) && (x == "commercial" || y == "commercial")));
+    }
 
-        static string? Kind(string value)
-        {
-            var text = value.Trim().ToLowerInvariant();
-            return ApartmentKinds.Contains(text) || PropertyTypes.Contains(text)
-                ? text
-                : ApartmentKinds.Concat(PropertyTypes).FirstOrDefault(t => text.Contains(t, StringComparison.Ordinal));
-        }
+    private static string? Kind(string value)
+    {
+        var text = value.Trim().ToLowerInvariant();
+        return text is "بيت" or "منزل" ? "house"
+            : PropertyTypes.Contains(text) ? text
+            : ApartmentKinds.Concat(PropertyTypes).FirstOrDefault(t => text.Contains(t, StringComparison.Ordinal));
     }
 
     public override IReadOnlyList<AttributeDefinition> Attributes { get; } =

@@ -28,6 +28,44 @@ public sealed class SecondReviewTests
     private static (SecondVerdict Verdict, string Reason) Judge(AiFindingDraft draft, string decision) =>
         SecondReview.Apply([draft], Judged(draft, decision, "because")).Select(x => (x.Verdict, x.Reason)).Single();
 
+    [Theory]
+    [InlineData("rent", "Cash", "1 month commission 6 months in advance", "6 months in advance + 1 month commission", null)]
+    [InlineData("rent", "Cash", "450$ per month (3 months in advance)", "3 months in advance", null)]
+    [InlineData("rent", "Installments Available", "450$ per month (3 months in advance)", "3 months in advance", "Cash")]
+    [InlineData("rent", "Installments Available", "Six months upfront", "Six months upfront", "Cash")]
+    [InlineData("rent", "Installments Available", "٦ أشهر مقدماً", "٦ أشهر مقدماً", "Cash")]
+    [InlineData("rent", "Cash", "1 month commission", "1 month commission", null)]
+    [InlineData("rent", "Installments Available", "1 month commission", "1 month commission", null)]
+    [InlineData("rent", "Cash", "Bank transfer only, 6 months in advance", "Bank transfer", "Bank transfer")]
+    [InlineData("sale", "Installments Available", "6 months in advance", "6 months in advance", "6 months in advance")]
+    public void RentalPaymentTerms_AreClassifiedRatherThanReplacedByAdvanceSchedules(
+        string deal, string current, string quote, string suggestion, string? expected)
+    {
+        var listing = Listing($"Apartment for {deal}", quote, deal, "Apartment", 450, PricePeriod.Monthly);
+        listing.Attributes["payment_terms"] = JsonSerializer.SerializeToElement(current);
+        var answer = new ListingReviewAnswer([new("mismatch", "attributes.payment_terms", quote, suggestion)]);
+        var drafts = ListingReviewRules.Check(listing, answer, Vertical, None);
+        if (expected is null)
+        {
+            Assert.Empty(drafts);
+        }
+        else
+        {
+            var draft = Assert.Single(drafts);
+            Assert.Equal(expected, draft.SuggestedValue);
+            Assert.Equal(FindingKind.Likely, draft.Kind);
+        }
+    }
+
+    [Fact]
+    public void AdvanceRent_DoesNotOverrideAnExplicitInstallmentOptionElsewhereInTheListing()
+    {
+        var listing = Listing("Apartment for rent", "3 months in advance or installments available.", "rent", "Apartment", 450, PricePeriod.Monthly);
+        listing.Attributes["payment_terms"] = JsonSerializer.SerializeToElement("Installments Available");
+        var answer = new ListingReviewAnswer([new("mismatch", "attributes.payment_terms", "3 months in advance", "3 months in advance")]);
+        Assert.Empty(ListingReviewRules.Check(listing, answer, Vertical, None));
+    }
+
     [Fact]
     public void MissingDetails_RequireAnEmptyApplicableSourceField_AndDoNotDuplicateCategory()
     {
