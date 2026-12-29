@@ -310,9 +310,9 @@ public sealed class PriceOutlierRule : IListingRule
 }
 
 /// <summary>
-/// Key fields missing for the category. The floor is asked for units inside a building (not land,
-/// villas or warehouses); when the description states it plainly ("3rd floor") it becomes a
-/// suggestion to check (likely), otherwise the agency is asked for it (confirmed, no suggestion).
+/// Key fields missing for the category. Floor requirements depend on the property's use:
+/// ordinary units inside buildings need a floor; shops, generic commercial properties and land do not.
+/// A penthouse only needs a missing-floor suggestion when its text states an actual floor.
 /// </summary>
 public sealed partial class MissingFieldsRule : IListingRule
 {
@@ -325,6 +325,30 @@ public sealed partial class MissingFieldsRule : IListingRule
     /// <summary>Types that sit on a floor of a building (the web app shows Floor for the same ones: listingFacts.ts).</summary>
     public static readonly IReadOnlySet<string> OnAFloor =
         new HashSet<string>(["apartment", "duplex", "triplex", "penthouse", "studio", "loft", "office", "shop", "showroom", "restaurant"]);
+
+    /// <summary>Shared floor eligibility for deterministic missing-field checks and AI missing details.</summary>
+    internal static bool ShouldCheckMissingFloor(Listing listing, string? type)
+    {
+        // Do not turn a generic Commercial category into a floor requirement based on title text alone.
+        if (type is "commercial" or "shop" or "land"
+            || (Re.Text(listing, "property_type") is null
+                && string.Equals(listing.Category?.Trim(), "commercial", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        if (IsPenthouse(listing, type))
+        {
+            return FloorIn($"{listing.Title}\n{listing.Description}") is not null;
+        }
+
+        return type is null or "other" || OnAFloor.Contains(type);
+    }
+
+    private static bool IsPenthouse(Listing listing, string? type) =>
+        type == "penthouse" || (type == "apartment"
+            && (string.Equals(listing.Category?.Trim(), "penthouse", StringComparison.OrdinalIgnoreCase)
+                || Re.TypeInTitle(listing.Title) == "penthouse"));
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
@@ -354,21 +378,24 @@ public sealed partial class MissingFieldsRule : IListingRule
                 yield return Missing("photos");
             }
 
-            if (type is not null && OnAFloor.Contains(type) && Re.Int(l, "floor") is null)
+            if (type is not null && OnAFloor.Contains(type) && Re.Int(l, "floor") is null
+                && ShouldCheckMissingFloor(l, type))
             {
-                yield return FromDescription("attributes.floor", FloorIn(l.Description));
+                var descriptionFloor = FloorIn(l.Description);
+                var stated = IsPenthouse(l, type) ? FloorIn($"{l.Title}\n{l.Description}") : descriptionFloor;
+                yield return FromText("attributes.floor", stated, stated == descriptionFloor ? "description" : "title");
             }
         }
 
         static FindingDraft Missing(string field) => new(FindingKind.Confirmed, FindingSeverity.Missing) { Field = field };
 
-        static FindingDraft FromDescription(string field, string? stated) => stated is null
+        static FindingDraft FromText(string field, string? stated, string source) => stated is null
             ? Missing(field)
             : new FindingDraft(FindingKind.Likely, FindingSeverity.Missing)
             {
                 Field = field,
                 SuggestedValue = stated,
-                Params = new() { ["source"] = "description" },
+                Params = new() { ["source"] = source },
             };
     }
 

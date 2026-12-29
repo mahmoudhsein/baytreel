@@ -31,8 +31,8 @@ public sealed class SecondReviewTests
     [Fact]
     public void MissingDetails_RequireAnEmptyApplicableSourceField_AndDoNotDuplicateCategory()
     {
-        var listing = Listing("Commercial for sale", "Divided into 7 separate offices. Sea view. On the 5th floor.",
-            "sale", "Commercial", 246_000, PricePeriod.Total);
+        var listing = Listing("Office for sale", "Divided into 7 separate offices. Sea view. On the 5th floor.",
+            "sale", "Office", 246_000, PricePeriod.Total);
         var supported = new HashSet<string> { "category", "attributes.property_type", "attributes.floor" };
         var answer = new ListingReviewAnswer([
             new("missing_detail", "attributes.property_type", "7 separate offices", "office"),
@@ -48,6 +48,33 @@ public sealed class SecondReviewTests
         listing.Attributes["view"] = JsonSerializer.SerializeToElement("Sea view");
         listing.Attributes["floor"] = JsonSerializer.SerializeToElement(0);
         Assert.Empty(ListingReviewRules.Check(listing, answer, Vertical, None, supported));
+    }
+
+    [Theory]
+    [InlineData("Commercial", "Office for sale")]
+    [InlineData("Commercial", "Prime location shop for sale")]
+    [InlineData("Shop", "Shop for sale")]
+    [InlineData("Land", "Land for sale")]
+    public void MissingFloorFromAi_IsIgnoredEvenWhenTheTextStatesIt(string category, string title)
+    {
+        var listing = Listing(title, "On the 5th floor.", "sale", category, 246_000, PricePeriod.Total);
+        var supported = new HashSet<string> { "attributes.floor" };
+        var answer = new ListingReviewAnswer([new("missing_detail", "attributes.floor", "5th floor", "5")]);
+
+        Assert.Empty(ListingReviewRules.Check(listing, answer, Vertical, None, supported));
+    }
+
+    [Theory]
+    [InlineData("On the 7th floor.", true)]
+    [InlineData("Parking on the 7th floor.", false)]
+    [InlineData("On the 7th floor and 8th floor.", false)]
+    public void MissingFloorFromAi_ForPenthouseRequiresUnambiguousFloorEvidence(string description, bool expected)
+    {
+        var listing = Listing("Penthouse for sale", description, "sale", "Penthouse", 246_000, PricePeriod.Total);
+        var supported = new HashSet<string> { "attributes.floor" };
+        var answer = new ListingReviewAnswer([new("missing_detail", "attributes.floor", "7th floor", "7")]);
+
+        Assert.Equal(expected, ListingReviewRules.Check(listing, answer, Vertical, None, supported).Count == 1);
     }
 
     // A project that sells units of several sizes, in the three languages agencies write in.
