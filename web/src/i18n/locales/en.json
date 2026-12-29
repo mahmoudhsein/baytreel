@@ -1058,7 +1058,7 @@
       "title_format": "Titles written as keyword lists, in capitals, or with the REF in them.",
       "ref_mismatch": "The REF in the title is not the listing's REF.",
       "duplicate_ref": "The same REF on more than one listing.",
-      "shared_cover_photo": "Check shared cover photos and possible banners. A shared photo may be appropriate for a development.",
+      "shared_cover_photo": "Check whether a cover photo reused by several listings is appropriate for each property.",
       "possibly_outdated": "Listed a long time ago and still online. Is it still available?",
       "ai_mismatch": "The text disagrees with a field.",
       "ai_missing_detail": "Other property details are stated in the title or description but their fields are empty.",

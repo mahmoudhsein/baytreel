@@ -141,7 +141,7 @@ public sealed class CheckContext
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
             ? uri.GetComponents(UriComponents.HttpRequestUrl, UriFormat.UriEscaped) : null;
 
-    /// <summary>A filename for banner-name heuristics only, never for cross-listing image identity.</summary>
+    /// <summary>A filename for conservative rendering exemptions only, never for cross-listing image identity.</summary>
     public static string? PhotoName(string? url)
     {
         if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri))

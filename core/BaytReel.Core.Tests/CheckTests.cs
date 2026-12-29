@@ -807,6 +807,32 @@ public sealed class CheckTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task CheckRun_ResolvesOldFilenameOnlyCoverSuggestions()
+    {
+        var agency = await _factory.CreateAgencyAsync();
+        var listing = Apartment(cover: "https://cdn.example/OLX-sale-banner.jpg");
+        var alternative = "https://cdn.example/interior.jpg";
+        listing.Photos.Add(new ListingPhoto { ListingId = listing.Id, Position = 1, SourceUrl = alternative });
+        var old = new Finding
+        {
+            Id = Guid.NewGuid(), ListingId = listing.Id, CheckCode = "shared_cover_photo", CheckVersion = 4,
+            Source = FindingSource.Rule, Kind = FindingKind.Likely, Severity = FindingSeverity.Polish,
+            Field = "photos", CurrentValue = listing.Photos[0].SourceUrl, SuggestedValue = alternative,
+            Params = new() { ["reason"] = "banner", ["position"] = "2" },
+            Fingerprint = CheckRunner.Fingerprint("shared_cover_photo", 4, "photos", alternative), CreatedAt = Now,
+        };
+        await CheckAsync(agency.Id, db =>
+        {
+            db.Listings.Add(listing);
+            db.Findings.Add(old);
+            return Task.CompletedTask;
+        });
+        var cover = Assert.Single(await FindingsAsync(agency.Id), f => f.CheckCode == "shared_cover_photo");
+        Assert.Equal(old.Id, cover.Id);
+        Assert.Equal(FindingStatus.Resolved, cover.Status);
+    }
+
+    [Fact]
     public async Task CheckRun_ResolvesCompatibleAiPropertyTypeFindings()
     {
         var agency = await _factory.CreateAgencyAsync();
@@ -858,7 +884,7 @@ public sealed class CheckTests(ApiFixture fixture)
         Assert.All(new[] { cashFinding.Id, installmentFinding.Id, priorFinding.Id }, id =>
             Assert.Equal(FindingStatus.Resolved, findings.Single(f => f.Id == id).Status));
         Assert.Equal(FindingStatus.Rejected, findings.Single(f => f.Id == rejected.Id).Status);
-        var corrected = Assert.Single(findings.Where(f => f.Status == FindingStatus.Open));
+        var corrected = Assert.Single(findings, f => f.Status == FindingStatus.Open);
         Assert.Equal((installments.Id, "Installments Available", "Cash", FindingKind.Likely),
             (corrected.ListingId, corrected.CurrentValue, corrected.SuggestedValue, corrected.Kind));
 
