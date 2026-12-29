@@ -428,15 +428,44 @@ const n = (value: number) => formatNumber(value, locale.value)
             <AppIcon name="close" small />
           </RouterLink>
         </div>
-        <h2 v-if="total > 0" data-test="position">
-          {{ t(isTopic && code === 'duplicates' ? 'fix.topics.duplicatePosition' : isTopic ? 'fix.topics.position' : 'fix.group.position', { n: n(Math.min(index + 1, total)), total: n(total) }) }}
-        </h2>
-        <h2 v-else>{{ checkName }}</h2>
-        <p v-if="total > 0" class="small muted num">
-          {{ t('fix.group.approvedCount', { n: n(approvedCount) }) }} ·
-          {{ t('fix.group.keptCount', { n: n(keptCount) }) }} ·
-          {{ t('fix.group.left', { n: n(left) }) }}
-        </p>
+        <div class="head-main">
+          <div class="head-position">
+            <h2 v-if="total > 0" data-test="position">
+              {{ t(isTopic && code === 'duplicates' ? 'fix.topics.duplicatePosition' : isTopic ? 'fix.topics.position' : 'fix.group.position', { n: n(Math.min(index + 1, total)), total: n(total) }) }}
+            </h2>
+            <h2 v-else>{{ checkName }}</h2>
+            <p v-if="total > 0" class="small muted num">
+              {{ t('fix.group.approvedCount', { n: n(approvedCount) }) }} ·
+              {{ t('fix.group.keptCount', { n: n(keptCount) }) }} ·
+              {{ t('fix.group.left', { n: n(left) }) }}
+            </p>
+          </div>
+          <div v-if="!errorKey && !loading && !done && current" class="row nav">
+            <button
+              type="button"
+              class="btn"
+              :disabled="bulkBusy || paging || index === 0"
+              :aria-label="t('fix.group.previous')"
+              data-test="previous"
+              @click="go(-1)"
+            >
+              <AppIcon name="back" small flip />
+            </button>
+            <button
+              type="button"
+              class="btn"
+              :disabled="bulkBusy || paging || (exhausted && index >= findings.length - 1)"
+              :aria-label="t('fix.group.next')"
+              data-test="next"
+              @click="go(1)"
+            >
+              <AppIcon name="arrow" small flip />
+            </button>
+            <RouterLink :to="backToReview" class="btn" data-test="pause">
+              {{ t('fix.group.pause') }}
+            </RouterLink>
+          </div>
+        </div>
       </header>
 
       <div v-if="lastTopicBatch" class="row wrap banner banner-ok" data-test="topic-bulk-done">
@@ -541,33 +570,8 @@ const n = (value: number) => formatNumber(value, locale.value)
           </section>
         </div>
 
-        <footer class="foot">
-          <div class="row nav">
-            <button
-              type="button"
-              class="btn"
-              :disabled="bulkBusy || paging || index === 0"
-              :aria-label="t('fix.group.previous')"
-              data-test="previous"
-              @click="go(-1)"
-            >
-              <AppIcon name="back" small flip />
-            </button>
-            <button
-              type="button"
-              class="btn"
-              :disabled="bulkBusy || paging || (exhausted && index >= findings.length - 1)"
-              :aria-label="t('fix.group.next')"
-              data-test="next"
-              @click="go(1)"
-            >
-              <AppIcon name="arrow" small flip />
-            </button>
-            <RouterLink :to="backToReview" class="btn" data-test="pause">
-              {{ t('fix.group.pause') }}
-            </RouterLink>
-          </div>
-          <div v-if="canBulk" class="bulk">
+        <footer v-if="canBulk" class="foot">
+          <div class="bulk">
             <button
               v-if="!bulkOpen"
               type="button"
@@ -620,6 +624,19 @@ const n = (value: number) => formatNumber(value, locale.value)
   gap: 4px;
   padding: 14px 18px;
   border-block-end: 1px solid var(--line);
+}
+
+.head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.head-position {
+  min-inline-size: 0;
+  flex: 1 1 280px;
+  overflow-wrap: anywhere;
 }
 
 .head h2 {
@@ -747,7 +764,10 @@ const n = (value: number) => formatNumber(value, locale.value)
 }
 
 .nav {
+  flex: none;
+  flex-wrap: wrap;
   gap: 8px;
+  margin-inline-start: auto;
 }
 
 .bulk {
