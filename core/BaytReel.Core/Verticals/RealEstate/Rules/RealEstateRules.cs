@@ -329,26 +329,91 @@ public sealed partial class MissingFieldsRule : IListingRule
     /// <summary>Shared floor eligibility for deterministic missing-field checks and AI missing details.</summary>
     internal static bool ShouldCheckMissingFloor(Listing listing, string? type)
     {
-        // Do not turn a generic Commercial category into a floor requirement based on title text alone.
-        if (type is "commercial" or "shop" or "land"
-            || (Re.Text(listing, "property_type") is null
-                && string.Equals(listing.Category?.Trim(), "commercial", StringComparison.OrdinalIgnoreCase)))
+        // The source's generic Commercial category takes precedence over a subtype inferred from text.
+        if (IsCommercialCategory(listing) || type is "commercial" or "shop" or "land" or "showroom" or "restaurant"
+            || CommercialDuplex().IsMatch(listing.Title ?? "") || IsMultiUnitOffering(listing))
         {
             return false;
         }
 
         if (IsPenthouse(listing, type))
         {
-            return FloorIn($"{listing.Title}\n{listing.Description}") is not null;
+            return FloorForListing(listing) is not null;
         }
 
-        return type is null or "other" || OnAFloor.Contains(type);
+        // For a regular duplex the agency may still want the entry floor. But a layout described across
+        // several floors cannot be reliably reduced to a single number; require explicit building-floor evidence.
+        if (IsMultiLevelUnit(listing, type))
+        {
+            var text = $"{listing.Title}\n{listing.Description}";
+            if (FloorNumber().IsMatch(text) || GroundFloor().IsMatch(text) || MultipleFloors().IsMatch(text) || MultiLevelSpan().IsMatch(text))
+            {
+                return FloorForListing(listing) is not null;
+            }
+        }
+
+        return type is not null && OnAFloor.Contains(type);
     }
 
+    internal static bool IsCommercialCategory(Listing listing) =>
+        string.Equals(listing.Category?.Trim(), "commercial", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsCommercialDuplex(Listing listing) =>
+        CommercialDuplex().IsMatch(listing.Title ?? "");
+
     private static bool IsPenthouse(Listing listing, string? type) =>
-        type == "penthouse" || (type == "apartment"
-            && (string.Equals(listing.Category?.Trim(), "penthouse", StringComparison.OrdinalIgnoreCase)
-                || Re.TypeInTitle(listing.Title) == "penthouse"));
+        type == "penthouse" || ((type is "apartment" or "duplex" or "triplex")
+            && (PenthouseKind().IsMatch(listing.Category ?? "") || PenthouseKind().IsMatch(listing.Title ?? "")));
+
+    [GeneratedRegex(@"\bpenthouse\b", RegexOptions.IgnoreCase)]
+    private static partial Regex PenthouseKind();
+
+    [GeneratedRegex(@"\b(?:two|three|2|3)\s+(?:separate\s+)?(?:floors|levels)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MultiLevelSpan();
+
+    private static bool IsMultiLevelUnit(Listing listing, string? type) =>
+        type is "penthouse" or "duplex" or "triplex"
+        || (type == "apartment" && (MultiLevelKind().IsMatch(listing.Category ?? "") || MultiLevelKind().IsMatch(listing.Title ?? "")
+            || MultiLevelKind().IsMatch(listing.Description is { Length: > 300 } description ? description[..300] : listing.Description ?? "")));
+
+    /// <summary>
+    /// A development offered as several units rather than one advertised unit. Don't confuse "one apartment per
+    /// floor" or a single apartment in a project with an actual multi-unit offering.
+    /// </summary>
+    internal static bool IsMultiUnitOffering(Listing listing)
+    {
+        var text = $"{listing.Title}\n{listing.Description}";
+        return ChooseFloor().IsMatch(text) || SeparateUnits().IsMatch(text)
+            || (ProjectOffer().IsMatch(text) && PluralUnits().IsMatch(text)
+                && (StartingOffer().IsMatch(text) || EachUnit().IsMatch(text) || OffersUnits().IsMatch(text)));
+    }
+
+    [GeneratedRegex(@"\b(?:duplex|triplex)\s+(?:office|shop|showroom|warehouse)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CommercialDuplex();
+
+    [GeneratedRegex(@"\b(?:penthouse|duplex|triplex)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MultiLevelKind();
+
+    [GeneratedRegex(@"\b(?:pick|choose|select)\b[^.!?\r\n]{0,100}\bfloor\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ChooseFloor();
+
+    [GeneratedRegex(@"\b(?:two|three|multiple|several|[2-9])\s+(?:adjacent|separate)\s+(?:apartments|units)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex SeparateUnits();
+
+    [GeneratedRegex(@"\b(?:project|development|under[\s-]+construction)\b|مشروع", RegexOptions.IgnoreCase)]
+    private static partial Regex ProjectOffer();
+
+    [GeneratedRegex(@"\b(?:apartments|units|residences)\b|شقق|وحدات", RegexOptions.IgnoreCase)]
+    private static partial Regex PluralUnits();
+
+    [GeneratedRegex(@"\bstarting(?:\s+price|\s+from|\s*\$)|\bprice\s+per\s+(?:square\s+metre|square\s+meter|sqm)|ابتداء", RegexOptions.IgnoreCase)]
+    private static partial Regex StartingOffer();
+
+    [GeneratedRegex(@"\beach\s+(?:apartment|unit)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex EachUnit();
+
+    [GeneratedRegex(@"\b(?:offering|offers|available)\s+(?:\d+\s*(?:sqm|m2|m²)\s+)?(?:apartments|units)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex OffersUnits();
 
     public IEnumerable<FindingDraft> Check(Listing l, CheckContext context)
     {
@@ -365,10 +430,12 @@ public sealed partial class MissingFieldsRule : IListingRule
 
             if (type == "land" ? Re.Int(l, "land_sqm") is null && Re.Int(l, "size_sqm") is null : Re.Int(l, "size_sqm") is null)
             {
-                yield return Missing(type == "land" && context.Carries(l, "attributes.land_sqm") ? "attributes.land_sqm" : "attributes.size_sqm");
+                var field = type == "land" && context.Carries(l, "attributes.land_sqm") ? "attributes.land_sqm" : "attributes.size_sqm";
+                var stated = type == "land" || IsMultiUnitOffering(l) ? null : SizeIn(l);
+                yield return FromText(field, stated, "description");
             }
 
-            if (Re.IsResidential(type) && Re.Int(l, "bedrooms") is null)
+            if (Re.IsResidential(type) && !IsCommercialCategory(l) && !IsCommercialDuplex(l) && Re.Int(l, "bedrooms") is null)
             {
                 yield return Missing("attributes.bedrooms");
             }
@@ -381,8 +448,8 @@ public sealed partial class MissingFieldsRule : IListingRule
             if (type is not null && OnAFloor.Contains(type) && Re.Int(l, "floor") is null
                 && ShouldCheckMissingFloor(l, type))
             {
-                var descriptionFloor = FloorIn(l.Description);
-                var stated = IsPenthouse(l, type) ? FloorIn($"{l.Title}\n{l.Description}") : descriptionFloor;
+                var stated = FloorForListing(l);
+                var descriptionFloor = FloorIn(l.Description, IsMultiLevelUnit(l, type));
                 yield return FromText("attributes.floor", stated, stated == descriptionFloor ? "description" : "title");
             }
         }
@@ -399,11 +466,15 @@ public sealed partial class MissingFieldsRule : IListingRule
             };
     }
 
+    /// <summary>The building floor stated by the title and description, never an inferred internal duplex level.</summary>
+    internal static string? FloorForListing(Listing listing) =>
+        FloorIn($"{listing.Title}\n{listing.Description}", IsMultiLevelUnit(listing, Re.PropertyType(listing)));
+
     /// <summary>
-    /// The floor the description states for the unit, when it states exactly one. Lines about parking or storage
-    /// ("parking spots in the basement and ground floor") and the building ("one apartment per floor") don't count.
+    /// A single unambiguous floor. Filter unrelated mentions individually, not the whole sentence: "5th floor,
+    /// two apartments per floor" still gives the unit's floor. For multi-level units require explicit positioning.
     /// </summary>
-    internal static string? FloorIn(string? description)
+    internal static string? FloorIn(string? description, bool requirePosition = false)
     {
         if (string.IsNullOrWhiteSpace(description))
         {
@@ -411,12 +482,24 @@ public sealed partial class MissingFieldsRule : IListingRule
         }
 
         var floors = new HashSet<int>();
-        foreach (var line in Lines().Split(description).Where(l => !NotTheUnit().IsMatch(l)))
+        foreach (var line in Lines().Split(TextParts.Digits(description)))
         {
+            // "10th and 11th floors" is deliberately not collapsed into one of the two.
+            // A plural span could also be parking floors, so only evaluate it in the unit's context.
+            if (MultipleFloors().Matches(line).Any(m => IsUnitMention(line, m, requirePosition)))
+            {
+                return null;
+            }
+
             foreach (Match m in FloorNumber().Matches(line))
             {
+                if (!IsUnitMention(line, m, requirePosition))
+                {
+                    continue;
+                }
+
                 var value = m.Groups["n"].Success ? m.Groups["n"].Value : m.Groups["m"].Value;
-                if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n <= 100)
+                if (int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && n is >= -5 and <= 100)
                 {
                     floors.Add(n);
                 }
@@ -426,13 +509,36 @@ public sealed partial class MissingFieldsRule : IListingRule
                 }
             }
 
-            if (GroundFloor().IsMatch(line))
+            foreach (Match ground in GroundFloor().Matches(line))
             {
-                floors.Add(0);
+                if (IsUnitMention(line, ground, requirePosition))
+                {
+                    floors.Add(0);
+                }
             }
         }
 
         return floors.Count == 1 ? floors.Single().ToString(CultureInfo.InvariantCulture) : null;
+    }
+
+    private static bool IsUnitMention(string line, Match match, bool requirePosition)
+    {
+        var before = line[..match.Index];
+        var after = line[(match.Index + match.Length)..];
+        // A trailing floor count is not a unit number ("2 apartments per floor 3 bedrooms").
+        if (PerFloorPrefix().IsMatch(before) || NonUnitSuffix().IsMatch(after))
+        {
+            return false;
+        }
+
+        // The nearest named subject, rather than any word anywhere in the paragraph, determines ownership.
+        var subject = Subjects().Matches(before).LastOrDefault();
+        if (subject is not null && subject.Groups["other"].Success)
+        {
+            return false;
+        }
+
+        return !requirePosition || Positioned().IsMatch(before) || UnitSuffix().IsMatch(after);
     }
 
     private static readonly Dictionary<string, int> Ordinals = new()
@@ -443,18 +549,61 @@ public sealed partial class MissingFieldsRule : IListingRule
         ["السابع"] = 7, ["الثامن"] = 8, ["التاسع"] = 9, ["العاشر"] = 10,
     };
 
-    // Listing text is data; these recognise how a unit's floor is written in English and Arabic.
-    [GeneratedRegex(@"\b(?<n>\d{1,2})(?:st|nd|rd|th)[\s-]+floor\b|\b(?<m>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[\s-]+floor\b|\bfloor\s*(?:no\.?|number|#|:)?\s*(?<m>\d{1,2})\b(?!\s*(?:floors|apartments|units))|الطابق\s*(?<m>\d{1,2}|الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)(?!\S)", RegexOptions.IgnoreCase)]
+    private const string Ordinal = @"(?:\d{1,2}(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)";
+
+    [GeneratedRegex(@"\b(?<n>\d{1,2})(?:st|nd|rd|th)[\s-]+floors?\b|\b(?<m>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[\s-]+floors?\b|\bfloor\s*(?:no\.?|number|#|:)?\s*(?<m>-?\d{1,2})\b(?!\s*(?:floors|apartments|units|bedrooms|bathrooms|parking|sqm|m²|m2)\b)|الطابق\s*(?<m>-?\d{1,2}|الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex FloorNumber();
 
-    [GeneratedRegex(@"\b(?:on|at)\s+(?:the\s+)?ground[\s-]+floor\b|\bground[\s-]+floor\s+(?:apartment|flat|unit|studio|office|shop)\b|(?:يقع|تقع|في)\s+الطابق\s+(?:الأرضي|الارضي)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b" + Ordinal + @"\s*(?:and|&|/|to|-)\s*" + Ordinal + @"[\s-]+floors?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MultipleFloors();
+
+    [GeneratedRegex(@"\bground[\s-]+floor\b|الطابق\s+(?:الأرضي|الارضي)", RegexOptions.IgnoreCase)]
     private static partial Regex GroundFloor();
 
-    [GeneratedRegex(@"\bparking|\bgarage|\bstorage|\bbasement|\bper\s+floor|\beach\s+floor|\bfloors\b|موقف|مواقف|مستودع|في\s+كل\s+طابق", RegexOptions.IgnoreCase)]
-    private static partial Regex NotTheUnit();
+    [GeneratedRegex(@"\b(?<other>parking|parkings|garage|storage|cave|basement)\b|(?<other>مواقف|موقف|مستودع|قبو)|\b(?:apartment|flat|unit|residence|studio|office|duplex|penthouse|triplex|property)\b|شقة|العقار|دوبلكس", RegexOptions.IgnoreCase)]
+    private static partial Regex Subjects();
 
-    [GeneratedRegex(@"[\r\n]+|(?<=[.!?؟])\s+")]
+    [GeneratedRegex(@"\b(?:per|each|every)\s*$|كل\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex PerFloorPrefix();
+
+    [GeneratedRegex(@"^\s*[-:]?\s*(?:parking|garage|storage|cave|مواقف|موقف|مستودع)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NonUnitSuffix();
+
+    [GeneratedRegex(@"\b(?:on|at|in)\s+(?:the\s+)?$|(?:في|على)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex Positioned();
+
+    [GeneratedRegex(@"^\s+(?:apartment|flat|unit|residence|duplex|triplex|penthouse)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex UnitSuffix();
+
+    [GeneratedRegex(@"[\r\n;|•]+|,\s+|(?<=[.!?؟])\s+")]
     private static partial Regex Lines();
+
+    /// <summary>Use a stated single unit total, not the sum of component areas or an advertised terrace/garden.</summary>
+    private static string? SizeIn(Listing listing)
+    {
+        var text = Cross.Text(listing);
+        var total = TotalSize().Matches(text).Select(m => m.Groups["n"].Value).Distinct().ToList();
+        if (total.Count > 0)
+        {
+            return total.Count == 1 && ValidSize(total[0]) ? total[0] : null;
+        }
+
+        var amounts = SizeNumber().Matches(text).Select(m => m.Groups["n"].Value).Distinct().ToList();
+        return amounts.Count == 1 && ValidSize(amounts[0]) && !OtherSize().IsMatch(text) ? amounts[0] : null;
+
+        static bool ValidSize(string value) => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+            && n is > 0 and <= 1_000_000;
+    }
+
+    [GeneratedRegex(@"\btotal\s+(?:size|area|sqm|m2|m²)\s*[:=]?\s*(?<n>\d+)\s*" + Cross.AreaUnit, RegexOptions.IgnoreCase)]
+    private static partial Regex TotalSize();
+
+    [GeneratedRegex(@"(?<![\d.])(?<n>\d+)\s*" + Cross.AreaUnit + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex SizeNumber();
+
+    [GeneratedRegex(@"\b(?:terrace|garden|basement|roof(?:top)?|balcon(?:y|ies)|yard|land|plot|storage)\b|حديقة|تراس|أرض|سطح|قبو|شرفة", RegexOptions.IgnoreCase)]
+    private static partial Regex OtherSize();
+
 }
 
 /// <summary>
