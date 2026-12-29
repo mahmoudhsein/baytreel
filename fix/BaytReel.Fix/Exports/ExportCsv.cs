@@ -49,7 +49,7 @@ public static class ExportCsv
     {
         var words = Decisions[Languages.OrDefault(language)];
         var decision = row.Status == ProposalStatus.Edited ? words.Edited
-            : row.Field is null && row.NewValue is null ? words.FollowUp
+            : row.NewValue is null ? words.FollowUp
             : row.Part && row.NewValue == "" ? words.RemovePart
             : row.Part ? words.ReplacePart
             : words.Approved;

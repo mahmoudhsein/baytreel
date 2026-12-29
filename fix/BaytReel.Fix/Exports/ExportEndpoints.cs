@@ -74,9 +74,10 @@ public static class ExportEndpoints
         return app;
     }
 
-    /// <summary>What the next export would carry: approvals and edits, not rejections.</summary>
+    /// <summary>Approvals and edits, including those left attached to a failed export by an older worker.</summary>
     private static IQueryable<Proposal> Waiting(FixDbContext fix) =>
-        fix.Proposals.Where(p => p.ExportId == null && p.Status != ProposalStatus.Rejected);
+        fix.Proposals.Where(p => p.Status != ProposalStatus.Rejected
+            && (p.ExportId == null || fix.Exports.Any(e => e.Id == p.ExportId && e.Status == FixExportStatus.Failed)));
 
     private static async Task<Ok<ExportsOverview>> List(CoreDbContext core, FixDbContext fix, CancellationToken cancellationToken)
     {
@@ -90,7 +91,7 @@ public static class ExportEndpoints
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
         var agents = await AgentRefs.ForAgencyAsync(core, cancellationToken);
-        return TypedResults.Ok(new ExportsOverview(waiting, exports.Select(e => Response(e, names, live.GetValueOrDefault(e.Id))).ToList(),
+        return TypedResults.Ok(new ExportsOverview(waiting, exports.Select(e => Response(e, names, e.Status == FixExportStatus.Ready ? live.GetValueOrDefault(e.Id) : 0)).ToList(),
             agents.NamesAgents));
     }
 
@@ -153,7 +154,10 @@ public static class ExportEndpoints
         fix.Exports.Add(export);
         await fix.SaveChangesAsync(cancellationToken);
         // Claimed in the same transaction, so two exports at once never carry the same fix.
-        export.Rows = await Waiting(fix).ExecuteUpdateAsync(s => s.SetProperty(p => p.ExportId, export.Id), cancellationToken);
+        export.Rows = await Waiting(fix).ExecuteUpdateAsync(s => s.SetProperty(p => p.ExportId, export.Id)
+            .SetProperty(p => p.LiveCheck, (LiveCheck?)null)
+            .SetProperty(p => p.AppliedAt, (DateTimeOffset?)null)
+            .SetProperty(p => p.VerifiedAt, (DateTimeOffset?)null), cancellationToken);
         if (export.Rows == 0)
         {
             return Problems.WithCode(StatusCodes.Status409Conflict, FixErrorCodes.NothingToExport, "No approved fix is waiting for an export.");

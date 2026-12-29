@@ -22,11 +22,25 @@ public sealed class VerificationTests(ApiFixture fixture)
 {
     private readonly BaytReelApiFactory _factory = fixture.Factory;
 
-    private async Task<Guid> ExportAsync(TestAgency agency)
+    private async Task<Guid> ExportAsync(TestAgency agency, bool build = true)
     {
         var export = await (await agency.Owner.PostAsJsonAsync("/api/fix/exports", new { language = "en" }))
             .Content.ReadFromJsonAsync<ExportResponse>(JsonDefaults.Options);
+        if (build)
+        {
+            await BuildAsync(agency.Id, export!.Id);
+        }
+
         return export!.Id;
+    }
+
+    private async Task BuildAsync(Guid agencyId, Guid exportId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agencyId);
+        var handler = scope.ServiceProvider.GetRequiredService<BuildExportHandler>();
+        await handler.HandleAsync(new BuildFixExport(exportId),
+            new JobContext(Guid.NewGuid(), BuildExportHandler.JobType, agencyId, 1, 3), default);
     }
 
     /// <summary>What the agency publishes after applying the export: the seeded listing with another title.</summary>
@@ -104,6 +118,26 @@ public sealed class VerificationTests(ApiFixture fixture)
         Assert.Equal((0, 2), (summary.Live, summary.NotLive));
 
         await (await agency.Owner.GetAsync("/api/fix/verification?status=maybe")).AssertValidationErrorAsync("status", ValidationCodes.Unsupported);
+    }
+
+    [Fact]
+    public async Task APendingExport_IsNotVerifiedUntilItsFileIsReady()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var (_, title, _) = await _factory.SeedFixAsync(agency.Id, "VF3001");
+        (await agency.Owner.PostAsJsonAsync($"/api/fix/findings/{title}/decision", new { action = "approve" })).EnsureSuccessStatusCode();
+        var export = await ExportAsync(agency, build: false);
+
+        await VerifyAsync(agency.Id);
+        var before = (await agency.Owner.GetFromJsonAsync<VerificationResponse>("/api/fix/verification", JsonDefaults.Options))!;
+        Assert.Equal(0, before.Summary.Exported);
+        Assert.Empty(before.Items);
+
+        await BuildAsync(agency.Id, export);
+        await VerifyAsync(agency.Id);
+        var after = (await agency.Owner.GetFromJsonAsync<VerificationResponse>("/api/fix/verification", JsonDefaults.Options))!;
+        Assert.Equal(1, after.Summary.Exported);
+        Assert.Single(after.Items);
     }
 
     [Fact]

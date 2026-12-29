@@ -27,7 +27,7 @@ public sealed class BuildExportHandler(
     {
         var export = await fix.Exports.SingleOrDefaultAsync(e => e.Id == payload.ExportId, cancellationToken)
             ?? throw new PermanentJobFailureException("The export doesn't exist.");
-        if (export.Status == FixExportStatus.Ready)
+        if (export.Status != FixExportStatus.Pending)
         {
             return;
         }
@@ -71,11 +71,22 @@ public sealed class BuildExportHandler(
             export.CompletedAt = time.GetUtcNow();
             await fix.SaveChangesAsync(cancellationToken);
         }
-        catch (Exception) when (context.Attempt >= context.MaxAttempts)
+        catch (Exception error) when (!(error is OperationCanceledException && cancellationToken.IsCancellationRequested)
+            && (error is PermanentJobFailureException || context.Attempt >= context.MaxAttempts))
         {
+            // A failed file was never handed to the agency. Keep its history, but release the
+            // approved decisions together with the status change so they can be exported again.
+            await using var transaction = await core.BeginSharedTransactionAsync(fix, CancellationToken.None);
             export.Status = FixExportStatus.Failed;
+            export.FileKey = null;
             export.CompletedAt = time.GetUtcNow();
             await fix.SaveChangesAsync(CancellationToken.None);
+            await fix.Proposals.Where(p => p.ExportId == export.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.ExportId, (Guid?)null)
+                    .SetProperty(p => p.LiveCheck, (LiveCheck?)null)
+                    .SetProperty(p => p.AppliedAt, (DateTimeOffset?)null)
+                    .SetProperty(p => p.VerifiedAt, (DateTimeOffset?)null), CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
             throw;
         }
     }

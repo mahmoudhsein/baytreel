@@ -806,11 +806,11 @@ website or CRM; the output is an export the agency applies, which the next night
    - Comments, and a full history per proposal (audit log). There is no assignment to a reviewer:
      with one `staff` role anyone reviews any listing (removed Dec 9).
    - Live updates for everyone reviewing (simple polling first; SignalR later if needed).
-5. **Export.** Approved fixes as XLSX/CSV: one row per listing with REF, link, field, old value, new
+5. **Export.** Approved fixes as XLSX/CSV: one row per approved fix with REF, link, field, old value, new
    value, reason; a separate sheet for listings to remove and duplicate groups. Optionally a
    per-agent export (when the agency has listed agents) so each agent fixes their own listings.
    The export page lists what the next export will carry (`GET /api/fix/exports/pending`) before
-   anyone presses Export, since exported decisions are final.
+   anyone presses Export, since exported decisions are final. If the preview fails to load, staff retry it before exporting.
    *Built in Phase 1 (`fix/BaytReel.Fix`, web `src/fix`):* the queue (`GET /api/fix/queue`, open
    findings grouped by listing, worst first, filtered by kind, severity and check) and the listing
    review (listing as published beside each finding). A decision is a `fix.proposals` row (one per
@@ -859,7 +859,8 @@ website or CRM; the output is an export the agency applies, which the next night
    edited proposal no export carried yet in one transaction and enqueues `fix.build_export`, which
    writes a CSV (UTF-8 with BOM, English or Arabic headings, formula-like cells defused) to
    `agencies/{id}/fix/exports/`; everyone in the agency downloads it through a signed URL
-   (audited). Exported decisions can no longer be undone or changed.
+   (audited). Decisions are locked during file generation and become final when the file is ready. If generation
+   exhausts its retries, the failed export stays in history, and its approvals return to the next export.
    *Formats since Dec 7:* the request takes `format` (`xlsx`, the web default, or `csv`) and
    `byAgent`. XLSX (`Xlsx`, a small writer of inline-text cells, so nothing is ever a formula) has a
    bold frozen heading row, a right-to-left sheet in Arabic, and a "Take down" sheet for removals
@@ -872,7 +873,7 @@ website or CRM; the output is an export the agency applies, which the next night
    cleanup is live. Engagement closes with a summary report (counts by type, before/after examples).
    *Built Dec 7:* every sync that read listings calls the `ISyncFinishedListener`s registered in
    Core (a module hook, so Core never knows Fix); Fix's enqueues `fix.verify_fixes` (key per sync run),
-   which compares every exported, non-rejected proposal with the listing as stored (`FixVerifier`,
+   which compares every non-rejected proposal in a ready export with the listing as stored (`FixVerifier`,
    code only): the approved value (whitespace ignored, numbers as numbers, deal type and category
    without case); for a fix to part of a text, the old words gone and the new ones in; a removal
    once the listing is possibly removed or missing from every source; a fix with no value once the
