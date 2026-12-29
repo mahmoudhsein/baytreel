@@ -98,7 +98,7 @@ const exportsNav: NavItem = {
   labelKey: 'nav.exports',
   count: 'toExport',
 }
-const draftsNav: NavItem = { name: 'studio-drafts', icon: 'mail', labelKey: 'nav.drafts' }
+const draftsNav: NavItem = { name: 'studio-drafts', icon: 'text', labelKey: 'nav.drafts' }
 const socialNav: NavItem = { name: 'studio-social', icon: 'image', labelKey: 'nav.social' }
 const recentNav: NavItem = { name: 'studio-recent', icon: 'clock', labelKey: 'nav.recentPosts' }
 const leadsNav: NavItem = { name: 'assistant-leads', icon: 'user', labelKey: 'nav.leads' }

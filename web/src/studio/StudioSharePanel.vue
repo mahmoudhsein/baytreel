@@ -3,95 +3,99 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  getPublications,
-  getSocialStatus,
-  publishPost,
-  uploadShareImage,
-  type Publication,
-  type SocialAccount,
-  type SocialPlatform,
-  type SocialStatus,
+  getPublications, getSocialStatus, publishPost, refreshPublication, uploadShareImage,
+  type Publication, type SocialAccount, type SocialPlatform, type SocialStatus,
 } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 
-/**
- * One Share button: after a confirmation the post goes to every connected page of the open format's platform. The button reads
- * "Sharing…" until the platform answers, then "Share" again, with Open links to what went out; a failure shows only for the
- * share just made. Without a connected page the button opens Settings > Social accounts, the one place accounts are connected.
- */
+/** Share is one explicit action. Its destination and status are visible before and after pressing it. */
 const props = defineProps<{
   postId: string
-  /** The platform the open format is for; null for a story, which isn't shared from here. */
   platform: SocialPlatform | null
   caption: string
-  /** Draws the post's JPEGs (about 1080 px); null when the browser couldn't read the photos. */
   render: () => Promise<Blob[] | null>
 }>()
-const { t } = useI18n()
+const emit = defineEmits<{ publicationChanged: [] }>()
+const { t, te } = useI18n()
 const router = useRouter()
 
 const status = ref<SocialStatus | null>(null)
 const publications = ref<Publication[]>([])
-/** The publications made by this visit's own Share presses; only these can show a failure. */
 const attempt = ref<string[]>([])
 const errorKey = ref<string | null>(null)
 const failureDetail = ref<string | null>(null)
 const busy = ref(false)
-const waiting = ref(false)
-const confirming = ref(false)
-
-const accounts = computed(() => (status.value?.accounts ?? []).filter((a) => a.platform === props.platform))
-const ready = computed(() => accounts.value.filter((a) => !a.needsReconnect))
-const shown = computed(() => publications.value.filter((p) => p.platform === props.platform))
-const sharing = computed(() => busy.value || waiting.value)
-/** The latest published post per page, so staff can open what went out. */
-const opened = computed(() => {
+const refreshing = ref(false)
+const loaded = ref(false)
+const active = (p: Publication) => p.status === 'queued' || p.status === 'publishing'
+const accounts = computed(() => (status.value?.accounts ?? []).filter(a => a.platform === props.platform))
+const shown = computed(() => publications.value.filter(p => p.platform === props.platform))
+const label = (a: Pick<SocialAccount, 'name' | 'username'>) => a.name ?? a.username ?? ''
+const eligible = computed(() => accounts.value.filter(a => !a.needsReconnect))
+const ready = computed(() => eligible.value.filter(a => !shown.value.some(p => p.accountId === a.id && (active(p) || p.status === 'published'))))
+const pending = computed(() => shown.value.filter(active))
+const sharing = computed(() => busy.value || pending.value.length > 0)
+const latest = computed(() => {
   const seen = new Set<string>()
-  return shown.value.filter((p) => {
-    if (!p.publishedUrl || p.status !== 'published' || seen.has(p.accountName ?? p.id)) return false
-    seen.add(p.accountName ?? p.id)
+  return [...shown.value].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).filter(p => {
+    const key = p.accountId ?? p.accountName ?? p.id
+    if (seen.has(key)) return false
+    seen.add(key)
     return true
   })
 })
-const label = (a: Pick<SocialAccount, 'name' | 'username'>) => a.name ?? a.username ?? ''
+const opened = computed(() => latest.value.filter(p => p.status === 'published' && p.publishedUrl))
+const platformState = computed(() => {
+  if (pending.value.length) return 'publishing'
+  if (!latest.value.length) return 'draft'
+  if (latest.value.some(p => p.status === 'failed' || p.status === 'cancelled')) return 'failed'
+  return 'published'
+})
+const noDestination = computed(() => eligible.value.length === 0)
+const complete = computed(() => ready.value.length === 0 && !noDestination.value)
 
 async function load() {
+  if (!props.platform) return
+  errorKey.value = null
+  loaded.value = false
   try {
-    status.value = await getSocialStatus()
-    publications.value = await getPublications(props.postId)
-    errorKey.value = null
+    const [connection, results] = await Promise.all([getSocialStatus(), getPublications(props.postId)])
+    status.value = connection
+    publications.value = results
+    loaded.value = true
+    polls = 0
+    startPolling()
   } catch (e) {
     errorKey.value = errorMessageKey(e)
   }
 }
 
-/** The button: asks first when a page is ready, otherwise sends staff to connect one. */
-function press() {
-  if (!props.platform) return
-  errorKey.value = null
-  failureDetail.value = null
-  if (ready.value.length > 0) confirming.value = true
-  else void router.push({ name: 'settings-social' })
-}
-
-async function share() {
-  confirming.value = false
+async function press() {
+  if (!loaded.value || !props.platform || sharing.value || complete.value) return
+  if (noDestination.value) {
+    await router.push({ name: 'settings-social' })
+    return
+  }
+  if (!props.caption.trim() || !ready.value.length) return
   busy.value = true
   errorKey.value = null
   failureDetail.value = null
+  // Capture the destination and caption at the moment staff press Share.
+  const targets = ready.value.map(a => ({ accountId: a.id, caption: props.caption }))
   try {
     const images = await props.render()
-    if (!images) {
+    if (!images?.length) {
       errorKey.value = 'studio.post.share_blocked'
       return
     }
     const ids: string[] = []
     for (const image of images) ids.push(await uploadShareImage(props.postId, image))
-    const targets = ready.value.map((a) => ({ accountId: a.id, caption: props.caption, imageIds: ids }))
-    const made = await publishPost(props.postId, targets)
-    attempt.value = made.map((p) => p.id)
+    const made = await publishPost(props.postId, targets.map(target => ({ ...target, imageIds: ids })))
+    attempt.value = made.map(p => p.id)
     publications.value = [...made, ...publications.value]
+    emit('publicationChanged')
+    polls = 0
     startPolling()
   } catch (e) {
     errorKey.value = errorMessageKey(e)
@@ -102,99 +106,108 @@ async function share() {
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let polls = 0
-const open = (p: Publication) => p.status === 'queued' || p.status === 'publishing'
-
-/** Shows the first failure of the share just made, in a few words. */
+let disposed = false
 function showFailure() {
-  const failed = publications.value.find((p) => attempt.value.includes(p.id) && p.status === 'failed')
+  const failed = publications.value.find(p => attempt.value.includes(p.id) && (p.status === 'failed' || p.status === 'cancelled'))
   if (!failed) return
-  errorKey.value = `studio.share.error.${failed.error ?? 'publish_failed'}`
+  const key = `studio.share.error.${failed.error ?? (failed.status === 'cancelled' ? 'cancelled' : 'publish_failed')}`
+  errorKey.value = te(key) ? key : 'studio.share.error.publish_failed'
   failureDetail.value = failed.errorDetail ?? null
 }
 
-/** The result comes by webhook a few seconds after Share; look again for a couple of minutes. */
 function startPolling() {
   clearTimeout(timer)
-  const pending = publications.value.some((p) => attempt.value.includes(p.id) && open(p))
-  if (!pending || polls >= 24) {
-    waiting.value = false
+  if (disposed || !pending.value.length || polls >= 24) {
     showFailure()
     return
   }
-  waiting.value = true
   timer = setTimeout(async () => {
     polls += 1
     try {
-      publications.value = await getPublications(props.postId)
+      const results = await getPublications(props.postId)
+      if (disposed) return
+      const changed = JSON.stringify(results) !== JSON.stringify(publications.value)
+      publications.value = results
+      if (changed) emit('publicationChanged')
     } catch {
-      // Background poll: the next one shows the state; a failure here isn't news.
+      // The next poll or explicit refresh can recover.
     }
     startPolling()
   }, 5000)
 }
 
+async function refresh() {
+  if (refreshing.value || busy.value) return
+  refreshing.value = true
+  clearTimeout(timer)
+  errorKey.value = null
+  failureDetail.value = null
+  try {
+    for (const publication of pending.value.filter(p => p.status === 'publishing')) await refreshPublication(publication.id)
+    publications.value = await getPublications(props.postId)
+    emit('publicationChanged')
+  } catch (e) {
+    errorKey.value = errorMessageKey(e)
+  } finally {
+    refreshing.value = false
+    polls = 0
+    startPolling()
+  }
+}
+
 onMounted(load)
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 </script>
 
 <template>
   <div v-if="platform" class="share" data-test="share-panel">
-    <template v-if="status">
-    <p v-if="!status.canConnect && accounts.length === 0" class="error-text" role="alert" data-test="share-unavailable">
-      {{ t('studio.share.unavailable') }}
-    </p>
-    <div v-else-if="confirming" class="confirm" role="group" :aria-label="t('studio.share.confirmTitle')" data-test="share-confirm-box">
-      <p class="confirm-text">{{ t('studio.share.confirmMessage', { pages: ready.map(label).join(', ') }) }}</p>
-      <div class="row">
-        <button type="button" class="btn btn-primary" :disabled="busy" data-test="share-confirm" @click="share">{{ t('studio.share.confirm') }}</button>
-        <button type="button" class="btn" :disabled="busy" data-test="share-cancel" @click="confirming = false">{{ t('studio.share.cancel') }}</button>
+    <template v-if="loaded && status">
+      <div class="status-line">
+        <span class="muted small">{{ t(`studio.share.platform.${platform}`) }}</span>
+        <span class="state" :class="platformState" data-test="share-state">{{ t(`studio.share.state.${platformState}`) }}</span>
       </div>
-    </div>
-    <div v-else class="row">
-      <button type="button" class="btn btn-primary" :disabled="sharing || !caption" data-test="share-publish" @click="press">
-        <AppIcon name="share" small />{{ sharing ? t('studio.share.sharing') : t('studio.share.publish') }}
-      </button>
-      <a
-        v-for="p in opened"
-        :key="p.id"
-        :href="p.publishedUrl ?? undefined"
-        :title="p.accountName ?? undefined"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="btn"
-        data-test="share-open"
-      >
-        {{ t('studio.share.open') }}
-      </a>
-    </div>
+      <p v-if="ready.length" class="muted small destination">{{ t('studio.share.destination', { pages: ready.map(label).join(', ') }) }}</p>
+      <p v-if="!status.canConnect && accounts.length === 0 && !opened.length" class="error-text" role="alert" data-test="share-unavailable">
+        {{ t('studio.share.unavailable') }}
+      </p>
+      <div v-else class="row">
+        <button
+          v-if="!complete || sharing"
+          type="button"
+          class="btn btn-primary"
+          :disabled="sharing || refreshing || (!caption.trim() && !noDestination)"
+          data-test="share-publish"
+          @click="press"
+        >
+          <AppIcon name="share" small />{{ sharing ? t('studio.share.sharing') : noDestination ? t('studio.share.connect') : t('studio.share.publish') }}
+        </button>
+        <button v-if="pending.length" type="button" class="btn" :disabled="refreshing || busy" data-test="share-refresh" @click="refresh">{{ t('studio.share.refresh') }}</button>
+        <a
+          v-for="p in opened"
+          :key="p.id"
+          :href="p.publishedUrl ?? undefined"
+          :title="p.accountName ?? undefined"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn"
+          data-test="share-open"
+        >
+          {{ t('studio.share.open') }}
+        </a>
+      </div>
     </template>
     <p v-if="errorKey" class="error-text" role="alert" data-test="share-error">
       {{ t(errorKey) }}<template v-if="failureDetail"> {{ failureDetail }}</template>
     </p>
+    <button v-if="!loaded && errorKey" type="button" class="btn" @click="load">{{ t('studio.share.refresh') }}</button>
   </div>
 </template>
 
 <style scoped>
-.share {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.confirm-text {
-  margin: 0;
-}
+.share { display: flex; flex-direction: column; gap: 10px; border-block-start: 1px solid var(--line); padding-block-start: 12px; }
+.row, .status-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.destination { margin: 0; overflow-wrap: anywhere; }
+.state { border-radius: 999px; padding: 2px 9px; background: var(--bg); font-size: 12px; font-weight: 600; }
+.state.published { background: var(--sea-tint); color: var(--sea); }
+.state.failed { color: #b42318; }
 </style>

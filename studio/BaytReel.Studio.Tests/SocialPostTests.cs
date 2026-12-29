@@ -163,6 +163,26 @@ public sealed class SocialPostTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task Preview_SavesOnlyChosenFormatsAndLanguages()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync(
+            "/api/studio/posts", new { draftId, formats = PostFormats.All }));
+        _factory.Ai.Answer(AllFormats);
+        await WritePostAsync(agency.Id, created.Id);
+        var edited = await ReadAsync<PostResponse>(await agency.Owner.PutAsJsonAsync(
+            $"/api/studio/posts/{created.Id}", new { formats = new[] { "facebook_post" }, captionEn = "Unselected", facebookAr = "نص" }));
+        Assert.Equal(new[] { "facebook_post" }, edited.Formats.ToArray());
+        Assert.Null(edited.CaptionEn);
+        Assert.Null(edited.FacebookEn);
+        Assert.Equal("نص", edited.FacebookAr);
+        var summary = Assert.Single((await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"))).Posts);
+        Assert.Equal(new[] { "facebook_post" }, summary.Formats.ToArray());
+        Assert.Equal(new[] { "ar" }, summary.Languages.ToArray());
+    }
+
+    [Fact]
     public async Task OnlyApprovedListingsGetPosts_AndTheCoverMustBeOneOfTheirPhotos()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
@@ -264,7 +284,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, (await agency.Owner.GetAsync("/api/studio/posts")).StatusCode);
     }
 
-    private async Task<Guid> AddListingAsync(TestAgency agency, string title, int photos)
+    private async Task<Guid> AddListingAsync(TestAgency agency, string title, int photos, PricePeriod? period = null)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
@@ -275,7 +295,9 @@ public sealed class SocialPostTests(ApiFixture fixture)
             Id = id,
             Vertical = "real_estate",
             Title = title,
-            DealType = "sale",
+            DealType = period == PricePeriod.Monthly ? "rent" : "sale",
+            Category = "apartment",
+            PricePeriod = period,
             PriceAmount = 150000,
             PriceCurrency = "USD",
             Location = "Hamra",
@@ -290,12 +312,15 @@ public sealed class SocialPostTests(ApiFixture fixture)
     public async Task MyListings_ShowOnlyListingsWithPhotos_AndCanBeSearched()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
-        var withPhotos = await AddListingAsync(agency, "Sea view flat in Hamra", 2);
+        var withPhotos = await AddListingAsync(agency, "Sea view flat in Hamra", 2, PricePeriod.Monthly);
         await AddListingAsync(agency, "Flat without photos in Hamra", 0);
 
         var all = await ReadAsync<List<PostableSyncedListing>>(await agency.Owner.GetAsync("/api/studio/posts/listings"));
         Assert.Equal(withPhotos, Assert.Single(all).Id);
         Assert.NotNull(all[0].Cover);
+        Assert.Equal("apartment", all[0].Category);
+        Assert.Equal("rent", all[0].DealType);
+        Assert.Equal(PricePeriod.Monthly, all[0].PricePeriod);
 
         Assert.Single(await ReadAsync<List<PostableSyncedListing>>(await agency.Owner.GetAsync("/api/studio/posts/listings?search=sea")));
         Assert.Empty(await ReadAsync<List<PostableSyncedListing>>(await agency.Owner.GetAsync("/api/studio/posts/listings?search=zzz")));
@@ -309,11 +334,12 @@ public sealed class SocialPostTests(ApiFixture fixture)
     public async Task APost_CanBeMadeFromAListing_ButNotFromOneWithoutPhotos()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Studio);
-        var listingId = await AddListingAsync(agency, "Sea view flat in Hamra", 1);
+        var listingId = await AddListingAsync(agency, "Sea view flat in Hamra", 1, PricePeriod.Monthly);
         var bare = await AddListingAsync(agency, "No photos", 0);
 
         var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { listingId }));
         Assert.Equal((null, listingId), (created.DraftId, created.ListingId));
+        Assert.Equal(PricePeriod.Monthly, created.Frame.PricePeriod);
         Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { listingId = bare })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { })).StatusCode);
 

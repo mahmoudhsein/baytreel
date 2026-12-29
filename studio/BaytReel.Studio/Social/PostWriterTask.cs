@@ -16,7 +16,7 @@ public static class PostWriterTask
 {
     public const string Name = "studio.write_post";
 
-    public const string PromptVersion = "v2";
+    public const string PromptVersion = "v3";
 
     private const string Instructions = """
         You write social media posts for a real-estate agency in Lebanon, announcing one listing. The "listing" data block
@@ -37,7 +37,7 @@ public static class PostWriterTask
         Rules for every format:
         - Use only facts from the listing block. Never invent or round a fact, and never add features, views, finishes,
           distances or promises that are not given. A fact that is not given is left out. A price is written as given, in
-          US dollars.
+          US dollars. For rent include the price period (monthly or yearly) only if explicitly given. Never guess the period.
         - The invitation to get in touch uses only the phone, WhatsApp or website given in the agency block. If none is
           given, say to send a message.
         - A friendly, professional tone; at most two or three emojis (none in the story); no all-capital sentences; no

@@ -16,7 +16,7 @@ import StudioNewPostView from './StudioNewPostView.vue'
  * are on the Recent posts page. Posting is manual: staff copy the caption and download the cover.
  * The person can go back to any step already reached; choosing another listing starts again from step 2.
  */
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const route = useRoute()
 const newFor = computed(() => (route.name === 'studio-post-new' ? String(route.params.draftId) : null))
 const newForListing = computed(() => (route.name === 'studio-post-new-listing' ? String(route.params.listingId) : null))
@@ -46,7 +46,21 @@ function primaryTitle(title: string) {
 }
 
 /** Drafts that were approved, or the agency's own listings (only those with photos). */
-const source = ref<'drafts' | 'listings'>(route.name === 'studio-post-new-listing' ? 'listings' : 'drafts')
+const source = ref<'drafts' | 'listings'>(route.name === 'studio-post-new' ? 'drafts' : 'listings')
+function listingKind(l: PostableSyncedListing) {
+  const key = l.category?.trim().toLowerCase().replace(/\s+/g, '_')
+  const type = key && te(`listings.values.property_type.${key}`) ? t(`listings.values.property_type.${key}`) : l.category
+  const deal = l.dealType === 'sale' || l.dealType === 'rent' ? t(`listings.deal.${l.dealType}`) : null
+  return [type, deal].filter(Boolean).join(' · ')
+}
+function listingPrice(l: PostableSyncedListing) {
+  if (l.priceAmount == null || !l.priceCurrency) return ''
+  let price = `${l.priceCurrency} ${l.priceAmount.toLocaleString(locale.value)}`
+  if (/^[A-Z]{3}$/.test(l.priceCurrency)) {
+    try { price = new Intl.NumberFormat(locale.value, { style: 'currency', currency: l.priceCurrency, maximumFractionDigits: 0 }).format(l.priceAmount) } catch { /* Keep the source currency. */ }
+  }
+  return l.pricePeriod === 'monthly' || l.pricePeriod === 'yearly' ? t(`listings.per.${l.pricePeriod}`, { price }) : price
+}
 const query = ref('')
 const myListings = ref<PostableSyncedListing[] | null>(null)
 const listingsError = ref<string | null>(null)
@@ -104,7 +118,7 @@ onMounted(async () => {
       <h2>{{ t('studio.social.makeFor') }}</h2>
       <div class="tabs tabs-segmented" role="tablist" data-test="social-source">
         <button
-          v-for="name in ['drafts', 'listings'] as const"
+          v-for="name in ['listings', 'drafts'] as const"
           :key="name"
           type="button"
           role="tab"
@@ -169,9 +183,10 @@ onMounted(async () => {
                 <AppIcon v-else name="image" />
               </span>
               <span class="text">
-                <b :title="l.title" class="truncate">{{ primaryTitle(l.title) }}</b>
+                <b :title="l.title" class="truncate">{{ listingKind(l) || primaryTitle(l.title) }}</b>
+                <span v-if="listingKind(l) && primaryTitle(l.title)" class="muted small truncate" :title="l.title">{{ primaryTitle(l.title) }}</span>
                 <span v-if="l.location" class="muted small truncate">{{ l.location }}</span>
-                <span v-if="l.ref" class="muted small truncate"><bdi>{{ l.ref }}</bdi></span>
+                <span class="meta small"><bdi v-if="listingPrice(l)" class="price">{{ listingPrice(l) }}</bdi><bdi v-if="l.ref" class="muted">{{ l.ref }}</bdi></span>
               </span>
               <AppIcon name="arrow" small flip />
             </RouterLink>
@@ -231,7 +246,7 @@ h2 {
 
 .list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -242,7 +257,7 @@ h2 {
   display: flex;
   align-items: center;
   gap: 12px;
-  block-size: 92px;
+  min-block-size: 104px;
   overflow: hidden;
   text-decoration: none;
   color: inherit;
@@ -275,6 +290,8 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+.meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.price { font-weight: 600; color: var(--sea); }
 .truncate {
   overflow: hidden;
   white-space: nowrap;

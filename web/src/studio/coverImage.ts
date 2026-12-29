@@ -13,12 +13,20 @@ export const COVER_SIZES = {
 
 export type CoverFormat = keyof typeof COVER_SIZES
 
+/** Center a whole image inside a fixed-size area, without clipping. */
+export function fitPhoto(imageWidth: number, imageHeight: number, width: number, height: number) {
+  const scale = Math.min(width / imageWidth, height / imageHeight)
+  const w = imageWidth * scale
+  const h = imageHeight * scale
+  return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h }
+}
+
 export interface CoverOptions {
   format?: CoverFormat
   /** The few words printed on a story image, one line per row. */
   text?: string
   rtl?: boolean
-  /** Only the photo cropped to the size, with no frame or text (the other photos of a multi-photo post). */
+  /** Only the full photo fitted to the size, with no frame or text (the other photos of a multi-photo post). */
   plain?: boolean
 }
 
@@ -70,7 +78,7 @@ async function loadPhoto(url: string): Promise<Photo> {
 }
 
 /**
- * Draws the cover photo (cropped to the format's size) with the agency's frame along the bottom and returns a JPEG.
+ * Draws the cover photo (fitted to the format's size) with the agency's frame along the bottom and returns a JPEG.
  * A story also gets its key text on the picture. Null when the browser can't read the picture into a canvas (for
  * example the storage doesn't allow it), so the caller can offer the plain photo instead.
  */
@@ -88,12 +96,14 @@ export async function renderCover(
     canvas.height = height
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    // Fill the whole canvas with the photo, cropping the sides that don't fit.
-    const scale = Math.max(width / image.width, height / image.height)
-    const w = image.width * scale
-    const h = image.height * scale
-    ctx.drawImage(image.source, (width - w) / 2, (height - h) / 2, w, h)
     const band = Math.round(Math.min(width, height) * 0.11)
+    // The full original photograph stays visible, including the agency's own lettering. Reserve a separate footer.
+    const photoHeight = height - (options.plain ? 0 : band)
+    ctx.fillStyle = '#18242b'
+    ctx.fillRect(0, 0, width, height)
+    const rect = fitPhoto(image.width, image.height, width, photoHeight)
+    ctx.drawImage(image.source, rect.x, rect.y, rect.width, rect.height)
+    if ('close' in image.source && typeof image.source.close === 'function') image.source.close()
     const accent = color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#0f5c6e'
     const font = Math.round(band * 0.37)
 
@@ -121,16 +131,17 @@ export async function renderCover(
 
     if (!options.plain) {
       ctx.fillStyle = accent
-      ctx.globalAlpha = 0.92
+      ctx.globalAlpha = 1
       ctx.fillRect(0, height - band, width, band)
       ctx.globalAlpha = 1
       ctx.fillStyle = '#ffffff'
       ctx.font = `600 ${font}px sans-serif`
       ctx.textBaseline = 'middle'
       ctx.textAlign = 'left'
-      ctx.fillText(frame.name, 40, height - band / 2)
+      const priceSpace = Math.min(width * 0.48, ctx.measureText(frame.price).width + 24)
+      ctx.fillText(frame.name, 40, height - band / 2, width - 104 - priceSpace)
       ctx.textAlign = 'right'
-      ctx.fillText(frame.price, width - 40, height - band / 2)
+      ctx.fillText(frame.price, width - 40, height - band / 2, priceSpace)
     }
     return await new Promise<Blob | null>((resolve) => {
       try {

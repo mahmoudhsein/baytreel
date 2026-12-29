@@ -22,7 +22,7 @@ public sealed class InboundEmailTests(ApiFixture fixture) : IAsyncLifetime
     private const string Domain = "in.test";
     private const string Password = "s3cret";
 
-    private readonly BaytReelApiFactory _factory = fixture.CreateFactory(("Studio:InboxDomain", Domain), ("Studio:Inbound:Password", Password));
+    private readonly BaytReelApiFactory _factory = fixture.CreateFactory(("Studio:InboxDomain", Domain), ("Studio:Inbound:Password", Password), ("Studio:Inbound:Enabled", "true"));
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -236,9 +236,19 @@ public sealed class InboundEmailTests(ApiFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EmailIntake_IsDisabledByDefaultEvenWithCredentialsConfigured()
+    {
+        await using var disabled = fixture.CreateFactory(("Studio:InboxDomain", Domain), ("Studio:Inbound:Password", Password));
+        var agency = await disabled.CreateAgencyAsync(Product.Studio);
+        var response = await disabled.CreateClient().PostAsync(InboundEmailEndpoints.Path, JsonContent.Create(new { }));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null((await OverviewAsync(agency.Owner)).InboxAddress);
+    }
+
+    [Fact]
     public async Task WithoutASecretOrDomain_TheWebhookIsNotThere()
     {
-        await using var bare = fixture.CreateFactory(("Studio:InboxDomain", Domain));
+        await using var bare = fixture.CreateFactory(("Studio:InboxDomain", Domain), ("Studio:Inbound:Enabled", "true"));
         var response = await bare.CreateClient().PostAsync(InboundEmailEndpoints.Path, JsonContent.Create(new { }));
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

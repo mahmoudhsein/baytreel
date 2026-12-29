@@ -39,17 +39,17 @@ describe('Studio drafts', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('shows an empty inbox with its filters and no address when the agency has none', async () => {
+  it('shows a manual draft empty state without email intake', async () => {
     respond({ inboxAddress: null, counts, items: [] })
     const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    expect(wrapper.find('[data-test=drafts-empty]').text()).toContain('New listings')
+    expect(wrapper.find('[data-test=drafts-empty]').text()).toContain('written or voice note')
     expect(wrapper.find('[data-test=drafts-inbox]').exists()).toBe(false)
     expect(wrapper.findAll('.chip')).toHaveLength(0)
   })
 
-  it('shows the forwarding address with a copy button and lists drafts by filter', async () => {
+  it('never advertises email intake, even for an old configured address, and still lists saved drafts', async () => {
     respond({
       inboxAddress: 'demo@in.baytreel.com',
       counts: { ...counts, toReview: 1, ready: 1 },
@@ -61,7 +61,8 @@ describe('Studio drafts', () => {
     const wrapper = mount(StudioDraftsView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
-    expect(wrapper.find('[data-test=drafts-inbox]').text()).toContain('demo@in.baytreel.com')
+    expect(wrapper.find('[data-test=drafts-inbox]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('demo@in.baytreel.com')
     expect(wrapper.findAll('[data-test=drafts-list] li')).toHaveLength(2)
     expect(wrapper.find('[data-test=draft-post-2]').exists()).toBe(false)
 

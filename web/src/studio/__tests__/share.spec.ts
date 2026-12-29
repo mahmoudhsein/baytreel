@@ -18,7 +18,7 @@ const router = () =>
 const instagram: SocialAccount = { id: 'a1', platform: 'instagram', name: 'Demo Realty', username: 'demo', needsReconnect: false, connectedAt: '2026-12-24T10:00:00Z' }
 const facebook: SocialAccount = { id: 'a2', platform: 'facebook', name: 'Demo Realty Page', username: null, needsReconnect: false, connectedAt: '2026-12-24T10:00:00Z' }
 const queued = (over: Partial<Publication> = {}): Publication => ({
-  id: 'pub1', postId: 'p1', platform: 'instagram', accountName: 'Demo Realty', status: 'queued', publishedUrl: null, error: null, errorDetail: null,
+  id: 'pub1', postId: 'p1', platform: 'instagram', accountId: 'a1', accountName: 'Demo Realty', status: 'queued', publishedUrl: null, error: null, errorDetail: null,
   createdAt: '2026-12-24T10:00:00Z', publishedAt: null, ...over,
 })
 
@@ -72,15 +72,16 @@ describe('Studio share panel', () => {
     expect(wrapper.find('[data-test=share-confirm-box]').exists()).toBe(false)
   })
 
-  it('shares to every connected page of the open format after the person confirms, then goes back to Share', async () => {
+  it('shares in one click to the connected pages of the open format and shows Published without a duplicate Share', async () => {
     vi.useFakeTimers()
-    const calls = stub({
+    const routes: Record<string, [number, unknown]> = {
       '/api/studio/social/status': [200, { canConnect: true, accounts: [instagram, facebook] } satisfies SocialStatus],
-      '/publications': [200, [queued({ status: 'published', publishedUrl: 'https://instagram.com/p/abc' })]],
+      '/publications': [200, []],
       '/api/studio/social/images': [200, { id: 'img1', uploadUrl: 'https://storage.example/put', contentType: 'image/jpeg' }],
       'https://storage.example/put': [200, {}],
       '/api/studio/social/posts/p1/publish': [200, [queued()]],
-    })
+    }
+    const calls = stub(routes)
     const wrapper = mountPanel('instagram')
     await flushPromises()
 
@@ -88,13 +89,12 @@ describe('Studio share panel', () => {
     expect(wrapper.findAll('input')).toHaveLength(0)
     expect(wrapper.find('[data-test=share-manage]').exists()).toBe(false)
     expect(wrapper.find('[data-test=share-publish]').text()).toBe('Share')
-    // Nothing is sent until the person confirms.
+    expect(wrapper.text()).toContain('Share to: Demo Realty')
+    expect(wrapper.text()).not.toContain('Demo Realty Page')
+    expect(calls.some(c => c.url.endsWith('/publish'))).toBe(false)
     await wrapper.find('[data-test=share-publish]').trigger('click')
-    expect(calls.some((c) => c.url.endsWith('/publish'))).toBe(false)
-    expect(wrapper.find('[data-test=share-confirm-box]').text()).toContain('Demo Realty')
-    expect(wrapper.find('[data-test=share-confirm-box]').text()).not.toContain('Demo Realty Page')
-    await wrapper.find('[data-test=share-confirm]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('[data-test=share-confirm-box]').exists()).toBe(false)
 
     const publish = calls.find((c) => c.url.endsWith('/publish'))
     expect(publish?.body).toEqual({ targets: [{ accountId: 'a1', caption: 'Two bedrooms in Badaro', imageIds: ['img1'] }] })
@@ -102,9 +102,11 @@ describe('Studio share panel', () => {
     expect(wrapper.find('[data-test=share-publish]').text()).toBe('Sharing…')
     expect(wrapper.find('[data-test=share-publish]').attributes('disabled')).toBeDefined()
 
+    routes['/publications'] = [200, [queued({ status: 'published', publishedUrl: 'https://instagram.com/p/abc' })]]
     await vi.advanceTimersByTimeAsync(5000)
     await flushPromises()
-    expect(wrapper.find('[data-test=share-publish]').text()).toBe('Share')
+    expect(wrapper.find('[data-test=share-state]').text()).toBe('Published')
+    expect(wrapper.find('[data-test=share-publish]').exists()).toBe(false)
     expect(wrapper.find('[data-test=share-open]').attributes('href')).toBe('https://instagram.com/p/abc')
     expect(wrapper.find('[data-test=share-error]').exists()).toBe(false)
     wrapper.unmount()
@@ -125,7 +127,6 @@ describe('Studio share panel', () => {
     expect(wrapper.find('[data-test=share-open]').exists()).toBe(false)
 
     await wrapper.find('[data-test=share-publish]').trigger('click')
-    await wrapper.find('[data-test=share-confirm]').trigger('click')
     await flushPromises()
     vi.stubGlobal(
       'fetch',
@@ -150,11 +151,31 @@ describe('Studio share panel', () => {
     const wrapper = mountPanel('instagram', () => Promise.resolve(null))
     await flushPromises()
     await wrapper.find('[data-test=share-publish]').trigger('click')
-    await wrapper.find('[data-test=share-confirm]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-test=share-error]').exists()).toBe(true)
     expect(calls.some((c) => c.url.endsWith('/images'))).toBe(false)
+  })
+
+  it('resumes a pending share after reopening without creating another publication', async () => {
+    vi.useFakeTimers()
+    const routes: Record<string, [number, unknown]> = {
+      '/api/studio/social/status': [200, { canConnect: true, accounts: [instagram] } satisfies SocialStatus],
+      '/publications': [200, [queued({ status: 'publishing' })]],
+      '/refresh': [200, queued({ status: 'published', publishedUrl: 'https://instagram.com/p/live' })],
+    }
+    const calls = stub(routes)
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.find('[data-test=share-state]').text()).toBe('Publishing')
+    expect(wrapper.find('[data-test=share-publish]').attributes('disabled')).toBeDefined()
+    routes['/publications'] = [200, [queued({ status: 'published', publishedUrl: 'https://instagram.com/p/live' })]]
+    await wrapper.find('[data-test=share-refresh]').trigger('click')
+    await flushPromises()
+    expect(calls.some(c => c.url.endsWith('/refresh'))).toBe(true)
+    expect(calls.some(c => c.url.endsWith('/publish'))).toBe(false)
+    expect(wrapper.find('[data-test=share-state]').text()).toBe('Published')
+    wrapper.unmount()
   })
 
   it('is hidden for a story', async () => {

@@ -1,8 +1,8 @@
 # BaytReel for agencies
 
 AI products for real-estate agencies in Lebanon, under the **BaytReel** brand (baytreel.com):
-**BaytReel Fix** (cleanup of existing listings), **BaytReel Studio** (new listings from emails and
-notes, social posts and reels, documents) and **BaytReel Assistant** (WhatsApp and web chat lead
+**BaytReel Fix** (cleanup of existing listings), **BaytReel Studio** (new listings from written and voice
+notes (email intake deferred), social posts and reels, documents) and **BaytReel Assistant** (WhatsApp and web chat lead
 replies with handoff to agents), on one shared multi-tenant platform. User-facing text always says
 BaytReel and the product name.
 

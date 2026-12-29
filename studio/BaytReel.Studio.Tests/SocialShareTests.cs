@@ -195,6 +195,9 @@ public sealed class SocialShareTests : IAsyncLifetime
         publish.EnsureSuccessStatusCode();
         var queued = (await publish.Content.ReadFromJsonAsync<List<PublicationResponse>>(JsonDefaults.Options))!.Single();
         Assert.Equal("queued", queued.Status);
+        Assert.Equal(instagram.Id, queued.AccountId);
+        var pendingSummary = Assert.Single((await agency.Owner.GetFromJsonAsync<PostsOverview>("/api/studio/posts", JsonDefaults.Options))!.Posts);
+        Assert.Equal(new PostPlatformStatus("instagram", "publishing"), Assert.Single(pendingSummary.Publications!));
 
         // The job hands it to Zernio: the image first, then one post for that one account, with the publication id as idempotency key.
         await RunAsync(agency.Id, new PublishPublication(queued.Id), PublishPublicationHandler.JobType);
@@ -218,6 +221,8 @@ public sealed class SocialShareTests : IAsyncLifetime
 
         publications = (await agency.Owner.GetFromJsonAsync<List<PublicationResponse>>($"/api/studio/social/posts/{postId}/publications", JsonDefaults.Options))!;
         Assert.Equal(("published", "https://instagram.com/p/abc"), (publications.Single().Status, publications.Single().PublishedUrl));
+        var publishedSummary = Assert.Single((await agency.Owner.GetFromJsonAsync<PostsOverview>("/api/studio/posts", JsonDefaults.Options))!.Posts);
+        Assert.Equal(new PostPlatformStatus("instagram", "published"), Assert.Single(publishedSummary.Publications!));
         await using var scope = _factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetAgency(agency.Id);
         Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<StudioDbContext>().SocialWebhookEvents.CountAsync());

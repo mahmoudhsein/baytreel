@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getPost, POST_FORMATS, type Post, type PostFormat } from '@/api/studio'
+import { getPost, updatePost, POST_FORMATS, type Post, type PostFormat } from '@/api/studio'
 import { errorMessageKey } from '@/api/errors'
 import AppIcon from '@/core/components/AppIcon.vue'
 import { formatNumber } from '@/core/format'
@@ -12,27 +12,27 @@ import StudioSharePanel from './StudioSharePanel.vue'
 
 /**
  * A social post for an approved listing (architecture §6.2): the cover in the agency's frame and a caption in
- * English and Arabic, as the user chose and edited them on the options page. Staff copy and download, then post by hand;
- * nothing is published from here.
+ * English and Arabic, as the user chose and edited them on the options page. Staff can download and copy, edit the saved caption, or explicitly share it to a connected page.
  */
 const { t, locale } = useI18n()
 const route = useRoute()
 /** Opened inside the New post page, the post, languages and platforms come as props and there is no back link. */
 const props = defineProps<{ postId?: string; pickedLanguages?: string[]; pickedFormats?: string[]; embedded?: boolean }>()
 const id = props.postId ?? String(route.params.id)
+const emit = defineEmits<{ publicationChanged: []; postChanged: [] }>()
 
 const post = ref<Post | null>(null)
 const loading = ref(true)
 const errorKey = ref<string | null>(null)
 const busy = ref(false)
 const copied = ref(false)
-/** The languages picked before generating (`?lang=en,ar`); both when the link carries none. */
-const languages = computed<('en' | 'ar')[]>(() => {
+/** The languages picked before generating (`?lang=en,ar`); otherwise the languages with saved text for the open format. */
+const requestedLanguages = computed<('en' | 'ar')[]>(() => {
   const raw = props.pickedLanguages ?? String(route.query.lang ?? '').split(',')
   const picked = raw.filter((l): l is 'en' | 'ar' => l === 'en' || l === 'ar')
-  return picked.length ? picked : ['en', 'ar']
+  return picked
 })
-const language = ref<'en' | 'ar'>(languages.value[0]!)
+const language = ref<'en' | 'ar'>(requestedLanguages.value[0] ?? (locale.value === 'ar' ? 'ar' : 'en'))
 /** The platforms picked before generating (`?formats=…`); all the post has when the link carries none. */
 const picked = computed(() => props.pickedFormats ?? String(route.query.formats ?? '').split(','))
 const formats = computed<PostFormat[]>(() => {
@@ -49,6 +49,14 @@ const textKey = computed<TextKey>(() => {
   return `${base}${language.value === 'ar' ? 'Ar' : 'En'}` as TextKey
 })
 
+const languages = computed<('en' | 'ar')[]>(() => {
+  if (requestedLanguages.value.length) return requestedLanguages.value
+  const base = format.value === 'instagram_story' ? 'story' : format.value === 'facebook_post' ? 'facebook' : 'caption'
+  const actual = (['en', 'ar'] as const).filter(l => !!form[`${base}${l === 'ar' ? 'Ar' : 'En'}` as TextKey].trim())
+  return actual.length ? actual : [locale.value === 'ar' ? 'ar' : 'en']
+})
+watch(languages, (available) => { if (!available.includes(language.value)) language.value = available[0]! })
+
 function fill(p: Post) {
   post.value = p
   if (!formats.value.includes(format.value)) format.value = formats.value[0] ?? 'instagram_post'
@@ -59,6 +67,7 @@ function fill(p: Post) {
   form.facebookEn = p.facebookEn ?? ''
   form.facebookAr = p.facebookAr ?? ''
   cover.value = p.coverPhotoId
+  if (!languages.value.includes(language.value)) language.value = languages.value[0]!
 }
 
 const writing = computed(() => post.value?.status === 'writing')
@@ -69,7 +78,10 @@ const agencyName = computed(() => {
 })
 const price = computed(() => {
   const amount = post.value?.frame.priceAmount
-  return amount ? `$${formatNumber(amount, locale.value)}` : ''
+  if (amount == null) return ''
+  const value = `$${formatNumber(amount, language.value)}`
+  const period = post.value?.frame.pricePeriod
+  return period === 'monthly' || period === 'yearly' ? t(`listings.per.${period}`, { price: value }, { locale: language.value }) : value
 })
 const caption = computed(() => form[textKey.value])
 const ratio = computed(() => {
@@ -77,6 +89,29 @@ const ratio = computed(() => {
   return `${width} / ${height}`
 })
 const storyText = computed(() => (language.value === 'ar' ? form.storyAr : form.storyEn))
+const bandPercent = computed(() => {
+  const { width, height } = COVER_SIZES[format.value]
+  return Math.round(Math.min(width, height) * 0.11) / height * 100
+})
+const frameColor = computed(() => /^#[0-9a-f]{6}$/i.test(post.value?.frame.primaryColor ?? '') ? post.value!.frame.primaryColor! : '#0f5c6e')
+const editing = ref(false)
+const editText = ref('')
+function startEdit() { errorKey.value = null; editText.value = caption.value; editing.value = true }
+function cancelEdit() { editing.value = false; editText.value = '' }
+watch([format, language], cancelEdit)
+async function saveCaption() {
+  if (!post.value || !editText.value.trim() || busy.value) return
+  busy.value = true
+  errorKey.value = null
+  try {
+    const values = { ...form, [textKey.value]: editText.value.trim() }
+    const saved = await updatePost(id, { ...values, coverPhotoId: cover.value, formats: post.value.formats })
+    fill(saved)
+    cancelEdit()
+    emit('postChanged')
+  } catch (e) { errorKey.value = errorMessageKey(e) }
+  finally { busy.value = false }
+}
 
 async function copy() {
   try {
@@ -99,18 +134,22 @@ const MAX_SHARED_PHOTOS = 10
 async function renderImages(): Promise<Blob[] | null> {
   if (!coverUrl.value || !post.value) return null
   const current = post.value
+  const renderingFormat = format.value
+  const frame = { name: agencyName.value, price: price.value }
+  const text = storyText.value
+  const rtl = language.value === 'ar'
   const others = current.photos.filter((p) => p.id !== cover.value)
   const urls =
-    format.value === 'instagram_story'
+    renderingFormat === 'instagram_story'
       ? [coverUrl.value]
       : [coverUrl.value, ...others.map((p) => p.url)].slice(0, MAX_SHARED_PHOTOS)
   const blobs: Blob[] = []
   for (const [index, url] of urls.entries()) {
     const blob = await renderCover(
       url,
-      { name: agencyName.value, price: price.value },
+      frame,
       current.frame.primaryColor,
-      { format: format.value, text: storyText.value, rtl: language.value === 'ar', plain: index > 0 },
+      { format: renderingFormat, text, rtl, plain: index > 0 },
     )
     if (!blob) return null
     blobs.push(blob)
@@ -184,18 +223,19 @@ onBeforeUnmount(() => clearTimeout(timer))
           role="tab"
           class="tab"
           :aria-selected="format === f"
+          :disabled="busy || editing"
           :data-test="`post-format-${f}`"
           @click="format = f"
         >{{ t(`studio.post.format.${f}`) }}</button>
       </nav>
       <nav v-if="languages.length > 1" class="tabs lang-tabs" role="tablist" data-test="post-languages">
-        <button v-if="languages.includes('en')" type="button" role="tab" class="tab" :aria-selected="language === 'en'" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
-        <button v-if="languages.includes('ar')" type="button" role="tab" class="tab" :aria-selected="language === 'ar'" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
+        <button v-if="languages.includes('en')" type="button" role="tab" class="tab" :aria-selected="language === 'en'" :disabled="busy || editing" data-test="post-lang-en" @click="language = 'en'">{{ t('studio.draft.english') }}</button>
+        <button v-if="languages.includes('ar')" type="button" role="tab" class="tab" :aria-selected="language === 'ar'" :disabled="busy || editing" data-test="post-lang-ar" @click="language = 'ar'">{{ t('studio.draft.arabic') }}</button>
       </nav>
       </div>
       <div class="cols">
       <div class="media">
-      <div class="cover" :style="{ aspectRatio: ratio }" data-test="post-cover">
+      <div class="cover" :style="{ aspectRatio: ratio, '--band': `${bandPercent}%`, '--frame-color': frameColor }" data-test="post-cover">
         <img v-if="coverUrl" :src="coverUrl" alt="" />
         <span v-else class="none"><AppIcon name="image" />{{ t('studio.post.noPhotos') }}</span>
         <p v-if="coverUrl && format === 'instagram_story' && storyText" class="story" :dir="language === 'ar' ? 'rtl' : 'ltr'" data-test="post-story-preview">{{ storyText }}</p>
@@ -211,7 +251,7 @@ onBeforeUnmount(() => clearTimeout(timer))
             class="thumb"
             :class="{ on: cover === p.id }"
             :aria-pressed="cover === p.id"
-            :disabled="writing"
+            :disabled="writing || busy || editing"
             data-test="post-photo"
             @click="cover = p.id"
           >
@@ -219,12 +259,17 @@ onBeforeUnmount(() => clearTimeout(timer))
           </button>
         </li>
       </ul>
-      <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing" data-test="post-download" @click="download">
-        <AppIcon name="download" small />{{ t('studio.post.download') }}
-      </button>
       </div>
       <div class="side">
-      <div v-if="format !== 'instagram_story'" class="text" data-test="post-caption">
+      <div v-if="editing" class="edit-caption">
+        <label for="post-edit-caption">{{ t(format === 'instagram_story' ? 'studio.post.story' : 'studio.post.caption') }}</label>
+        <textarea id="post-edit-caption" v-model="editText" class="input" rows="7" :dir="language === 'ar' ? 'rtl' : 'ltr'" :maxlength="format === 'instagram_story' ? 300 : 2200" :disabled="busy" data-test="post-edit-text"></textarea>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" :disabled="busy || !editText.trim()" data-test="post-save-caption" @click="saveCaption">{{ t('studio.draft.save') }}</button>
+          <button class="btn" type="button" :disabled="busy" @click="cancelEdit">{{ t('studio.share.cancel') }}</button>
+        </div>
+      </div>
+      <div v-else-if="format !== 'instagram_story'" class="text" data-test="post-caption">
         <p class="caption-text" :dir="language === 'ar' ? 'rtl' : 'ltr'">{{ caption }}</p>
         <button
           type="button"
@@ -239,6 +284,12 @@ onBeforeUnmount(() => clearTimeout(timer))
           <AppIcon :name="copied ? 'check' : 'copy'" small />
         </button>
       </div>
+      <div class="actions">
+        <button v-if="!embedded && !editing && !writing" type="button" class="btn" :disabled="busy" data-test="post-edit-caption" @click="startEdit">{{ t('studio.post.editCaption') }}</button>
+        <button v-if="coverUrl" type="button" class="btn" :disabled="busy || writing || editing" data-test="post-download" @click="download">
+          <AppIcon name="download" small />{{ t('studio.post.download') }}
+        </button>
+      </div>
       <p v-if="errorKey" class="error-text" role="alert" data-test="post-error">{{ t(errorKey) }}</p>
       <p v-if="downloadBlocked" class="error-text" role="alert" data-test="post-download-error">{{ t('studio.post.share_blocked') }}</p>
       <StudioSharePanel
@@ -246,8 +297,9 @@ onBeforeUnmount(() => clearTimeout(timer))
         :key="`${format}`"
         :post-id="id"
         :platform="sharePlatform"
-        :caption="caption"
+        :caption="editing || busy ? '' : caption"
         :render="renderImages"
+        @publication-changed="emit('publicationChanged')"
       />
       <template v-if="studioFeatures.reels">
         <RouterLink v-if="coverUrl && !writing" :to="{ name: 'studio-reel', params: { id } }" class="btn" data-test="post-reel">
@@ -297,13 +349,14 @@ onBeforeUnmount(() => clearTimeout(timer))
   position: relative;
   border-radius: 12px;
   overflow: hidden;
-  background: var(--bg);
+  background: #18242b;
 }
 
 .cover img {
+  display: block;
   inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
+  block-size: calc(100% - var(--band));
+  object-fit: contain;
 }
 
 .none {
@@ -320,12 +373,18 @@ onBeforeUnmount(() => clearTimeout(timer))
   inset-block-end: 0;
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  background: color-mix(in srgb, var(--sea) 92%, transparent);
+  align-items: center;
+  gap: 8px;
+  block-size: var(--band);
+  padding-inline: 4%;
+  background: var(--frame-color);
+  font-size: clamp(10px, 1.1vw, 14px);
   color: #fff;
   font-weight: 600;
 }
+
+.frame span, .frame bdi { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame bdi { flex: none; max-inline-size: 48%; }
 
 .thumbs {
   display: flex;
@@ -380,19 +439,22 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 
 /* Wide screens: the preview on one side, the caption and the actions on the other. */
-@container post (min-width: 44rem) {
+@container post (min-width: 34rem) {
   .preview {
     max-inline-size: none;
   }
 
   .cols {
     display: grid;
-    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px;
     align-items: start;
   }
 }
 
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.edit-caption { display: grid; gap: 8px; }
+.edit-caption textarea { resize: vertical; }
 .text {
   display: flex;
   align-items: flex-start;
@@ -409,7 +471,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .story {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: 3.2rem;
+  inset-block-end: calc(var(--band) + 12px);
   margin: 0;
   padding: 0 1rem;
   text-align: center;
