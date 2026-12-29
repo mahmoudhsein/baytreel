@@ -1494,9 +1494,18 @@ describe('Fix review', () => {
     expect(first.text()).not.toContain('Needs checking')
     expect(first.find('[data-test=still-ok]').exists()).toBe(true)
     expect(first.find('[data-test=approve]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=source-description]').attributes('open')).toBeDefined()
+    const source = wrapper.get('[data-test=source-description]')
+    expect(source.attributes('open')).toBeUndefined()
+    expect(source.find('summary').text()).toBe('Description')
+    expect(source.text()).toContain('3 bedrooms and a garden.')
+    // Native details can be opened, but navigating to another finding (even of the same listing)
+    // starts with the description collapsed again.
+    const details = source.element as HTMLDetailsElement
+    details.open = true
+    expect(source.attributes('open')).toBeDefined()
     await wrapper.find('[data-test=next]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('[data-test=source-description]').attributes('open')).toBeUndefined()
     const second = wrapper.find('[data-test=finding-field1]')
     expect(second.text()).not.toContain('Likely fix')
     expect(second.find('[data-test=approve]').exists()).toBe(true)
@@ -1507,6 +1516,7 @@ describe('Fix review', () => {
 
     await wrapper.find('[data-test=previous]').trigger('click')
     expect(wrapper.find('[data-test=finding-room1]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=source-description]').attributes('open')).toBeUndefined()
   })
 
   it('reviews both cover-photo kinds in the same queue with safe individual actions', async () => {
