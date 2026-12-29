@@ -1137,7 +1137,9 @@ describe('Fix review', () => {
     expect(wrapper.find('[data-test=category-accuracy]').text()).toContain('16')
     expect(wrapper.find('[data-test=category-content]').text()).toContain('356')
     expect(wrapper.find('[data-test=tabs]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=group-verify-vague_location]').text()).toContain('“Other in Batroun”')
+    const vague = wrapper.find('[data-test=group-verify-vague_location]')
+    expect(vague.text()).toContain('“Other in Batroun”')
+    expect(vague.find('[data-test=affected-listings]').exists()).toBe(false)
     expect(wrapper.find('[data-test=group-confirmed-known_typo]').exists()).toBe(false)
 
     await wrapper.find('[data-test=category-content]').trigger('click')
@@ -1152,8 +1154,9 @@ describe('Fix review', () => {
     expect(spelling.find('[data-test=group-confirmed-known_typo]').exists()).toBe(false)
     const example = spelling.find('[data-test=topic-example]')
     expect(example.text()).toContain('CD143282')
-    expect(example.text()).toContain('painthouse')
-    expect(example.text()).toContain('penthouse')
+    const change = example.get('[data-test=example-change]')
+    expect(change.get('.before').text()).toContain('painthouse')
+    expect(change.get('.after').text()).toContain('penthouse')
     const url = new URL(spelling.find('[data-test=review-topic-spelling]').attributes('href')!, 'https://example.test')
     expect(url.pathname).toBe('/fix/review/issues/topic/spelling')
     expect(url.searchParams.get('groups')).toBe('confirmed:known_typo,likely:ai_typo')
@@ -1165,6 +1168,17 @@ describe('Fix review', () => {
     await flushPromises()
     expect(wrapper.find('[data-test=tabs]').exists()).toBe(false)
     expect(wrapper.find('[data-test=group-verify-vague_location]').find('[data-test=group-confidence]').exists()).toBe(false)
+  })
+
+  it('retains the affected listing count when it differs from the finding count', async () => {
+    signIn('staff')
+    answers['GET /api/fix/overview'] = () => json(200, {
+      ...overview,
+      groups: [{ ...vagueGroup, count: 16, listings: 15 }],
+    })
+    const { wrapper } = await mountView(FixOverviewView, '/fix/review?category=accuracy')
+    const group = wrapper.get('[data-test=group-verify-vague_location]')
+    expect(group.get('[data-test=affected-listings]').text()).toBe('in 15 listings')
   })
 
   it('consolidates room and field conflicts into one review action with an example and no confidence counts', async () => {
@@ -1490,6 +1504,12 @@ describe('Fix review', () => {
       '/fix/review/issues/topic/information_conflicts?category=accuracy&confidence=all&groups=verify:counts_vs_text,likely:ai_mismatch',
     )
     expect(wrapper.find('[data-test=position]').text()).toBe('Review finding 1 of 2')
+    const header = wrapper.get('header.head')
+    for (const control of ['previous', 'next', 'pause']) {
+      expect(header.find(`[data-test=${control}]`).exists()).toBe(true)
+      expect(wrapper.findAll(`[data-test=${control}]`)).toHaveLength(1)
+    }
+    expect(header.get('[data-test=previous]').attributes('disabled')).toBeDefined()
     const first = wrapper.find('[data-test=finding-room1]')
     expect(first.text()).not.toContain('Needs checking')
     expect(first.find('[data-test=still-ok]').exists()).toBe(true)
