@@ -49,6 +49,7 @@ interface Picked {
 const picked = ref<Picked[]>([])
 let nextKey = 0
 const uploading = computed(() => picked.value.some((p) => p.state === 'uploading'))
+const hasPhoto = computed(() => picked.value.some((p) => p.state === 'ok' && !!p.id))
 
 /** Each picture goes up as soon as it's chosen, so Create draft only has to send the note. */
 async function addFiles(event: Event) {
@@ -251,6 +252,7 @@ async function submit() {
           <button type="button" class="x" :aria-label="t('studio.note.removePhoto')" data-test="note-photo-remove" @click="dropPhoto(p)">×</button>
         </li>
       </ul>
+      <p v-if="!hasPhoto" class="muted small" data-test="note-photo-post-hint">{{ t('studio.note.photosForPosts') }}</p>
       <div v-if="voice" class="voice" data-test="voice-ready">
         <audio :src="voice.url" controls></audio>
         <button type="button" class="icon-btn" :aria-label="t('studio.note.removePhoto')" data-test="voice-remove" @click="dropVoice">
