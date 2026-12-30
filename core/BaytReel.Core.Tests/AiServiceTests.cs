@@ -137,6 +137,8 @@ public sealed class AiServiceTests(ApiFixture fixture) : IAsyncLifetime
 
     [Theory]
     [InlineData("provider", "provider_error")]
+    [InlineData("billing", "provider_billing")]
+    [InlineData("authentication", "provider_authentication")]
     [InlineData("refusal", "refused")]
     [InlineData("cut_off", "max_tokens")]
     [InlineData("bad_json", "invalid_output")]
@@ -146,6 +148,8 @@ public sealed class AiServiceTests(ApiFixture fixture) : IAsyncLifetime
         switch (scenario)
         {
             case "provider": _factory.Ai.Fail(); break;
+            case "billing": _factory.Ai.Fail(AiProviderErrors.Billing); break;
+            case "authentication": _factory.Ai.Fail(AiProviderErrors.Authentication); break;
             case "refusal": _factory.Ai.Answer("", stop: AiStop.Refusal); break;
             case "cut_off": _factory.Ai.Answer("""{"tags":[""", stop: AiStop.MaxTokens); break;
             default: _factory.Ai.Answer("not json"); break;
@@ -156,6 +160,58 @@ public sealed class AiServiceTests(ApiFixture fixture) : IAsyncLifetime
 
         Assert.Equal(code, error.Code);
         var call = Assert.Single(await LedgerAsync(agency.Id));
+        Assert.Equal((AiCallOutcome.Failed, code), (call.Outcome, call.ErrorCode));
+    }
+
+    [Theory]
+    [InlineData("Your credit balance is too low to access the Anthropic API.", "provider_billing")]
+    [InlineData("PAYMENT REQUIRED", "provider_billing")]
+    [InlineData("Insufficient credits", "provider_billing")]
+    [InlineData("Rate limit exceeded", "provider_error")]
+    [InlineData("Invalid API key", "provider_error")]
+    [InlineData("Model not found", "provider_error")]
+    public void ProviderErrors_IdentifyBillingFromMessage(string message, string code)
+    {
+        Assert.Equal(code, AiProviderErrors.Classify(message));
+        Assert.Equal(code == AiProviderErrors.Billing ? code : "errored",
+            AiProviderErrors.ClassifyBatchError(new { error = new { message } }));
+    }
+
+    [Theory]
+    [InlineData(401, "Invalid API key", AiProviderErrors.Authentication)]
+    [InlineData(401, "API key has expired", AiProviderErrors.Authentication)]
+    [InlineData(401, "Unauthorized", AiProviderErrors.Authentication)]
+    [InlineData(403, "Permission denied", "provider_error")]
+    [InlineData(429, "Rate limit exceeded", "provider_error")]
+    [InlineData(400, "Your credit balance is too low", AiProviderErrors.Billing)]
+    public void ProviderErrors_IdentifyAuthenticationByStatus(int statusCode, string message, string code)
+    {
+        Assert.Equal(code, AiProviderErrors.Classify(message, statusCode));
+    }
+
+    [Fact]
+    public void BatchError_IdentifiesAuthenticationByErrorType()
+    {
+        Assert.Equal(AiProviderErrors.Authentication, AiProviderErrors.ClassifyBatchError(
+            new { error = new { type = "authentication_error", message = "API key has expired" } }));
+        Assert.Equal("errored", AiProviderErrors.ClassifyBatchError(
+            new { error = new { type = "permission_error", message = "Permission denied" } }));
+    }
+
+    [Theory]
+    [InlineData(AiProviderErrors.Billing)]
+    [InlineData(AiProviderErrors.Authentication)]
+    public async Task RejectedBatch_IsRecordedWithProviderFailure(string code)
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        _factory.Ai.Fail(code);
+
+        var error = await Assert.ThrowsAsync<AiUnavailableException>(() =>
+            AsAgencyAsync(agency.Id, ai => ai.SubmitBatchAsync(TagTask, "listing",
+                [new AiBatchRequest("l1", new AiRequest { Task = "Tag." })], default)));
+        Assert.Equal(code, error.Code);
+        var call = Assert.Single(await LedgerAsync(agency.Id));
+        Assert.True(call.Batch);
         Assert.Equal((AiCallOutcome.Failed, code), (call.Outcome, call.ErrorCode));
     }
 

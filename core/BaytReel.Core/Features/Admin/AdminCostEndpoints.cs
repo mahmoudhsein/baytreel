@@ -17,6 +17,9 @@ public sealed record AdminAiCostRow(
     Guid AgencyId, string AgencyName, Product? Product, string Task, string Provider, string Model, bool Batch,
     int Calls, int Failed, int Refused, long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens, decimal CostUsd);
 
+public sealed record AdminAiProviderAlert(
+    string Provider, string ErrorCode, int Rejected, DateTimeOffset LastRejectedAt, DateTimeOffset? LastSuccessfulAt);
+
 public sealed record AdminProviderCostRow(string Provider, decimal? AmountUsd, DateTimeOffset? UpdatedAt);
 
 public sealed class AdminUsageSignal
@@ -43,9 +46,42 @@ public static class AdminCostEndpoints
     public static IEndpointRouteBuilder MapAdminCostEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/admin").WithTags("Admin").RequirePlatformAdmin();
+        group.MapGet("/ai-provider-alerts", GetProviderAlerts).WithName("AdminAiProviderAlerts");
         group.MapGet("/cost-usage", GetUsage).WithName("AdminCostUsage");
         group.MapPut("/cost-usage/{month}/{provider}", SetCost).WithName("AdminSetProviderCost");
         return app;
+    }
+
+    private static async Task<Ok<IReadOnlyList<AdminAiProviderAlert>>> GetProviderAlerts(
+        IPlatformDb platformDb, TimeProvider time, CancellationToken cancellationToken)
+    {
+        await using var db = platformDb.Create();
+        var now = time.GetUtcNow();
+        var cutoff = now.AddHours(-24);
+        var recent = db.AiCalls.AsNoTracking().Where(c => c.CreatedAt >= cutoff && c.CreatedAt <= now);
+        var failures = await recent
+            .Where(c => c.Outcome == AiCallOutcome.Failed &&
+                (c.ErrorCode == AiProviderErrors.Billing || c.ErrorCode == AiProviderErrors.Authentication))
+            .GroupBy(c => new { c.Provider, c.ErrorCode })
+            .Select(g => new { g.Key.Provider, ErrorCode = g.Key.ErrorCode!, Rejected = g.Count(), LastRejectedAt = g.Max(c => c.CreatedAt) })
+            .OrderByDescending(g => g.LastRejectedAt)
+            .ToListAsync(cancellationToken);
+
+        if (failures.Count == 0)
+        {
+            return TypedResults.Ok<IReadOnlyList<AdminAiProviderAlert>>([]);
+        }
+
+        var providers = failures.Select(f => f.Provider).Distinct().ToArray();
+        // A later non-batch answer is evidence of a successful call, not proof of the provider's balance or key validity across all services.
+        var successes = await recent
+            .Where(c => providers.Contains(c.Provider) && c.Outcome == AiCallOutcome.Ok && !c.Batch)
+            .GroupBy(c => c.Provider)
+            .Select(g => new { Provider = g.Key, LastSuccessfulAt = g.Max(c => c.CreatedAt) })
+            .ToDictionaryAsync(g => g.Provider, g => g.LastSuccessfulAt, cancellationToken);
+        return TypedResults.Ok<IReadOnlyList<AdminAiProviderAlert>>(failures.Select(f =>
+            new AdminAiProviderAlert(f.Provider, f.ErrorCode, f.Rejected, f.LastRejectedAt,
+                successes.TryGetValue(f.Provider, out var succeededAt) && succeededAt > f.LastRejectedAt ? succeededAt : null)).ToList());
     }
 
     private static bool TryMonth(string? month, TimeProvider time, out DateTimeOffset start, out DateTimeOffset end)

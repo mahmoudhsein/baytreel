@@ -22,6 +22,7 @@ public sealed class AdminCostUsageTests(ApiFixture fixture)
     {
         var client = await _factory.CreateSignedInClientAsync();
         await (await client.GetAsync("/api/admin/cost-usage")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+        await (await client.GetAsync("/api/admin/ai-provider-alerts")).AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
         await (await client.PutAsJsonAsync("/api/admin/cost-usage/2001-02/zernio", new { amountUsd = 99 }))
             .AssertProblemAsync(HttpStatusCode.NotFound, ErrorCodes.NotFound);
 
@@ -30,6 +31,61 @@ public sealed class AdminCostUsageTests(ApiFixture fixture)
         await using var cmd = new NpgsqlCommand("SELECT count(*) FROM core.provider_costs", conn);
         var denied = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteScalarAsync());
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+    }
+
+    [Fact]
+    public async Task ProviderAlerts_AggregateByProviderAndError_AndDistinguishLaterSuccess()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        var other = await _factory.CreateAgencyAsync(Product.Fix);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<IPlatformDb>().Create();
+        var now = DateTimeOffset.FromUnixTimeSeconds(scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeSeconds());
+
+        AiCall Call(Guid agencyId, string provider, DateTimeOffset at, AiCallOutcome outcome, string? error, bool batch = false) => new()
+        {
+            Id = Guid.NewGuid(), AgencyId = agencyId, CreatedAt = at, Product = Product.Fix,
+            Task = "fix.check_listing", PromptVersion = "test", Provider = provider, Model = "test",
+            Batch = batch, Urgency = AiUrgency.Bulk, Outcome = outcome, ErrorCode = error,
+        };
+
+        const string billing = AiProviderErrors.Billing;
+        const string authentication = AiProviderErrors.Authentication;
+        db.AiCalls.AddRange(
+            Call(agency.Id, "billing-test", now.AddHours(-5), AiCallOutcome.Failed, billing),
+            Call(other.Id, "billing-test", now.AddHours(-2), AiCallOutcome.Failed, billing, true),
+            Call(agency.Id, "billing-test", now.AddHours(-4), AiCallOutcome.Failed, authentication),
+            Call(other.Id, "billing-test", now.AddHours(-1), AiCallOutcome.Failed, authentication),
+            Call(agency.Id, "auth-recovered", now.AddHours(-3), AiCallOutcome.Failed, authentication),
+            Call(agency.Id, "auth-recovered", now.AddHours(-1), AiCallOutcome.Ok, null),
+            Call(agency.Id, "old-auth", now.AddHours(-25), AiCallOutcome.Failed, authentication),
+            Call(agency.Id, "billing-test", now.AddHours(-25), AiCallOutcome.Failed, billing),
+            Call(agency.Id, "billing-test", now.AddHours(-1), AiCallOutcome.Failed, "provider_error"),
+            Call(agency.Id, "billing-test", now.AddHours(-1), AiCallOutcome.Ok, null, true),
+            Call(agency.Id, "billing-test", now.AddHours(-3), AiCallOutcome.Ok, null),
+            Call(agency.Id, "billing-recovered", now.AddHours(-3), AiCallOutcome.Failed, billing),
+            Call(agency.Id, "billing-recovered", now.AddHours(-1), AiCallOutcome.Ok, null),
+            Call(agency.Id, "old-billing", now.AddHours(-25), AiCallOutcome.Failed, billing),
+            Call(agency.Id, "agency-budget", now.AddHours(-1), AiCallOutcome.BudgetExceeded, "budget_exceeded"),
+            Call(agency.Id, "provider-other", now.AddHours(-1), AiCallOutcome.Failed, "provider_error"));
+        await db.SaveChangesAsync();
+
+        var admin = await _factory.AdminClientAsync();
+        var alerts = await admin.GetFromJsonAsync<List<AdminAiProviderAlert>>("/api/admin/ai-provider-alerts", JsonDefaults.Options);
+        Assert.NotNull(alerts);
+        var active = Assert.Single(alerts, a => a.Provider == "billing-test" && a.ErrorCode == billing);
+        Assert.Equal(2, active.Rejected);
+        Assert.Equal(now.AddHours(-2), active.LastRejectedAt);
+        Assert.Null(active.LastSuccessfulAt);
+        var auth = Assert.Single(alerts, a => a.Provider == "billing-test" && a.ErrorCode == authentication);
+        Assert.Equal(2, auth.Rejected);
+        Assert.Equal(now.AddHours(-1), auth.LastRejectedAt);
+        Assert.Null(auth.LastSuccessfulAt);
+        var authRecovered = Assert.Single(alerts, a => a.Provider == "auth-recovered" && a.ErrorCode == authentication);
+        Assert.Equal(now.AddHours(-1), authRecovered.LastSuccessfulAt);
+        var recovered = Assert.Single(alerts, a => a.Provider == "billing-recovered" && a.ErrorCode == billing);
+        Assert.Equal(now.AddHours(-1), recovered.LastSuccessfulAt);
+        Assert.DoesNotContain(alerts, a => a.Provider is "old-billing" or "old-auth" or "agency-budget" or "provider-other");
     }
 
     [Fact]

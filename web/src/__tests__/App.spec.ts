@@ -112,6 +112,7 @@ describe('App shell', () => {
     expect(wrapper.find('[data-test=page-title]').text()).toBe('Today')
     expect(wrapper.find('[data-test=agency]').text()).toContain('Demo Realty')
     expect(wrapper.find('[data-test=nav-admin-agencies]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=ai-provider-alerts]').exists()).toBe(false)
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'Listings', 'More'])
   })
 
@@ -189,6 +190,15 @@ describe('App shell', () => {
   })
 
   it('adds one side-menu item per admin section for BaytReel staff', async () => {
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(JSON.stringify([{
+          provider: 'anthropic', errorCode: 'provider_billing', rejected: 2, lastRejectedAt: '2026-12-30T08:00:00Z',
+          lastSuccessfulAt: null,
+        }]), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetcher)
     const wrapper = await mountApp(
       { ...agent, isPlatformAdmin: true, agencies: [] },
       '/admin/sources',
@@ -205,6 +215,11 @@ describe('App shell', () => {
     ).toEqual(['Agencies', 'Sources', 'Jobs', 'Usage'])
     expect(wrapper.find('[data-test=nav-settings-profile]').exists()).toBe(false)
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'More'])
+    await flushPromises()
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/admin/ai-provider-alerts')).toBe(true)
+    expect(wrapper.get('[data-test=ai-provider-alerts]').text()).toContain('Anthropic')
+    expect(wrapper.get('[data-test=ai-provider-alerts]').text()).toContain('2 billing-related AI failures')
+    wrapper.unmount()
   })
 
   it('leaves an agency page for the first admin section when staff end their last support view', async () => {
@@ -235,6 +250,7 @@ describe('App shell', () => {
 
     expect(wrapper.find('[data-test=page-title]').text()).toBe('Agencies')
     expect(wrapper.find('[data-test=agency]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('collapses the side menu to icons and remembers it', async () => {

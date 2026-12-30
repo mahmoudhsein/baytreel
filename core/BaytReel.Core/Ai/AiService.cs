@@ -246,6 +246,7 @@ internal sealed class AiService(
             {
                 db.Add(call);
                 await db.SaveChangesAsync(CancellationToken.None);
+                LogProviderRejection(call);
                 db.ChangeTracker.Clear();
             }
 
@@ -345,11 +346,25 @@ internal sealed class AiService(
         }
     }
 
-    private static Task FailAsync(CoreDbContext db, AiCall call, string code)
+    private async Task FailAsync(CoreDbContext db, AiCall call, string code)
     {
         call.Outcome = AiCallOutcome.Failed;
         call.ErrorCode = code;
-        return RecordAsync(db, call);
+        await RecordAsync(db, call);
+        LogProviderRejection(call);
+    }
+
+    private void LogProviderRejection(AiCall call)
+    {
+        if (call.ErrorCode == AiProviderErrors.Billing)
+        {
+            // Stable operational signal for monitoring, without the prompt, answer or provider error body.
+            logger.LogError("AI provider billing rejection: {Provider} rejected {Task}; check billing and credit balance.", call.Provider, call.Task);
+        }
+        else if (call.ErrorCode == AiProviderErrors.Authentication)
+        {
+            logger.LogError("AI provider authentication rejection: {Provider} rejected {Task}; check API key configuration and expiration.", call.Provider, call.Task);
+        }
     }
 
     /// <summary>Its own context, so the row is kept even if the caller's work rolls back.</summary>
