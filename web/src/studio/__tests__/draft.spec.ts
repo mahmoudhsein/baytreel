@@ -125,6 +125,7 @@ describe('Studio draft review', () => {
     expect(wrapper.find('[data-test=warn-bathrooms]').exists()).toBe(true)
     expect(wrapper.find('[data-test=draft-duplicate]').text()).toContain('CD143282')
     expect(wrapper.find('[data-test=draft-listing-text]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=draft-photo-post-hint]').text()).toContain('Add at least one photo')
   })
 
   it('refuses Save while a required fact is empty and marks those fields', async () => {
@@ -317,6 +318,7 @@ describe('Studio new note', () => {
     await router.push('/studio/new')
     const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
 
+    expect(wrapper.find('[data-test=note-photo-post-hint]').text()).toContain('Add at least one photo')
     await wrapper.find('[data-test=note-input]').setValue('villa beit mery 3 floors')
     await wrapper.find('[data-test=note-form]').trigger('submit')
     await flushPromises()
@@ -376,6 +378,7 @@ describe('Studio new note', () => {
       'POST /api/studio/photos/p1/complete',
     ])
     expect(calls[0]!.body).toEqual({ contentType: 'image/jpeg', sizeBytes: 3 })
+    expect(wrapper.find('[data-test=note-photo-post-hint]').exists()).toBe(false)
 
     await wrapper.find('[data-test=note-input]').setValue('villa beit mery')
     await wrapper.find('[data-test=note-form]').trigger('submit')

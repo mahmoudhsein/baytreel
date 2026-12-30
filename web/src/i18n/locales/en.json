@@ -760,6 +760,7 @@
       "yourNote": "Your note:",
       "edit": "Edit",
       "photosHint": "JPEG, PNG or WebP, up to 10 MB each.",
+      "photosForPosts": "Add at least one photo and save the draft to make it appear in Posts.",
       "voice": "Voice note",
       "record": "Record",
       "stop": "Stop",
@@ -860,7 +861,7 @@
       "title": "Social",
       "makeFor": "Make a post for",
       "make": "Post",
-      "noListings": "Create a listing from a draft and it shows up here, ready for a post.",
+      "noListings": "Only saved drafts with at least one photo appear here.",
       "posts": "Your posts",
       "status": {
         "writing": "Writing",
