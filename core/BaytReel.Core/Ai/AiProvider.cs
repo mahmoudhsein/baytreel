@@ -64,6 +64,34 @@ public sealed class AnthropicOptions
     public string? ApiKey { get; set; }
 }
 
+internal static class AiProviderErrors
+{
+    public const string Billing = "provider_billing";
+
+    // Anthropic reports exhausted prepaid credit as an invalid_request_error (HTTP 400).
+    // Do not treat every 400, 429, or agency budget refusal as a billing problem.
+    public static string Classify(string? message) =>
+        message is not null && (message.Contains("credit balance is too low", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("insufficient credit balance", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("insufficient credits", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("payment required", StringComparison.OrdinalIgnoreCase))
+            ? Billing
+            : "provider_error";
+
+    public static string ClassifyBatchError<T>(T error)
+    {
+        try
+        {
+            return Classify(JsonSerializer.Serialize(error)) == Billing ? Billing : "errored";
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            // A provider's unrecognized error payload must not interrupt the rest of a batch.
+            return "errored";
+        }
+    }
+}
+
 /// <summary>Claude through the official SDK, with structured output and server-side refusal fallback (as homereel voice fill).</summary>
 public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IAiProvider
 {
@@ -94,7 +122,7 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
         }
         catch (AnthropicApiException ex)
         {
-            throw new AiUnavailableException("provider_error", "Claude request failed.", ex) { Detail = ex.GetType().Name + ": " + ex.Message };
+            throw new AiUnavailableException(AiProviderErrors.Classify(ex.Message), "Claude request failed.", ex) { Detail = ex.GetType().Name + ": " + ex.Message };
         }
         catch (AnthropicIOException ex)
         {
@@ -130,7 +158,7 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
         }
         catch (AnthropicApiException ex)
         {
-            throw new AiUnavailableException("provider_error", "Claude batch request failed.", ex);
+            throw new AiUnavailableException(AiProviderErrors.Classify(ex.Message), "Claude batch request failed.", ex);
         }
         catch (AnthropicIOException ex)
         {
@@ -157,7 +185,7 @@ public sealed class AnthropicAiProvider(IOptions<AnthropicOptions> options) : IA
         {
             yield return item.Result.TryPickSucceeded(out var succeeded)
                 ? new AiProviderBatchResult(item.CustomID, Response(succeeded.Message, succeeded.Message.Model.Raw() ?? ""), null)
-                : new AiProviderBatchResult(item.CustomID, null, item.Result.TryPickErrored(out _) ? "errored" : item.Result.TryPickExpired(out _) ? "expired" : "canceled");
+                : new AiProviderBatchResult(item.CustomID, null, item.Result.TryPickErrored(out var errored) ? AiProviderErrors.ClassifyBatchError(errored) : item.Result.TryPickExpired(out _) ? "expired" : "canceled");
         }
     }
 

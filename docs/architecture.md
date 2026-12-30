@@ -574,6 +574,15 @@ historical monthly activity. Platform staff read aggregate results only through 
 product modules retain ownership of their tables and their existing tenant isolation. This monitoring
 does not call external billing APIs or incur extra model calls, and does not change review or AI budgets.
 
+**AI billing alerts.** Anthropic credit/payment rejections on model calls and batch submissions/results
+are recorded as `provider_billing` in the existing ledger (not as an agency budget refusal). A platform-only
+`GET /api/admin/ai-billing-alerts` groups these by provider over the last 24 hours, with the latest recorded
+failure and any later successful non-batch call. Signed-in platform staff see an automatically refreshed banner
+outside agency support views (and on admin pages); ordinary agency users keep their existing friendly errors.
+The backend also logs a stable `AI provider billing rejection` error without prompts or provider bodies, so
+external Azure Monitor notifications can be configured separately. There is no provider balance polling,
+automatic payment, or additional email/SMS delivery.
+
 
 ### 4.8 Shared listing checks
 

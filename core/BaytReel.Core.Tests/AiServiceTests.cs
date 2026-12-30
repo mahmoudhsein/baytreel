@@ -137,6 +137,7 @@ public sealed class AiServiceTests(ApiFixture fixture) : IAsyncLifetime
 
     [Theory]
     [InlineData("provider", "provider_error")]
+    [InlineData("billing", "provider_billing")]
     [InlineData("refusal", "refused")]
     [InlineData("cut_off", "max_tokens")]
     [InlineData("bad_json", "invalid_output")]
@@ -146,6 +147,7 @@ public sealed class AiServiceTests(ApiFixture fixture) : IAsyncLifetime
         switch (scenario)
         {
             case "provider": _factory.Ai.Fail(); break;
+            case "billing": _factory.Ai.Fail(AiProviderErrors.Billing); break;
             case "refusal": _factory.Ai.Answer("", stop: AiStop.Refusal); break;
             case "cut_off": _factory.Ai.Answer("""{"tags":[""", stop: AiStop.MaxTokens); break;
             default: _factory.Ai.Answer("not json"); break;
@@ -157,6 +159,35 @@ public sealed class AiServiceTests(ApiFixture fixture) : IAsyncLifetime
         Assert.Equal(code, error.Code);
         var call = Assert.Single(await LedgerAsync(agency.Id));
         Assert.Equal((AiCallOutcome.Failed, code), (call.Outcome, call.ErrorCode));
+    }
+
+    [Theory]
+    [InlineData("Your credit balance is too low to access the Anthropic API.", "provider_billing")]
+    [InlineData("PAYMENT REQUIRED", "provider_billing")]
+    [InlineData("Insufficient credits", "provider_billing")]
+    [InlineData("Rate limit exceeded", "provider_error")]
+    [InlineData("Invalid API key", "provider_error")]
+    [InlineData("Model not found", "provider_error")]
+    public void ProviderErrors_IdentifyBillingOnly(string message, string code)
+    {
+        Assert.Equal(code, AiProviderErrors.Classify(message));
+        Assert.Equal(code == AiProviderErrors.Billing ? code : "errored",
+            AiProviderErrors.ClassifyBatchError(new { error = new { message } }));
+    }
+
+    [Fact]
+    public async Task RejectedBatch_IsRecordedAsBillingFailure()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Fix);
+        _factory.Ai.Fail(AiProviderErrors.Billing);
+
+        var error = await Assert.ThrowsAsync<AiUnavailableException>(() =>
+            AsAgencyAsync(agency.Id, ai => ai.SubmitBatchAsync(TagTask, "listing",
+                [new AiBatchRequest("l1", new AiRequest { Task = "Tag." })], default)));
+        Assert.Equal(AiProviderErrors.Billing, error.Code);
+        var call = Assert.Single(await LedgerAsync(agency.Id));
+        Assert.True(call.Batch);
+        Assert.Equal((AiCallOutcome.Failed, AiProviderErrors.Billing), (call.Outcome, call.ErrorCode));
     }
 
     [Fact]

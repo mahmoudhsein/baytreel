@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon, { type IconName } from '@/core/components/AppIcon.vue'
+import AiBillingAlert from '@/core/admin/AiBillingAlert.vue'
 import ImpersonationBanner from '@/core/components/ImpersonationBanner.vue'
 import BrandMark from '@/core/components/BrandMark.vue'
 import TopBarTools from '@/core/components/TopBarTools.vue'
@@ -371,6 +372,7 @@ function isActive(name: string) {
         <p v-if="auth.meUnavailable" class="banner banner-bad" role="alert">
           {{ t('errors.network_error') }}
         </p>
+        <AiBillingAlert v-if="auth.isPlatformAdmin && (!agency || route.meta.requiresAdmin)" />
         <!-- A new key per agency reloads the page when the admin switches support views. -->
         <RouterView :key="`${agency?.id ?? 'none'}:${route.meta.listDetail ? '' : String(route.params.id ?? '')}`" />
       </main>

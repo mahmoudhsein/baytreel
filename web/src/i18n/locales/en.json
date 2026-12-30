@@ -352,6 +352,13 @@
       "refused": "Refused (budget)",
       "cost": "Cost"
     },
+    "billingAlerts": {
+      "title": "AI provider billing alert · {provider}",
+      "detail": "{count} billing-related AI failures in the last 24 hours. Latest recorded failure: {time}.",
+      "recovered": "A later non-batch AI request succeeded at {time}.",
+      "action": "Check the provider’s payment method and available credit to restore AI features.",
+      "checkBilling": "Check billing"
+    },
     "costUsage": {
       "month": "Billing month (UTC)",
       "monthTip": "AI calls and activity are grouped by UTC calendar month. Connection and upload counts are current snapshots.",
