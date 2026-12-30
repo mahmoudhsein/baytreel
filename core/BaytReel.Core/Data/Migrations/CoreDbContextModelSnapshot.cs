@@ -395,6 +395,33 @@ namespace BaytReel.Core.Data.Migrations
                     b.ToTable("impersonations", "core");
                 });
 
+            modelBuilder.Entity("BaytReel.Core.Features.Admin.ProviderCost", b =>
+                {
+                    b.Property<string>("Month")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("month");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<decimal>("AmountUsd")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount_usd");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Month", "Provider")
+                        .HasName("pk_provider_costs");
+
+                    b.ToTable("provider_costs", "core");
+                });
+
             modelBuilder.Entity("BaytReel.Core.Features.Agencies.Agency", b =>
                 {
                     b.Property<Guid>("Id")

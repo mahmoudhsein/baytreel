@@ -45,6 +45,7 @@ public sealed class CoreDbContext : TenantDbContext
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<AiCall> AiCalls => Set<AiCall>();
+    public DbSet<ProviderCost> ProviderCosts => Set<ProviderCost>();
     public DbSet<Listing> Listings => Set<Listing>();
     public DbSet<ListingPhoto> ListingPhotos => Set<ListingPhoto>();
     public DbSet<ListingSource> ListingSources => Set<ListingSource>();

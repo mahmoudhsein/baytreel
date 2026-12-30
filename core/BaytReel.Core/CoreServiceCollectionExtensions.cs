@@ -248,6 +248,7 @@ public static class CoreServiceCollectionExtensions
         app.MapMemberEndpoints();
         app.MapAdminEndpoints();
         app.MapAdminJobEndpoints();
+        app.MapAdminCostEndpoints();
         app.MapAdminUserEndpoints();
         app.MapAdminSourceEndpoints();
         app.MapImpersonationEndpoints();
