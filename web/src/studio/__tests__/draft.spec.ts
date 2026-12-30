@@ -126,6 +126,7 @@ describe('Studio draft review', () => {
     expect(wrapper.find('[data-test=draft-duplicate]').text()).toContain('CD143282')
     expect(wrapper.find('[data-test=draft-listing-text]').exists()).toBe(false)
     expect(wrapper.find('[data-test=draft-photo-post-hint]').text()).toContain('Add at least one photo')
+    expect(wrapper.find('[data-test=draft-photo-post-hint]').classes()).toContain('warning-text')
   })
 
   it('refuses Save while a required fact is empty and marks those fields', async () => {
@@ -140,11 +141,13 @@ describe('Studio draft review', () => {
   })
 
   it('tells staff when the note could not be read and leaves the form to fill in', async () => {
-    stub([[200, { ...draft, writerFailed: true, title: null, dealType: null, category: null, location: null, priceAmount: null, attributes: {}, missing: ['deal_type'] }]])
+    stub([[200, { ...draft, writerFailed: true, writerDetail: 'Example provider diagnostic', title: null, dealType: null, category: null, location: null, priceAmount: null, attributes: {}, missing: ['deal_type'] }]])
     const { wrapper } = await open()
 
     expect(wrapper.find('[data-test=draft-writer-failed]').exists()).toBe(true)
     expect(wrapper.find('[data-test=draft-form]').exists()).toBe(true)
+    expect(wrapper.find('[data-test=draft-writer-detail]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Example provider diagnostic')
   })
 
   it('waits while the note is being written', async () => {
@@ -319,6 +322,7 @@ describe('Studio new note', () => {
     const wrapper = mount(StudioNewNoteView, { global: { plugins: [i18n, router] } })
 
     expect(wrapper.find('[data-test=note-photo-post-hint]').text()).toContain('Add at least one photo')
+    expect(wrapper.find('[data-test=note-photo-post-hint]').classes()).toContain('warning-text')
     await wrapper.find('[data-test=note-input]').setValue('villa beit mery 3 floors')
     await wrapper.find('[data-test=note-form]').trigger('submit')
     await flushPromises()
