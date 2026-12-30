@@ -246,7 +246,7 @@ internal sealed class AiService(
             {
                 db.Add(call);
                 await db.SaveChangesAsync(CancellationToken.None);
-                LogBillingRejection(call);
+                LogProviderRejection(call);
                 db.ChangeTracker.Clear();
             }
 
@@ -351,15 +351,19 @@ internal sealed class AiService(
         call.Outcome = AiCallOutcome.Failed;
         call.ErrorCode = code;
         await RecordAsync(db, call);
-        LogBillingRejection(call);
+        LogProviderRejection(call);
     }
 
-    private void LogBillingRejection(AiCall call)
+    private void LogProviderRejection(AiCall call)
     {
         if (call.ErrorCode == AiProviderErrors.Billing)
         {
             // Stable operational signal for monitoring, without the prompt, answer or provider error body.
             logger.LogError("AI provider billing rejection: {Provider} rejected {Task}; check billing and credit balance.", call.Provider, call.Task);
+        }
+        else if (call.ErrorCode == AiProviderErrors.Authentication)
+        {
+            logger.LogError("AI provider authentication rejection: {Provider} rejected {Task}; check API key configuration and expiration.", call.Provider, call.Task);
         }
     }
 

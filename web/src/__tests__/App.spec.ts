@@ -112,7 +112,7 @@ describe('App shell', () => {
     expect(wrapper.find('[data-test=page-title]').text()).toBe('Today')
     expect(wrapper.find('[data-test=agency]').text()).toContain('Demo Realty')
     expect(wrapper.find('[data-test=nav-admin-agencies]').exists()).toBe(false)
-    expect(wrapper.find('[data-test=ai-billing-alerts]').exists()).toBe(false)
+    expect(wrapper.find('[data-test=ai-provider-alerts]').exists()).toBe(false)
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'Listings', 'More'])
   })
 
@@ -193,7 +193,7 @@ describe('App shell', () => {
     const fetcher = vi.fn<typeof fetch>(() =>
       Promise.resolve(
         new Response(JSON.stringify([{
-          provider: 'anthropic', rejected: 2, lastRejectedAt: '2026-12-30T08:00:00Z',
+          provider: 'anthropic', errorCode: 'provider_billing', rejected: 2, lastRejectedAt: '2026-12-30T08:00:00Z',
           lastSuccessfulAt: null,
         }]), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       ),
@@ -216,9 +216,9 @@ describe('App shell', () => {
     expect(wrapper.find('[data-test=nav-settings-profile]').exists()).toBe(false)
     expect(wrapper.findAll('.tabbar a').map((a) => a.text())).toEqual(['Today', 'More'])
     await flushPromises()
-    expect(fetcher.mock.calls.some(([url]) => url === '/api/admin/ai-billing-alerts')).toBe(true)
-    expect(wrapper.get('[data-test=ai-billing-alerts]').text()).toContain('Anthropic')
-    expect(wrapper.get('[data-test=ai-billing-alerts]').text()).toContain('2 billing-related AI failures')
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/admin/ai-provider-alerts')).toBe(true)
+    expect(wrapper.get('[data-test=ai-provider-alerts]').text()).toContain('Anthropic')
+    expect(wrapper.get('[data-test=ai-provider-alerts]').text()).toContain('2 billing-related AI failures')
     wrapper.unmount()
   })
 

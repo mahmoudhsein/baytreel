@@ -193,14 +193,15 @@ export async function retryJob(jobId: string): Promise<void> {
   await request(`/api/admin/jobs/${jobId}/retry`, { method: 'POST' })
 }
 
-export interface AiBillingAlert {
+export interface AiProviderAlert {
   provider: string
+  errorCode: 'provider_billing' | 'provider_authentication'
   rejected: number
   lastRejectedAt: string
   lastSuccessfulAt: string | null
 }
 
-export const aiBillingAlerts = () => getJson<AiBillingAlert[]>('/api/admin/ai-billing-alerts')
+export const aiProviderAlerts = () => getJson<AiProviderAlert[]>('/api/admin/ai-provider-alerts')
 
 export const aiUsage = () => getJson<AiUsage[]>('/api/admin/ai-usage')
 
