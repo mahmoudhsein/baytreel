@@ -195,6 +195,45 @@ export async function retryJob(jobId: string): Promise<void> {
 
 export const aiUsage = () => getJson<AiUsage[]>('/api/admin/ai-usage')
 
+export interface AiCostRow extends AiUsage {
+  product: Product | null
+  task: string
+  provider: string
+  model: string
+  batch: boolean
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
+export interface ProviderCost {
+  provider: string
+  amountUsd: number | null
+  updatedAt: string | null
+}
+
+export interface UsageSignal {
+  key: string
+  quantity: number
+}
+
+export interface CostUsage {
+  month: string
+  ai: AiCostRow[]
+  providers: ProviderCost[]
+  signals: UsageSignal[]
+}
+
+const costsUrl = '/api/admin/cost-usage'
+export const costUsage = (month: string) =>
+  getJson<CostUsage>(`${costsUrl}?month=${encodeURIComponent(month)}`)
+
+export const setProviderCost = (month: string, provider: string, amountUsd: number | null) =>
+  putJson<ProviderCost>(`${costsUrl}/${encodeURIComponent(month)}/${encodeURIComponent(provider)}`, {
+    amountUsd,
+  })
+
 /** Opens a read-only, audited support view of an agency; the reason goes to the agency's audit log. */
 export const startImpersonation = (agencyId: string, reason: string) =>
   postJson<Impersonation>(`/api/admin/agencies/${agencyId}/impersonation`, { reason })

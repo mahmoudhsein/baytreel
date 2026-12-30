@@ -555,6 +555,26 @@ All model calls go through Core's `IAiService`; no module talks to the SDK direc
 - Prompt changes are versioned in code, and each task has a small evaluation set (real, anonymised
   examples from the pilot) run on demand before switching prompt or model.
 
+
+**Platform cost monitoring (Admin → Usage).** A selected UTC calendar month shows estimated
+AI ledger cost by agency, product, task, provider, model and batch mode, with failures, budget
+refusals and recorded token counts. The existing agency-level total remains available. Staff can
+record actual provider charges in USD in the platform-only `core.provider_costs` table, keyed by
+month and provider/service, with an audit entry on editing or clearing an amount. Missing amounts
+are unknown, and a recorded zero is distinct from unknown. The recorded total never adds AI
+estimates to the actual Anthropic amount; it is incomplete until every provider row is recorded.
+Only BaytReel-paid Meta charges belong in that total.
+
+Separate, read-only platform-admin aggregates over existing module records show usage indicators
+(e.g. transcribed notes, recorded outbound lead messages and their template subset, published social
+posts, current stored connection IDs and currently tracked Studio upload bytes). These estimates of
+activity are not provider billing quantities; they omit unrecorded or deleted activity, retries and
+audio duration and do not measure R2 GB-month. Current snapshots are labelled separately from
+historical monthly activity. Platform staff read aggregate results only through an admin endpoint;
+product modules retain ownership of their tables and their existing tenant isolation. This monitoring
+does not call external billing APIs or incur extra model calls, and does not change review or AI budgets.
+
+
 ### 4.8 Shared listing checks
 
 Used by Fix (existing listings), Studio (new drafts before approval) and the nightly sync. A check
