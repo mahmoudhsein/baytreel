@@ -27,7 +27,7 @@ public sealed record RecheckAnswer(List<FindingRecheck> Rechecks);
 public sealed record SecondNote(string Verdict, string Reason, string? Recheck = null, string? RecheckReason = null);
 
 /// <summary>A finding that survived the second round, with what the round said about it.</summary>
-public sealed record ReviewedDraft(AiFindingDraft Draft, SecondNote? Note);
+public sealed record ReviewedDraft(AiFindingDraft Draft, SecondNote? Note, AiFindingDraft? OriginalDraft = null);
 
 public enum SecondVerdict
 {
@@ -65,15 +65,22 @@ public sealed class SecondRoundTally
 
 /// <summary>
 /// The second round of the AI review. An independent reader, preferably another model than the first round, sees the
-/// whole listing and each finding the first round proposed, and answers agree, disagree or unsure with a short reason.
-/// Disagree removes the finding. Unsure goes back to the first-round model together with the second reader's reason;
-/// it keeps, changes or drops the finding, and a change goes through the same code checks as the first round
-/// (<see cref="ListingReviewRules"/>). Agree keeps it. The second reader never proposes a value, and nothing here makes a
+/// whole listing and selected higher-impact or uncertain findings, and answers agree, disagree or unsure with a short reason.
+/// Disagree removes the finding. Unsure is left for manual review without a proposed edit. Agree keeps it.
+/// Rechecks remain readable for batches already submitted under the former three-round process. The second reader never proposes a value, and nothing here makes a
 /// finding more certain than the first round did: price, deal type, area, location and room-count findings stay
 /// "likely" or "needs checking", never bulk-approvable.
 /// </summary>
 public static class SecondReview
 {
+    /// <summary>Spend a second opinion on conflicts, uncertain findings and important missing property facts.</summary>
+    internal static bool NeedsJudgment(AiFindingDraft draft) =>
+        draft.Severity == FindingSeverity.Serious || draft.Kind == FindingKind.Verify ||
+        (draft.Code == ListingReviewRules.MissingDetail && draft.Field is
+            "deal_type" or "category" or "location" or "price_amount" or "price_currency" or "price_period" or
+            "attributes.property_type" or "attributes.bedrooms" or "attributes.bathrooms" or
+            "attributes.size_sqm" or "attributes.land_sqm" or "attributes.payment_terms");
+
     public const string JudgeName = "fix.second_review";
 
     public const string RecheckName = "fix.recheck_finding";

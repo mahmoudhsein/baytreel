@@ -90,7 +90,15 @@ public sealed class SocialPostTests(ApiFixture fixture)
         Assert.NotNull(listing.Cover);
 
         var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
-        Assert.Equal("writing", created.Status);
+        Assert.Equal("ready", created.Status);
+        Assert.Null(created.CaptionEn);
+        Assert.False(created.WriterFailed);
+        var beforeGeneration = _factory.Ai.Requests.Count;
+        await WritePostAsync(agency.Id, created.Id); // no queued generation; a stray job is harmless
+        Assert.Equal(beforeGeneration, _factory.Ai.Requests.Count);
+        var generation = await ReadAsync<PostResponse>(await agency.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null));
+        Assert.Equal("writing", generation.Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null)).StatusCode);
         _factory.Ai.Answer(Captions);
         await WritePostAsync(agency.Id, created.Id);
 
@@ -140,6 +148,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
         var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync(
             "/api/studio/posts", new { draftId, formats = new[] { "facebook_post", "instagram_story" } }));
         Assert.Equal(new[] { "instagram_story", "facebook_post" }, created.Formats.ToArray());
+        (await agency.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null)).EnsureSuccessStatusCode();
         _factory.Ai.Answer(AllFormats);
         await WritePostAsync(agency.Id, created.Id);
 
@@ -169,6 +178,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
         var draftId = await ApprovedDraftAsync(agency);
         var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync(
             "/api/studio/posts", new { draftId, formats = PostFormats.All }));
+        (await agency.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null)).EnsureSuccessStatusCode();
         _factory.Ai.Answer(AllFormats);
         await WritePostAsync(agency.Id, created.Id);
         var edited = await ReadAsync<PostResponse>(await agency.Owner.PutAsJsonAsync(
@@ -180,6 +190,20 @@ public sealed class SocialPostTests(ApiFixture fixture)
         var summary = Assert.Single((await ReadAsync<PostsOverview>(await agency.Owner.GetAsync("/api/studio/posts"))).Posts);
         Assert.Equal(new[] { "facebook_post" }, summary.Formats.ToArray());
         Assert.Equal(new[] { "ar" }, summary.Languages.ToArray());
+    }
+
+    [Fact]
+    public async Task ManualCaptionsCanBeSavedWithoutAi()
+    {
+        var agency = await _factory.CreateAgencyAsync(Product.Studio);
+        var draftId = await ApprovedDraftAsync(agency);
+        var calls = _factory.Ai.Requests.Count;
+        var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
+        Assert.Equal("ready", created.Status);
+        var edited = await ReadAsync<PostResponse>(await agency.Owner.PutAsJsonAsync(
+            $"/api/studio/posts/{created.Id}", new { captionEn = "Written manually" }));
+        Assert.Equal("Written manually", edited.CaptionEn);
+        Assert.Equal(calls, _factory.Ai.Requests.Count);
     }
 
     [Fact]
@@ -202,6 +226,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
         var draftId = await ApprovedDraftAsync(agency);
         var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
 
+        (await agency.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null)).EnsureSuccessStatusCode();
         _factory.Ai.Fail("provider_error", "AnthropicBadRequestException: example");
         await WritePostAsync(agency.Id, created.Id);
 
@@ -219,6 +244,7 @@ public sealed class SocialPostTests(ApiFixture fixture)
         var draftId = await ApprovedDraftAsync(agency);
         var created = await ReadAsync<PostResponse>(await agency.Owner.PostAsJsonAsync("/api/studio/posts", new { draftId }));
 
+        (await agency.Owner.PostAsync($"/api/studio/posts/{created.Id}/rewrite", null)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await agency.Owner.DeleteAsync($"/api/studio/posts/{created.Id}")).StatusCode);
         _factory.Ai.Answer(Captions);
         await WritePostAsync(agency.Id, created.Id);

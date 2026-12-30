@@ -211,7 +211,7 @@ public sealed class AiReviewTests(ApiFixture fixture)
         SecondReview.Key(new AiFindingDraft(code, FindingSeverity.Serious, field, null, suggested, ""));
 
     [Fact]
-    public async Task SecondRound_RemovesWhatTheSecondReaderDisagreesWith_RechecksWhatItDoubts_AndCountsEachStep()
+    public async Task SecondRound_OnlyJudgesImportantFindings_AndLeavesDoubtsForStaff()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         var source = await InAgencyAsync(agency.Id, async services =>
@@ -225,12 +225,11 @@ public sealed class AiReviewTests(ApiFixture fixture)
         var agreed = await UpsertAsync(agency.Id, source, "SR1", "Apartment in Achrafieh", "Bright flat with 3 bedrooms.", 2, floor: 1);
         var project = await UpsertAsync(agency.Id, source, "SR2", "Sea View Residence", "Apartments of 1 to 4 bedrooms.", 2);
         var kept = await UpsertAsync(agency.Id, source, "SR3", "Apartment in Achrafieh", "Flat with 3 bedrooms.", 2);
-        var dropped = await UpsertAsync(agency.Id, source, "SR4", "Apartment in Achrafieh", "Flat on the 5th floor.", 2);
+        var skipped = await UpsertAsync(agency.Id, source, "SR4", "Apartment in Achrafieh", "Flat on the 5th floor.", 2);
 
         var run = (await (await agency.Owner.PostAsJsonAsync("/api/fix/ai-review", new { })).Content.ReadFromJsonAsync<AiReviewRunResponse>(JsonDefaults.Options))!;
         var bedrooms = Key(ListingReviewRules.Mismatch, "attributes.bedrooms", "3");
         var projectBedrooms = Key(ListingReviewRules.Mismatch, "attributes.bedrooms", "4");
-        var floor = Key(ListingReviewRules.MissingDetail, "attributes.floor", "5");
         var ai = _factory.Ai;
         var asked = ai.Requests.Count;
 
@@ -253,48 +252,49 @@ public sealed class AiReviewTests(ApiFixture fixture)
         });
         async Task<AiReviewRunResponse> LatestAsync() => (await agency.Owner.GetFromJsonAsync<AiReviewOverview>("/api/fix/ai-review", JsonDefaults.Options))!.Latest!;
 
-        // Round 2: the second reader agrees with one, disagrees with one, is unsure about two.
+        // Round 2: three important mismatches; the clear missing floor skips the paid second reader.
         ai.Answer($$"""{"verdicts":[{"id":"{{bedrooms}}","decision":"agree","reason":"The text says 3 bedrooms."}]}""");
         ai.Answer($$"""{"verdicts":[{"id":"{{projectBedrooms}}","decision":"disagree","reason":"A project with 1 to 4 bedrooms."}]}""");
         ai.Answer($$"""{"verdicts":[{"id":"{{bedrooms}}","decision":"unsure","reason":"reason-for-sr3"}]}""");
-        ai.Answer($$"""{"verdicts":[{"id":"{{floor}}","decision":"unsure","reason":"reason-for-sr4"}]}""");
         await Collect();
         var afterFirst = await LatestAsync();
         Assert.Equal(AiReviewStatus.Submitted, afterFirst.Status);
         Assert.Empty(await AiFindingsAsync(agency.Id)); // nothing is shown before the rounds are over
 
-        // Round 3: the first reader's model keeps one and drops one.
-        ai.Answer($$"""{"rechecks":[{"id":"{{bedrooms}}","decision":"keep","quote":"","suggestedValue":null,"reason":"Still says 3 bedrooms."}]}""");
-        ai.Answer($$"""{"rechecks":[{"id":"{{floor}}","decision":"drop","quote":"","suggestedValue":null,"reason":"Could be a block number."}]}""");
+        // Round 2 finishes the run, and a late duplicate job is harmless.
         await Collect();
         await Collect();
-        await Collect(); // a late duplicate job is harmless
 
         var done = await LatestAsync();
         Assert.Equal(AiReviewStatus.Done, done.Status);
-        Assert.Equal(new SecondRoundResponse(Proposed: 4, Agreed: 1, Removed: 1, Unsure: 2, Unjudged: 0, RecheckKept: 1, RecheckChanged: 0, RecheckDropped: 1), done.SecondRound);
-        Assert.Equal(2, done.Raised);
+        Assert.Equal(new SecondRoundResponse(Proposed: 4, Agreed: 1, Removed: 1, Unsure: 1, Unjudged: 1, RecheckKept: 0, RecheckChanged: 0, RecheckDropped: 0), done.SecondRound);
+        Assert.Equal(3, done.Raised);
         var findings = await AiFindingsAsync(agency.Id);
-        Assert.Equal([agreed, kept], findings.Select(f => f.ListingId).Order());
-        Assert.All(findings, f => Assert.Equal((FindingKind.Likely, "attributes.bedrooms"), (f.Kind, f.Field)));
-        Assert.DoesNotContain(findings, f => f.ListingId == project || f.ListingId == dropped);
-        Assert.Equal("agree", findings.Single(f => f.ListingId == agreed).Evidence["second_review"].GetProperty("verdict").GetString());
-        var rechecked = findings.Single(f => f.ListingId == kept).Evidence["second_review"];
-        Assert.Equal(("unsure", "reason-for-sr3", "keep"), (rechecked.GetProperty("verdict").GetString(), rechecked.GetProperty("reason").GetString(), rechecked.GetProperty("recheck").GetString()));
+        Assert.DoesNotContain(findings, f => f.ListingId == project);
+        var agreedFinding = findings.Single(f => f.ListingId == agreed);
+        Assert.Equal(FindingKind.Likely, agreedFinding.Kind);
+        Assert.Equal("agree", agreedFinding.Evidence["second_review"].GetProperty("verdict").GetString());
+        var manual = findings.Single(f => f.ListingId == kept);
+        Assert.Equal(FindingKind.Verify, manual.Kind);
+        Assert.Null(manual.SuggestedValue);
+        var note = manual.Evidence["second_review"];
+        Assert.Equal(("unsure", "reason-for-sr3"), (note.GetProperty("verdict").GetString(), note.GetProperty("reason").GetString()));
+        var unjudged = findings.Single(f => f.ListingId == skipped);
+        Assert.Equal(FindingKind.Likely, unjudged.Kind);
+        Assert.Equal("5", unjudged.SuggestedValue);
+        Assert.False(unjudged.Evidence.ContainsKey("second_review"));
 
-        // The second reader saw the whole listing and the proposed finding; the recheck got its reason.
+        // Three second-reader calls, no third round.
         var sent = ai.Requests.Skip(asked).Select(r => r.User).ToList();
-        Assert.Equal(4 + 4 + 2, sent.Count);
-        Assert.All(sent.Skip(4).Take(4), u => Assert.Contains("<data name=\"findings\">", u));
-        Assert.Contains("reason-for-sr3", sent[8]);
-        Assert.DoesNotContain("reason-for-sr3", sent[4]);
+        Assert.Equal(4 + 3, sent.Count);
+        Assert.All(sent.Skip(4), u => Assert.Contains("<data name=\"findings\">", u));
         var ledger = await InAgencyAsync(agency.Id, services =>
             services.GetRequiredService<CoreDbContext>().AiCalls.AsNoTracking().Select(c => c.Task).ToListAsync());
-        Assert.Equal((4, 4, 2), (ledger.Count(t => t == ListingReviewTask.Name), ledger.Count(t => t == SecondReview.JudgeName), ledger.Count(t => t == SecondReview.RecheckName)));
+        Assert.Equal((4, 3, 0), (ledger.Count(t => t == ListingReviewTask.Name), ledger.Count(t => t == SecondReview.JudgeName), ledger.Count(t => t == SecondReview.RecheckName)));
     }
 
     [Fact]
-    public async Task SecondRound_ThatCantRun_KeepsTheFirstRoundsFindings_AndARecheckThatCantRunDropsWhatWasDoubted()
+    public async Task SecondRound_ThatCantRun_KeepsTheFirstRoundsFindings()
     {
         var agency = await _factory.CreateAgencyAsync(Product.Fix);
         var source = await InAgencyAsync(agency.Id, async services =>

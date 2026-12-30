@@ -22,10 +22,9 @@ import StudioPostView from './StudioPostView.vue'
 /**
  * Steps 2 and 3 of a post for one approved listing (architecture §6.2; step 1, the choice, is the Social page).
  * Step 2, Post settings, is one card: what to make (Instagram post, Instagram story, Facebook post; one or more),
- * the language(s) and the captions. The captions for every platform and language are written once when the page
- * opens, and the caption boxes follow the choices live; Generate saves them and moves to step 3, the preview with
- * Share, on the same page. `step` is 0 (hidden: the person is back on Choose), 1 or 2. A post left without pressing
- * Generate is removed again.
+ * the language(s) and the captions. Staff either type captions or explicitly request AI generation.
+ * Preview saves the chosen texts and moves to step 3, with Share on the same page.
+ * A post left without previewing is removed again.
  */
 const step = defineModel<number>('step', { default: 1 })
 const { t, locale } = useI18n()
@@ -58,7 +57,7 @@ function toggleLanguage(l: Language) {
 
 const post = ref<Post | null>(null)
 const generated = ref(false)
-/** Bumped on each Generate so the preview below reloads the saved post. */
+/** Bumped on each Preview so the preview below reloads the saved post. */
 const previewKey = ref(0)
 const form = reactive<Record<string, string>>({})
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -66,6 +65,9 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const FORMAT_KEY: Record<PostFormat, string> = { instagram_post: 'caption', instagram_story: 'story', facebook_post: 'facebook' }
 const textKey = (format: PostFormat, language: Language) => `${FORMAT_KEY[format]}${language === 'ar' ? 'Ar' : 'En'}`
 const writing = computed(() => !post.value || post.value.status === 'writing')
+const requestedCaptions = ref(false)
+const hasCaptions = computed(() => Object.values(form).some(value => !!value.trim()))
+const generationLabel = computed(() => t(hasCaptions.value ? 'studio.post.regenerateCaptions' : 'studio.post.generateCaptions'))
 /** One caption box for each chosen platform and language, in the order of the chips. */
 const boxes = computed(() =>
   formats.value.flatMap((format) => LANGUAGES.filter((l) => languages.value.includes(l)).map((language) => ({ format, language, key: textKey(format, language) }))),
@@ -93,6 +95,9 @@ async function poll(id: string) {
     if (p.status === 'writing') {
       post.value = p
       timer = setTimeout(() => void poll(id), 2000)
+    } else if (p.writerFailed && requestedCaptions.value) {
+      // Keep any text typed before the request, even if generation fails.
+      post.value = p
     } else {
       fill(p)
     }
@@ -102,11 +107,12 @@ async function poll(id: string) {
 }
 
 async function again() {
-  if (!post.value || busy.value) return
+  if (!post.value || busy.value || writing.value || boxes.value.length === 0) return
   errorKey.value = null
   busy.value = true
   try {
     post.value = await rewritePost(post.value.id)
+    requestedCaptions.value = true
     clearTimeout(timer)
     timer = setTimeout(() => void poll(post.value!.id), 2000)
   } catch (e) {
@@ -169,7 +175,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearTimeout(timer)
   if (post.value && !generated.value) {
-    // Leaving without Generate drops the unused post; there is nobody to tell if this fails.
+    // Leaving without Preview drops the unused post; there is nobody to tell if this fails.
     removePost(post.value.id).catch(() => undefined)
   }
 })
@@ -239,17 +245,15 @@ onBeforeUnmount(() => {
           <h2>{{ t('studio.post.caption') }}</h2>
           <button
             type="button"
-            class="icon-btn"
-            :disabled="busy || writing"
-            :aria-label="t('studio.post.again')"
-            :title="t('studio.post.again')"
+            class="btn"
+            :disabled="busy || writing || boxes.length === 0"
             data-test="new-again"
             @click="again"
           >
-            <AppIcon name="refresh" small />
+            <AppIcon name="sparkle" small />{{ generationLabel }}
           </button>
         </div>
-        <p v-if="writing" class="banner banner-sea" data-test="new-writing"><AppIcon name="clock" />{{ t('studio.post.writing') }}</p>
+        <p v-if="writing" class="banner banner-sea" data-test="new-writing"><AppIcon name="clock" />{{ t(requestedCaptions ? 'studio.post.writing' : 'studio.post.preparing') }}</p>
         <template v-else>
           <p v-if="post?.writerFailed" class="banner" data-test="new-writer-failed"><AppIcon name="alert" />{{ writerMessage }}</p>
           <details v-if="post?.writerDetail" class="muted small" data-test="new-writer-detail">

@@ -194,17 +194,12 @@ public sealed class SubmitAiReviewHandler(
 }
 
 /// <summary>
-/// Waits for the batches and stores what they found (job <c>fix.collect_ai_review</c>), in three rounds:
-/// <list type="number">
-/// <item>The first reader's answers pass <see cref="ListingReviewRules"/> and become proposed findings.</item>
-/// <item>A second reader (<see cref="SecondReview"/>) judges each one: disagree removes it, agree keeps it.</item>
-/// <item>The ones it was unsure about go back to the first reader's model with the second reader's reason, which keeps,
-/// changes (checked by the same rules again) or drops each.</item>
-/// </list>
-/// What is left becomes <c>likely</c> (or needs-checking) findings and is reconciled with the listing's earlier AI
-/// findings, as <see cref="CheckRunner"/> does for rules. Rejected and accepted findings are never raised again. Each
-/// round checks again later while its batch is still answering. A second round that can't run keeps the first round's
-/// findings; a recheck that can't run drops what the second reader doubted.
+/// Waits for the batches and stores findings (job <c>fix.collect_ai_review</c>).
+/// The first reader's answers pass <see cref="ListingReviewRules"/>. A second reader judges selected high-impact
+/// or uncertain findings: disagree removes, agree keeps, unsure leaves a manual check without a suggested edit.
+/// Low-risk findings and those without a usable second verdict retain their first-round result.
+/// No new third-round batch is submitted; previously submitted rechecks can still finish.
+/// Rejected and accepted findings are never raised again.
 /// </summary>
 public sealed class CollectAiReviewHandler(
     CoreDbContext core,
@@ -281,7 +276,7 @@ public sealed class CollectAiReviewHandler(
         if (run.Round == 1)
         {
             run.Candidates = tally.Candidates;
-            if (tally.Candidates > 0 && await SubmitAsync(run, first, SecondReview.Judge, run.Round, cancellationToken) is { } secondBatches)
+            if (tally.Candidates > 0 && await SubmitSecondAsync(run, first, cancellationToken) is { } secondBatches)
             {
                 run.SecondBatchId = secondBatches;
                 run.Round = 2;
@@ -304,17 +299,7 @@ public sealed class CollectAiReviewHandler(
             run.SecondRemoved = verdicts.Values.Sum(v => v.Count(x => x.Verdict == SecondVerdict.Disagree));
             run.SecondUnsure = unsure.Values.Sum(v => v.Count);
             run.SecondUnjudged = verdicts.Values.Sum(v => v.Count(x => x.Verdict == SecondVerdict.Unjudged));
-            if (run.SecondUnsure > 0 && await SubmitAsync(run, first, SecondReview.Recheck, run.Round, cancellationToken, verdicts) is { } recheckBatches)
-            {
-                run.RecheckBatchId = recheckBatches;
-                run.Round = 3;
-                await fix.SaveChangesAsync(cancellationToken);
-                await ScheduleAsync(jobs, run.Id, 1, time, cancellationToken, 3);
-                return;
-            }
-
-            // Nothing unsure, or the first reader can't be reached for a recheck: what the second reader doubted is dropped.
-            run.RecheckDropped = run.SecondUnsure;
+            // No paid third round. Leave doubts for staff to check, without an AI-proposed change.
             await FinishAsync(run, first, Decided(run, verdicts, null, null), cancellationToken);
             return;
         }
@@ -343,6 +328,10 @@ public sealed class CollectAiReviewHandler(
                         break;
                     case SecondVerdict.Unjudged:
                         kept.Add(new ReviewedDraft(draft, null));
+                        break;
+                    case SecondVerdict.Unsure when rechecks is null:
+                        kept.Add(new ReviewedDraft(draft with { Kind = FindingKind.Verify, SuggestedValue = null },
+                            new SecondNote("unsure", reason), draft));
                         break;
                     case SecondVerdict.Unsure when rechecks is not null && first is not null && first.Listings.TryGetValue(listingId, out var listing):
                         var (result1, decision, why) = SecondReview.Rechecked(listing, verticals.Get(listing.Vertical), draft,
@@ -414,48 +403,35 @@ public sealed class CollectAiReviewHandler(
         return first;
     }
 
-    /// <summary>
-    /// Sends the second reader's (or the recheck's) batch: one request per listing that has findings to judge (to
-    /// recheck: that the second reader was unsure about). Null when it can't be sent.
-    /// </summary>
-    private async Task<string?> SubmitAsync<T>(AiReviewRun run, FirstRound first, AiTask<T> task, int round, CancellationToken cancellationToken,
-        Dictionary<Guid, List<(AiFindingDraft Draft, SecondVerdict Verdict, string Reason)>>? verdicts = null)
+    /// <summary>Send one second-reader request per listing with at least one selected finding.</summary>
+    private async Task<string?> SubmitSecondAsync(AiReviewRun run, FirstRound first, CancellationToken cancellationToken)
     {
         var batches = new List<string>();
         try
         {
-            foreach (var group in first.Drafts.Where(d => d.Value.Count > 0 && first.Listings.ContainsKey(d.Key)).GroupBy(d => first.Listings[d.Key].Vertical))
+            foreach (var group in first.Drafts.Where(d => first.Listings.ContainsKey(d.Key)).GroupBy(d => first.Listings[d.Key].Vertical))
             {
                 var vertical = verticals.Get(group.Key);
                 var requests = new List<AiBatchRequest>();
                 foreach (var (listingId, drafts) in group)
                 {
-                    var listing = first.Listings[listingId];
-                    if (verdicts is null)
+                    var selected = drafts.Where(SecondReview.NeedsJudgment).ToList();
+                    if (selected.Count > 0)
                     {
-                        requests.Add(new AiBatchRequest(listingId.ToString("N"), SecondReview.Request(listing, vertical, drafts, supported: first.InUse.GetValueOrDefault(listingId) ?? new HashSet<string>())));
-                        continue;
-                    }
-
-                    var doubted = verdicts[listingId].Where(v => v.Verdict == SecondVerdict.Unsure).ToList();
-                    if (doubted.Count > 0)
-                    {
-                        requests.Add(new AiBatchRequest(listingId.ToString("N"), SecondReview.Request(
-                            listing, vertical, doubted.Select(d => d.Draft).ToList(), doubted.Select(d => (SecondNote?)new SecondNote("unsure", d.Reason)).ToList(),
-                            first.InUse.GetValueOrDefault(listingId) ?? new HashSet<string>())));
+                        requests.Add(new AiBatchRequest(listingId.ToString("N"), SecondReview.Request(first.Listings[listingId],
+                            vertical, selected, supported: first.InUse.GetValueOrDefault(listingId) ?? new HashSet<string>())));
                     }
                 }
 
                 if (requests.Count > 0)
                 {
-                    batches.Add($"{group.Key}={await ai.SubmitBatchAsync(task, "listing", requests, cancellationToken)}");
+                    batches.Add($"{group.Key}={await ai.SubmitBatchAsync(SecondReview.Judge, "listing", requests, cancellationToken)}");
                 }
             }
         }
         catch (Exception ex) when (ex is AiBudgetExceededException or AiUnavailableException)
         {
-            logger.LogWarning(ex, "AI review run {RunId}: round {Round} couldn't be sent", run.Id, round + 1);
-            return null;
+            logger.LogWarning(ex, "AI review run {RunId}: second round couldn't be sent", run.Id);
         }
 
         return batches.Count == 0 ? null : string.Join(',', batches);
@@ -525,12 +501,23 @@ public sealed class CollectAiReviewHandler(
             foreach (var reviewed in decided.GetValueOrDefault(listingId) ?? [])
             {
                 var draft = reviewed.Draft;
-                var fingerprint = Fingerprint(draft);
+                // Keep the original proposal's identity when it is downgraded to a manual check.
+                var fingerprint = Fingerprint(reviewed.OriginalDraft ?? draft);
                 produced.Add(fingerprint);
                 var same = existing[listingId].FirstOrDefault(f => f.Fingerprint == fingerprint);
                 if (same is not null)
                 {
-                    // Still found: an open one stays as it is; a rejected or accepted one isn't raised again.
+                    // Never reopen a decided finding. An existing open proposal can be downgraded to a manual check.
+                    if (same.Status == FindingStatus.Open && reviewed.OriginalDraft is not null)
+                    {
+                        same.Kind = FindingKind.Verify;
+                        same.SuggestedValue = null;
+                        same.Evidence = new Dictionary<string, JsonElement>(same.Evidence)
+                        {
+                            ["second_review"] = JsonSerializer.SerializeToElement(reviewed.Note, JsonDefaults.Options),
+                        };
+                    }
+
                     continue;
                 }
 
@@ -590,7 +577,7 @@ public sealed class CollectAiReviewHandler(
         await fix.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         logger.LogInformation(
-            "AI review run {RunId}: {Listings} listings, {Candidates} findings proposed, {Removed} removed by the second reader, {Unsure} rechecked ({Kept} kept, {Changed} changed, {Dropped} dropped), {Raised} raised, {Failed} without an answer",
+            "AI review run {RunId}: {Listings} listings, {Candidates} findings proposed, {Removed} removed by the second reader, {Unsure} uncertain (legacy rechecks: {Kept} kept, {Changed} changed, {Dropped} dropped), {Raised} raised, {Failed} without an answer",
             run.Id, first.Answers.Count, run.Candidates, run.SecondRemoved, run.SecondUnsure, run.RecheckKept, run.RecheckChanged, run.RecheckDropped, raised, failed);
     }
 

@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BaytReel.Studio.Social;
 
-public sealed record WritePost(Guid PostId);
+public sealed record WritePost(Guid PostId, bool PrepareOnly = false);
 
 /// <summary>
 /// Writes a post's captions from its approved draft and the agency's profile (job <c>studio.write_post</c>). When the
@@ -35,6 +35,14 @@ public sealed class WritePostHandler(
         if (post.ListingId is { } listingId)
         {
             await photoCopier.EnsureAsync(listingId, cancellationToken);
+        }
+
+        if (payload.PrepareOnly)
+        {
+            post.Status = PostStatus.Ready;
+            post.UpdatedAt = time.GetUtcNow();
+            await studio.SaveChangesAsync(cancellationToken);
+            return;
         }
 
         var source = await PostSource.LoadAsync(post, studio, core, cancellationToken)
