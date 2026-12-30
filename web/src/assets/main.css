@@ -198,6 +198,11 @@ h2 {
   color: var(--soft);
 }
 
+.warning-text {
+  color: var(--amber);
+  font-weight: 600;
+}
+
 .small {
   font-size: 14px;
 }

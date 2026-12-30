@@ -321,7 +321,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       </div>
 
       <div class="edit">
-        <p v-if="editable && !draft.photos.length" class="muted small" data-test="draft-photo-post-hint">{{ t('studio.note.photosForPosts') }}</p>
+        <p v-if="editable && !draft.photos.length" class="warning-text small" data-test="draft-photo-post-hint">{{ t('studio.note.photosForPosts') }}</p>
         <p v-if="writing" class="banner banner-sea" data-test="draft-writing">
           <AppIcon name="clock" />{{ t('studio.draft.writing') }}
         </p>
@@ -357,10 +357,6 @@ onBeforeUnmount(() => clearTimeout(timer))
             <p v-if="draft.writerFailed" class="banner" data-test="draft-writer-failed">
               <AppIcon name="alert" />{{ writerMessage }}
             </p>
-            <details v-if="draft.writerDetail" class="muted small" data-test="draft-writer-detail">
-              <summary>{{ t('studio.draft.details') }}</summary>
-              <bdi dir="ltr">{{ draft.writerDetail }}</bdi>
-            </details>
             <p v-if="missing.length" class="banner" data-test="draft-missing">
               <AppIcon name="alert" />{{ missingText }}
             </p>

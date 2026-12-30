@@ -394,13 +394,15 @@ describe('Studio social', () => {
       listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
       posts: [],
     }
-    stub([[200, overview], [200, { ...post, captionEn: null, captionAr: null, writerFailed: true, writerError: 'budget_exceeded' }]])
+    stub([[200, overview], [200, { ...post, captionEn: null, captionAr: null, writerFailed: true, writerError: 'budget_exceeded', writerDetail: 'Example provider diagnostic' }]])
     const router = makeRouter()
     await router.push('/studio/social/new/d1')
     const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.find('[data-test=new-writer-failed]').text()).toContain('allowance')
+    expect(wrapper.find('[data-test=new-writer-detail]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Example provider diagnostic')
     expect((wrapper.find('[data-test=new-text-instagram_post-en]').element as HTMLTextAreaElement).value).toBe('')
   })
 

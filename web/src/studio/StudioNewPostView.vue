@@ -256,10 +256,6 @@ onBeforeUnmount(() => {
         <p v-if="writing" class="banner banner-sea" data-test="new-writing"><AppIcon name="clock" />{{ t(requestedCaptions ? 'studio.post.writing' : 'studio.post.preparing') }}</p>
         <template v-else>
           <p v-if="post?.writerFailed" class="banner" data-test="new-writer-failed"><AppIcon name="alert" />{{ writerMessage }}</p>
-          <details v-if="post?.writerDetail" class="muted small" data-test="new-writer-detail">
-            <summary>{{ t('studio.draft.details') }}</summary>
-            <bdi dir="ltr">{{ post.writerDetail }}</bdi>
-          </details>
           <p v-if="boxes.length === 0" class="muted" data-test="new-no-caption">{{ t('studio.newPost.nothingChosen') }}</p>
           <div v-for="b in boxes" :key="b.key" class="field">
             <label :for="`caption-${b.key}`">{{ t(`studio.post.format.${b.format}`) }} · {{ t(b.language === 'en' ? 'studio.draft.english' : 'studio.draft.arabic') }}</label>
