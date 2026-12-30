@@ -43,7 +43,7 @@ public class AiReviewRun : ITenantOwned
     /// <summary>The first-round model's recheck batch.</summary>
     public string? RecheckBatchId { get; set; }
 
-    /// <summary>Findings the first round proposed after its code checks (what the second round judged).</summary>
+    /// <summary>Findings the first round proposed after its code checks.</summary>
     public int Candidates { get; set; }
 
     /// <summary>Findings the second reader agreed with.</summary>
@@ -52,10 +52,10 @@ public class AiReviewRun : ITenantOwned
     /// <summary>Findings the second reader removed (disagree).</summary>
     public int SecondRemoved { get; set; }
 
-    /// <summary>Findings the second reader was unsure about; they went back for a recheck.</summary>
+    /// <summary>Findings the second reader was unsure about; now left for a manual check (older runs used a recheck).</summary>
     public int SecondUnsure { get; set; }
 
-    /// <summary>Findings the second reader gave no verdict on; they stay as the first round left them.</summary>
+    /// <summary>Findings skipped by the selective second round or given no verdict; they stay as the first round left them.</summary>
     public int SecondUnjudged { get; set; }
 
     public int RecheckKept { get; set; }

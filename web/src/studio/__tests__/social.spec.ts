@@ -291,7 +291,33 @@ describe('Studio social', () => {
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
   })
 
-  it('removes the unused post when leaving without Generate', async () => {
+  it('opens with blank captions and only calls the writer on an explicit click', async () => {
+    vi.useFakeTimers()
+    const overview: PostsOverview = {
+      listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
+      posts: [],
+    }
+    const blank: Post = { ...post, captionEn: null, captionAr: null }
+    const calls = stub([[200, overview], [200, blank], [200, { ...blank, status: 'writing' }], [200, post]])
+    const router = makeRouter()
+    await router.push('/studio/social/new/d1')
+    const wrapper = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test=new-again]').text()).toBe('Generate captions')
+    expect((wrapper.find('[data-test=new-text-instagram_post-en]').element as HTMLTextAreaElement).value).toBe('')
+    expect(wrapper.find('[data-test=new-generate]').attributes('disabled')).toBeDefined()
+    expect(calls.some(c => c.url.endsWith('/rewrite'))).toBe(false)
+    await wrapper.find('[data-test=new-again]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test=new-again]').attributes('disabled')).toBeDefined()
+    expect(calls.filter(c => c.url.endsWith('/rewrite'))).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect((wrapper.find('[data-test=new-text-instagram_post-en]').element as HTMLTextAreaElement).value).toContain('Badaro')
+    wrapper.unmount()
+  })
+
+  it('removes the unused post when leaving without Preview', async () => {
     const overview: PostsOverview = {
       listings: [{ id: 'd1', title: 'Flat', cover: null, approvedAt: '2026-12-10T10:00:00Z' }],
       posts: [],
@@ -420,7 +446,7 @@ describe('Studio social', () => {
     expect(wrapper.find('[data-test=post-p1]').exists()).toBe(false)
   })
 
-  it('has no delete button on the post screen, and keeps write-again as an icon on the options page', async () => {
+  it('has no delete button on the post screen and offers explicit caption generation on the options page', async () => {
     stub([[200, post]])
     const router = makeRouter()
     await router.push('/studio/recent/p1')
@@ -437,7 +463,6 @@ describe('Studio social', () => {
     await router.push('/studio/social/new/d1')
     const options = mount(StudioNewPostView, { global: { plugins: [i18n, router] } })
     await flushPromises()
-    expect(options.find('[data-test=new-again]').classes()).toContain('icon-btn')
-    expect(options.find('[data-test=new-again]').attributes('aria-label')).toBe('Write again')
+    expect(options.find('[data-test=new-again]').text()).toContain('Regenerate captions')
   })
 })

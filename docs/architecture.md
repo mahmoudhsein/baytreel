@@ -692,7 +692,7 @@ must be empty, a typo fix must change only a few letters, and fields an open rul
 are left out (a field is covered by any rule finding that is open, accepted or rejected, for that listing). What survives becomes `likely` findings (`ai_mismatch`, `ai_missing_detail`, `ai_typo`,
 source `ai`, the quote in `params`), reconciled per reviewed listing like rule findings: still found
 stays, no longer found is resolved, rejected or accepted is never raised again. The task is
-`fix.check_listing`; its prompt gets field names and allowed values in the task text and the listing's
+`fix.check_listing`. A selective second reader (`fix.second_review`) checks serious conflicts, uncertain findings and missing key property facts; clear low-risk findings skip that paid round. A disagreement removes the finding; an unsure verdict leaves a manual check with no suggested edit. No new third-round recheck is submitted; previously submitted rechecks can finish. Its prompt gets field names and allowed values in the task text and the listing's
 own content in data blocks. A more specific kind is not a mismatch: the vertical says which values of its
 kind attribute are consistent (`VerticalDefinition.Consistent`; real estate: a duplex, triplex,
 penthouse, studio or loft is an apartment), so "apartment" vs a text saying "Duplex" is dropped, for the
@@ -944,6 +944,8 @@ The same pipeline starts from a **note**: pasted text, a voice note recorded in 
 voice fill), or photos uploaded with a few words.
 
 ### 6.2 Social studio
+
+- Captions are generated only when staff explicitly request Generate captions or Regenerate captions. Opening a post and preparing listing photos do not call the model; staff can enter and preview captions manually.
 
 - All generated copy uses the agency profile (§4.3a): tone, terms, contacts, disclaimer, branding.
 - Posts for a listing (caption per language and platform, hashtags), themed posts (area guides,

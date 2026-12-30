@@ -21,7 +21,7 @@ namespace BaytReel.Studio.Social;
 /// <param name="CoverPhotoId">One of the draft's photos; the first when left out.</param>
 /// <param name="Formats">The formats to make (<see cref="PostFormats"/>); an Instagram post when left out.</param>
 /// <param name="DraftId">The approved draft to make the post for; leave out when <paramref name="ListingId"/> is given.</param>
-/// <param name="ListingId">One of the agency's synced listings; it needs at least one photo; copies are made while the post is written.</param>
+/// <param name="ListingId">One of the agency's synced listings; it needs at least one photo; copies are prepared independently of caption generation.</param>
 public sealed record CreatePostRequest(Guid? DraftId, Guid? CoverPhotoId, IReadOnlyList<string>? Formats = null, Guid? ListingId = null);
 
 /// <summary>The fields staff edit; anything left out is cleared, so send the whole post.</summary>
@@ -222,6 +222,7 @@ public static class SocialPostEndpoints
         }
 
         Guid[] photoIds;
+        var preparePhotos = false;
         if (request.DraftId is { } draftId)
         {
             var draft = await studio.Drafts.AsNoTracking().SingleOrDefaultAsync(d => d.Id == draftId, cancellationToken);
@@ -245,7 +246,9 @@ public static class SocialPostEndpoints
                 return Problems.NotFound();
             }
 
-            photoIds = listing.Photos.OrderBy(p => p.Position).ThenBy(p => p.Id).Take(ListingPhotoCopier.MaxPhotos).Select(p => p.Id).ToArray();
+            var photos = listing.Photos.OrderBy(p => p.Position).ThenBy(p => p.Id).Take(ListingPhotoCopier.MaxPhotos).ToList();
+            photoIds = photos.Select(p => p.Id).ToArray();
+            preparePhotos = photos.Any(p => p.StorageKey is null);
             if (photoIds.Length == 0)
             {
                 return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.ListingHasNoPhotos, "This listing has no photos to make a post from.");
@@ -271,7 +274,7 @@ public static class SocialPostEndpoints
             DraftId = request.DraftId,
             ListingId = request.ListingId,
             CoverPhotoId = request.CoverPhotoId,
-            Status = PostStatus.Writing,
+            Status = preparePhotos ? PostStatus.Writing : PostStatus.Ready,
             CreatedByUserId = tenant.UserId!.Value,
             CreatedAt = now,
             UpdatedAt = now,
@@ -282,13 +285,18 @@ public static class SocialPostEndpoints
             await studio.SaveChangesAsync(cancellationToken);
             audit.Record(core, "studio.post_created", "social_post", post.Id.ToString(), after: new { post.Id, post.DraftId, post.ListingId });
             await core.SaveChangesAsync(cancellationToken);
+            // Preparing photos is independent of the paid caption writer.
+            if (preparePhotos)
+            {
+                await jobs.EnqueueAsync(
+                    new WritePost(post.Id, PrepareOnly: true),
+                    new EnqueueOptions { IdempotencyKey = $"studio-post-photos:{post.Id:N}", Priority = JobPriority.Interactive },
+                    cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
         }
 
-        await jobs.EnqueueAsync(
-            new WritePost(post.Id),
-            new EnqueueOptions { IdempotencyKey = $"studio-post:{post.Id:N}", Priority = JobPriority.Interactive },
-            cancellationToken);
         return TypedResults.Ok(await ResponseAsync(post, studio, core, storage, tenant, cancellationToken));
     }
 
@@ -403,12 +411,12 @@ public static class SocialPostEndpoints
         return TypedResults.NoContent();
     }
 
-    /// <summary>Writes the captions again; what staff typed is replaced when the new ones arrive.</summary>
+    /// <summary>Explicitly generates captions or writes them again; old captions stay if generation fails.</summary>
     private static async Task<Results<Ok<PostResponse>, ProblemHttpResult>> Rewrite(
         Guid id, StudioDbContext studio, CoreDbContext core, IObjectStorage storage, ITenantContext tenant, IJobQueue jobs,
         AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
     {
-        var post = await studio.SocialPosts.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+        var post = await studio.SocialPosts.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
         if (post is null)
         {
             return Problems.NotFound();
@@ -419,20 +427,29 @@ public static class SocialPostEndpoints
             return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.PostWriting, "The captions are still being written.");
         }
 
-        post.Status = PostStatus.Writing;
-        post.UpdatedAt = time.GetUtcNow();
+        var now = time.GetUtcNow();
         await using (var transaction = await core.BeginSharedTransactionAsync(studio, cancellationToken))
         {
-            await studio.SaveChangesAsync(cancellationToken);
+            // Claim the ready post atomically: simultaneous clicks must not queue two paid calls.
+            var claimed = await studio.SocialPosts.Where(p => p.Id == id && p.Status == PostStatus.Ready)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.Status, PostStatus.Writing)
+                    .SetProperty(p => p.UpdatedAt, now), cancellationToken);
+            if (claimed == 0)
+            {
+                return Problems.WithCode(StatusCodes.Status409Conflict, SocialErrorCodes.PostWriting, "The captions are still being written.");
+            }
+
             audit.Record(core, "studio.post_rewrite_requested", "social_post", post.Id.ToString());
             await core.SaveChangesAsync(cancellationToken);
+            await jobs.EnqueueAsync(
+                new WritePost(post.Id),
+                new EnqueueOptions { IdempotencyKey = $"studio-post:{post.Id:N}:{Guid.NewGuid():N}", Priority = JobPriority.Interactive },
+                cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
-        await jobs.EnqueueAsync(
-            new WritePost(post.Id),
-            new EnqueueOptions { IdempotencyKey = $"studio-post:{post.Id:N}:{post.UpdatedAt.UtcTicks}", Priority = JobPriority.Interactive },
-            cancellationToken);
+        post.Status = PostStatus.Writing;
+        post.UpdatedAt = now;
         return TypedResults.Ok(await ResponseAsync(post, studio, core, storage, tenant, cancellationToken));
     }
 
