@@ -38,7 +38,7 @@ describe('admin cost usage', () => {
   it('shows estimates, filters details and saves only entered actual costs without double counting', async () => {
     setLocale('en')
     const writes: unknown[] = []
-    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url, init) => {
       if (init?.method === 'PUT') {
         const body = JSON.parse(String(init.body))
         writes.push(body)
@@ -78,7 +78,7 @@ describe('admin cost usage', () => {
 
   it('loads the selected month and shows errors instead of stale totals', async () => {
     setLocale('en')
-    const fetcher = vi.fn(async (url: string) => {
+    const fetcher = vi.fn<(url: string) => Promise<Response>>(async (url) => {
       const month = new URL(url, 'https://test.invalid').searchParams.get('month')!
       return month === '2003-07' ? response({}, 500) : response(fixture(month))
     })
